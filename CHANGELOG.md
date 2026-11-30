@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.63.1
+
+### Patch Changes
+
+- Changes since 0.63.0:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Maosaico release.
+
+- @fungi.computer/caps@0.14.4
+
 ## 0.63.0
 
 ### Minor Changes
