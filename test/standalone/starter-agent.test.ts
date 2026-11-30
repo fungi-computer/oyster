@@ -8,8 +8,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createStarterLedger,
   ensureStarterAgent,
+  runStarterSeed,
+  StarterHomeStartFailed,
+  StarterHomeStateUnreadable,
+  starterQueuedReadBackstopMs,
+  type StarterHomeStartReading,
   seedStarterHome,
   starterAgent,
+  StarterHomeQueued,
+  starterQueuedRetryMs,
+  starterSeedRowDueAt,
   starterSeedStatus,
   StarterTimeout,
   type StarterAgentHost,
@@ -421,6 +429,290 @@ describe("starter Agent laws", () => {
       expect((await starterSeedStatus(fresh().ledger)).state).toBe("ready");
     });
     expect(seeded).toEqual([directory.list(grant)[0]?.agentId]);
+  });
+
+  it("treats a queued Home Computer as a place in line, never a failure, and carries on when it runs", async () => {
+    const { directory, host } = team();
+    let now = 1_000;
+    let ahead: number | null = 3;
+    const seeded: string[] = [];
+    const noted: unknown[] = [];
+    let wake = 0;
+    const deferred: StarterAgentHost = {
+      ...host(),
+      now: () => now,
+      noteRetry: (cause) => noted.push(cause),
+      deferSeed: () => {
+        wake += 1;
+      },
+      seedHome: (agentId) => {
+        if (ahead !== null) return Promise.reject(new StarterHomeQueued(ahead));
+        seeded.push(agentId);
+        return Promise.resolve();
+      },
+    };
+    expect(await ensureStarterAgent(deferred)).toBe("seeding");
+    expect(wake).toBeGreaterThan(0);
+    // The alarm runs the seed: the Computer is third in line.
+    await runStarterSeed(deferred);
+    expect(await starterSeedStatus(deferred.ledger)).toEqual({
+      state: "queued",
+      agentId: directory.list(grant)[0]?.agentId,
+      position: 3,
+    });
+    // Nothing failed: no report, no quiet retry noted, no failure on the row.
+    expect(reports).toEqual([]);
+    expect(noted).toEqual([]);
+    expect(
+      createStarterLedger(fromNodeSqlite(database).sql).read(),
+    ).toMatchObject({
+      outcome: "seed-pending",
+      failure: null,
+      queuedPosition: 3,
+    });
+    // It is asked again soon, not after the attempt's whole bound.
+    const row = createStarterLedger(fromNodeSqlite(database).sql).read();
+    expect(starterSeedRowDueAt(deferred, row)).toBe(now + starterQueuedRetryMs);
+    await runStarterSeed(deferred);
+    expect(seeded).toEqual([]);
+    // Its place moves up, still waiting.
+    now += starterQueuedRetryMs + 1;
+    ahead = 2;
+    await runStarterSeed(deferred);
+    expect(await starterSeedStatus(deferred.ledger)).toMatchObject({
+      state: "queued",
+      position: 2,
+    });
+    // A host slot frees: the same Agent is seeded and the setup carries on.
+    now += starterQueuedRetryMs + 1;
+    ahead = null;
+    await runStarterSeed(deferred);
+    expect(await starterSeedStatus(deferred.ledger)).toEqual({
+      state: "ready",
+      agentId: directory.list(grant)[0]?.agentId,
+    });
+    expect(seeded).toEqual([directory.list(grant)[0]?.agentId]);
+    expect(
+      createStarterLedger(fromNodeSqlite(database).sql).read(),
+    ).toMatchObject({ outcome: "created", queuedPosition: null });
+    expect(directory.list(grant)).toHaveLength(1);
+  });
+
+  it("still names a failure behind a queue: a Home Computer that never starts is reported", async () => {
+    const { host } = team();
+    let now = 1_000;
+    let queued = true;
+    const deferred: StarterAgentHost = {
+      ...host(),
+      now: () => now,
+      deferSeed: () => undefined,
+      seedHome: () =>
+        queued
+          ? Promise.reject(new StarterHomeQueued(1))
+          : Promise.reject(new Error("its VM did not boot")),
+    };
+    await ensureStarterAgent(deferred);
+    await runStarterSeed(deferred);
+    expect((await starterSeedStatus(deferred.ledger)).state).toBe("queued");
+    queued = false;
+    now += starterQueuedRetryMs + 1;
+    await runStarterSeed(deferred);
+    expect(await starterSeedStatus(deferred.ledger)).toMatchObject({
+      state: "failed",
+      reason: "its VM did not boot",
+    });
+    expect(
+      createStarterLedger(fromNodeSqlite(database).sql).read(),
+    ).toMatchObject({ queuedPosition: null });
+  });
+
+  it("asks a queued Home Computer how it stands without starting it again, and fails with the Computer's own reason when its wait ends", async () => {
+    const { directory, host } = team();
+    let now = 1_000;
+    let seeds = 0;
+    let reading: StarterHomeStartReading = { state: "queued", position: 3 };
+    const peeks: string[] = [];
+    const deferred: StarterAgentHost = {
+      ...host(),
+      now: () => now,
+      deferSeed: () => undefined,
+      peekHome: (agentId) => {
+        peeks.push(agentId);
+        return Promise.resolve(reading);
+      },
+      seedHome: () => {
+        seeds += 1;
+        return Promise.reject(new StarterHomeQueued(3));
+      },
+    };
+    await ensureStarterAgent(deferred);
+    await runStarterSeed(deferred);
+    expect(seeds).toBe(1);
+    expect(await starterSeedStatus(deferred.ledger)).toMatchObject({
+      state: "queued",
+      position: 3,
+    });
+    // Every later ask reads; none starts. Its place follows the Computer's.
+    now += starterQueuedRetryMs + 1;
+    reading = { state: "queued", position: 2 };
+    await runStarterSeed(deferred);
+    expect(await starterSeedStatus(deferred.ledger)).toMatchObject({
+      state: "queued",
+      position: 2,
+    });
+    now += starterQueuedRetryMs + 1;
+    reading = { state: "waiting" };
+    await runStarterSeed(deferred);
+    expect(await starterSeedStatus(deferred.ledger)).toMatchObject({
+      state: "queued",
+      position: 2,
+    });
+    expect(seeds).toBe(1);
+    expect(peeks).toHaveLength(2);
+    // The Computer's own wait ends: the one failure, with its reason.
+    now += starterQueuedRetryMs + 1;
+    reading = {
+      state: "failed",
+      reason: "no Computer host had room for it within 30 minutes",
+    };
+    await runStarterSeed(deferred);
+    expect(await starterSeedStatus(deferred.ledger)).toMatchObject({
+      state: "failed",
+      agentId: directory.list(grant)[0]?.agentId,
+      reason: "no Computer host had room for it within 30 minutes",
+    });
+    expect(seeds).toBe(1);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toBeInstanceOf(StarterHomeStartFailed);
+    // Nothing is owed after the failure: the owner's Retry starts it afresh.
+    expect(
+      starterSeedRowDueAt(
+        deferred,
+        createStarterLedger(fromNodeSqlite(database).sql).read(),
+      ),
+    ).toBeNull();
+  });
+
+  it("ends a queued wait with a plain reason once its state has been unreadable for 35 minutes, reporting the failed reads once", async () => {
+    const { directory, host } = team();
+    let now = 1_000;
+    let unreadable = true;
+    let reads = 0;
+    const deferred: StarterAgentHost = {
+      ...host(),
+      now: () => now,
+      deferSeed: () => undefined,
+      seedHome: () => Promise.reject(new StarterHomeQueued(2)),
+      peekHome: () => {
+        reads += 1;
+        return unreadable
+          ? Promise.reject(new Error("Computer unreachable"))
+          : Promise.resolve({ state: "queued", position: 2 });
+      },
+    };
+    await ensureStarterAgent(deferred);
+    await runStarterSeed(deferred);
+    expect((await starterSeedStatus(deferred.ledger)).state).toBe("queued");
+    // Every ask for half an hour fails: still a place in line, one report.
+    for (let minute = 0; minute < 34; minute += 1) {
+      now += 60_000;
+      await runStarterSeed(deferred);
+    }
+    expect(reads).toBeGreaterThan(30);
+    expect(reports).toHaveLength(1);
+    expect((await starterSeedStatus(deferred.ledger)).state).toBe("queued");
+    // A read that works ends the stretch and the clock starts over.
+    unreadable = false;
+    now += starterQueuedRetryMs + 1;
+    await runStarterSeed(deferred);
+    expect(
+      createStarterLedger(fromNodeSqlite(database).sql).read(),
+    ).toMatchObject({ readFailedSince: null });
+    unreadable = true;
+    now += starterQueuedRetryMs + 1;
+    await runStarterSeed(deferred);
+    expect(reports).toHaveLength(2);
+    now += starterQueuedReadBackstopMs + 1;
+    await runStarterSeed(deferred);
+    expect(await starterSeedStatus(deferred.ledger)).toMatchObject({
+      state: "failed",
+      agentId: directory.list(grant)[0]?.agentId,
+      reason:
+        "could not read your Computer's state for 35 minutes: Computer unreachable",
+    });
+    expect(reports.at(-1)).toBeInstanceOf(StarterHomeStateUnreadable);
+    // Nothing is owed after the failure.
+    expect(
+      starterSeedRowDueAt(
+        deferred,
+        createStarterLedger(fromNodeSqlite(database).sql).read(),
+      ),
+    ).toBeNull();
+  });
+
+  it("starts a queued Home Computer as usual once its wait is over", async () => {
+    const { host } = team();
+    let now = 1_000;
+    let seeds = 0;
+    let reading: StarterHomeStartReading = { state: "queued", position: 1 };
+    const deferred: StarterAgentHost = {
+      ...host(),
+      now: () => now,
+      deferSeed: () => undefined,
+      peekHome: () => Promise.resolve(reading),
+      seedHome: () => {
+        seeds += 1;
+        return seeds === 1
+          ? Promise.reject(new StarterHomeQueued(1))
+          : Promise.resolve();
+      },
+    };
+    await ensureStarterAgent(deferred);
+    await runStarterSeed(deferred);
+    now += starterQueuedRetryMs + 1;
+    reading = { state: "ready" };
+    await runStarterSeed(deferred);
+    expect(seeds).toBe(2);
+    expect((await starterSeedStatus(deferred.ledger)).state).toBe("ready");
+  });
+
+  it("writes a queued row to a migrated ledger and reads it back", async () => {
+    const { host, sqlite } = team();
+    sqlite.sql.exec(
+      "CREATE TABLE starter_agent (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, outcome TEXT NOT NULL, agent_id TEXT, at INTEGER NOT NULL, attempt_at INTEGER, failure_reason TEXT, failure_at INTEGER) STRICT",
+    );
+    sqlite.sql.exec(
+      "INSERT INTO starter_agent(id, version, outcome, agent_id, at, attempt_at) VALUES(1, 1, 'seed-pending', 'agent_old', 1, 1)",
+    );
+    const ledger = host().ledger;
+    const old = await ledger.read();
+    if (old === undefined) throw new Error("expected the old row");
+    await ledger.record({ ...old, queuedPosition: 4, attemptAt: 9 });
+    expect(await ledger.read()).toMatchObject({
+      outcome: "seed-pending",
+      agentId: "agent_old",
+      queuedPosition: 4,
+      attemptAt: 9,
+    });
+    expect(await starterSeedStatus(ledger)).toEqual({
+      state: "queued",
+      agentId: "agent_old",
+      position: 4,
+    });
+  });
+
+  it("reads a ledger stored before queueing existed", async () => {
+    const { host, sqlite } = team();
+    sqlite.sql.exec(
+      "CREATE TABLE starter_agent (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, outcome TEXT NOT NULL, agent_id TEXT, at INTEGER NOT NULL, attempt_at INTEGER, failure_reason TEXT, failure_at INTEGER) STRICT",
+    );
+    sqlite.sql.exec(
+      "INSERT INTO starter_agent(id, version, outcome, agent_id, at, attempt_at) VALUES(1, 1, 'seed-pending', 'agent_old', 1, 1)",
+    );
+    expect(await starterSeedStatus(host().ledger)).toEqual({
+      state: "seeding",
+      agentId: "agent_old",
+    });
   });
 
   it("keeps the background create and seed alive through the host", async () => {

@@ -68,11 +68,14 @@ const unavailable = (action: string) =>
     code: "HOST_UNSUPPORTED",
     retryable: false,
   });
-async function json(path: string) {
+/** How long the shell waits for one Agent read before it draws the seed. */
+const agentReadTimeoutMs = 5_000;
+async function json(path: string, signal?: AbortSignal) {
   const response = await fetch(path, {
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
+    signal: signal ?? null,
   });
   if (!response.ok)
     throw new AppError("Oyster data is unavailable", {
@@ -321,6 +324,14 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
       };
     },
     memberAvatar: () => Promise.resolve(null),
+    agent: async (agentId) =>
+      S.decodeUnknownSync(S.Struct({ agent: S.NullOr(S.Json) }))(
+        await json(
+          `/api/workbench/agents/${encodeURIComponent(agentId)}`,
+          // The shell's onboarding Sprite never waits on an unbounded request.
+          AbortSignal.timeout(agentReadTimeoutMs),
+        ),
+      ).agent,
     suggestDesktopSettings: (surfaceId) => {
       platform.suggestDesktopSettings(surfaceId);
       return Promise.resolve();

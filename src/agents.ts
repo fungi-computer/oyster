@@ -1079,6 +1079,30 @@ async function approvePolicy(
 export function agentApprovalRoutes(agents: OysterAgents): Routes<OysterEnv> {
   return (
     routes<OysterEnv>()
+      // The owner's shell draws the Agent a chat belongs to: id, name, avatar.
+      .get(
+        "/api/workbench/agents/:agentId",
+        owner("direct"),
+        async (context) => {
+          const agentId = context.req.param("agentId");
+          const found = (await agents.list()).find(
+            (item) => item.agentId === agentId,
+          );
+          return Response.json(
+            {
+              agent:
+                found === undefined
+                  ? null
+                  : {
+                      agentId: found.agentId,
+                      name: found.name,
+                      avatar: found.avatar,
+                    },
+            },
+            { headers: { "Cache-Control": "no-store" } },
+          );
+        },
+      )
       // One owner read for the settings panel: every Agent with its model choice.
       .get("/api/agent-models", owner("direct"), async () => {
         const rows = await Promise.all(

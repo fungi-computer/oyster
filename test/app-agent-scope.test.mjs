@@ -324,3 +324,51 @@ test("an App whose Agent ceiling excludes agent_b cannot approve its tool policy
   assert.equal((await call("/agent-policies/agent_a", approve)).status, 200);
   assert.deepEqual(reached, ["policy:agent_a"]);
 });
+
+test("the owner's shell reads one Agent as exactly its id, name and avatar, and no App can", async () => {
+  const avatar = seededAvatar("agent_a");
+  const agents = dummyAgents();
+  const adapter = {
+    ...agents.adapter,
+    // The directory record carries more than the shell may see.
+    list: async () => [
+      {
+        agentId: "agent_a",
+        name: "Maple",
+        avatar,
+        sessionOperations: ["agent.read", "agent.send", "agent.manage"],
+        computerId: "computer_secret",
+        model: "model_secret",
+      },
+    ],
+  };
+  const host = await capabilityFixture({
+    capabilities: ["agent.list"],
+    adapters: agentCapabilities(adapter),
+    agents: adapter,
+    authenticate: async () => ({ kind: "admitted", principal: owner }),
+  });
+  const read = (id, headers = {}) =>
+    host.app.fetch(
+      new Request(`https://oyster.test/api/workbench/agents/${id}`, {
+        headers,
+      }),
+    );
+  const known = await read("agent_a");
+  assert.equal(known.status, 200);
+  assert.equal(known.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await known.json(), {
+    agent: { agentId: "agent_a", name: "Maple", avatar },
+  });
+  // An unknown or archived Agent is none, not an error.
+  const unknown = await read("agent_gone");
+  assert.equal(unknown.status, 200);
+  assert.equal(unknown.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await unknown.json(), { agent: null });
+  // An App-mediated request never reaches owner custody.
+  assert.equal(
+    (await read("agent_a", { "X-Oyster-Installation": "capability-fixture" }))
+      .status,
+    403,
+  );
+});

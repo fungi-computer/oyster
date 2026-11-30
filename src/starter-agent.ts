@@ -78,6 +78,18 @@ export type StarterLedgerRow = Readonly<{
   at: number;
   attemptAt: number | null;
   failure: StarterFailure | null;
+  /**
+   * The Home Computer's start is waiting for room on a full host, with this many
+   * starts ahead of it plus itself (1 is next). The seed is owed again at
+   * `attemptAt` plus {@link starterQueuedRetryMs}; it is not a failure.
+   */
+  queuedPosition?: number | null | undefined;
+  /**
+   * When the queued Computer's state first could not be read, in this stretch
+   * of failed reads. A read that works clears it; {@link starterQueuedReadBackstopMs}
+   * of failures ends the wait with a plain reason.
+   */
+  readFailedSince?: number | null | undefined;
 }>;
 
 /** One row per Team in the host's own SQLite. */
@@ -110,6 +122,7 @@ export type StarterSeedHost = Pick<
   StarterAgentHost,
   | "ledger"
   | "seedHome"
+  | "peekHome"
   | "keepAlive"
   | "timeoutMs"
   | "seedRetryMs"
@@ -135,6 +148,13 @@ export type StarterAgentHost = Readonly<{
    * bounded by `timeoutMs`; a failure leaves a retryable ledger row.
    */
   seedHome?(agentId: string): Promise<void>;
+  /**
+   * While the Home Computer's start is queued, how that start stands, read
+   * without starting it again: the Computer owns its pending start (and its
+   * deadline), so asking it to start anew would restart its wait. Omitted, a
+   * queued seed asks `seedHome` again.
+   */
+  peekHome?(agentId: string): Promise<StarterHomeStartReading>;
   /**
    * A host whose reads must not own the seed's I/O (a Durable Object, where
    * work a request leaves running cannot use that request's connections)
@@ -184,6 +204,60 @@ export const starterTimeoutMs = 60_000;
 /** The default time a read waits for the starter's create. */
 export const starterReadWaitMs = 5_000;
 
+/**
+ * How the Home Computer's queued start stands. `queued` has its place;
+ * `waiting` is between attempts (keep the last place); `failed` is the
+ * Computer's own named end of the wait; `ready` means the wait is over and the
+ * seed should start it as usual.
+ */
+export type StarterHomeStartReading =
+  | Readonly<{ state: "queued"; position: number }>
+  | Readonly<{ state: "waiting" }>
+  | Readonly<{ state: "failed"; reason: string }>
+  | Readonly<{ state: "ready" }>;
+
+/** How long a queued Computer's state may stay unreadable before the wait ends: its own 30 minute deadline plus a margin. */
+export const starterQueuedReadBackstopMs = 35 * 60_000;
+
+/** The queued Home Computer's state could not be read for {@link starterQueuedReadBackstopMs}. */
+export class StarterHomeStateUnreadable extends Error {
+  constructor(cause: unknown) {
+    const minutes = Math.round(starterQueuedReadBackstopMs / 60_000);
+    const why =
+      cause instanceof Error ? cause.message.slice(0, 120) : "no reason given";
+    super(
+      `could not read your Computer's state for ${String(minutes)} minutes: ${why}`,
+      { cause },
+    );
+    this.name = "StarterHomeStateUnreadable";
+  }
+}
+
+/** The Home Computer's own start ended without running, for this plain reason. */
+export class StarterHomeStartFailed extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = "StarterHomeStartFailed";
+  }
+}
+
+/** How long a seed that found its Home Computer queued waits before it asks again. */
+export const starterQueuedRetryMs = 5_000;
+
+/**
+ * The Home Computer's start is waiting behind others for room on a full host.
+ * A host's `seedHome` throws this instead of a failure: the seed waits and is
+ * asked again, and the owner is told their place, not that anything failed.
+ */
+export class StarterHomeQueued extends Error {
+  constructor(readonly position: number) {
+    super(
+      `The starter's Home Computer is queued at position ${String(position)}`,
+    );
+    this.name = "StarterHomeQueued";
+  }
+}
+
 /** A create or Home seed that did not finish within its bound. */
 export class StarterTimeout extends Error {
   constructor(readonly timeoutMs: number) {
@@ -198,13 +272,16 @@ export class StarterTimeout extends Error {
 /**
  * Where the starter stands, for the owner's first run: `starting` while its
  * create runs (or is owed), `seeding` while its Home seed runs (or is owed),
- * `failed` with the plain reason of the last attempt (`agentId` null when the
+ * `queued` while the Home Computer's start waits for a free host slot (the
+ * seed is retried on its own, never reported as a failure), `failed` with the
+ * plain reason of the last attempt (`agentId` null when the
  * create itself failed), `ready` once seeded, `none` when there is no starter.
  */
 export type StarterSeedStatus =
   | Readonly<{ state: "none" }>
   | Readonly<{ state: "starting" }>
   | Readonly<{ state: "seeding"; agentId: string }>
+  | Readonly<{ state: "queued"; agentId: string; position: number }>
   | Readonly<{ state: "ready"; agentId: string }>
   | Readonly<{
       state: "failed";
@@ -236,6 +313,8 @@ const ledgerRowSchema = z.strictObject({
   attempt_at: z.number().nullable(),
   failure_reason: z.string().nullable(),
   failure_at: z.number().nullable(),
+  queued_position: z.number().int().positive().nullable(),
+  read_failed_since: z.number().int().nullable(),
 });
 
 const ledgerColumnsSchema = z.array(z.object({ name: z.string() }));
@@ -257,6 +336,8 @@ export function createStarterLedger(
     ["attempt_at", "INTEGER"],
     ["failure_reason", "TEXT"],
     ["failure_at", "INTEGER"],
+    ["queued_position", "INTEGER"],
+    ["read_failed_since", "INTEGER"],
   ] as const)
     if (!columns.has(column))
       sql.exec(`ALTER TABLE starter_agent ADD COLUMN ${column} ${type}`);
@@ -264,7 +345,7 @@ export function createStarterLedger(
     read() {
       const row = sql
         .exec(
-          "SELECT version, outcome, agent_id, at, attempt_at, failure_reason, failure_at FROM starter_agent WHERE id = 1",
+          "SELECT version, outcome, agent_id, at, attempt_at, failure_reason, failure_at, queued_position, read_failed_since FROM starter_agent WHERE id = 1",
         )
         .toArray()[0];
       if (row === undefined) return undefined;
@@ -279,11 +360,13 @@ export function createStarterLedger(
           stored.failure_reason === null || stored.failure_at === null
             ? null
             : { reason: stored.failure_reason, at: stored.failure_at },
+        queuedPosition: stored.queued_position,
+        readFailedSince: stored.read_failed_since,
       };
     },
     record(row) {
       sql.exec(
-        "INSERT INTO starter_agent(id, version, outcome, agent_id, at, attempt_at, failure_reason, failure_at) VALUES(1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET outcome = excluded.outcome, agent_id = excluded.agent_id, attempt_at = excluded.attempt_at, failure_reason = excluded.failure_reason, failure_at = excluded.failure_at WHERE (starter_agent.outcome = 'creating' AND excluded.outcome IN ('creating', 'seed-pending', 'created')) OR (starter_agent.outcome = 'seed-pending' AND excluded.outcome IN ('seed-pending', 'created') AND starter_agent.agent_id = excluded.agent_id)",
+        "INSERT INTO starter_agent(id, version, outcome, agent_id, at, attempt_at, failure_reason, failure_at, queued_position, read_failed_since) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET outcome = excluded.outcome, agent_id = excluded.agent_id, attempt_at = excluded.attempt_at, failure_reason = excluded.failure_reason, failure_at = excluded.failure_at, queued_position = excluded.queued_position, read_failed_since = excluded.read_failed_since WHERE (starter_agent.outcome = 'creating' AND excluded.outcome IN ('creating', 'seed-pending', 'created')) OR (starter_agent.outcome = 'seed-pending' AND excluded.outcome IN ('seed-pending', 'created') AND starter_agent.agent_id = excluded.agent_id)",
         row.version,
         row.outcome,
         row.agentId,
@@ -291,6 +374,8 @@ export function createStarterLedger(
         row.attemptAt,
         row.failure?.reason ?? null,
         row.failure?.at ?? null,
+        row.queuedPosition ?? null,
+        row.readFailedSince ?? null,
       );
     },
     forget() {
@@ -334,9 +419,10 @@ export async function starterSeedStatus(
       : { state: "failed", agentId: null, ...failure };
   if (agentId === null) return { state: "none" };
   if (row.outcome === "created") return { state: "ready", agentId };
-  return failure === null
+  if (failure !== null) return { state: "failed", agentId, ...failure };
+  return row.queuedPosition == null
     ? { state: "seeding", agentId }
-    : { state: "failed", agentId, ...failure };
+    : { state: "queued", agentId, position: row.queuedPosition };
 }
 
 /**
@@ -377,6 +463,8 @@ async function fail(
   host.report?.(cause);
   await host.ledger.record({
     ...attempt,
+    queuedPosition: null,
+    readFailedSince: null,
     failure: { reason: describe(host, cause), at: (host.now ?? Date.now)() },
   });
 }
@@ -425,25 +513,48 @@ function runBounded<T>(
   return settled;
 }
 
-/** The seed with its one quiet retry; a second failure is the one that is recorded. */
-function seedWithQuietRetry(
+/**
+ * The seed with its one quiet retry; a second failure is the one that is
+ * recorded. A Home Computer that is only queued is neither: the row keeps its
+ * place in the queue and the seed is owed again shortly.
+ */
+async function seedWithQuietRetry(
   host: StarterSeedHost,
   seedHome: (agentId: string) => Promise<void>,
   attempt: StarterLedgerRow,
   agentId: string,
 ): Promise<void> {
-  return Promise.resolve()
-    .then(() => seedHome(agentId))
-    .catch(async (first: unknown) => {
-      // One quiet retry before anyone is told the seed failed; a second failure
-      // is the one that is reported and recorded. The first is only noted.
-      host.noteRetry?.(first);
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, host.seedRetryMs ?? 1_000);
-      });
+  const waitInQueue = async (position: number) => {
+    await host.ledger.record({
+      ...attempt,
+      queuedPosition: position,
+      attemptAt: (host.now ?? Date.now)(),
+    });
+  };
+  try {
+    await seedHome(agentId);
+  } catch (first: unknown) {
+    if (first instanceof StarterHomeQueued) return waitInQueue(first.position);
+    // One quiet retry before anyone is told the seed failed; a second failure
+    // is the one that is reported and recorded. The first is only noted.
+    host.noteRetry?.(first);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, host.seedRetryMs ?? 1_000);
+    });
+    try {
       await seedHome(agentId);
-    })
-    .then(() => host.ledger.record({ ...attempt, outcome: "created" }));
+    } catch (second: unknown) {
+      if (second instanceof StarterHomeQueued)
+        return waitInQueue(second.position);
+      throw second;
+    }
+  }
+  await host.ledger.record({
+    ...attempt,
+    outcome: "created",
+    queuedPosition: null,
+    readFailedSince: null,
+  });
 }
 
 /**
@@ -484,7 +595,23 @@ export function starterSeedRowDueAt(
 ): number | null {
   if (row?.outcome !== "seed-pending" || row.failure !== null) return null;
   if (row.attemptAt === null) return (host.now ?? Date.now)();
+  // A queued Home Computer asks again soon, not after the attempt's bound.
+  if (row.queuedPosition != null) return row.attemptAt + starterQueuedRetryMs;
   return row.attemptAt + (host.timeoutMs ?? starterTimeoutMs);
+}
+
+/** The queued Home Computer's state, or the cause when it could not be read. */
+async function readQueuedHome(
+  peek: (agentId: string) => Promise<StarterHomeStartReading>,
+  agentId: string,
+): Promise<
+  StarterHomeStartReading | Readonly<{ state: "unreadable"; cause: unknown }>
+> {
+  try {
+    return await peek(agentId);
+  } catch (cause) {
+    return { state: "unreadable", cause };
+  }
 }
 
 /**
@@ -503,6 +630,45 @@ export async function runStarterSeed(host: StarterSeedHost): Promise<void> {
     attemptAt: (host.now ?? Date.now)(),
   };
   await host.ledger.record(attempt);
+  if (row.queuedPosition != null && host.peekHome !== undefined) {
+    // Still in line: read where it stands, never start it again.
+    const reading = await readQueuedHome(host.peekHome, row.agentId);
+    const now = (host.now ?? Date.now)();
+    if (reading.state === "unreadable") {
+      const since = row.readFailedSince ?? now;
+      if (now - since >= starterQueuedReadBackstopMs) {
+        // The Computer's own deadline has long passed and we still cannot see
+        // it: end the wait, once, with a plain reason.
+        await fail(
+          host,
+          attempt,
+          new StarterHomeStateUnreadable(reading.cause),
+        );
+        return;
+      }
+      // Reported once per stretch of failed reads, not on every ask.
+      if (row.readFailedSince == null) host.report?.(reading.cause);
+      await host.ledger.record({ ...attempt, readFailedSince: since });
+      return;
+    }
+    // A read that works ends the stretch of failures.
+    const readable = { ...attempt, readFailedSince: null };
+    if (reading.state === "queued") {
+      await host.ledger.record({
+        ...readable,
+        queuedPosition: reading.position,
+      });
+      return;
+    }
+    if (reading.state === "waiting") {
+      if (row.readFailedSince != null) await host.ledger.record(readable);
+      return;
+    }
+    if (reading.state === "failed") {
+      await fail(host, readable, new StarterHomeStartFailed(reading.reason));
+      return;
+    }
+  }
   await runBounded(
     host,
     attempt,

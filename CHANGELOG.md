@@ -1,5 +1,52 @@
 # @fungi.computer/oyster
 
+## 0.63.0
+
+### Minor Changes
+
+- Changes since 0.62.4:
+
+  - fix(tourtois): bound the chat Agent read and re-check visibility after the
+    handshake
+  - fix(tourtois): draw the chat's Agent during setup and record visits only
+    when seen
+  - fix(tourtois): read the chat's Agent from the host and unread from Grove
+  - fix(setup): end a queued wait whose Computer state stays unreadable for 35
+    minutes
+  - fix(oyster): report an unreadable queued Computer state and keep waiting, as
+    a typed result
+  - fix(setup): read a queued Home Computer's state instead of starting it
+    again, and say the queue once
+  - feat(setup): show a queued first Computer as a place in line, never a
+    failure
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.31.0
+  - @fungi.computer/computer@0.19.3
+  - @fungi.computer/darkroom@0.11.35
+  - @fungi.computer/nacre@0.10.0
+  - @fungi.computer/parakeet@0.19.12
+  - @fungi.computer/puffball@0.18.3
+  - @fungi.computer/whistle@0.3.1
+  - @fungi.computer/braid@0.6.31
+  - @fungi.computer/shiitake@0.24.7
+  - @fungi.computer/workflows-wire@0.7.32
+  - @fungi.computer/forage@0.6.5
+  - @fungi.computer/mycelium@0.5.11
+  - @fungi.computer/knapsack@0.4.42
+  - @fungi.computer/shiitake-extensions@0.15.9
+  - @fungi.computer/zookeeper@0.0.90
+  - @fungi.computer/veil@0.11.23
+  - @fungi.computer/computer-contract@0.6.19
+
 ## 0.62.4
 
 ### Patch Changes

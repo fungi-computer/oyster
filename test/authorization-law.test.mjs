@@ -539,6 +539,7 @@ const kinds = new Set([
 const directOwnerPaths = [
   /^\/api\/computers(?:\/|$)/u,
   /^\/api\/workbench\/(?:directory|computers)$/u,
+  /^\/api\/workbench\/agents\//u,
   /^\/api\/agents\/:agentId\/computers\//u,
   /^\/api\/keys(?:\/|$)/u,
   /^\/api\/webhooks(?:\/|$)/u,
@@ -847,6 +848,7 @@ test("every host /api route's owner reach is classified", async () => {
     "GET /api/discord/:bindingId/conversations direct",
     "GET /api/discord/:bindingId/undelivered direct",
     "GET /api/discord/:bindingId/conversations/:sessionId direct",
+    "GET /api/workbench/agents/:agentId direct",
     "GET /api/agent-models direct",
     "GET /api/agent-models/:agentId direct",
     "PUT /api/agent-models/:agentId direct",
