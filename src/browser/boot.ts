@@ -2,7 +2,7 @@ import { parseReleaseId } from "@fungi.computer/puffball";
 import { z } from "zod";
 import { causeClass } from "../cause-class.js";
 import type { CdpClient, Json } from "./cdp-client.js";
-import { CloudBrowserTimeout } from "./errors.js";
+import { CloudBrowserBudgetFull, CloudBrowserTimeout } from "./errors.js";
 import { attachPage, navigatePage, pageLocation, type Page } from "./page.js";
 import type { BrowserSessions } from "./sessions.js";
 
@@ -80,7 +80,12 @@ export type BootPageResult =
     }>
   | Readonly<{
       kind: "refused";
-      code: "boot_timeout" | "boot_cleanup_failed" | "boot_runner_unavailable";
+      code:
+        | "boot_timeout"
+        | "boot_cleanup_failed"
+        | "boot_runner_unavailable"
+        | "boot_browser_account_full"
+        | "boot_browser_capacity_full";
     }>;
 
 const limits = Object.freeze({
@@ -652,7 +657,15 @@ export async function checkBootPage(
       },
       AbortSignal.timeout(Math.max(1, target.deadlineAt - Date.now())),
     );
-  } catch {
+  } catch (cause) {
+    if (cause instanceof CloudBrowserBudgetFull)
+      return {
+        kind: "refused",
+        code:
+          cause.budget === "account"
+            ? "boot_browser_account_full"
+            : "boot_browser_capacity_full",
+      };
     return { kind: "refused", code: "boot_runner_unavailable" };
   }
   // The connect is part of the bounded check: a stalled upgrade times out

@@ -89,7 +89,12 @@ type BootPageResult =
     }>
   | Readonly<{
       kind: "refused";
-      code: "boot_timeout" | "boot_cleanup_failed" | "boot_runner_unavailable";
+      code:
+        | "boot_timeout"
+        | "boot_cleanup_failed"
+        | "boot_runner_unavailable"
+        | "boot_browser_account_full"
+        | "boot_browser_capacity_full";
     }>;
 ```
 

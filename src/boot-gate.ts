@@ -22,6 +22,8 @@ export const bootFailureSchema = z.enum([
   "boot_clone_unavailable",
   "boot_timeout",
   "boot_cleanup_failed",
+  "boot_browser_account_full",
+  "boot_browser_capacity_full",
 ]);
 export type BootFailure = z.output<typeof bootFailureSchema>;
 
@@ -155,6 +157,10 @@ const reasons = {
   boot_clone_unavailable:
     "Host facet clone is unavailable; copy-seeded construction refused",
   boot_timeout: "Candidate boot exceeded the host time limit",
+  boot_browser_account_full:
+    "The Browser Run account budget is full. Retry in 30 seconds; an active browser must finish first",
+  boot_browser_capacity_full:
+    "The App boot-check browser budget is full. Retry in 30 seconds; an active browser must finish first",
   boot_cleanup_failed:
     "Host could not confirm candidate cleanup; activation refused",
 } satisfies Record<BootFailure, string>;
@@ -277,6 +283,8 @@ export const bootCheckResultSchema = z.discriminatedUnion("kind", [
       "boot_timeout",
       "boot_clone_unavailable",
       "boot_cleanup_failed",
+      "boot_browser_account_full",
+      "boot_browser_capacity_full",
     ]),
   }),
   z
@@ -310,6 +318,8 @@ export const uiBootCheckOutcomeSchema = z.discriminatedUnion("kind", [
       "boot_timeout",
       "boot_clone_unavailable",
       "boot_cleanup_failed",
+      "boot_browser_account_full",
+      "boot_browser_capacity_full",
     ]),
   }),
 ]);

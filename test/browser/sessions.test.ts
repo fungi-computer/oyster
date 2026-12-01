@@ -159,6 +159,26 @@ describe("Browser Run provider sessions", () => {
     );
   });
 
+  it("confirmClosed treats a provider 404 as already closed", async () => {
+    const { sessions, fetcher } = fixture();
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(
+      sessions.confirmClosed(capturedResponse.sessionId, Date.now() + 1_000),
+    ).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([401, 403, 500, 503])(
+    "confirmClosed does not mistake HTTP %s for closure",
+    async (status) => {
+      const { sessions, fetcher } = fixture();
+      fetcher.mockResolvedValueOnce(new Response(null, { status }));
+      await expect(
+        sessions.confirmClosed(capturedResponse.sessionId, Date.now() + 1_000),
+      ).rejects.toBeInstanceOf(CloudBrowserUpstreamError);
+    },
+  );
+
   it("confirmClosed throws when closure stays unconfirmed at the deadline", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000);

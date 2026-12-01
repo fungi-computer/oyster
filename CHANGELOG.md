@@ -1,5 +1,35 @@
 # @fungi.computer/oyster
 
+## 0.65.0
+
+### Minor Changes
+
+- Changes since 0.64.1:
+
+  - fix(browser): recover capacity after provider refusals
+  - fix(browser): verify capacity recovery and refusal contracts
+  - feat(browser): share the account session budget with boot checks
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/puffball@0.18.4
+  - @fungi.computer/agar@0.31.1
+  - @fungi.computer/braid@0.6.32
+  - @fungi.computer/forage@0.6.6
+  - @fungi.computer/mycelium@0.5.12
+  - @fungi.computer/nacre@0.10.1
+  - @fungi.computer/workflows-wire@0.7.33
+  - @fungi.computer/computer@0.20.1
+  - @fungi.computer/darkroom@0.11.36
+  - @fungi.computer/parakeet@0.19.17
+  - @fungi.computer/shiitake@0.24.10
+  - @fungi.computer/knapsack@0.4.43
+  - @fungi.computer/veil@0.11.24
+  - @fungi.computer/shiitake-extensions@0.15.12
+  - @fungi.computer/zookeeper@0.0.93
+  - @fungi.computer/computer-contract@0.6.20
+
 ## 0.64.1
 
 ### Patch Changes

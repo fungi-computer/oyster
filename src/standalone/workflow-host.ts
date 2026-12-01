@@ -1169,6 +1169,8 @@ export function createStandaloneWorkflowHost(
           case "boot_clone_unavailable":
           case "boot_timeout":
           case "boot_cleanup_failed":
+          case "boot_browser_account_full":
+          case "boot_browser_capacity_full":
           case "binding_unavailable":
           case "reentrant":
           case "conflicting_owner_state":

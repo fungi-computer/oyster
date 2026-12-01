@@ -43,6 +43,7 @@ function fixture(
   let providerNumber = 0;
   const order: string[] = [];
   const methods: string[] = [];
+  const acquired: Parameters<BrowserSessions["create"]>[0][] = [];
   const held: Parameters<BrowserMeter["hold"]>[0][] = [];
   const started: string[] = [];
   const releasedHolds: string[] = [];
@@ -76,7 +77,8 @@ function fixture(
     },
   };
   const sessions: BrowserSessions = {
-    create: () => {
+    create: (input) => {
+      acquired.push(input);
       order.push("acquire");
       if (options.acquireError !== undefined)
         return Promise.reject(options.acquireError);
@@ -165,6 +167,7 @@ function fixture(
   );
   return {
     browser,
+    acquired,
     order,
     methods,
     held,
@@ -348,6 +351,10 @@ describe("the one agent browser", () => {
     expect(f.order).toEqual(["hold", "acquire", "start"]);
     await open(f, { ...owner, teamId: "other-team" });
     expect(f.held).toHaveLength(2);
+    expect(f.acquired.map((input) => input.teamId)).toEqual([
+      owner.teamId,
+      "other-team",
+    ]);
   });
 
   it("pauses agent calls for handoff and allows only that Team's member to resume", async () => {

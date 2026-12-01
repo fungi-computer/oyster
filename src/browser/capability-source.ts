@@ -31,6 +31,7 @@ import {
   type CloudBrowserOperationResult,
 } from "./operations.js";
 import {
+  CloudBrowserBudgetFull,
   CloudBrowserCapacityExceeded,
   CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
@@ -102,6 +103,7 @@ function isCloudBrowserFailure(cause: unknown): cause is CloudBrowserFailure {
     cause instanceof CloudBrowserTimeout ||
     cause instanceof CloudBrowserLeaseNotFound ||
     cause instanceof CloudBrowserLeasePaused ||
+    cause instanceof CloudBrowserBudgetFull ||
     cause instanceof CloudBrowserCapacityExceeded ||
     cause instanceof CloudBrowserCreditDenied ||
     cause instanceof CloudBrowserUnavailable
@@ -121,8 +123,10 @@ function cloudBrowserFailureMessage(error: CloudBrowserFailure): string {
       return "that leaseId is not open for this session; call open first";
     case "CloudBrowserLeasePaused":
       return "a person has this lease; ask them to press Done in the browser view, then try again";
+    case "CloudBrowserBudgetFull":
+      return error.message;
     case "CloudBrowserCapacityExceeded":
-      return "this Team has too many cloud browsers open at once; close one first";
+      return error.message;
     case "CloudBrowserCreditDenied":
       return "this Team has no credit for cloud browser time";
     case "CloudBrowserUnavailable":

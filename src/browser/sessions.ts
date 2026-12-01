@@ -25,6 +25,8 @@ import { CloudBrowserUpstreamError } from "./errors.js";
  */
 
 export type AcquireOptions = Readonly<{
+  /** Agent admission identity; absent for host boot checks. */
+  teamId?: string;
   /** Browser Run idle keep-alive (10s–20min); Chromium has no equivalent. */
   keepAliveMs: number;
   /** Browser Run provider guardrail; Chromium relies on its caller's URL gate. */
@@ -163,6 +165,9 @@ function devtoolsSessions(
           headers: input.headers,
           signal: AbortSignal.timeout(Math.max(1, deadlineAt - Date.now())),
         });
+        // An unknown session no longer consumes provider capacity, including
+        // after the provider has purged its closed-session history.
+        if (response.status === 404) return;
         if (response.status !== 200) break;
         const details = sessionDetailsSchema.safeParse(await response.json());
         if (!details.success || details.data?.sessionId !== sessionId) break;

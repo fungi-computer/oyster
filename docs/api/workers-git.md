@@ -1019,6 +1019,8 @@ prepare(
      | "boot_clone_unavailable"
      | "boot_timeout"
      | "boot_cleanup_failed"
+     | "boot_browser_account_full"
+     | "boot_browser_capacity_full"
      | "ui_check_not_run_on_host";
 }
 | null>>;
@@ -1055,8 +1057,8 @@ Reuse lifecycle preflight without changing the active runtime or its budgets.
 `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{
 `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \|
 `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \|
-`"boot_timeout"` \| `"boot_cleanup_failed"` \| `"ui_check_not_run_on_host"`; \}
-\| `null`\>\>
+`"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \|
+`"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"`; \} \| `null`\>\>
 
 ###### Inherited from
 

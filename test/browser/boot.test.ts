@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkBootPage, type BootPageTarget } from "../../src/browser/boot.js";
+import { CloudBrowserBudgetFull } from "../../src/browser/errors.js";
 import { bootPeer } from "./boot-peer.fixture.js";
 
 const ORIGIN = "https://preview.example.test";
@@ -20,6 +21,28 @@ function target(overrides: Partial<BootPageTarget> = {}): BootPageTarget {
 }
 
 describe("the boot check opens only its own pinned candidate page", () => {
+  it.each(["account", "boot"] as const)(
+    "keeps %s capacity refusal distinct from provider failure",
+    async (budget) => {
+      const peer = bootPeer();
+      const sessions = {
+        ...peer.sessions,
+        create: () =>
+          Promise.reject(
+            new CloudBrowserBudgetFull({ budget, retryAfterMs: 30_000 }),
+          ),
+      };
+      await expect(checkBootPage(sessions, target())).resolves.toEqual({
+        kind: "refused",
+        code:
+          budget === "account"
+            ? "boot_browser_account_full"
+            : "boot_browser_capacity_full",
+      });
+      expect(peer.created).toEqual([]);
+    },
+  );
+
   it("ignores a foreign Chromium context's page when judging its own boot", async () => {
     const peer = bootPeer({
       contextId: "staging-boot",

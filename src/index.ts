@@ -161,6 +161,10 @@ const APP_INSTANCE_ERROR_MESSAGES = {
   boot_clone_unavailable: new BootGateError("boot_clone_unavailable").message,
   boot_timeout: new BootGateError("boot_timeout").message,
   boot_cleanup_failed: new BootGateError("boot_cleanup_failed").message,
+  boot_browser_account_full: new BootGateError("boot_browser_account_full")
+    .message,
+  boot_browser_capacity_full: new BootGateError("boot_browser_capacity_full")
+    .message,
   invalid_owner_state: "Invalid owner state",
   invalid_invocation_facts: "Invalid invocation facts",
   revoked: "Invocation authority revoked",

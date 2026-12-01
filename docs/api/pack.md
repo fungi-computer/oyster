@@ -191,6 +191,8 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
         boot_clone_unavailable: ...;
         boot_timeout: ...;
         boot_cleanup_failed: ...;
+        boot_browser_account_full: ...;
+        boot_browser_capacity_full: ...;
         ui_check_not_run_on_host: ...;
      }>;
   }, $strict>], "kind">>;

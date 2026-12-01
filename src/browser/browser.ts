@@ -404,7 +404,7 @@ export function createBrowser(
     let sessionId: string;
     try {
       sessionId = await host.sessions.create(
-        { keepAliveMs: limits.idleTimeoutMs },
+        { keepAliveMs: limits.idleTimeoutMs, teamId: owner.teamId },
         signal,
       );
     } catch (error) {

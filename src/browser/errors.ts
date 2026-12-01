@@ -60,7 +60,31 @@ export class CloudBrowserCapacityExceeded extends Data.TaggedError(
 )<{
   readonly teamId: string;
   readonly limit: number;
-}> {}
+}> {
+  /** Plain refusal naming the exhausted budget and the retry condition. */
+  override get message(): string {
+    return "This Team's cloud browser budget is full; retry after closing one browser.";
+  }
+}
+
+/** Shared Browser Run capacity refused before asking the provider. */
+export class CloudBrowserBudgetFull extends Data.TaggedError(
+  "CloudBrowserBudgetFull",
+)<{
+  readonly budget: "account" | "agent" | "boot";
+  readonly retryAfterMs: number;
+}> {
+  /** Plain refusal naming the exhausted budget and the retry condition. */
+  override get message(): string {
+    const name =
+      this.budget === "boot"
+        ? "App boot-check"
+        : this.budget === "agent"
+          ? "Agent browsing"
+          : "account";
+    return `The Browser Run ${name} budget is full. Retry in ${String(Math.ceil(this.retryAfterMs / 1000))} seconds; an active browser must finish first.`;
+  }
+}
 
 /** The Team has no credit to start or continue a lease. */
 export class CloudBrowserCreditDenied extends Data.TaggedError(
@@ -83,6 +107,7 @@ export type CloudBrowserFailure =
   | CloudBrowserTimeout
   | CloudBrowserLeaseNotFound
   | CloudBrowserLeasePaused
+  | CloudBrowserBudgetFull
   | CloudBrowserCapacityExceeded
   | CloudBrowserCreditDenied
   | CloudBrowserUnavailable;

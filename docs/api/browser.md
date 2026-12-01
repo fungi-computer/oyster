@@ -430,6 +430,118 @@ readonly limit: number;
 Data.TaggedError("CloudBrowserCapacityExceeded").limit;
 ```
 
+#### Accessors
+
+##### message
+
+###### Get Signature
+
+```ts
+get message(): string;
+```
+
+Plain refusal naming the exhausted budget and the retry condition.
+
+###### Returns
+
+`string`
+
+###### Overrides
+
+```ts
+Data.TaggedError("CloudBrowserCapacityExceeded").message;
+```
+
+---
+
+### CloudBrowserBudgetFull
+
+Shared Browser Run capacity refused before asking the provider.
+
+#### Extends
+
+- `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `budget`: `"agent"` \|
+  `"boot"` \| `"account"`; `retryAfterMs`: `number`; \}\>
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new CloudBrowserBudgetFull(args): CloudBrowserBudgetFull;
+```
+
+###### Parameters
+
+| Parameter           | Type                                                                            |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `args`              | \{ `budget`: `"agent"` \| `"boot"` \| `"account"`; `retryAfterMs`: `number`; \} |
+| `args.budget`       | `"agent"` \| `"boot"` \| `"account"`                                            |
+| `args.retryAfterMs` | `number`                                                                        |
+
+###### Returns
+
+[`CloudBrowserBudgetFull`](#cloudbrowserbudgetfull)
+
+###### Inherited from
+
+```ts
+Data.TaggedError(
+  "CloudBrowserBudgetFull",
+)<{
+  readonly budget: "account" | "agent" | "boot";
+  readonly retryAfterMs: number;
+}>.constructor
+```
+
+#### Properties
+
+##### budget
+
+```ts
+readonly budget: "agent" | "boot" | "account";
+```
+
+###### Inherited from
+
+```ts
+Data.TaggedError("CloudBrowserBudgetFull").budget;
+```
+
+##### retryAfterMs
+
+```ts
+readonly retryAfterMs: number;
+```
+
+###### Inherited from
+
+```ts
+Data.TaggedError("CloudBrowserBudgetFull").retryAfterMs;
+```
+
+#### Accessors
+
+##### message
+
+###### Get Signature
+
+```ts
+get message(): string;
+```
+
+Plain refusal naming the exhausted budget and the retry condition.
+
+###### Returns
+
+`string`
+
+###### Overrides
+
+```ts
+Data.TaggedError("CloudBrowserBudgetFull").message;
+```
+
 ---
 
 ### CloudBrowserCreditDenied
@@ -771,6 +883,7 @@ type CloudBrowserFailure =
   | CloudBrowserTimeout
   | CloudBrowserLeaseNotFound
   | CloudBrowserLeasePaused
+  | CloudBrowserBudgetFull
   | CloudBrowserCapacityExceeded
   | CloudBrowserCreditDenied
   | CloudBrowserUnavailable;

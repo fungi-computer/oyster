@@ -31,6 +31,7 @@ export {
   type LiveViewPaths,
 } from "./live-view.js";
 export {
+  CloudBrowserBudgetFull,
   CloudBrowserCapacityExceeded,
   CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
