@@ -1,5 +1,15 @@
 # @fungi.computer/oyster
 
+## 0.63.2
+
+### Patch Changes
+
+- Changes since 0.63.1:
+
+  - Updated starter Apps for the Maosaico release.
+
+- @fungi.computer/caps@0.14.4
+
 ## 0.63.1
 
 ### Patch Changes
