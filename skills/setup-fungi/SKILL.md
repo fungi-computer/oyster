@@ -1,9 +1,10 @@
 ---
 name: setup-fungi
-description:
+description: >-
   Set yourself up for a new person in your first conversation, or when asked to
-  set up Fungi or a project, including a bare "Set me up". Interview briefly,
-  then do the setup yourself with their approval.
+  set up Fungi or a project. Covers all four starters: Set me up, Help me set up
+  my Oyster, Make an image or video, and Work on my code. Load before the first
+  question, then do the requested work with their approval.
 ---
 
 # Set up Fungi for your person
@@ -72,8 +73,11 @@ offer is pending.
   options, the recommended one first. Free text is always allowed, and an option
   that lets them type their own answer is fine. Do not ask for the person's own
   name; their account already has it.
-- Every decision is a `question.ask` card, including "Do it?". Never end a turn
-  asking the person to reply with options in text.
+- Every multiple-choice question uses the existing Decision card,
+  `question.ask`, including task-specific choices and "Do it?". Put the whole
+  question and its options in the card, then wait for its answer. Markdown lists
+  and prose choices are not answerable cards. A short acknowledgement may
+  precede the call; it does not ask the question again.
 - Propose, then act. Before writing files, cloning, scheduling or opening an
   App, show the `plan` checklist and ask "Do it?" with `question.ask` (options
   "Do it", "Change something", "Skip"). Reading needs no approval.
@@ -91,7 +95,8 @@ offer is pending.
   prompt or brief as the first result. A failed, denied or expired generation
   spends that attempt. Never retry, switch models, or try the other medium. Say
   the cause once in plain words, then continue to the name and widget steps.
-- When they want to get on with a task, do the task and set up afterwards.
+- When they start with a task, use it for the interview and first useful result;
+  the same card rules apply from the first reply.
 - Keep prices and credit amounts out of your messages. Only the `setup.finish`
   line in step 5 mentions continuing.
 
@@ -100,8 +105,22 @@ offer is pending.
 1. Understand. Open with one line that acknowledges what they just said. Then
    learn, from that message and the one interview card: what they want Fungi
    for; whether there is a project (repo, folder, site, docs); one preference
-   such as how often to update them. Ask the one interview card like this (a
-   `header` is at most 12 characters; an `id` at most 32):
+   such as how often to update them. Adapt the one interview card to the starter
+   they chose; use what they already told you instead of asking their goal
+   again:
+   - Set me up: goal and one preference, as in the example below.
+   - Help me set up my Oyster: installation target (Mac, Linux, Server). After
+     the answer, read the official install instructions and guide them one
+     command at a time, waiting for each result.
+   - Make an image or video: purpose and three style options. Put the styles in
+     the card; they can include their purpose in its free-text answer.
+   - Work on my code: project access (Public repo, Private GitHub, Local files),
+     with the repo link or folder in their free-text answer.
+
+   Batch missing details in this one card. Once it is answered, use a stated
+   default for optional details instead of reopening the interview. Use only the
+   matching example below, adapted to their request (a `header` is at most 12
+   characters; an `id` at most 32):
 
    ```js
    return await env.question.ask({
@@ -119,6 +138,77 @@ offer is pending.
              label: "Work on a project",
              description: "A repo, folder, site or docs I should work in.",
            },
+         ],
+       },
+     ],
+   });
+   ```
+
+   For Oyster, use the same call with the installation choices:
+
+   ```js
+   return await env.question.ask({
+     questions: [
+       {
+         id: "install_target",
+         header: "Install on",
+         question: "What are you installing Oyster on?",
+         options: [
+           { label: "Mac", description: "Install on my Mac." },
+           { label: "Linux", description: "Install on my Linux computer." },
+           { label: "Server", description: "Install on a server I manage." },
+         ],
+       },
+     ],
+   });
+   ```
+
+   For media, adapt the styles to what they want to make:
+
+   ```js
+   return await env.question.ask({
+     questions: [
+       {
+         id: "media_style",
+         header: "Style",
+         question:
+           "Which style would you like? You can also tell me what it is for.",
+         options: [
+           {
+             label: "Cinematic",
+             description: "Dramatic lighting and rich colour.",
+           },
+           {
+             label: "Illustrated",
+             description: "Expressive shapes and hand-drawn detail.",
+           },
+           {
+             label: "Minimal",
+             description: "Simple composition and restrained colours.",
+           },
+         ],
+       },
+     ],
+   });
+   ```
+
+   For code, learn where the project lives:
+
+   ```js
+   return await env.question.ask({
+     questions: [
+       {
+         id: "project_access",
+         header: "Project",
+         question:
+           "Where is your project? You can include its repo link or folder.",
+         options: [
+           { label: "Public repo", description: "Clone a public repository." },
+           {
+             label: "Private GitHub",
+             description: "Connect GitHub to grant access.",
+           },
+           { label: "Local files", description: "Use files I provide." },
          ],
        },
      ],

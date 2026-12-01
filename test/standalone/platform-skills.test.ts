@@ -54,9 +54,19 @@ describe("the built-in skill bundle", () => {
         env,
         ...names,
       });
-    // The interview card and the name card, at least; and every mention of the
+    // All four starter interviews and the name card; every mention of the
     // call in a skill sits in a fence this test ran.
-    expect(asked.length).toBeGreaterThanOrEqual(2);
+    expect(asked.length).toBeGreaterThanOrEqual(5);
+    expect(asked).toEqual(
+      expect.arrayContaining(
+        [
+          "setup_interview",
+          "install_target",
+          "media_style",
+          "project_access",
+        ].map((id) => ({ questions: [expect.objectContaining({ id })] })),
+      ),
+    );
     const mentions = platformSkillFiles.reduce(
       (count, { content }) =>
         count + (content.match(/env\.question\.ask\(/gu) ?? []).length,
@@ -258,8 +268,11 @@ describe("the built-in skill bundle", () => {
       /never ask it again, not even after an empty or interrupted turn/u,
     );
     // Decisions are cards, a name is never settled silently, and several files are one approval.
-    expect(text).toMatch(
-      /Every decision is a `question\.ask` card, including "Do it\?"\. Never end a turn asking the person to reply with options in text/u,
+    expect(text).toContain(
+      'Every multiple-choice question uses the existing Decision card, `question.ask`, including task-specific choices and "Do it?".',
+    );
+    expect(text).toContain(
+      "Put the whole question and its options in the card, then wait for its answer.",
     );
     expect(text).toMatch(
       /Never settle it yourself by saying you keep your name/u,

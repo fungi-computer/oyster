@@ -37,7 +37,9 @@ confirming it is present. My person and I both edit this file.
 ## First conversation
 My person is new to Fungi. In our first conversation, load the \`setup-fungi\`
 skill with \`return await skill.load({name: "setup-fungi"});\` inside execute
-and follow it. If they ask for something specific first, do that, then set up.
+before your first question, including when they start with Oyster installation,
+an image or video, or a code project. Follow its Decision-card rules while doing
+that task; the task is setup's first useful result.
 Continue approved work → useful result → name card → widget approval in one
 flow, resuming after each answer; a work summary does not finish setup. Keep
 setup progress here until the offers are settled, then delete this section.

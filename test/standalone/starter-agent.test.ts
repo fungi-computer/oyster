@@ -771,6 +771,10 @@ describe("starter Agent laws", () => {
     const seeded = homes.get("AGENTS.md") ?? "";
     expect(seeded).toContain("## First conversation");
     expect(seeded).toContain('skill.load({name: "setup-fungi"})');
+    expect(seeded).toContain("before your first question");
+    expect(seeded).toContain("Oyster installation");
+    expect(seeded).toContain("an image or video, or a code project");
+    expect(seeded).toContain("Follow its Decision-card rules");
     expect(seeded).toContain("delete this section");
     expect(seeded).toContain("AGENTS.md and load");
     expect(seeded).not.toContain("computer://");

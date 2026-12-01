@@ -1,5 +1,19 @@
 # @fungi.computer/oyster
 
+## 0.64.1
+
+### Patch Changes
+
+- Changes since 0.64.0:
+
+  - fix(oyster): ask setup choices through decision cards
+
+- Updated dependencies
+  - @fungi.computer/shiitake@0.24.9
+  - @fungi.computer/parakeet@0.19.16
+  - @fungi.computer/shiitake-extensions@0.15.11
+  - @fungi.computer/zookeeper@0.0.92
+
 ## 0.64.0
 
 ### Minor Changes
