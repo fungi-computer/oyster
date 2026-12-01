@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/oyster",
-  "version": "0.63.5",
+  "version": "0.63.6",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Oyster by Fungi: open-source Apps for people and AI agents. Try with one command or run on your own Cloudflare account.",
   "homepage": "https://docs.fungi.computer/oyster",
@@ -426,6 +426,7 @@
     "entities": "8.0.0",
     "esbuild": "0.28.2",
     "eventsource": "5.1.1",
+    "eventsource-parser": "3.0.6",
     "hono": "4.13.5",
     "jose": "6.2.11",
     "mime": "4.1.0",

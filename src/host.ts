@@ -183,6 +183,8 @@ import {
   type VerifiedRelease,
 } from "./release.js";
 import { createGitDoor, type GitDoorTarget } from "./git.js";
+import { maxMuxWatches, muxWatchSchema } from "./stream-mux-wire.js";
+import { muxStream } from "./stream-mux.js";
 import { maxStorageWatches, storageWatchSchema } from "./storage-watch-wire.js";
 import { getCookie } from "hono/cookie";
 import { returningCookieName } from "./auth.js";
@@ -1453,6 +1455,54 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       );
     },
   );
+  // One shared stream for every agent event stream a page holds beyond its
+  // first few, so a desktop of many Apps stays under an HTTP/1.1 host's
+  // six-connection limit. Each watch is the very GET the page would have made,
+  // answered by this same table, so each is admitted as a dedicated one is.
+  let multiplexed: ServedTable<OysterEnv> | undefined;
+  table.get("/api/workbench/stream-mux", owner("direct"), (context) => {
+    // A watch that does not decode, or is not an event stream, is refused on
+    // its own; the others on this connection carry on.
+    const watches = (context.req.queries("watch") ?? []).map((raw) => {
+      const decoded = Schema.decodeUnknownOption(
+        Schema.fromJsonString(muxWatchSchema),
+      )(raw);
+      return decoded._tag === "Some" ? decoded.value : { url: "" };
+    });
+    if (watches.length === 0 || watches.length > maxMuxWatches)
+      return refusal(400, "Invalid stream watches");
+    multiplexed ??= serveHost(table, authenticate, ports, {
+      serverTiming: { totalDescription: "Oyster" },
+      headers: [noIndex],
+    });
+    const served = multiplexed;
+    const origin = new URL(context.req.url).origin;
+    const incoming = context.req.raw.headers;
+    return new Response(
+      muxStream(watches, (watch, signal) => {
+        const headers = new Headers({ Accept: "text/event-stream" });
+        for (const name of ["cookie", "authorization"]) {
+          const value = incoming.get(name);
+          if (value !== null) headers.set(name, value);
+        }
+        if (watch.installation !== undefined)
+          headers.set("X-Oyster-Installation", watch.installation);
+        if (watch.lastEventId !== undefined)
+          headers.set("Last-Event-ID", watch.lastEventId);
+        return served.fetch(
+          new Request(`${origin}${watch.url}`, { headers, signal }),
+          context.env,
+          context.executionCtx,
+        );
+      }),
+      {
+        headers: {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  });
   table.all(
     "/api/workbench/storage/:installationId/:operation",
     owner("direct-or-app"),

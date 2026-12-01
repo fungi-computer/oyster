@@ -6,6 +6,8 @@ import type { AppHostLaunch } from "@fungi.computer/agar/host";
 import { parseJsonValue } from "@fungi.computer/whistle/wire";
 import type { CapabilityDescriptor } from "../capability-descriptor.js";
 import { computerTargetUrl } from "../computer-target.js";
+import { muxUrlAllowed, type MuxWatch } from "../stream-mux-wire.js";
+import { pageProtocol, sharesEventStreams, streamMux } from "./stream-mux.js";
 
 const queryInput = Schema.Record(
   Schema.String,
@@ -137,6 +139,65 @@ class WriteHandle extends RpcTarget {
   }
 }
 
+/**
+ * How many App event streams a page opens as connections of their own. The
+ * page's own storage, inbox and browser streams and one shared connection come
+ * on top: the measured desktop with every starter App open holds four of an
+ * HTTP/1.1 host's six, which leaves room for requests.
+ */
+const directStreamBudget = 1;
+const directStreams = new Set<symbol>();
+
+function isEventStream(request: Request): boolean {
+  return (
+    request.method === "GET" &&
+    (request.headers.get("accept") ?? "").includes("text/event-stream")
+  );
+}
+
+let sharedStreams: boolean | undefined;
+/** Decided once from the connection this page really has to its host. */
+function sharedStreamsOnThisPage(): boolean {
+  sharedStreams ??= sharesEventStreams(pageProtocol());
+  return sharedStreams;
+}
+
+/** The watch the shared connection makes for this stream request. */
+function muxWatchOf(path: string, headers: Headers): MuxWatch {
+  return {
+    url: path,
+    installation: headers.get("X-Oyster-Installation") ?? undefined,
+    lastEventId: headers.get("last-event-id") ?? undefined,
+  };
+}
+
+/** Count a dedicated event stream until its body ends, errors or is cancelled. */
+function holdDirectStream(response: Response): Response {
+  if (response.body === null || !response.ok) return response;
+  const held = Symbol("direct event stream");
+  directStreams.add(held);
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { value, done } = await reader.read();
+        if (done) {
+          directStreams.delete(held);
+          controller.close();
+        } else controller.enqueue(value);
+      } catch (cause) {
+        directStreams.delete(held);
+        controller.error(cause);
+      }
+    },
+    cancel(reason) {
+      directStreams.delete(held);
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, response);
+}
+
 class TransportHandle extends RpcTarget {
   readonly #abort = new AbortController();
   readonly #url: string;
@@ -184,6 +245,23 @@ class TransportHandle extends RpcTarget {
       headers,
       signal: AbortSignal.any([request.signal, this.#abort.signal]),
     };
+    if (isEventStream(request)) {
+      const path = `${target.pathname}${target.search}`;
+      // A page keeps a few event streams of its own; the rest share one
+      // connection, so a busy desktop never uses up an HTTP/1.1 host's six.
+      // Only a real event-stream path can ride it: anything else stays direct,
+      // so one odd request never reaches the shared connection.
+      if (
+        directStreams.size >= directStreamBudget &&
+        muxUrlAllowed(path) &&
+        sharedStreamsOnThisPage()
+      )
+        return await streamMux.open(
+          muxWatchOf(path, headers),
+          init.signal ?? request.signal,
+        );
+      return holdDirectStream(await fetchResponse(path, init));
+    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       const body = await request.arrayBuffer();
       if (body.byteLength > 512 * 1024)

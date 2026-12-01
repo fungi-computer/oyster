@@ -1,5 +1,15 @@
 # @fungi.computer/oyster
 
+## 0.63.6
+
+### Patch Changes
+
+- Changes since 0.63.5:
+
+  - fix(oyster): share event streams only on HTTP/1.x pages
+  - fix(oyster): let muxed event streams release, fail and reconnect
+  - fix(oyster): carry a page's extra event streams on one shared connection
+
 ## 0.63.5
 
 ### Patch Changes

@@ -538,7 +538,7 @@ const kinds = new Set([
 // status, Computers, Agent models, tool approval and MCP servers.
 const directOwnerPaths = [
   /^\/api\/computers(?:\/|$)/u,
-  /^\/api\/workbench\/(?:directory|computers)$/u,
+  /^\/api\/workbench\/(?:directory|computers|stream-mux)$/u,
   /^\/api\/workbench\/agents\//u,
   /^\/api\/agents\/:agentId\/computers\//u,
   /^\/api\/keys(?:\/|$)/u,
@@ -878,6 +878,7 @@ test("every host /api route's owner reach is classified", async () => {
     "GET /api/vault/model-keys/:keyId/usage direct",
     "GET /api/workbench/directory direct",
     "GET /api/workbench/storage-events direct-or-app",
+    "GET /api/workbench/stream-mux direct",
     "ALL /api/workbench/storage/:installationId/:operation direct-or-app",
     "GET /api/installations direct-or-app",
     "PUT /api/artifacts/:artifactRef direct-or-app",
