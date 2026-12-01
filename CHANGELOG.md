@@ -1,5 +1,20 @@
 # @fungi.computer/oyster
 
+## 0.64.0
+
+### Minor Changes
+
+- Changes since 0.63.12:
+
+  - fix(oyster): carry computer refusal through workflow calls
+  - fix(oyster): preserve wrong-computer preview refusals
+  - feat(oyster): issue private preview tickets to computer keys
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/computer@0.20.0
+
 ## 0.63.12
 
 ### Patch Changes

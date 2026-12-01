@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { z } from "zod";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { serveHost } from "../../src/authorization.js";
 import {
@@ -21,6 +21,7 @@ const env = {
 const previewOrigin = "https://workspace-5173.preview.example.net";
 const databases: DatabaseSync[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const database of databases.splice(0)) database.close();
 });
 async function fixture(
@@ -43,11 +44,25 @@ async function fixture(
   const seen: Request[] = [];
   let issueCount = 0;
   let owner = "owner";
+  const keys = new Map([
+    ["composer", computerId],
+    ["other", "another"],
+  ]);
   const preview = createStandalonePreview(storage, computerId, origins, {
     accept: (ownerId) => {
       if (ownerId !== "owner") throw new Error("Fixture requires owner");
     },
     isOwner: (ownerId) => Promise.resolve(ownerId === owner),
+    keyRefusal: (keyId) => {
+      const target = keys.get(keyId);
+      return Promise.resolve(
+        target === undefined
+          ? "revoked"
+          : target === computerId
+            ? null
+            : "wrong_computer",
+      );
+    },
     forward: async (_port, request, accept) => {
       accept();
       seen.push(request);
@@ -101,6 +116,7 @@ async function fixture(
   };
   return {
     storage,
+    keys,
     preview,
     fetch,
     seen,
@@ -114,6 +130,83 @@ function session(response: Response) {
 }
 
 describe("Oyster private port previews", () => {
+  it("stores the issuing key, consumes its ticket once and refuses the session after revocation", async () => {
+    const f = await fixture();
+    const issued = await f.preview.issueKey("composer", 5173);
+    const exchange = await f.fetch(new Request(issued.previewUrl));
+    expect(exchange.status).toBe(302);
+    expect((await f.fetch(new Request(issued.previewUrl))).status).toBe(401);
+    const row = f.storage.sql
+      .exec("SELECT principal_json FROM computer_port_session")
+      .toArray()[0];
+    expect(JSON.parse(z.string().parse(row?.principal_json))).toEqual({
+      keyId: "composer",
+    });
+    const request = () =>
+      new Request(previewOrigin, { headers: { cookie: session(exchange) } });
+    expect((await f.fetch(request())).status).toBe(200);
+    f.keys.delete("composer");
+    expect((await f.fetch(request())).status).toBe(401);
+    expect(f.seen).toHaveLength(1);
+    await expect(f.preview.issueKey("composer", 5173)).rejects.toMatchObject({
+      code: "revoked",
+    });
+  });
+  it("lets exactly one of two concurrent requests redeem the same key link", async () => {
+    const f = await fixture();
+    const issued = await f.preview.issueKey("composer", 5173);
+    const [first, second] = await Promise.all([
+      f.fetch(new Request(issued.previewUrl)),
+      f.fetch(new Request(issued.previewUrl)),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([302, 401]);
+    const winner = first.status === 302 ? first : second;
+    const loser = first.status === 401 ? first : second;
+    expect(session(winner)).not.toBe("");
+    expect(loser.headers.get("set-cookie")).toBeNull();
+    expect(
+      f.storage.sql.exec("SELECT * FROM computer_port_connect").toArray(),
+    ).toHaveLength(0);
+    expect(
+      f.storage.sql.exec("SELECT * FROM computer_port_session").toArray(),
+    ).toHaveLength(1);
+    expect(
+      (
+        await f.fetch(
+          new Request(previewOrigin, { headers: { cookie: session(winner) } }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(f.seen).toHaveLength(1);
+  });
+  it("expires a key ticket after five minutes and refuses keys for another Computer", async () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const f = await fixture();
+    await expect(f.preview.issueKey("other", 5173)).rejects.toMatchObject({
+      code: "wrong_computer",
+    });
+    const issued = await f.preview.issueKey("composer", 5173);
+    clock.mockReturnValue(now + 300_000);
+    expect((await f.fetch(new Request(issued.previewUrl))).status).toBe(401);
+    expect(f.seen).toHaveLength(0);
+  });
+  it("refuses a revoked key even when its outstanding ticket is exchanged", async () => {
+    const f = await fixture();
+    const issued = await f.preview.issueKey("composer", 5173);
+    f.keys.delete("composer");
+    const exchange = await f.fetch(new Request(issued.previewUrl));
+    expect(
+      (
+        await f.fetch(
+          new Request(previewOrigin, {
+            headers: { cookie: session(exchange) },
+          }),
+        )
+      ).status,
+    ).toBe(401);
+    expect(f.seen).toHaveLength(0);
+  });
   it("requires isolated hosts on a different site and fences broken configurations", async () => {
     expect(await previewOrigins(env)).toEqual({
       owner: env.OYSTER_ORIGIN,

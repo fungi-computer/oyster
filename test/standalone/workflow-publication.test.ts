@@ -1679,12 +1679,15 @@ for (const code of [
   });
 }
 
-it('returns not_granted, not revoked, when the App Instance call refuses with "binding_not_granted"', async () => {
-  await expect(dispatchResultFor("binding_not_granted")).resolves.toEqual({
-    kind: "refused",
-    code: "not_granted",
-  });
-});
+it.each(["binding_not_granted", "wrong_computer"] as const)(
+  "preserves the missing grant when the App Instance call refuses with %s",
+  async (code) => {
+    await expect(dispatchResultFor(code)).resolves.toEqual({
+      kind: "refused",
+      code: "not_granted",
+    });
+  },
+);
 
 for (const code of [
   "expired",

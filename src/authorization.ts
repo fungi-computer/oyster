@@ -86,19 +86,19 @@ export function keyComputer(
 export type KeyFrameComputer =
   | Readonly<{ kind: "owner-computer" }>
   | Readonly<{ kind: "granted"; owner: string }>
-  | Readonly<{ kind: "refused" }>;
+  | Readonly<{ kind: "refused"; reason: "revoked" | "wrong_computer" }>;
 
 /** Decide {@link KeyFrameComputer} for one live key; a dead key is refused. */
 export function keyFrameComputer(
   key: LiveOysterKey | null,
   computerId: string,
 ): KeyFrameComputer {
-  if (key === null) return { kind: "refused" };
+  if (key === null) return { kind: "refused", reason: "revoked" };
   if (!key.grants.some((grant) => grant.capability === "computer.use"))
     return { kind: "owner-computer" };
   return keyComputer(key, computerId)
     ? { kind: "granted", owner: key.owner }
-    : { kind: "refused" };
+    : { kind: "refused", reason: "wrong_computer" };
 }
 
 /**

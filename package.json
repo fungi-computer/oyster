@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/oyster",
-  "version": "0.63.12",
+  "version": "0.64.0",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Oyster by Fungi: open-source Apps for people and AI agents. Try with one command or run on your own Cloudflare account.",
   "homepage": "https://docs.fungi.computer/oyster",
@@ -392,7 +392,7 @@
     "@fungi.computer/capnweb": "0.12.0-fungi.0",
     "@fungi.computer/caps": "0.15.0",
     "@fungi.computer/carrier": "0.2.8",
-    "@fungi.computer/computer": "0.19.3",
+    "@fungi.computer/computer": "0.20.0",
     "@fungi.computer/computer-contract": "0.6.19",
     "@fungi.computer/darkroom": "0.11.35",
     "@fungi.computer/ear-tag": "0.3.1",

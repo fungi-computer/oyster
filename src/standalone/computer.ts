@@ -761,6 +761,21 @@ export class ComputerDO
         isOwner: async (ownerId) =>
           (await (await standaloneTenancy(this.previewBindings)).owner())?.actor
             .memberId === ownerId,
+        keyRefusal: async (keyId) => {
+          const reach = keyFrameComputer(
+            await this.previewBindings.KEYS.getByName("keys").live(keyId),
+            this.#id(),
+          );
+          if (reach.kind === "refused") return reach.reason;
+          if (reach.kind === "owner-computer") return "wrong_computer";
+          return (await ownerHoldsComputer(
+            this.previewBindings.REGISTRY.getByName("registry"),
+            reach.owner,
+            this.#id(),
+          ))
+            ? null
+            : "revoked";
+        },
         forward: (port, request, accept) =>
           this.portPreviewAfterAcceptance(port, request, accept),
       },
@@ -895,6 +910,21 @@ export class ComputerDO
         (cause.reason === "unexposed" || cause.reason === "capacity")
       )
         return { kind: "refused", reason: cause.reason };
+      throw cause;
+    }
+  }
+
+  /** A key ticket names its live Computer grant, independently of owner cookies. */
+  async issueKeyPortConnect(
+    keyId: string,
+    port: number,
+  ): Promise<ComputerPorts["ports"][number]> {
+    try {
+      const issued = await (await this.#previewOwner()).issueKey(keyId, port);
+      return { port, previewUrl: issued.previewUrl, openMode: "external-only" };
+    } catch (cause) {
+      if (cause instanceof PreviewRefused || cause instanceof PortAccessError)
+        throw new AppInstanceError("revoked");
       throw cause;
     }
   }
@@ -1742,11 +1772,11 @@ async function frameComputerId(
       await env.KEYS.getByName(scope.durableName("keys")).live(actor.keyId),
       computerId,
     );
+    if (reach.kind === "refused") throw new AppInstanceError(reach.reason);
     const admitted =
       reach.kind === "owner-computer"
         ? await registry.ownsComputer(computerId)
-        : reach.kind === "granted" &&
-          (await ownerHoldsComputer(registry, reach.owner, computerId));
+        : await ownerHoldsComputer(registry, reach.owner, computerId);
     if (!admitted) throw new AppInstanceError("revoked");
   } else if (!(await registry.ownsComputer(computerId)))
     throw new AppInstanceError("revoked");
@@ -1779,7 +1809,16 @@ export async function computerInvocation(
   const subject = frame.facts.subject;
   if (subject.kind !== "call") throw new AppInstanceError("revoked");
   const actor = subject.context.actor;
-  if (method === "preview") return computerPreviewInvocation(env, frame, args);
+  if (method === "preview") {
+    if (actor.kind === "team-key") {
+      const [input] = z.tuple([computerPortInputSchema]).parse(args);
+      return env.COMPUTER.getByName(computerId).issueKeyPortConnect(
+        actor.keyId,
+        input.port,
+      );
+    }
+    return computerPreviewInvocation(env, frame, args);
+  }
   const actorId =
     actor.kind === "member"
       ? actor.memberId

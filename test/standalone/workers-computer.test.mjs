@@ -268,7 +268,7 @@ test("a key's captured frame re-reads the key: revoked, regranted or disowned, i
   await write("spare");
   assert.deepEqual(written, ["spare"]);
   // A frame captured on a Computer the key does not name never runs.
-  await assert.rejects(write("main"), { code: "revoked" });
+  await assert.rejects(write("main"), { code: "wrong_computer" });
   // The Computer leaves the owner's fleet.
   owned.delete("spare");
   await assert.rejects(write("spare"), { code: "revoked" });
@@ -390,7 +390,7 @@ test("a key starts a process on its own Computer under the requestId it names, a
   // Another Computer, or a revoked key: refused before any native call.
   await assert.rejects(
     start("main", key, [{ command: "x", requestId: "req_three" }]),
-    { code: "revoked" },
+    { code: "wrong_computer" },
   );
   live = null;
   await assert.rejects(
@@ -1527,6 +1527,15 @@ function fixture() {
             assert.equal(path, "/proof.txt");
             return new globalThis.TextEncoder().encode("native files");
           },
+          issueKeyPortConnect: async (keyId, port) => {
+            calls.push({ action: "key-preview", keyId, computerId: id, port });
+            return {
+              port,
+              previewUrl:
+                "https://workspace-3000.preview.example.net/?token=fixture",
+              openMode: "external-only",
+            };
+          },
           portPreviews: async (authority, selector) => {
             authorities.push(authority);
             calls.push({
@@ -2395,7 +2404,6 @@ test("standalone frame preview requires the owner role and selects by the admitt
     { actor: { kind: "member", memberId: "owner" }, role: "member" },
     { actor: { kind: "member", memberId: "owner" } },
     { actor: { kind: "agent", agentId: "owner" }, role: "owner" },
-    { actor: { kind: "team-key", keyId: "owner" }, role: "owner" },
   ]) {
     const response = await run(
       async (computer) => ({
@@ -2429,6 +2437,122 @@ test("standalone frame preview requires the owner role and selects by the admitt
     installationId: "computer-proof",
     selection,
     artifactDigest: releaseDigest,
+  });
+});
+
+test("a Computer-scoped key receives a private ticket through the frame preview binding", async (t) => {
+  const { env, calls } = fixture();
+  const { run } = await instanceBinding(t, env, ["preview"]);
+  const response = await run((computer) => computer.preview({ port: 3000 }), {
+    scope: { kind: "standalone", tenant: "default" },
+    computerId: env.OYSTER_COMPUTER_ID,
+    actor: { kind: "team-key", keyId: "composer" },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(
+    (await response.json()).previewUrl,
+    "https://workspace-3000.preview.example.net/?token=fixture",
+  );
+  assert.deepEqual(calls, [
+    {
+      action: "key-preview",
+      keyId: "composer",
+      computerId: env.OYSTER_COMPUTER_ID,
+      port: 3000,
+    },
+  ]);
+});
+
+test("the frame preview preserves a wrong-Computer key refusal", async (t) => {
+  const { env, calls } = fixture();
+  env.KEYS = {
+    getByName: () => ({
+      live: async (keyId) => ({
+        keyId,
+        owner: "owner",
+        grantVersion: 1,
+        grants: [
+          {
+            capability: "computer.use",
+            targets: { kind: "selected", ids: ["another"] },
+          },
+        ],
+      }),
+    }),
+  };
+  const { run } = await instanceBinding(t, env, ["preview"]);
+  const response = await run(
+    async (computer) => ({
+      refused: await refusedCode(computer.preview({ port: 3000 })),
+    }),
+    {
+      scope: { kind: "standalone", tenant: "default" },
+      computerId: env.OYSTER_COMPUTER_ID,
+      actor: { kind: "team-key", keyId: "composer" },
+    },
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { refused: "wrong_computer" });
+  assert.deepEqual(calls, []);
+});
+
+test("the Computer preview owner requires a live key grant for its own Computer", async (t) => {
+  const database = new DatabaseSync(":memory:");
+  t.after(() => database.close());
+  let live = {
+    keyId: "composer",
+    owner: "owner",
+    grantVersion: 1,
+    grants: [
+      {
+        capability: "computer.use",
+        targets: { kind: "selected", ids: ["workspace"] },
+      },
+    ],
+  };
+  let held = true;
+  const env = {
+    OYSTER_ORIGIN: "https://oyster.example.com",
+    OYSTER_PREVIEW_DOMAIN: "preview.example.net",
+    OYSTER_COMPUTER_ID: "workspace",
+    KEYS: {
+      getByName: (name) => {
+        assert.equal(name, "keys");
+        return { live: async (id) => (id === live?.keyId ? live : null) };
+      },
+    },
+    REGISTRY: {
+      getByName: () => ({
+        computerFleet: async (owner, request) =>
+          held && owner === "owner" && request.computerId === "workspace"
+            ? { computerId: "workspace" }
+            : { error: "owner_required" },
+      }),
+    },
+  };
+  const computer = new ComputerDO(kvState(database, "workspace"), env);
+  await computer.exposePort({ port: 8099 });
+  const issued = await computer.issueKeyPortConnect("composer", 8099);
+  assert.equal(issued.port, 8099);
+  assert.ok(new URL(issued.previewUrl).searchParams.has("token"));
+  held = false;
+  await assert.rejects(computer.issueKeyPortConnect("composer", 8099), {
+    code: "revoked",
+  });
+  held = true;
+  live.grants[0].targets.ids = ["another"];
+  await assert.rejects(computer.issueKeyPortConnect("composer", 8099), {
+    code: "wrong_computer",
+    message: "This key does not grant access to this Computer.",
+  });
+  live.grants = [];
+  await assert.rejects(computer.issueKeyPortConnect("composer", 8099), {
+    code: "wrong_computer",
+    message: "This key does not grant access to this Computer.",
+  });
+  live = null;
+  await assert.rejects(computer.issueKeyPortConnect("composer", 8099), {
+    code: "revoked",
   });
 });
 

@@ -368,6 +368,7 @@ type KeyFrameComputer =
     }>
   | Readonly<{
       kind: "refused";
+      reason: "revoked" | "wrong_computer";
     }>;
 ```
 

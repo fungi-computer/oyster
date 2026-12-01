@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as z from "zod";
 import { ComputerPortAccess } from "@fungi.computer/computer/port-access";
-import { selectionSchema } from "../index.js";
+import { AppInstanceError, selectionSchema } from "../index.js";
 import { sha256DigestSchema } from "@fungi.computer/puffball/effect";
 import { computerPortInputSchema } from "@fungi.computer/computer-contract";
 import { owner, routes } from "../authorization.js";
@@ -129,6 +129,8 @@ export type PreviewNative = Readonly<{
   accept: (ownerId: string) => void;
   /** Whether this member ID is still the Oyster's owner. */
   isOwner: (ownerId: string) => Promise<boolean>;
+  /** Null while this live key grants this Computer; otherwise its refusal. */
+  keyRefusal: (keyId: string) => Promise<"revoked" | "wrong_computer" | null>;
   forward: (
     port: number,
     request: Request,
@@ -142,13 +144,14 @@ export function createStandalonePreview(
   origins: PreviewOrigins,
   native: PreviewNative,
 ) {
-  // A preview session names the owner who opened it; it ends when that
-  // member is no longer the owner.
+  // Each session retains its issuing identity and rechecks access on requests.
   const access = new ComputerPortAccess(storage, {
-    admitted: (principal) =>
+    admitted: async (principal) =>
       "ownerId" in principal
         ? native.isOwner(principal.ownerId)
-        : Promise.resolve(false),
+        : "keyId" in principal
+          ? (await native.keyRefusal(principal.keyId)) === null
+          : false,
   });
   const issueOwner = async (ownerId: string, port: number) => {
     const target = previewUrl(origins, computerId, port);
@@ -158,8 +161,20 @@ export function createStandalonePreview(
     target.searchParams.set("token", token);
     return { previewUrl: target.href };
   };
+  const issueKey = async (keyId: string, port: number) => {
+    const target = previewUrl(origins, computerId, port);
+    const refusal = await native.keyRefusal(keyId);
+    if (refusal !== null) throw new AppInstanceError(refusal);
+    const token = await access.issue(port, { keyId }, () => undefined);
+    // Issuance hashes asynchronously; do not return a ticket after revocation.
+    const finalRefusal = await native.keyRefusal(keyId);
+    if (finalRefusal !== null) throw new AppInstanceError(finalRefusal);
+    target.searchParams.set("token", token);
+    return { previewUrl: target.href };
+  };
   return {
     issueOwner,
+    issueKey,
     entry(port: number) {
       return entryUrl(origins, computerId, port);
     },

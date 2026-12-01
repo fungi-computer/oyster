@@ -1151,6 +1151,7 @@ export function createStandaloneWorkflowHost(
           case "stale_authority":
           case "instance_inactive":
             return { kind: "refused", code: "revoked" };
+          case "wrong_computer":
           case "binding_not_granted":
             return { kind: "refused", code: "not_granted" };
           case "failed":
