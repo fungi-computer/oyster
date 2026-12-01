@@ -32,7 +32,10 @@ import { pending } from "@fungi.computer/agar";
 import { TerminalCapability } from "../src/page/terminal.ts";
 import { computerSlots } from "../src/computer.ts";
 // Use the maintained browser build, including the page/shell JSX configuration.
-import { oysterAppCapabilities } from "../dist/page/mount.js";
+import {
+  oysterAppCapabilities,
+  oysterShellHandles,
+} from "../dist/page/mount.js";
 import { launchIsolatedChromium } from "../../../tooling/proof-runner/isolated-chromium.mjs";
 
 test("capability handles pin their Computer across JSON, file and transport requests", async (context) => {
@@ -1255,4 +1258,26 @@ test("the declared App-call handle sends only target method JSON through the mem
   assert.equal(calls[0].init.body, '{"path":"README.md"}');
   assert.equal(calls[0].init.credentials, "same-origin");
   assert.equal(calls[0].init.redirect, "error");
+});
+
+test("the shell's methods handle reports a request that never arrived as a network failure", async (context) => {
+  context.mock.method(globalThis, "fetch", () =>
+    Promise.reject(new TypeError("Failed to fetch")),
+  );
+  const { methods } = oysterShellHandles({
+    methodsUrl: "/methods/",
+    storage: false,
+    installationId: "home",
+  });
+  await assert.rejects(
+    methods.call("layout.get", "{}"),
+    (error) =>
+      error instanceof Error &&
+      error.name === "NetworkRequestError" &&
+      error.message === "The network request failed. Check your connection.",
+  );
+  context.mock.method(globalThis, "fetch", () =>
+    Promise.reject(new Error("The route is gone")),
+  );
+  await assert.rejects(methods.call("layout.get", "{}"), /The route is gone/u);
 });

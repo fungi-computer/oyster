@@ -31,6 +31,7 @@ import {
   type AppSetup,
   type CapabilityDirectory,
 } from "@fungi.computer/agar";
+import { NetworkRequestError } from "@fungi.computer/agar/errors";
 import { appStorage } from "@fungi.computer/agar/storage";
 import { approvals } from "@fungi.computer/agar/approvals";
 import { oysterStorageHandle } from "./storage.js";
@@ -153,7 +154,12 @@ class Methods extends RpcTarget {
           cache: "no-store",
           redirect: "error",
         },
-      ),
+      ).catch((cause: unknown) => {
+        // fetch rejects with a TypeError only when the request never arrived.
+        throw cause instanceof TypeError
+          ? new NetworkRequestError({ cause })
+          : cause;
+      }),
     );
   }
 }

@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.63.5
+
+### Patch Changes
+
+- Changes since 0.63.4:
+
+  - fix(tourtois): map a dropped request at the methods bridges and name the
+    save failure
+
 ## 0.63.4
 
 ### Patch Changes
