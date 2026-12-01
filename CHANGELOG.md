@@ -1,5 +1,18 @@
 # @fungi.computer/oyster
 
+## 0.63.12
+
+### Patch Changes
+
+- Changes since 0.63.11:
+
+  - Updated starter Apps for the Caps release.
+  - Updated starter Apps for the Maosaico release.
+
+- Updated dependencies
+  - @fungi.computer/caps@0.15.0
+  - @fungi.computer/parakeet@0.19.15
+
 ## 0.63.11
 
 ### Patch Changes
