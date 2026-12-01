@@ -1,107 +1,60 @@
 import { nativeMcpConnector } from "../native-mcp-client.fixture.mjs";
+import { nativeWorkflowRoot } from "./workflow-native.fixture.mjs";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import console from "node:console";
-import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
-import { join } from "node:path";
-import process from "node:process";
-import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
-import { URL } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { z } from "zod";
+import {
+  computerProcessSchema,
+  processListOutputSchema,
+  listOutputSchema,
+  readOutputSchema,
+} from "@fungi.computer/computer-contract";
 
 /* global fetch */
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-await mkdir(join(root, ".botanical"), { recursive: true });
-const work = await mkdtemp(join(root, ".botanical/mcp-fleet-"));
-const key = randomBytes(24).toString("hex");
-const socket = createServer();
-await new Promise((resolve) => socket.listen(0, "127.0.0.1", resolve));
-const { port } = z.object({ port: z.number() }).parse(socket.address());
-await new Promise((resolve) => socket.close(resolve));
-const origin = `http://127.0.0.1:${port}`;
-const classes = [
-  "OysterMcp",
-  "OysterRegistry",
-  "StandaloneInstance",
-  "AgentDirectory",
-  "StandaloneTenants",
-  "OysterKeys",
-  "ComputerDO",
-];
-const bindings = [
-  "MCP",
-  "REGISTRY",
-  "INSTANCES",
-  "AGENT_DIRECTORY",
-  "TENANTS",
-  "KEYS",
-  "COMPUTER",
-];
-await writeFile(
-  join(work, "wrangler.json"),
-  JSON.stringify({
-    name: "oyster-mcp-fleet-proof",
-    main: join(root, "test/standalone/mcp-fleet.native.fixture.ts"),
-    compatibility_date: "2026-09-04",
-    compatibility_flags: ["nodejs_compat"],
-    vars: {
-      OYSTER_OWNER_KEY: key,
-      OYSTER_ORIGIN: "https://oyster.test",
-      OYSTER_COMPUTER_ID: "workspace",
-    },
-    worker_loaders: [{ binding: "LOADER" }],
-    r2_buckets: [{ binding: "RELEASES", bucket_name: "mcp-fleet-proof" }],
-    durable_objects: {
-      bindings: classes.map((class_name, index) => ({
-        name: bindings[index],
-        class_name,
-      })),
-    },
-    migrations: [{ tag: "v1", new_sqlite_classes: classes }],
-  }),
-);
+const host = await nativeWorkflowRoot({
+  root,
+  prefix: "mcp-fleet-",
+  main: "mcp-fleet.native.fixture.ts",
+  artifactBucket: "mcp-fleet-proof",
+  computer: "platform-container",
+  computerInstances: 2,
+});
+const { origin, key } = host;
+const connect = nativeMcpConnector({ origin, name: "Oyster fleet isolation" });
 
-let output = "";
-const child = spawn(
-  `${root}node_modules/.bin/wrangler`,
-  [
-    "dev",
-    "--config",
-    join(work, "wrangler.json"),
-    "--local",
-    "--ip",
-    "127.0.0.1",
-    "--port",
-    String(port),
-    "--local-upstream",
-    "oyster.test",
-    "--upstream-protocol",
-    "https",
-    "--persist-to",
-    join(work, "state"),
-  ],
-  { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: process.env },
-);
-child.stdout.on("data", (chunk) => (output += chunk));
-child.stderr.on("data", (chunk) => (output += chunk));
-const stopped = new Promise((resolve) => child.once("exit", resolve));
+async function execute(client, code) {
+  const result = await client.execute(code);
+  assert.notEqual(result.isError, true, host.redact(result.text));
+  return JSON.parse(
+    z.object({ text: z.string() }).parse(result.content[0]).text,
+  );
+}
+
+// A fresh MCP catalog captures the owner's selected Computer, just as a new
+// client does. All file and process calls still cross the real Computer grant.
+async function select(computerId) {
+  const response = await fetch(`${origin}/api/computers/selected`, {
+    method: "PUT",
+    headers: { ...host.auth, "Content-Type": "application/json" },
+    body: JSON.stringify({ computerId }),
+  });
+  assert.equal(
+    response.status,
+    200,
+    host.redact(await response.clone().text()),
+  );
+  assert.equal(
+    z.object({ computerId: z.string() }).parse(await response.json())
+      .computerId,
+    computerId,
+  );
+}
+
 try {
-  for (let attempt = 0; ; attempt += 1) {
-    const ready = await fetch(`${origin}/health`).then(
-      (response) => response.ok,
-      () => false,
-    );
-    if (ready) break;
-    if (child.exitCode !== null || attempt >= 240)
-      throw new Error(
-        `Oyster did not start:\n${output.replaceAll(key, "[redacted]")}`,
-      );
-    await delay(250);
-  }
+  await host.ready();
   const login = await fetch(`${origin}/login`);
   assert.equal(login.status, 200, await login.text());
   const owner = await nativeMcpConnector({
@@ -160,14 +113,136 @@ try {
       inventory.computers.map((entry) => entry.name),
       ["Fleet proof"],
     );
+
+    const second = z
+      .object({
+        computer: z.object({ computerId: z.string() }),
+      })
+      .parse(
+        await execute(
+          owner,
+          'return await env.computers.create({name:"Fleet B",requestId:"second-computer"})',
+        ),
+      );
+    const aId = result.a.computer.computerId;
+    const bId = second.computer.computerId;
+    assert.notEqual(aId, bId);
+    const startedB = await execute(
+      owner,
+      `return await env.computers.start(${JSON.stringify({ computerId: bId })})`,
+    );
+    assert.equal(startedB.state, "running");
+
+    await select(aId);
+    const a = await connect(key);
+    try {
+      const path = "/workspace/fleet-isolation.txt";
+      const content = "only Computer A owns this file";
+      await execute(
+        a,
+        `return await env.computers.workspace.write(${JSON.stringify({ path, content })})`,
+      );
+      assert.equal(
+        readOutputSchema.parse(
+          await execute(
+            a,
+            `return await env.computers.workspace.read(${JSON.stringify({ path })})`,
+          ),
+        ).content,
+        content,
+      );
+      const process = computerProcessSchema.parse(
+        await execute(
+          a,
+          'return await env.computers.workspace.start_process({command:"sleep 300",cwd:"/workspace"})',
+        ),
+      );
+      assert.equal(process.state, "running");
+      try {
+        await select(bId);
+        const b = await connect(key);
+        try {
+          const processes = processListOutputSchema.parse(
+            await execute(
+              b,
+              "return await env.computers.workspace.list_processes({})",
+            ),
+          );
+          assert.deepEqual(processes.processes, [], "B never sees A's process");
+          const files = listOutputSchema.parse(
+            await execute(
+              b,
+              'return await env.computers.workspace.list({path:"/workspace"})',
+            ),
+          );
+          assert.equal(
+            files.nextOffset,
+            null,
+            "inspect the whole fresh workspace",
+          );
+          assert.ok(
+            !files.entries.some(
+              (entry) => entry.name === "fleet-isolation.txt",
+            ),
+            "B never sees A's file",
+          );
+          // The same path on B has independent contents, not a shared backing.
+          await execute(
+            b,
+            `return await env.computers.workspace.write(${JSON.stringify({ path, content: "only Computer B owns this file" })})`,
+          );
+          assert.equal(
+            readOutputSchema.parse(
+              await execute(
+                b,
+                `return await env.computers.workspace.read(${JSON.stringify({ path })})`,
+              ),
+            ).content,
+            "only Computer B owns this file",
+          );
+        } finally {
+          await b.close();
+        }
+        // Select A again: B's write must leave A's file and process intact.
+        await select(aId);
+        assert.equal(
+          readOutputSchema.parse(
+            await execute(
+              a,
+              `return await env.computers.workspace.read(${JSON.stringify({ path })})`,
+            ),
+          ).content,
+          content,
+        );
+        const ownProcesses = processListOutputSchema.parse(
+          await execute(
+            a,
+            "return await env.computers.workspace.list_processes({})",
+          ),
+        );
+        assert.equal(
+          ownProcesses.processes.find(({ id }) => id === process.id)?.state,
+          "running",
+        );
+      } finally {
+        await select(aId);
+        await execute(
+          a,
+          `return await env.computers.workspace.kill_process(${JSON.stringify({ id: process.id })})`,
+        );
+      }
+    } finally {
+      await a.close();
+    }
+    console.log(
+      "PASS Oyster MCP fleet: two real Computers; A's running process is absent on B; files at the same path stay independent",
+    );
   } finally {
     await owner.close();
   }
 } catch (error) {
-  console.error(output.replaceAll(key, "[redacted]"));
+  console.error(host.redact(host.output()));
   throw error;
 } finally {
-  child.kill("SIGTERM");
-  await stopped;
-  await rm(work, { recursive: true, force: true });
+  await host.close();
 }
