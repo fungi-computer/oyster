@@ -124,13 +124,13 @@ async function fixture(homeInstallationId, anonymous = false, computerId) {
   return { app: createOyster(host), calls };
 }
 
-test("root selects an ordinary installed home without a particular App identity", async () => {
+test("root lists installations when the home does not declare the shell role", async () => {
   const app = await homePageFixture({ declared: false });
   const response = await app.request("/", {
     headers: { Authorization: "owner" },
   });
-  assert.equal(response.status, 302);
-  assert.equal(response.headers.get("Location"), "/apps/desktop/");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Location"), null);
 });
 
 test("App UI documents carry the popup sandbox in their CSP and their immutable URL", async () => {
@@ -416,10 +416,10 @@ for (const { name, options, principal, workbench, storage } of [
     storage: false,
   },
   {
-    name: "another installed App",
+    name: "approved fallback when the configured home is absent",
     options: { home: "other" },
     principal: "owner",
-    workbench: false,
+    workbench: true,
     storage: true,
   },
   {
@@ -513,7 +513,7 @@ test("the shell entry and its module recheck current approval instead of immutab
         projection.permissions.declaredOperations.digest,
       command: {
         kind: "change-grants",
-        changes: [{ capability: "team.workbenchHost", grant: null }],
+        changes: [{ capability: "team.shell", grant: null }],
       },
     }),
   });
@@ -831,11 +831,8 @@ test("standalone Permissions follow native picker pages, including the configure
   assert.equal(failed.status, 500);
 });
 
-for (const [appId, builtIn] of [
-  ["app_tourtois", true],
-  ["app_other", false],
-]) {
-  test(`only Tourtois receives the fresh home Shell pre-grant (${appId}); owner revocation survives re-selection`, async () => {
+for (const appId of ["app_tourtois", "app_other"]) {
+  test(`only the configured home receives the fresh Shell pre-grant (${appId}); owner revocation survives re-selection`, async () => {
     const app = await homePageFixture({
       appId,
       home: "tourtois",
@@ -877,20 +874,10 @@ for (const [appId, builtIn] of [
     const home = await install("tourtois");
     assert.equal(
       home.authority.approvedGrants.some(
-        (grant) => grant.capability === "team.workbenchHost",
+        (grant) => grant.capability === "team.shell",
       ),
-      builtIn,
+      true,
     );
-    if (!builtIn) {
-      const current = await (
-        await app.request("/api/installations/tourtois/grants", {
-          headers: { Accept: "application/json" },
-        })
-      ).json();
-      assert.equal(current.canEdit, true);
-      assert.deepEqual(current.permissions.authority.approvedGrants, []);
-      return;
-    }
     const page = await app.request("/apps/tourtois/", {
       headers: { Accept: "application/json" },
     });
@@ -913,7 +900,7 @@ for (const [appId, builtIn] of [
           projection.permissions.declaredOperations.digest,
         command: {
           kind: "change-grants",
-          changes: [{ capability: "team.workbenchHost", grant: null }],
+          changes: [{ capability: "team.shell", grant: null }],
         },
       }),
     });
@@ -1055,7 +1042,7 @@ test("a deleted installation id is retired; a reinstall takes a new id", async (
       declaredOperationsDigest: pins.permissions.declaredOperations.digest,
       command: {
         kind: "change-grants",
-        changes: [{ capability: "team.workbenchHost", grant: null }],
+        changes: [{ capability: "team.shell", grant: null }],
       },
     }),
   );

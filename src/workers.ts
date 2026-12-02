@@ -1,3 +1,4 @@
+import { deriveDeclaredOperations } from "./apps/operations.js";
 import type {
   Approvals,
   ApprovalListInput,
@@ -57,7 +58,7 @@ import {
 } from "./installation-operations.js";
 import { installationWorkerEntrypoint } from "./installation-execution.js";
 export { installationWorkerEntrypoint };
-import { approvedBindingGrants, scopedBindings } from "./apps/gate.js";
+import { admits, approvedBindingGrants, scopedBindings } from "./apps/gate.js";
 import { appMethodReplySchema } from "@fungi.computer/agar/backend";
 import type { StorageWatch } from "./storage-watch-wire.js";
 import { storageWatchStream } from "./storage-watch-stream.js";
@@ -235,6 +236,8 @@ export type OysterStorageAgentDirectory = Readonly<{
 
 /** Bindings a standalone Oyster Worker declares in its Wrangler config. */
 export type OysterWorkerEnv = Readonly<{
+  /** Host-configured installation preferred as the built-in shell. */
+  OYSTER_HOME_INSTALLATION?: string;
   /** Cloudflare Browser Run binding for the UI boot check and the agent browser. */
   BROWSER?: BrowserBinding;
   /** The owner's sign-in key, at least 24 characters (a secret). */
@@ -499,7 +502,7 @@ export class OysterRegistry<
     this.artifactsRepositories = createOysterArtifactsRepositoryMetadataStore(
       ctx.storage.sql,
     );
-    this.#rootData = createOysterRootData({
+    const rootOptions: Parameters<typeof createOysterRootData>[0] = {
       sql: ctx.storage.sql,
       commit: (body) =>
         Effect.try({
@@ -513,7 +516,12 @@ export class OysterRegistry<
         list: () => Promise.resolve(this.list()),
       },
       resolveRelease: this.#releases,
-    });
+    };
+    if (env.OYSTER_HOME_INSTALLATION !== undefined)
+      Object.assign(rootOptions, {
+        homeInstallationId: env.OYSTER_HOME_INSTALLATION,
+      });
+    this.#rootData = createOysterRootData(rootOptions);
   }
   /** The installation owner's RPC: admit, read, load, plan or commit one
    * retained command for the caller's tenant scope. */
@@ -1141,10 +1149,33 @@ export const oysterBindings: OysterBindingTable<OysterWorkerEnv> = {
   },
   APPS: {
     methods: catalogFrameMethods.APPS,
-    async dispatch(context, frame) {
+    async dispatch(context, frame, _props, _method, _args, installation) {
+      const declaration = frame.host.declaration ?? emptyAppDeclaration;
+      const approval = installation.authority.approval;
+      if (approval === null) throw new AppInstanceError("revoked");
+      // The frame already admits its caller; recheck the owner's current binding consent.
       if (
-        frame.host.declaration?.capabilities.includes("team.workbenchHost") !==
-        true
+        admits(
+          {
+            principal: {
+              actor: approval.by,
+              role: null,
+            },
+            installation: {
+              ...installation,
+              artifactDigest: installation.release.artifact.artifactDigest,
+            },
+            declaration,
+            declaredOperations: await deriveDeclaredOperations(
+              installation.release,
+              declaration,
+              [],
+            ),
+            api: declaration.api ?? null,
+            access: null,
+          },
+          { kind: "binding", binding: "APPS", operation: "catalog" },
+        ).kind !== "admitted"
       )
         throw new AppInstanceError("revoked");
       const catalog = oysterAppCatalog(await registryOf(context).directory());

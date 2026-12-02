@@ -2,9 +2,9 @@ import { buildAppDeclaration } from "@fungi.computer/agar/backend-declaration";
 import { appBackend } from "./methods.js";
 export const appDeclaration = buildAppDeclaration(appBackend, {
   displayName: "Background host proof",
-  capabilities: ["team.workbenchHost"],
+  capabilities: ["team.shell"],
   handlers: [],
-  roles: [],
+  roles: ["shell"],
   commands: [],
   backend: {
     bindings: [{ name: "APPS", operations: ["catalog"] }],

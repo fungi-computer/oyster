@@ -21,7 +21,6 @@ import {
 import { appBuildRecipe, readBuildManifest } from "../build/workspace-build.js";
 import { parseSourceRevision } from "@fungi.computer/puffball";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
-import { approveChosenDashboard } from "./dashboard-approval.js";
 import {
   installOnOyster,
   InstallationObservationError,
@@ -693,8 +692,6 @@ export async function installStandaloneAppSet(
     if (operation.creation === "fresh") {
       if (record.status !== "enabled")
         throw new Error(`${name} fresh installation is not enabled`);
-      if (next.app.dashboard === true)
-        await approveChosenDashboard(operation, owner);
     }
     options.report(
       `${operation.creation === "replacement" ? "Replaced" : "Installed"} ${name} from its build ${build.jobId}`,

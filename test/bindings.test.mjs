@@ -324,21 +324,21 @@ async function instanceFixture(
         requires: method.requires,
       };
     }
+    const capabilities = [
+      ...new Set(
+        bindings.flatMap((binding) =>
+          binding.operations.flatMap(
+            (name) =>
+              appBackendBindingOperation(binding.name, name)?.requires ?? [],
+          ),
+        ),
+      ),
+    ];
     const root = await persist(
       createAppBuild(null, backend, {
-        capabilities: [
-          ...new Set(
-            bindings.flatMap((binding) =>
-              binding.operations.flatMap(
-                (name) =>
-                  appBackendBindingOperation(binding.name, name)?.requires ??
-                  [],
-              ),
-            ),
-          ),
-        ],
+        capabilities,
         handlers: [],
-        roles: [],
+        roles: capabilities.includes("team.shell") ? ["shell"] : [],
         api: { methods },
         backend: { bindings },
       }),
@@ -2293,7 +2293,7 @@ test("EVENTS and APPS refuse before claimed-origin admission", async (t) => {
     },
     {
       effect: "write",
-      requires: ["app.events.emit", "team.workbenchHost"],
+      requires: ["app.events.emit", "team.shell"],
       replay: true,
     },
   );

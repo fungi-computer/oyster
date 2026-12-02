@@ -266,12 +266,14 @@ test(
               );
               assert.ok(
                 await page
-                  .getByText("Only pick a shell you trust.", { exact: true })
+                  .getByText("Only pick a shell you trust.", { exact: false })
                   .isVisible(),
               );
               assert.ok(
                 await page
-                  .getByText("Shell · Needs review", { exact: true })
+                  .getByText("Run as your Team's shell · Needs review", {
+                    exact: true,
+                  })
                   .isVisible(),
               );
               assert.ok(

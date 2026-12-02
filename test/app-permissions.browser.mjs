@@ -85,7 +85,7 @@ async function appPermissionsProof(t, control = {}) {
         pageScript: null,
         shellCode,
         // This is the host's metadata port, not grant or admission authority.
-        rootDirectory: async () => {
+        rootDirectory: async (directory) => {
           const installations = await (
             await app.request("/api/installations")
           ).json();
@@ -106,8 +106,11 @@ async function appPermissionsProof(t, control = {}) {
                 authorityVersion: row.authority.authorityVersion,
                 enforcement: null,
                 handlers: [],
-                roles: [],
-                declaredCapabilities: ["team.workbenchHost", "apps.call"],
+                roles:
+                  directory.apps.find(
+                    (app) => app.installationId === row.installationId,
+                  )?.roles ?? [],
+                declaredCapabilities: ["team.shell", "apps.call"],
                 calls: [
                   {
                     appId: "app_bonsai",
@@ -129,7 +132,7 @@ async function appPermissionsProof(t, control = {}) {
                 state: "installing",
               },
             ],
-            roles: {},
+            roles: directory.roles,
           };
         },
       });

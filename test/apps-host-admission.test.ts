@@ -73,10 +73,10 @@ async function fixture(
     capabilities: [
       "computer.readFile",
       ...(ungrantedOrigin ? ["computer.writeFile"] : []),
-      ...(shell ? ["team.workbenchHost"] : []),
+      ...(shell ? ["team.shell"] : []),
     ],
     handlers: [],
-    roles: [],
+    roles: shell ? ["shell"] : [],
     commands: [],
     gills: [],
   });
@@ -799,7 +799,7 @@ it("ordinary destinations, including the Tourtois name, require pinned owner app
     const installed = await install(installationId, release);
     expect(
       installed.authority.approvedGrants.map((grant) => grant.capability),
-    ).not.toContain("team.workbenchHost");
+    ).not.toContain("team.shell");
   }
   const path = "/api/installations/tourtois/grants";
   const projection = Schema.decodeUnknownSync(
@@ -836,7 +836,7 @@ it("ordinary destinations, including the Tourtois name, require pinned owner app
   const current = installationSchema.parse(await approved.json());
   expect(
     current.authority.approvedGrants.map((grant) => grant.capability),
-  ).toContain("team.workbenchHost");
+  ).toContain("team.shell");
   const withdrawn = await app.request(path, {
     method: "PUT",
     body: JSON.stringify({
@@ -846,7 +846,7 @@ it("ordinary destinations, including the Tourtois name, require pinned owner app
       declaredOperationsDigest: await liveOperationsDigest(app, "tourtois"),
       command: {
         kind: "change-grants",
-        changes: [{ capability: "team.workbenchHost", grant: null }],
+        changes: [{ capability: "team.shell", grant: null }],
       },
     }),
   });
@@ -874,7 +874,7 @@ it("ordinary destinations, including the Tourtois name, require pinned owner app
   expect(fresh.installationId).toMatch(/^tourtois-[a-z0-9]{21}$/u);
   expect(
     fresh.authority.approvedGrants.map((row) => row.capability),
-  ).not.toContain("team.workbenchHost");
+  ).not.toContain("team.shell");
   expect(records.get("tourtois")?.status).toBe("deleted");
   expect(
     records

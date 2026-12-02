@@ -37,7 +37,11 @@ const declaration = Schema.decodeUnknownSync(appDeclarationSchema)({
   storage: [{ key: "desktop", scopes: ["team", "member"], maxBytes: 16384 }],
 });
 
-async function fixture(hasUi = true, declared = declaration) {
+async function fixture(
+  hasUi = true,
+  declared = declaration,
+  homeInstallationId?: string,
+) {
   const database = new DatabaseSync(":memory:");
   const sqlite = fromNodeSqlite(database);
   let installations: Installation[] = [
@@ -45,7 +49,7 @@ async function fixture(hasUi = true, declared = declaration) {
       installationId: "notes",
       instanceId: instanceIds.instance.generate(),
       release,
-      declaration,
+      declaration: declared,
     }),
   ];
   const options = {
@@ -71,6 +75,8 @@ async function fixture(hasUi = true, declared = declaration) {
             : new Error("Commit failed", { cause }),
       }),
   };
+  if (homeInstallationId !== undefined)
+    Object.assign(options, { homeInstallationId });
   const root = createOysterRootData(options);
   return {
     root,
@@ -84,6 +90,48 @@ async function fixture(hasUi = true, declared = declaration) {
 }
 
 await describe("standalone Oyster workbench data", async () => {
+  await it("prefers the approved home and falls back when shell consent is revoked", async () => {
+    const shellDeclaration = Schema.decodeUnknownSync(appDeclarationSchema)({
+      ...declaration,
+      roles: ["shell"],
+      capabilities: ["team.shell"],
+    });
+    const { root, database, installations, replace } = await fixture(
+      true,
+      shellDeclaration,
+      "home",
+    );
+    try {
+      const fork = installations()[0];
+      if (fork === undefined) throw new Error("Installation missing");
+      const home = { ...fork, installationId: "home" };
+      replace([fork, home]);
+      assert.deepEqual((await root.directory()).roles.shell, {
+        surfaceId: "installation:home",
+        chosen: true,
+      });
+      const revoke = (installation: Installation): Installation => ({
+        ...installation,
+        authority: {
+          ...installation.authority,
+          authorityVersion: 2,
+          approvedGrants: [],
+        },
+      });
+      replace([fork, revoke(home)]);
+      assert.equal(
+        (await root.directory()).roles.shell?.surfaceId,
+        "installation:notes",
+      );
+      replace([revoke(fork), revoke(home)]);
+      const directory = await root.directory();
+      assert.equal(directory.roles.shell?.surfaceId, null);
+      assert.ok(directory.apps.every((app) => !app.roles.includes("shell")));
+    } finally {
+      database.close();
+    }
+  });
+
   await it("projects the installation and Release metadata without Hub administration", async () => {
     const { root, database } = await fixture();
     try {
@@ -113,7 +161,7 @@ await describe("standalone Oyster workbench data", async () => {
         // the first available listed App declaring a role is its effective
         // holder, and the choice is never "chosen".
         roles: {
-          dashboard: { surfaceId: null, chosen: false },
+          shell: { surfaceId: null, chosen: false },
           inbox: { surfaceId: null, chosen: false },
           files: { surfaceId: "installation:notes", chosen: false },
           media: { surfaceId: null, chosen: false },

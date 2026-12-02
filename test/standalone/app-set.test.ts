@@ -50,7 +50,6 @@ import {
   type StarterApp,
   noStarterBuildBackendMessage,
 } from "../../src/standalone/app-set.js";
-import { approveChosenDashboard } from "../../src/standalone/dashboard-approval.js";
 import {
   installationOperationSchema,
   type InstallationOperation,
@@ -231,9 +230,9 @@ const builtRelease = (appId: string) =>
     },
   });
 const defaultDeclaration = Schema.decodeUnknownSync(appDeclarationSchema)({
-  capabilities: ["computer.readFile", "team.workbenchHost"],
+  capabilities: ["computer.readFile", "team.shell"],
   handlers: [],
-  roles: [],
+  roles: ["shell"],
   commands: [],
   gills: [],
 });
@@ -246,7 +245,7 @@ const operations = declaredOperationsSchema.parse({
       operations: ["route:computer.readFile:open"],
       fingerprints: { "route:computer.readFile:open": "fingerprint" },
     },
-    { capability: "team.workbenchHost", operations: [], fingerprints: {} },
+    { capability: "team.shell", operations: [], fingerprints: {} },
   ],
 });
 const approvalBody = Schema.Struct({
@@ -284,6 +283,8 @@ function starterRegistry(
         declaration: defaultDeclaration,
         declaredOperations: operations,
         now: 1,
+        builtInShell:
+          command.kind === "install" && installationId === "tourtois",
         identity: {
           installationId,
           instanceId: current?.instanceId ?? instanceIds.instance.generate(),
@@ -504,64 +505,6 @@ const install = (
     waitMs,
   });
 
-it("shares explicit fresh-dashboard consent with proof callers, never replacements or remints", async () => {
-  const registry = starterRegistry();
-  oyster(() => "succeeded", registry);
-  const operation = await installOnOyster({
-    url: "https://oyster.test",
-    key: "key",
-    installationId: "tourtois",
-    release: builtRelease("app_tourtois"),
-  });
-  if (operation.state !== "succeeded")
-    throw new Error("The correlated fresh installation must complete");
-  expect(registry.approvals).toEqual([]);
-  const receipt = await approveChosenDashboard(
-    operation,
-    (method, path, body) => {
-      const request: RequestInit = {
-        method,
-        headers: {
-          Authorization: "Bearer key",
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-      };
-      if (body !== undefined) request.body = JSON.stringify(body);
-      return fetch(new URL(path, "https://oyster.test"), request);
-    },
-  );
-  expect(receipt?.authority.authorityVersion).toBe(
-    operation.reference.authorityVersion + 1,
-  );
-  expect(registry.approvals).toEqual([
-    {
-      storeGeneration: operation.reference.generation,
-      artifactDigest: operation.release.artifact.artifactDigest,
-      authorityVersion: operation.reference.authorityVersion,
-      command: {
-        kind: "change-grants",
-        changes: [
-          {
-            capability: "team.workbenchHost",
-            grant: { operations: [], resources: "tenant-scope" },
-          },
-        ],
-      },
-    },
-  ]);
-  const noConsentReplay = vi.fn(() => {
-    throw new Error(
-      "Replacement/remint must not even request an approval page",
-    );
-  });
-  for (const creation of ["replacement", "reminted"] as const)
-    expect(
-      await approveChosenDashboard({ ...operation, creation }, noConsentReplay),
-    ).toBeUndefined();
-  expect(noConsentReplay).not.toHaveBeenCalled();
-});
-
 it("does not treat an edge 502 as the outcome of a replacement installation", async () => {
   // The original diagnostic RED is preserved at 55419c46. This now observes
   // explicit correlated fixture receipts, not directory matches. It remains a
@@ -707,37 +650,23 @@ it("recovers a lost fresh acknowledgement only through the owner's creation rece
   });
   await install([]);
   expect(lost).toBe(true);
-  expect(registry.approvals).toHaveLength(1);
+  expect(registry.approvals).toHaveLength(0);
   expect(
     calls.filter((call) => call === "POST /api/installations"),
   ).toHaveLength(standaloneAppSet.length);
   await install([]);
-  expect(registry.approvals).toHaveLength(1);
+  expect(registry.approvals).toHaveLength(0);
 });
 
-it.each(["unavailable", "wrong-version", "generation"] as const)(
-  "never approves defaults from a historical fresh completion with %s state",
+it.each(["unavailable", "wrong-version"] as const)(
+  "refuses a historical fresh completion with %s state",
   async (change) => {
     const registry = starterRegistry();
     const calls = oyster(() => "succeeded", registry);
     const transport = fetch;
     vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
       const response = await transport(input, init);
-      if (
-        change === "generation" &&
-        input.pathname.endsWith("/grants") &&
-        init.method === "GET"
-      ) {
-        const projection = Schema.decodeUnknownSync(
-          Schema.Record(Schema.String, Schema.Json),
-        )(await response.json());
-        return Response.json({
-          ...projection,
-          storeGeneration: "recreated-generation",
-        });
-      }
-      if (!input.pathname.endsWith("/status") || change === "generation")
-        return response;
+      if (!input.pathname.endsWith("/status")) return response;
       const operation = installationOperationSchema.parse(
         await response.json(),
       );
@@ -760,9 +689,7 @@ it.each(["unavailable", "wrong-version", "generation"] as const)(
     expect(result.failed[0]?.reason).toContain(
       change === "unavailable"
         ? "completed installation version is unavailable"
-        : change === "generation"
-          ? "approval snapshot changed"
-          : "Installation outcome unconfirmed",
+        : "Installation outcome unconfirmed",
     );
     expect(registry.approvals).toEqual([]);
     expect(
@@ -1077,24 +1004,16 @@ it("provisions ordinary capabilities and approves shell access only for the chos
   const registry = starterRegistry();
   oyster(() => "succeeded", registry);
   await install([]);
-  expect(registry.approvals).toHaveLength(1);
+  expect(registry.approvals).toHaveLength(0);
   for (const record of registry.records.values()) {
     const chosen = record.installationId === "tourtois";
     expect(
       record.authority.approvedGrants.map((grant) => grant.capability),
     ).toEqual(
-      chosen
-        ? ["computer.readFile", "team.workbenchHost"]
-        : ["computer.readFile"],
+      chosen ? ["computer.readFile", "team.shell"] : ["computer.readFile"],
     );
-    expect(record.authority.authorityVersion).toBe(chosen ? 2 : 1);
+    expect(record.authority.authorityVersion).toBe(1);
   }
-  expect(registry.approvals[0]).toMatchObject({
-    storeGeneration: "fixture-generation",
-    authorityVersion: 1,
-    artifactDigest,
-    command: { kind: "change-grants" },
-  });
 });
 
 it("never reapproves existing, narrowed, revoked or tombstoned defaults on rerun", async () => {
@@ -1159,95 +1078,9 @@ it("never reapproves existing, narrowed, revoked or tombstoned defaults on rerun
     registry.records
       .get("shed-fixtureunique")
       ?.authority.approvedGrants.map((row) => row.capability),
-  ).not.toContain("team.workbenchHost");
+  ).not.toContain("team.shell");
   expect(registry.records.get("trellis")?.status).toBe("disabled");
 });
-
-it.each([
-  "refused",
-  "stale-cas",
-  "changed-version",
-  "changed-artifact",
-  "malformed-projection",
-  "lost-approval",
-  "incomplete-receipt",
-] as const)(
-  "reports %s and never reapproves that existing record on rerun",
-  async (fault) => {
-    const registry = starterRegistry();
-    const calls = oyster(() => "succeeded", registry);
-    const transport = fetch;
-    vi.stubGlobal("fetch", async (input: URL, init: RequestInit) => {
-      const path = input.pathname;
-      if (path === "/api/installations/tourtois/grants") {
-        if (init.method === "GET") {
-          if (fault === "changed-version")
-            registry.reduce("tourtois", {
-              kind: "change-grants",
-              changes: [{ capability: "team.workbenchHost", grant: null }],
-            });
-          if (fault === "malformed-projection") return Response.json({});
-          if (fault === "changed-artifact") {
-            const response = await transport(input, init);
-            const projection = appPermissionPageSchema.parse(
-              await response.json(),
-            );
-            return Response.json({
-              ...projection,
-              artifactDigest: `sha256:${"d".repeat(64)}`,
-            });
-          }
-        } else {
-          if (fault === "refused") return new Response(null, { status: 403 });
-          if (fault === "stale-cas")
-            registry.reduce("tourtois", {
-              kind: "change-grants",
-              changes: [{ capability: "team.workbenchHost", grant: null }],
-            });
-          const response = await transport(input, init);
-          if (fault === "lost-approval")
-            throw new TypeError("Approval response lost");
-          if (fault === "incomplete-receipt") {
-            const receipt = installationSchema.parse(await response.json());
-            return Response.json({
-              ...receipt,
-              authority: {
-                ...receipt.authority,
-                approvedGrants: [],
-                approval: null,
-              },
-            });
-          }
-          return response;
-        }
-      }
-      return transport(input, init);
-    });
-    const failure = (await install([])).failed[0];
-    expect(failure?.installationId).toBe("tourtois");
-    if (fault === "changed-artifact")
-      expect(failure?.reason).toBe("tourtois approval snapshot changed");
-    expect(registry.records.has("tourtois")).toBe(true);
-    const grantReadsAndWrites = () =>
-      calls.filter((call) =>
-        call.endsWith("/api/installations/tourtois/grants"),
-      );
-    const atFailure = grantReadsAndWrites();
-    const retained = registry.records.get("tourtois")?.authority.approvedGrants;
-    // The next run may install other fresh defaults, but this one is not fresh.
-    vi.stubGlobal("fetch", transport);
-    await install([]);
-    expect(grantReadsAndWrites()).toEqual(atFailure);
-    expect(registry.records.get("tourtois")?.authority.approvedGrants).toEqual(
-      retained,
-    );
-    expect(registry.approvals).toHaveLength(
-      ["lost-approval", "incomplete-receipt", "stale-cas"].includes(fault)
-        ? 1
-        : 0,
-    );
-  },
-);
 
 it("uses owner creation evidence rather than an inventory preflight for consent", async () => {
   const registry = starterRegistry();
@@ -1808,24 +1641,6 @@ it("settles a build in flight and reports a failed seed", async () => {
   expect(events).toEqual(atReturn);
 });
 
-it("reports one App's approval failure and still installs the others", async () => {
-  const registry = starterRegistry();
-  oyster(() => "succeeded", registry);
-  const transport = fetch;
-  vi.stubGlobal("fetch", (input: URL, init: RequestInit) =>
-    input.pathname === "/api/installations/tourtois/grants" &&
-    init.method === "PUT"
-      ? Promise.resolve(new Response(null, { status: 403 }))
-      : transport(input, init),
-  );
-  const result = await install([], 2);
-  expect(result.failed[0]).toEqual({
-    installationId: "tourtois",
-    reason: "tourtois approval failed (403)",
-  });
-  expect(registry.records.get("bonsai")?.authority.authorityVersion).toBe(1);
-});
-
 it("never installs an App whose build failed, and installs the others once confirmed", async () => {
   const registry = starterRegistry();
   const calls = oyster(
@@ -1962,111 +1777,3 @@ it("uses committed App metadata rather than roster recipes or dirty files", asyn
     rmSync(directory, { recursive: true, force: true });
   }
 });
-
-it.each(["read", "commit"] as const)(
-  "cancels fresh approval at its HTTP %s boundary while retaining installation authority",
-  async (boundary) => {
-    const registry = starterRegistry();
-    const controller = new AbortController();
-    const handlerErrors: unknown[] = [];
-    const serve = async (
-      request: IncomingMessage,
-      response: ServerResponse,
-    ) => {
-      const input = new URL(request.url ?? "/", "http://127.0.0.1");
-      const body = await text(request);
-      const init: RequestInit = {
-        method: request.method,
-        headers: {
-          authorization: request.headers.authorization ?? "",
-          "Idempotency-Key": String(request.headers["idempotency-key"] ?? ""),
-        },
-        body: body || undefined,
-      };
-      if (
-        input.pathname.endsWith("/grants") &&
-        boundary === "read" &&
-        request.method === "GET"
-      ) {
-        controller.abort();
-        return;
-      }
-      const reply = registry.route(input, init);
-      if (
-        input.pathname.endsWith("/grants") &&
-        boundary === "commit" &&
-        request.method === "PUT"
-      ) {
-        // The real reducer has committed consent; loss of its HTTP reply is
-        // deliberately not interpreted as rollback or permission to replay.
-        controller.abort();
-        return;
-      }
-      response.writeHead(reply.status, Object.fromEntries(reply.headers));
-      response.end(new Uint8Array(await reply.arrayBuffer()));
-    };
-    const server = createServer((request, response) => {
-      void serve(request, response).catch((cause: unknown) => {
-        handlerErrors.push(cause);
-        response.writeHead(500).end();
-      });
-    });
-    server.listen(0, "127.0.0.1");
-    try {
-      await once(server, "listening");
-      const address = Schema.decodeUnknownSync(
-        Schema.Struct({ port: Schema.Number }),
-      )(server.address());
-      const url = `http://127.0.0.1:${String(address.port)}`;
-      const operation = await installOnOyster({
-        url,
-        key: "key",
-        installationId: "tourtois",
-        release: builtRelease("app_tourtois"),
-      });
-      if (operation.state !== "succeeded")
-        throw new Error("Fresh fixture installation did not complete");
-      const before = registry.records.get("tourtois");
-      await expect(
-        approveChosenDashboard(operation, (method, path, body) => {
-          const init: RequestInit = {
-            method,
-            signal: controller.signal,
-            headers: {
-              Authorization: "Bearer key",
-              "Content-Type": "application/json",
-            },
-          };
-          if (body !== undefined) init.body = JSON.stringify(body);
-          return fetch(new URL(path, url), init);
-        }),
-      ).rejects.toMatchObject({ name: "AbortError" });
-      const retained = registry.records.get("tourtois");
-      expect(retained?.status).toBe("enabled");
-      expect(retained?.release).toEqual(before?.release);
-      expect(registry.approvals).toHaveLength(boundary === "commit" ? 1 : 0);
-      const retainedVersion = retained?.authority.authorityVersion;
-      const noReplay = vi.fn(() =>
-        Promise.reject(new Error("Consent must not replay")),
-      );
-      await approveChosenDashboard(
-        { ...operation, creation: "replacement" },
-        noReplay,
-      );
-      expect(noReplay).not.toHaveBeenCalled();
-      expect(registry.records.get("tourtois")?.authority.authorityVersion).toBe(
-        retainedVersion,
-      );
-      expect(handlerErrors).toEqual([]);
-    } finally {
-      controller.abort();
-      server.closeAllConnections();
-      await new Promise<void>((resolve, reject) =>
-        server.close((cause) => {
-          if (cause) reject(cause);
-          else resolve();
-        }),
-      );
-    }
-  },
-);

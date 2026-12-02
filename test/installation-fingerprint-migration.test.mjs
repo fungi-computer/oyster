@@ -166,3 +166,95 @@ test("retained installation commands carry the same migration", () => {
     expected,
   );
 });
+
+test("reopening a shipped shell preserves its stored consent and retained command snapshots", () => {
+  const db = new DatabaseSync(":memory:");
+  const initial = registryOver(db);
+  const generation = initial.generation();
+  const approval = {
+    by: { kind: "member", memberId: "owner" },
+    at: 1234,
+    authorityVersion: 7,
+  };
+  const oldGrant = {
+    capability: "team.workbenchHost",
+    capabilityApproved: true,
+    operations: ["route:app.methods:open"],
+    fingerprints: { "route:app.methods:open": "shipped-operation-fingerprint" },
+    resources: "tenant-scope",
+  };
+  const old = {
+    installationId: "home",
+    instanceId: null,
+    appId: release.appId,
+    release,
+    releasePin: "pinned",
+    status: "enabled",
+    authority: {
+      authorityVersion: 7,
+      declaredOperationsDigest: release.artifact.artifactDigest,
+      approvedGrants: [oldGrant],
+      approval,
+    },
+  };
+  const revoked = {
+    ...old,
+    installationId: "revoked",
+    authority: { ...old.authority, approvedGrants: [] },
+  };
+  for (const installation of [old, revoked])
+    db.prepare("INSERT INTO installations VALUES (?, ?)").run(
+      installation.installationId,
+      JSON.stringify(installation),
+    );
+  db.prepare(
+    "INSERT INTO installation_commands(request_id, installation_id, command, provisional_outcome) VALUES (?,?,?,?)",
+  ).run(
+    "old-shell-command",
+    "home",
+    JSON.stringify({ baseline: old, plan: { installation: old } }),
+    JSON.stringify({ state: "succeeded", installation: old }),
+  );
+
+  const reopened = registryOver(db);
+  const expected = {
+    ...old,
+    authority: {
+      ...old.authority,
+      approvedGrants: [{ ...oldGrant, capability: "team.shell" }],
+    },
+  };
+  assert.deepEqual(
+    reopened.list().find((row) => row.installationId === "home"),
+    expected,
+  );
+  assert.deepEqual(
+    reopened.list().find((row) => row.installationId === "revoked"),
+    revoked,
+  );
+  assert.equal(reopened.generation(), generation);
+  const readStored = () => ({
+    installations: db
+      .prepare("SELECT record FROM installations ORDER BY installation_id")
+      .all(),
+    command: db
+      .prepare("SELECT command, provisional_outcome FROM installation_commands")
+      .get(),
+  });
+  const stored = readStored();
+  assert.deepEqual(JSON.parse(stored.command.command), {
+    baseline: expected,
+    plan: { installation: expected },
+  });
+  assert.deepEqual(JSON.parse(stored.command.provisional_outcome), {
+    state: "succeeded",
+    installation: expected,
+  });
+  registryOver(db);
+  assert.deepEqual(
+    readStored(),
+    stored,
+    "the migration is idempotent and keeps retained outcomes",
+  );
+  db.close();
+});

@@ -104,12 +104,12 @@ export async function homePageFixture({
   };
   const appDeclaration = {
     capabilities: [
-      ...(declared ? ["team.workbenchHost"] : []),
+      ...(declared ? ["team.shell"] : []),
       ...(opens ? ["apps.open"] : []),
       ...(calls === undefined ? [] : ["apps.call"]),
     ],
     handlers: [],
-    roles: [],
+    roles: declared ? ["shell"] : [],
     storage: [{ key: "desktop", scopes: ["member"], maxBytes: 16384 }],
   };
   if (calls !== undefined) appDeclaration.calls = calls;
@@ -210,6 +210,7 @@ export async function homePageFixture({
   const scope = tenantScope(defaultTenant, "http://localhost");
   const Executor = installationWorkerEntrypoint(() => host);
   const env = {
+    OYSTER_HOME_INSTALLATION: home,
     RELEASES: {
       get: async (ref) => {
         const value = artifacts.get(ref);
@@ -352,7 +353,9 @@ export async function homePageFixture({
   if (rootData)
     host.workbench = {
       directory:
-        rootDirectory ?? (() => Promise.resolve({ apps: [], roles: {} })),
+        rootDirectory === undefined
+          ? () => registry.directory()
+          : async () => rootDirectory(await registry.directory()),
       storage: () => {
         throw new Error("No storage operation expected");
       },

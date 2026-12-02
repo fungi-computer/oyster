@@ -1,3 +1,7 @@
+/** Full-access warning shared by approval and shell selection. */
+export const shellTrustWarning =
+  "The shell runs with full access to your Team and every App inside it. Only pick a shell you trust.";
+
 import type { AppCapabilityId } from "@fungi.computer/puffball/app";
 import type { SigilName } from "@fungi.computer/sigils";
 
@@ -225,15 +229,18 @@ export const permissionCatalog = {
     "sendPrompts",
     "ask",
   ),
-  "team.workbenchHost": entry(
-    "shell",
-    "Shell",
-    "Full access to your Team and every App",
-    "list",
-    "ask",
-    null,
-    "Only pick a shell you trust.",
-  ),
+  "team.shell": {
+    ...entry(
+      "shell",
+      "Run as your Team's shell",
+      "Full access to your Team and every App",
+      "list",
+      "ask",
+      null,
+      shellTrustWarning,
+    ),
+    caption: "Shell",
+  },
   "marketplace.browse": entry(
     "bazaar",
     "Browse the marketplace",

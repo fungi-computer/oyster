@@ -574,5 +574,12 @@ export type AppPermissionsPort = Readonly<{
     appKey: string,
     pins: PermissionPins,
     changes: readonly GrantChange[],
-  ): Promise<"accepted" | "stale" | "refused" | "unavailable" | "unconfirmed">;
+  ): Promise<
+    | "accepted"
+    | "stale"
+    | "refused"
+    | "owner_required"
+    | "unavailable"
+    | "unconfirmed"
+  >;
 }>;

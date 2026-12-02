@@ -54,6 +54,7 @@ export {
 } from "./permissions.js";
 export {
   admits,
+  fillableRoles,
   admitMethodMetadata,
   appInvocationCeiling,
   approvedBindingGrants,
@@ -83,4 +84,8 @@ export {
   type InstallConfirmation,
   type InstallConfirmationLine,
 } from "./install-confirmation.js";
-export { permissionCatalog, type PermissionCatalogEntry } from "./catalog.js";
+export {
+  shellTrustWarning,
+  permissionCatalog,
+  type PermissionCatalogEntry,
+} from "./catalog.js";

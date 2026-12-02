@@ -30,7 +30,7 @@ it("Shell uses one compact row and inline confirmation, saving every pending per
         declaredOperationsDigest: digest,
         approvedGrants: [
           {
-            capability: "team.workbenchHost",
+            capability: "team.shell",
             capabilityApproved: true,
             operations: [],
             fingerprints: {},
@@ -44,7 +44,7 @@ it("Shell uses one compact row and inline confirmation, saving every pending per
         digest,
         capabilities: [
           {
-            capability: "team.workbenchHost",
+            capability: "team.shell",
             operations: [],
             fingerprints: {},
           },
@@ -154,7 +154,7 @@ it("Shell uses one compact row and inline confirmation, saving every pending per
         declaredOperationsDigest: digest,
       },
       [
-        { capability: "team.workbenchHost", grant: null },
+        { capability: "team.shell", grant: null },
         {
           capability: "agent.send",
           grant: { operations: [], resources: "tenant-scope" },
@@ -388,7 +388,14 @@ it("lists each grant once under a sentence-case heading with a labelled switch a
   });
 });
 
-it.each(["accepted", "refused", "unconfirmed", "stale", "viewer"] as const)(
+it.each([
+  "accepted",
+  "refused",
+  "owner_required",
+  "unconfirmed",
+  "stale",
+  "viewer",
+] as const)(
   "Allow all saves the pending Grove grants once and only confirms acceptance: %s",
   async (outcome) => {
     const digest = `sha256:${"a".repeat(64)}`;
@@ -516,11 +523,13 @@ it.each(["accepted", "refused", "unconfirmed", "stale", "viewer"] as const)(
     } else {
       expect(document.body.textContent).not.toContain("Grove can now");
       const expected =
-        outcome === "refused"
-          ? "was refused"
-          : outcome === "stale"
-            ? "Current permissions loaded"
-            : "could not be confirmed";
+        outcome === "owner_required"
+          ? "Only an owner may approve or choose the shell"
+          : outcome === "refused"
+            ? "was refused"
+            : outcome === "stale"
+              ? "Current permissions loaded"
+              : "could not be confirmed";
       // A refusal, an unconfirmed save and a stale rebase are toasts: none of
       // them adds text to the form, whose layout must not reflow.
       const toasts = [...document.querySelectorAll("[data-sonner-toast]")]

@@ -100,11 +100,11 @@ It is host implementation, not a published-App dependency.
 
 On a fresh owner-direct installation, the host may attest its configured
 built-in Shell identity. Only then does install pre-grant the verified
-`team.workbenchHost` request as an ordinary persisted approval. The installation
-name or declaration alone cannot opt in. Owner revocation uses the same
-`change-grants` command as every other capability; re-selection and directory
-reads never restore it. The next Shell entry rechecks that grant. This does not
-evict trusted-origin code that was already loaded.
+`team.shell` request as an ordinary persisted approval. The installation name or
+declaration alone cannot opt in. Owner revocation uses the same `change-grants`
+command as every other capability; re-selection and directory reads never
+restore it. The next Shell entry rechecks that grant. This does not evict
+trusted-origin code that was already loaded.
 
 Retention basis: Hub `team-apps.ts` reducer and `apps/agent-call.ts` admission
 at `7384278c69104e930a03e4d584ef08a69da4d601`, plus `app-backend-scopes.ts`'s

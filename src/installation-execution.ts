@@ -151,13 +151,12 @@ export async function executeInstallation(
           installationId: command.installationId,
           instanceId: command.instanceId,
         },
-        // Only a fresh owner-direct Tourtois install in the configured home
+        // Only a fresh owner-direct install in the configured home
         // slot receives the ordinary persisted Shell grant. App/workflow
         // requests cannot opt in; selection only intersects existing grants.
         builtInShell:
           baseline === null &&
           command.admission.origin === "owner-direct" &&
-          verified.release.appId === "app_tourtois" &&
           command.installationId === host.homeInstallationId,
       },
     );

@@ -359,7 +359,7 @@ function previewBuiltRelease(input): Promise<{
     | "apps.call"
     | "app.storage"
     | "app.events.emit"
-    | "team.workbenchHost"
+    | "team.shell"
     | "marketplace.browse"
     | "marketplace.purchase"
     | "workflow.run"
@@ -396,7 +396,7 @@ function previewBuiltRelease(input): Promise<{
       | "apps.call"
       | "app.storage"
       | "app.events.emit"
-      | "team.workbenchHost"
+      | "team.shell"
       | "marketplace.browse"
       | "marketplace.purchase"
       | "workflow.run"
@@ -428,7 +428,7 @@ whether it would update an existing installation.
 `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \|
 `"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
 `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \|
-`"app.storage"` \| `"app.events.emit"` \| `"team.workbenchHost"` \|
+`"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
 `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
 `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`)[]; `update`: \| \{ `installationId`: `string`;
@@ -439,7 +439,7 @@ whether it would update an existing installation.
 `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"llm.generation"` \|
 `"media.generation"` \| `"media.share"` \| `"games:servers"` \|
 `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.workbenchHost"` \| `"marketplace.browse"` \|
+`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`)[]; \} \| `null`; \}\>
@@ -476,7 +476,7 @@ function previewRelease(input): Promise<{
     | "apps.call"
     | "app.storage"
     | "app.events.emit"
-    | "team.workbenchHost"
+    | "team.shell"
     | "marketplace.browse"
     | "marketplace.purchase"
     | "workflow.run"
@@ -513,7 +513,7 @@ function previewRelease(input): Promise<{
       | "apps.call"
       | "app.storage"
       | "app.events.emit"
-      | "team.workbenchHost"
+      | "team.shell"
       | "marketplace.browse"
       | "marketplace.purchase"
       | "workflow.run"
@@ -558,7 +558,7 @@ Releases once before any install.
 `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \|
 `"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
 `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \|
-`"app.storage"` \| `"app.events.emit"` \| `"team.workbenchHost"` \|
+`"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
 `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
 `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`)[]; `update`: \| \{ `installationId`: `string`;
@@ -569,7 +569,7 @@ Releases once before any install.
 `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"llm.generation"` \|
 `"media.generation"` \| `"media.share"` \| `"games:servers"` \|
 `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.workbenchHost"` \| `"marketplace.browse"` \|
+`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`)[]; \} \| `null`; `release`: \{ `releaseId`:

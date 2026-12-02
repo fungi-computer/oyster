@@ -8,12 +8,10 @@ import { runGit } from "../build/local-build.js";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as Schema from "effect/Schema";
 import * as z from "zod";
 import { installRelease, packRelease } from "../pack.js";
 import { appBuildRecipe, readBuildManifest } from "../build/workspace-build.js";
 import { installationSchema } from "../apps/installation.js";
-import { approveChosenDashboard } from "./dashboard-approval.js";
 import { standaloneAppSet, type StarterApp } from "./app-set.js";
 
 const repositoryUrl = (app: StarterApp) =>
@@ -290,28 +288,12 @@ export async function installLocalStarter(
       outDirectory: release,
       signal,
     });
-    const owner = (method: "GET" | "PUT", path: string, body?: Schema.Json) => {
-      const headers = new Headers({
-        Authorization: `Bearer ${input.key}`,
-        Accept: "application/json",
-      });
-      const init: RequestInit = { method, headers, signal };
-      if (body !== undefined) {
-        headers.set("Content-Type", "application/json");
-        init.body = JSON.stringify(body);
-      }
-      return fetch(new URL(path, input.url), init);
-    };
     const response = await installRelease({
       directory: release,
       url: input.url,
       key: input.key,
       installationId: app.installationId,
       signal,
-      onCompleted: async (operation) => {
-        if (operation.state === "succeeded" && app.dashboard === true)
-          await approveChosenDashboard(operation, owner);
-      },
     });
     if (!response.ok)
       throw new Error(

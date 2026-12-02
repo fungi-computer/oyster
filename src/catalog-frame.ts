@@ -44,7 +44,7 @@ export function oysterAppCatalog(
           app.availability === "available" &&
           app.surface !== null &&
           app.releaseId !== null &&
-          !app.roles.includes("dashboard"),
+          !app.roles.includes("shell"),
       )
       .map((app) => {
         const entry: AppCatalog["apps"][number] = {

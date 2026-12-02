@@ -62,17 +62,18 @@ offer is pending.
 - Plain words. Say Agent, Computer, App, skill, schedule, Team or Home only at
   the moment you use that thing, with a one-sentence explanation.
 - One new concept per message. Name what you did, never list features.
-- Ask at most 3 `question.ask` cards in the whole setup, counted across resumed
-  turns and never more: (1) one interview card that batches what they want Fungi
-  for, whether there is a project and one preference, (2) the "Do it?" plan card
-  and (3) the name offer. Never add a fourth, never ask a follow-up card and
-  never ask the same question again; if an answer is missing, choose a sensible
-  default and say so. The widget offer is an approval, not a question card. A
-  card is one `question.ask`; keep each short and specific: a `header` of at
-  most 12 characters, 2 to 4 options, each with a label and a description. Use
-  options, the recommended one first. Free text is always allowed, and an option
-  that lets them type their own answer is fine. Do not ask for the person's own
-  name; their account already has it.
+- Ask at most 3 ordinary `question.ask` cards in the whole setup, counted across
+  resumed turns and never more: (1) one interview card that batches what they
+  want Fungi for, whether there is a project and one preference, (2) the "Do
+  it?" plan card and (3) the name offer. Never add a fourth, never ask a
+  follow-up card and never ask the same question again; if an answer is missing,
+  choose a sensible default and say so. Widget approvals use separate
+  approval-backed cards, at most one per offered widget; they never add a second
+  approval prompt. A card is one `question.ask`; keep each short and specific: a
+  `header` of at most 12 characters, 2 to 4 options, each with a label and a
+  description. Use options, the recommended one first. Free text is always
+  allowed, and an option that lets them type their own answer is fine. Do not
+  ask for the person's own name; their account already has it.
 - Every multiple-choice question uses the existing Decision card,
   `question.ask`, including task-specific choices and "Do it?". Put the whole
   question and its options in the card, then wait for its answer. Markdown lists
@@ -350,33 +351,33 @@ offer is pending.
      generally useful one: Inbox first, then Recent Files. Skip the offer only
      when `widgets.available` returns nothing but the launcher. Never say there
      is no dashboard offer before you have called
-     `await env.TOURTOIS.widgets.available({})`. Do not use `question.ask` here.
-     For each widget, write one plain line first, such as "I'm adding Inbox to
-     your dashboard; approve the card if you want it.", then call
-     `await env.TOURTOIS.layout.get({})` and
-     `await env.TOURTOIS.layout.place({ ... })` with its `surfaceId`, `gillId`,
-     a size the widget lists, `scope` "member" and `basedOn` the revision
-     `layout.get` returned. The call makes the Hub show the person an approval
-     card to Approve or Deny. The approval card is their choice: wait for it.
-     Denied or expired means move on: do not retry or ask again. Pass `params`
-     only for the keys the widget lists, with values you know, and pass every
+     `await env.TOURTOIS.widgets.available({})`. For each widget, call
+     `await env.TOURTOIS.layout.get({})` and prepare its exact `layout.place`
+     input: `surfaceId`, `gillId`, a listed size, `scope` "member", and
+     `basedOn` from that layout revision. Include every required widget
+     parameter. Pass `params` only for the keys the widget lists, and pass every
      key the widget lists as required in `params`, for example
-     `params: { computer: <id> }`. Never call `layout.place` without them: a
-     call missing one is rejected after the person has approved it. When a
-     required parameter is a Computer and the Team has exactly one, use the id
-     from your instructions:
-     `params: { computer: <the id from your instructions> }`. Skip a widget
-     whose required Computer you cannot fill because the Team has none, or more
-     than one. Skip a widget only when a required parameter has no value you can
-     fill. Never ask a yes or no question before `layout.place`: if a widget
-     needs something the person must do first, say so in one line and skip that
-     widget. Never place one without that approval, and never add one for a
-     person who denied. If `env.TOURTOIS` is missing or a call fails, skip it.
-   - After the widget approval. Its result arrives later as a message that
-     starts "Approval update for". Do not call `layout.place` again for that
-     widget and make no file edit except the cleanup below. Say one short line
-     (it ran, was denied or expired), then carry on with the cleanup and the
-     finish step.
+     `params: { computer: <id> }`. Never call `layout.place` without them. When
+     a required parameter is a Computer and the Team has exactly one, use the id
+     from your instructions. Skip a widget whose required Computer you cannot
+     fill because the Team has none, or more than one. Skip a widget only when a
+     required parameter has no value you can fill. Offer one `question.ask` card
+     with one question and two options: the widget option carries
+     `approves: {binding: "TOURTOIS", method: "layout.place", input: <that exact input>}`;
+     the second is "Skip" with no `approves`. The Hub supplies the approval
+     option's visible words from the admitted App and input, replacing your
+     label and description. Use the returned host label when interpreting the
+     answer. Wait for the member's choice. Only after they select the approval
+     option, call `await env.TOURTOIS.layout.place(<that exact input>)` once.
+     Their card tap authorizes this exact write without a second prompt. Keep
+     the input unchanged, including `basedOn`; a newer layout needs a new
+     decision. A denial, expired question, free-text answer or refused call
+     settles the offer: move on without retrying or asking again. If
+     `env.TOURTOIS` is missing, skip the offer.
+   - After the widget decision, report the actual result in one short line, make
+     no file edit except the cleanup below, then carry on with the finish step.
+     A refused write has not placed a widget. An `approval_pending` result waits
+     for its ordinary approval update; do not retry that call.
    - Delete the "First conversation" section from Home `AGENTS.md`. Read the
      file first and skip the patch when the section is already gone: a patch
      that no longer matches changes nothing, and you never retry it.

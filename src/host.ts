@@ -807,6 +807,14 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     release: VerifiedRelease,
     principal: TenantPrincipal,
   ) => hostGateFacts(host, installation, release, principal);
+  const effectiveShellInstallationId = async () => {
+    const directory = await host.workbench?.directory();
+    const surfaceId = directory?.roles.shell?.surfaceId;
+    return (
+      directory?.apps.find((app) => app.surfaceId === surfaceId)
+        ?.installationId ?? null
+    );
+  };
   // Current approval for the home shell's code, read on every entry request.
   const shellApproved = async (
     installation: Installation,
@@ -826,7 +834,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
           declaration,
           operationDescriptors,
         ),
-        "team.workbenchHost",
+        "team.shell",
       ) !== null
     );
   };
@@ -854,6 +862,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         operationDescriptors,
       ),
       now: Date.now(),
+      builtInShell: identity.installationId === host.homeInstallationId,
       identity,
     });
   };
@@ -1346,21 +1355,17 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     );
 
   table.get("/", appsRoute(), async (context, admitted) => {
-    if (host.homeInstallationId !== undefined) {
-      const home = await host.installations.get(host.homeInstallationId);
-      if (home?.status === "enabled" && (await admitted.reaches(home))) {
-        const release = await releaseOf(home.release);
-        if (
-          release.declaration?.capabilities.includes("team.workbenchHost") !==
-            true ||
-          (await shellApproved(home, release))
-        )
-          return context.redirect(
-            `/apps/${encodeURIComponent(home.installationId)}/`,
-          );
-        // Revocation must leave an owner a way back to consent, rather than
-        // redirecting into a shell that can no longer offer Settings.
-      }
+    const shellId = await effectiveShellInstallationId();
+    if (shellId !== null) {
+      const shell = await host.installations.get(shellId);
+      if (
+        shell?.status === "enabled" &&
+        (await admitted.reaches(shell)) &&
+        (await shellApproved(shell, await releaseOf(shell.release)))
+      )
+        return context.redirect(
+          `/apps/${encodeURIComponent(shell.installationId)}/`,
+        );
     }
     const installations: Installation[] = [];
     const stored = await host.installations.list();
@@ -2391,13 +2396,13 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     const workbench =
       oysterPrincipalIsOwner(principal) &&
       host.workbench !== undefined &&
-      installation.installationId === host.homeInstallationId &&
-      declaration?.capabilities.includes("team.workbenchHost") === true &&
+      (await effectiveShellInstallationId()) === installation.installationId &&
+      declaration?.capabilities.includes("team.shell") === true &&
       grantsFor(
         facts.installation,
         facts.declaration,
         facts.declaredOperations,
-        "team.workbenchHost",
+        "team.shell",
       ) !== null;
     const uiPath = `/ui/${installation.installationId}/${installation.release.releaseId}/`;
     // Immutable App documents also carry the host's sandbox policy.

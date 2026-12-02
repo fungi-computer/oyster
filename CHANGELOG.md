@@ -1,5 +1,43 @@
 # @fungi.computer/oyster
 
+## 0.67.0
+
+### Minor Changes
+
+- Changes since 0.66.1:
+
+  - fix: show owner-only shell refusal in permission editor
+  - fix: preserve shipped shell consent and explain refusals
+  - feat(approvals): authorize exact member writes with a card tap
+  - fix(apps): preserve shell approval and recovery flows
+  - feat(apps): require an approved shell role for full access
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.32.0
+  - @fungi.computer/forage@0.7.0
+  - @fungi.computer/parakeet@0.20.0
+  - @fungi.computer/puffball@0.20.0
+  - @fungi.computer/shiitake-extensions@0.16.0
+  - @fungi.computer/whistle@0.4.0
+  - @fungi.computer/braid@0.6.35
+  - @fungi.computer/computer@0.20.4
+  - @fungi.computer/darkroom@0.11.39
+  - @fungi.computer/nacre@0.10.4
+  - @fungi.computer/shiitake@0.24.13
+  - @fungi.computer/workflows-wire@0.7.36
+  - @fungi.computer/knapsack@0.4.45
+  - @fungi.computer/mycelium@0.5.14
+  - @fungi.computer/veil@0.11.26
+  - @fungi.computer/zookeeper@0.0.96
+  - @fungi.computer/computer-contract@0.6.22
+
 ## 0.66.1
 
 ### Patch Changes

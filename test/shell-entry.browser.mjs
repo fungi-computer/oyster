@@ -259,35 +259,24 @@ test(
   `,
       {
         host: {
-          rootDirectory: async () => ({
-            apps: [
-              {
-                address: { kind: "installation", installationId: "desktop" },
-                installationId: "desktop",
-                surfaceId: "installation:desktop",
-                appId: "app_desktop",
-                releaseId: "rel_desktop",
-                authorityVersion: 1,
-                enforcement: null,
-                handlers: [],
-                roles: [],
-                declaredCapabilities: [],
-                commands: [],
-                gills: [
-                  {
-                    id: "notes",
-                    title: "Notes",
-                    view: "rows",
-                    source: "listNotes",
-                    desktop: { sizes: ["M"] },
-                  },
-                ],
-                availability: "available",
-                surface: { stableRoute: "/apps/desktop/" },
-                surfacePath: "/apps/desktop/",
-              },
-            ],
-            roles: {},
+          rootDirectory: async (directory) => ({
+            ...directory,
+            apps: directory.apps.map((app) =>
+              app.installationId === "desktop"
+                ? {
+                    ...app,
+                    gills: [
+                      {
+                        id: "notes",
+                        title: "Notes",
+                        view: "rows",
+                        source: "listNotes",
+                        desktop: { sizes: ["M"] },
+                      },
+                    ],
+                  }
+                : app,
+            ),
           }),
         },
       },
@@ -393,7 +382,7 @@ async function revoke(app, origin) {
         projection.permissions.declaredOperations.digest,
       command: {
         kind: "change-grants",
-        changes: [{ capability: "team.workbenchHost", grant: null }],
+        changes: [{ capability: "team.shell", grant: null }],
       },
     }),
   });

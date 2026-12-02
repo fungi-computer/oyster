@@ -16,6 +16,7 @@ import {
   appCapabilityIdSchema,
   type AppApi,
   type AppDeclaration,
+  type AppRole,
   type HostActor,
 } from "@fungi.computer/puffball/app";
 import { appToolAccessSchema, type AppToolAccess } from "./tools.js";
@@ -512,4 +513,14 @@ export function admits(
         ? refusal("unavailable")
         : { kind: "admitted", grants: admittedBindings(facts) };
   }
+}
+
+/** A shell role is fillable only while its full-access capability is approved. */
+export function fillableRoles(
+  declaration: Pick<AppDeclaration, "roles">,
+  allows: (capability: "team.shell") => boolean,
+): readonly AppRole[] {
+  return declaration.roles.filter(
+    (role) => role !== "shell" || allows("team.shell"),
+  );
 }

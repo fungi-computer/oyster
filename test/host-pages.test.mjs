@@ -203,7 +203,12 @@ test("document 404s and failures are designed, while API and App asset bodies ke
   assert.match(await response.text(), /That didn’t go through/);
 });
 
-test("home selection still redirects; missing, disabled and unapproved desktops leave owner recovery", async () => {
+test("approved shells redirect; ordinary, missing, disabled and unapproved homes leave owner recovery", async () => {
+  const approved = await homePageFixture({ shellModule: true, approved: true });
+  assert.equal(
+    (await approved.request("/")).headers.get("Location"),
+    "/apps/desktop/",
+  );
   const host = await computerHost(
     { actor: { kind: "member", memberId: "fixture" }, role: "owner" },
     null,
@@ -213,10 +218,10 @@ test("home selection still redirects; missing, disabled and unapproved desktops 
     ...host,
     homeInstallationId: "context-probe",
   });
-  assert.equal(
-    (await ordinary.request("/")).headers.get("Location"),
-    "/apps/context-probe/",
-  );
+  const ordinaryRoot = await ordinary.request("/");
+  assert.equal(ordinaryRoot.status, 200);
+  assert.equal(ordinaryRoot.headers.get("Location"), null);
+  assert.match(await ordinaryRoot.text(), /App access/);
   const missing = createOyster({ ...host, homeInstallationId: "missing" });
   const body = await (await missing.request("/")).text();
   assert.match(body, /Your desktop needs a hand/);

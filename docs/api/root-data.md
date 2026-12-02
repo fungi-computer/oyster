@@ -52,6 +52,7 @@ Shared workbench metadata, without a hosted Team's administration or grants.
 type OysterRootDataOptions = Parameters<typeof createAppStorage>[0] &
   Readonly<{
     installations: Pick<InstallationStore, "list">;
+    homeInstallationId?: string;
     resolveRelease: Promise<
       Pick<
         Readonly<{

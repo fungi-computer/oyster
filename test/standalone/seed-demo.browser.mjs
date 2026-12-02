@@ -176,7 +176,7 @@ async function runGit(args, cwd, credential) {
 const gitUrl = (name) => `${origin}/git/bonsai/${encodeURIComponent(name)}.git`;
 // The trusted #oyster-shell + per-window pane pattern
 // (tourtois-home.browser.mjs:244-248) only applies when the loaded App's own
-// declaration includes "team.workbenchHost" (packages/oyster/src/host.ts:1280)
+// declaration includes "team.shell" (packages/oyster/src/host.ts:1280)
 // — only Tourtois declares that (apps/tourtois/package.json:120). Bonsai
 // never does, so a direct /apps/bonsai/ visit always renders the single bare
 // #oyster-app iframe (packages/oyster/src/host.ts:1321-1323). Confirmed empirically: a failure screenshot

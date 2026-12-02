@@ -30,7 +30,6 @@ import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
 import { sha256 } from "@fungi.computer/oyster/host";
 import { installOnOyster } from "../../dist/installation-client.js";
 import { installationOperationSchema } from "../../dist/installation-operations.js";
-import { approveChosenDashboard } from "../../dist/standalone/dashboard-approval.js";
 import { createAppBuild } from "@fungi.computer/puffball/app";
 import {
   workbenchDirectorySchema,
@@ -129,8 +128,8 @@ const origin = `http://127.0.0.1:${port}`;
 // requests to the Worker at that origin, as TLS termination does in production.
 const tenantHost = "oyster.test";
 const headers = { Authorization: `Bearer ${key}` };
-/** A fixture owner explicitly chooses and approves its freshly installed shell. */
-async function installChosenShell(installationId, directory) {
+/** Install a shell and check whether the host pre-granted this identity. */
+async function installShell(installationId, directory, builtIn) {
   let requestId;
   const installed = await installRelease({
     url: origin,
@@ -150,16 +149,12 @@ async function installChosenShell(installationId, directory) {
   assert.equal(status.status, 200);
   const operation = installationOperationSchema.parse(await status.json());
   assert.equal(operation.state, "succeeded");
-  await approveChosenDashboard(operation, (method, path, body) =>
-    globalThis.fetch(new URL(path, origin), {
-      method,
-      headers: {
-        ...headers,
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }),
+  assert.equal(
+    operation.installation.authority.approvedGrants.some(
+      (grant) => grant.capability === "team.shell" && grant.capabilityApproved,
+    ),
+    builtIn,
+    "The host pre-grants only its configured built-in shell",
   );
 }
 let worker;
@@ -1012,7 +1007,7 @@ let browser;
 let activePage;
 const errors = [];
 try {
-  await start("not-configured");
+  await start("tourtois");
   if (appSet) {
     // The real installer: publish, build on the Computer, install.
     const installed = await promisify(execFile)(
@@ -1041,7 +1036,7 @@ try {
     // Nothing was compiled or packed on this machine.
     await assert.rejects(access(`${root}.botanical/app-set`));
   } else {
-    await installChosenShell("tourtois", releaseDirectory);
+    await installShell("tourtois", releaseDirectory, true);
     await installChild("proof", "Proof App");
     await installChild("second", "Second App");
     if (gillProof) {
@@ -1110,21 +1105,6 @@ try {
     }
   }
   browser = await launchIsolatedChromium(chromium, portsOf(origin));
-  for (const width of [1440, 390]) {
-    const page = await browser.newPage({
-      viewport: { width, height: width === 390 ? 844 : 900 },
-      reducedMotion: "reduce",
-    });
-    await page.goto(`${origin}/login`);
-    await page.getByLabel("Owner key").fill(key);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.goto(origin);
-    await expect(page.getByRole("link", { name: "tourtois" })).toBeVisible();
-    await page.screenshot({ path: `${shots}/before-oyster-home-${width}.png` });
-    await page.close();
-  }
-  await stop();
-  await start("tourtois");
   for (const [width, colorScheme] of [
     [1440, "light"],
     [1440, "dark"],
@@ -1168,10 +1148,10 @@ try {
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
     });
-    const modules = shellModules(page);
     await page.goto(`${origin}/login`);
     await page.getByLabel("Owner key").fill(key);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const modules = shellModules(page);
     await page.goto(origin);
     await expect(page).toHaveURL(`${origin}/apps/tourtois/`);
     // Tourtois is the top-level shell document: no outer menu, no home frame.
@@ -1373,7 +1353,7 @@ try {
     // The owner picks a forked shell Release as home: that Release's own
     // module, from this host, mounts top-level in place of the default.
     const fork = await packShellFork();
-    await installChosenShell("tourtois-fork", fork.directory);
+    await installShell("tourtois-fork", fork.directory, false);
     await stop();
     await start("tourtois-fork");
     const page = await browser.newPage({
@@ -1385,10 +1365,21 @@ try {
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
     });
-    const modules = shellModules(page);
     await page.goto(`${origin}/login`);
     await page.getByLabel("Owner key").fill(key);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.goto(`${origin}/api/installations/tourtois-fork/grants`);
+    const consent = page.getByLabel("Shell permissions", { exact: true });
+    await consent.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(consent).toContainText(
+      "The shell runs with full access to your Team and every App inside it. Only pick a shell you trust.",
+    );
+    await page.screenshot({ path: `${shots}/fork-shell-consent-1440.png` });
+    await consent
+      .getByRole("button", { name: "Confirm allow", exact: true })
+      .click();
+    await page.getByText("Permissions saved", { exact: true }).waitFor();
+    const modules = shellModules(page);
     await page.goto(origin);
     await expect(page).toHaveURL(`${origin}/apps/tourtois-fork/`);
     await expect(

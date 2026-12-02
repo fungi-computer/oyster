@@ -1,3 +1,5 @@
+import { fillableRoles, grantsFor } from "./apps/gate.js";
+import { deriveDeclaredOperations } from "./apps/operations.js";
 import type { Release } from "@fungi.computer/puffball";
 import {
   resolveAppRoles,
@@ -39,6 +41,7 @@ export type OysterRootDirectory = Readonly<{
 export type OysterRootDataOptions = Parameters<typeof createAppStorage>[0] &
   Readonly<{
     installations: Pick<InstallationStore, "list">;
+    homeInstallationId?: string;
     /** Reuse the root's verified Release resolver; metadata grants no access. */
     resolveRelease(
       release: Release,
@@ -62,6 +65,28 @@ export function createOysterRootData(options: OysterRootDataOptions) {
           .map(async (installation) => {
             const resolved = await options.resolveRelease(installation.release);
             const declaration = resolved.declaration;
+            const declaredOperations = await deriveDeclaredOperations(
+              installation.release,
+              declaration ?? { capabilities: [], roles: [], handlers: [] },
+              [],
+            );
+            const roles =
+              declaration == null
+                ? []
+                : fillableRoles(
+                    declaration,
+                    (capability) =>
+                      grantsFor(
+                        {
+                          ...installation,
+                          artifactDigest:
+                            installation.release.artifact.artifactDigest,
+                        },
+                        declaration,
+                        declaredOperations,
+                        capability,
+                      ) !== null,
+                  );
             const address = {
               kind: "installation" as const,
               installationId: installation.installationId,
@@ -82,7 +107,7 @@ export function createOysterRootData(options: OysterRootDataOptions) {
               authorityVersion: installation.authority.authorityVersion,
               enforcement: null,
               handlers: [...(declaration?.handlers ?? [])],
-              roles: [...(declaration?.roles ?? [])],
+              roles: [...roles],
               declaredCapabilities: [...(declaration?.capabilities ?? [])],
               commands: [...(declaration?.commands ?? [])],
               gills: [...(declaration?.gills ?? [])],
@@ -97,18 +122,29 @@ export function createOysterRootData(options: OysterRootDataOptions) {
             const candidate: RoleCandidate = {
               surfaceId,
               availability,
-              roles: declaration?.roles ?? [],
+              roles,
             };
             return { entry: appDirectoryEntrySchema.parse(entry), candidate };
           }),
       );
-      // Standalone has no PUT route and no stored choice: per the ADR, the
-      // effective holder of an unchosen role is the first available listed
-      // App declaring it.
+      // Prefer the configured home while it remains approved and available;
+      // otherwise the ordinary resolver chooses another approved holder.
       return {
         apps: projected.map((app) => app.entry),
         roles: resolveAppRoles(
-          new Map(),
+          new Map(
+            options.homeInstallationId === undefined
+              ? []
+              : [
+                  [
+                    "shell",
+                    addressKey({
+                      kind: "installation",
+                      installationId: options.homeInstallationId,
+                    }),
+                  ],
+                ],
+          ),
           projected.map((app) => app.candidate),
         ),
       };

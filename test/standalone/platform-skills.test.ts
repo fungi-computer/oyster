@@ -121,14 +121,14 @@ describe("the built-in skill bundle", () => {
     );
     const text = (setup?.content ?? "").replace(/\s+/gu, " ");
     expect(text).toContain(
-      "Ask at most 3 `question.ask` cards in the whole setup",
+      "Ask at most 3 ordinary `question.ask` cards in the whole setup",
     );
     expect(text).toContain("(1) one interview card");
     expect(text).toContain('(2) the "Do it?" plan card');
     expect(text).toContain("(3) the name offer");
     expect(text).toContain("Never add a fourth");
     expect(text).toContain(
-      "The widget offer is an approval, not a question card",
+      "Widget approvals use separate approval-backed cards",
     );
     // No step reopens the interview with a follow-up card.
     expect(text).not.toContain("at most 1 follow-up card");
@@ -139,7 +139,9 @@ describe("the built-in skill bundle", () => {
       platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
         ?.content ?? ""
     ).replace(/\s+/gu, " ");
-    expect(text).toContain('starts "Approval update for"');
+    expect(text).toContain(
+      "An `approval_pending` result waits for its ordinary approval update",
+    );
     expect(text).toContain("make no file edit except the cleanup below");
     expect(text).toContain("skip the patch when the section is already gone");
     expect(text).toContain("you never retry it");
@@ -193,14 +195,14 @@ describe("the built-in skill bundle", () => {
     expect(computing?.content).toContain("`skill.load` returns yours");
   });
 
-  it("ships setup-fungi: at most 3 cards, propose then act, then hand off once", () => {
+  it("ships setup-fungi: at most 3 ordinary cards, propose then act, then hand off once", () => {
     const setup = platformSkillFiles.find(
       ({ path }) => path === "setup-fungi/SKILL.md",
     );
     const raw = setup?.content ?? "";
     const text = raw.replace(/\s+/gu, " ");
     expect(parseSkill(raw, "setup-fungi").metadata.name).toBe("setup-fungi");
-    expect(text).toContain("at most 3 `question.ask` cards");
+    expect(text).toContain("at most 3 ordinary `question.ask` cards");
     expect(text).toContain('"Do it", "Change something", "Skip"');
     expect(text).toContain('Delete the "First conversation" section');
     expect(text).toContain("call `setup.finish()` once");
@@ -361,21 +363,23 @@ describe("the built-in skill bundle", () => {
       expect(dashboard).toContain(widget);
     expect(dashboard).toContain("await env.TOURTOIS.widgets.available({})");
     expect(dashboard).toContain("await env.TOURTOIS.layout.get({})");
-    expect(dashboard).toContain("await env.TOURTOIS.layout.place({ ... })");
-    expect(dashboard).toMatch(/basedOn/u);
-    // The Hub's approval card is the person's choice: no `question.ask` card.
-    expect(dashboard).toMatch(/Do not use `question.ask` here/u);
-    expect(dashboard).not.toMatch(/plus "Not now"/u);
-    expect(dashboard).toMatch(/at most 2 matching widgets/u);
-    expect(dashboard).toMatch(/one plain line first/u);
     expect(dashboard).toContain(
-      "I'm adding Inbox to your dashboard; approve the card if you want it.",
+      "await env.TOURTOIS.layout.place(<that exact input>)",
     );
-    expect(dashboard).toMatch(/The approval card is their choice/u);
-    expect(dashboard).toMatch(
-      /Denied or expired means move on: do not retry or ask again/u,
+    expect(dashboard).toMatch(/basedOn/u);
+    expect(dashboard).toContain(
+      "Offer one `question.ask` card with one question and two options",
     );
-    expect(dashboard).toMatch(/never place one without that approval/iu);
+    expect(dashboard).toContain(
+      'approves: {binding: "TOURTOIS", method: "layout.place", input: <that exact input>}',
+    );
+    expect(dashboard).toContain('the second is "Skip" with no `approves`');
+    expect(dashboard).toContain("Only after they select the approval option");
+    expect(dashboard).toContain(
+      "authorizes this exact write without a second prompt",
+    );
+    expect(dashboard).toContain("move on without retrying or asking again");
+    expect(dashboard).toMatch(/at most 2 matching widgets/u);
     expect(dashboard).toMatch(/Skip a widget only when a required parameter/u);
     // Every required parameter is passed, so the person never approves a doomed call.
     expect(dashboard).toMatch(
@@ -398,7 +402,7 @@ describe("the built-in skill bundle", () => {
       /Skip a widget whose required Computer you cannot fill because the Team has none, or more than one/u,
     );
     expect(dashboard).toMatch(/the id from your\s+instructions/u);
-    expect(dashboard).toMatch(/If `env.TOURTOIS` is missing or a call fails/u);
+    expect(dashboard).toMatch(/If `env.TOURTOIS` is missing/u);
     expect(finish.indexOf("Add to your dashboard")).toBeLessThan(
       finish.indexOf("Delete the"),
     );
@@ -411,7 +415,7 @@ describe("the built-in skill bundle", () => {
     );
   });
 
-  it("makes the name offer a card, never text, and never asks yes or no before placing a widget", () => {
+  it("makes the name offer a card and the widget card the only approval", () => {
     const text = (
       platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
         ?.content ?? ""
@@ -423,7 +427,7 @@ describe("the built-in skill bundle", () => {
       /Never say there is no dashboard offer before you have called `await env\.TOURTOIS\.widgets\.available\(\{\}\)`/u,
     );
     expect(text).toMatch(
-      /Never ask a yes or no question before `layout\.place`: if a widget needs something the person must do first, say so in one line and skip that widget/u,
+      /Their card tap authorizes this exact write without a second prompt/u,
     );
   });
 
@@ -433,7 +437,7 @@ describe("the built-in skill bundle", () => {
         ?.content ?? ""
     ).replace(/\s+/gu, " ");
     expect(text).toMatch(
-      /Ask at most 3 `question.ask` cards in the whole setup.*\(2\) the "Do it\?" plan card and \(3\) the name offer/u,
+      /Ask at most 3 ordinary `question.ask` cards in the whole setup.*\(2\) the "Do it\?" plan card and \(3\) the name offer/u,
     );
     expect(text).toMatch(/Do not ask for the person's own name/u);
     expect(text).not.toMatch(/never add an option that only means/u);

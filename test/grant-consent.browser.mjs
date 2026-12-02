@@ -180,7 +180,7 @@ test("an approved shell loads, but ordinary owner revocation refuses its next lo
         projection.permissions.declaredOperations.digest,
       command: {
         kind: "change-grants",
-        changes: [{ capability: "team.workbenchHost", grant: null }],
+        changes: [{ capability: "team.shell", grant: null }],
       },
     }),
   });
@@ -482,7 +482,7 @@ test("a Permissions tab open across delete and reinstall cannot save onto the ne
   assert.notEqual(fresh.installationId, "desktop");
   assert.ok(
     !fresh.authority.approvedGrants.some(
-      (grant) => grant.capability === "team.workbenchHost",
+      (grant) => grant.capability === "team.shell",
     ),
   );
 
@@ -523,7 +523,7 @@ test("a Permissions tab open across delete and reinstall cannot save onto the ne
   );
   assert.ok(
     saved.authority.approvedGrants.some(
-      (grant) => grant.capability === "team.workbenchHost",
+      (grant) => grant.capability === "team.shell",
     ),
   );
 });

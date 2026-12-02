@@ -10,7 +10,7 @@ import {
   appCatalogResponseSchema,
   appCatalogBrokerResultSchema,
 } from "@fungi.computer/nacre/app-directory";
-import { admits, type GateFacts } from "../src/apps/gate.js";
+import { admits, fillableRoles, type GateFacts } from "../src/apps/gate.js";
 import { deriveDeclaredOperations } from "../src/apps/operations.js";
 import { applyInstallationCommand } from "../src/apps/installation.js";
 import { instanceIds } from "../src/index.js";
@@ -22,7 +22,7 @@ it("catalog requires explicit full-access approval and its manifest capability",
       catalog: defineAppMethod({
         description: "Read installed App metadata",
         effect: "read",
-        requires: ["team.workbenchHost"],
+        requires: ["team.shell"],
         input: z.strictObject({}),
         output: appCatalogResponseSchema,
         handler: () => ({ apps: [], roles: {} }),
@@ -30,9 +30,9 @@ it("catalog requires explicit full-access approval and its manifest capability",
     },
   });
   const declaration = buildAppDeclaration(backend, {
-    capabilities: ["team.workbenchHost"],
+    capabilities: ["team.shell"],
     handlers: [],
-    roles: [],
+    roles: ["shell"],
     commands: [],
     backend: { bindings: [{ name: "APPS", operations: ["catalog"] }] },
   });
@@ -79,6 +79,14 @@ it("catalog requires explicit full-access approval and its manifest capability",
     binding: "APPS",
     operation: "catalog",
   } as const;
+  expect(
+    fillableRoles(
+      declaration,
+      (capability) =>
+        admits(facts, { kind: "capability", capability, resource: "any" })
+          .kind === "admitted",
+    ),
+  ).toEqual([]);
   expect(admits(facts, request)).toEqual({
     kind: "refused",
     code: "not_approved",
@@ -105,6 +113,22 @@ it("catalog requires explicit full-access approval and its manifest capability",
     },
   );
   if (Result.isFailure(approved)) throw new Error(approved.failure.code);
+  expect(
+    fillableRoles(
+      declaration,
+      (capability) =>
+        admits(
+          {
+            ...facts,
+            installation: {
+              ...approved.success.next,
+              artifactDigest: release.artifact.artifactDigest,
+            },
+          },
+          { kind: "capability", capability, resource: "any" },
+        ).kind === "admitted",
+    ),
+  ).toEqual(["shell"]);
   expect(
     admits(
       {

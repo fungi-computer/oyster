@@ -351,6 +351,10 @@ function PermissionEditor({
           );
           return;
         }
+        if (result === "owner_required") {
+          toastError("Only an owner may approve or choose the shell");
+          return;
+        }
         if (result === "refused") {
           toastError(
             "This permission change was refused. No approval was confirmed.",
@@ -454,13 +458,13 @@ function PermissionEditor({
   };
   const shell = screen.groups
     .flatMap((group) => group.switches)
-    .find((column) => column.capability === "team.workbenchHost");
+    .find((column) => column.capability === "team.shell");
   const shellChanged = changes.some(
-    (change) => change.capability === "team.workbenchHost",
+    (change) => change.capability === "team.shell",
   );
   const groups = screen.groups.filter((group) => group.id !== "shell");
   const pending = baseline.pending.filter(
-    (capability) => capability !== "team.workbenchHost",
+    (capability) => capability !== "team.shell",
   );
   const context: GrantRowContext = {
     disabled,
@@ -552,16 +556,15 @@ function PermissionEditor({
           onToggle={() => {
             edit({
               kind: "switch",
-              capability: "team.workbenchHost",
+              capability: "team.shell",
               on: !shell.on,
             });
           }}
           onCancel={() => {
             setDraft((current) =>
               new Map(current).set(
-                "team.workbenchHost",
-                draftOf(view.permissions.authority).get("team.workbenchHost") ??
-                  null,
+                "team.shell",
+                draftOf(view.permissions.authority).get("team.shell") ?? null,
               ),
             );
           }}
@@ -674,7 +677,7 @@ function ShellPermissionRow({
             }}
           >
             <Sigil name={column.sigil} size={20} />
-            <strong>{column.label}</strong>
+            <strong>{column.caption}</strong>
             <div
               style={{
                 display: "flex",

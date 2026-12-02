@@ -6,18 +6,25 @@ import {
   unstampedFingerprint,
 } from "./apps/installation.js";
 
-/** An approved grant as Oyster 0.28 and earlier stored it, before fingerprints. */
-const legacyGrantSchema = approvedGrantSchema
+/** Stored grants keep their consent while adopting the current capability name. */
+const storedGrantSchema = approvedGrantSchema
   .unwrap()
-  .omit({ fingerprints: true })
+  .extend({
+    capability: z.union([
+      approvedGrantSchema.unwrap().shape.capability,
+      z.literal("team.workbenchHost").transform(() => "team.shell" as const),
+    ]),
+    fingerprints: approvedGrantSchema.unwrap().shape.fingerprints.optional(),
+  })
   .transform((grant) => ({
     ...grant,
-    fingerprints: Object.fromEntries(
-      grant.operations.map((operation) => [operation, unstampedFingerprint]),
-    ),
+    fingerprints:
+      grant.fingerprints ??
+      Object.fromEntries(
+        grant.operations.map((operation) => [operation, unstampedFingerprint]),
+      ),
   }));
-/** A grant already in the current shape fails the strict legacy schema and is kept. */
-const grantSchema = z.union([legacyGrantSchema, z.unknown()]);
+const grantSchema = z.union([storedGrantSchema, z.unknown()]);
 const installationSchema = z.looseObject({
   authority: z.looseObject({ approvedGrants: z.array(grantSchema) }),
 });
@@ -26,7 +33,9 @@ const installationSchema = z.looseObject({
  * The one migration step for stored installations: grants written before
  * fingerprints gain `unstampedFingerprint` for each approved operation, which
  * the first release snapshot replaces. Stored approvals keep working and the
- * old shape disappears from storage. Anything else passes through unchanged.
+ * old shape disappears from storage. The shipped full-access team.workbenchHost
+ * approval becomes team.shell without changing its scope or approval history.
+ * Anything else passes through unchanged.
  */
 const migrateInstallation = z.union([installationSchema, z.unknown()]);
 /** A retained command: its baseline and planned installation. */

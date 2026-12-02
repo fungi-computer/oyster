@@ -78,7 +78,8 @@ it("a member install approves app.storage and nothing else, with no approver rec
 it("owner installs leave a third-party full-access shell unapproved", async () => {
   const shellDeclaration = Schema.decodeUnknownSync(appDeclarationSchema)({
     ...declaration,
-    capabilities: [...declaration.capabilities, "team.workbenchHost"],
+    roles: ["shell"],
+    capabilities: [...declaration.capabilities, "team.shell"],
   });
   const snapshot = await deriveDeclaredOperations(
     release,
@@ -104,12 +105,50 @@ it("owner installs leave a third-party full-access shell unapproved", async () =
       (grant) => grant.capability,
     ),
   ).toEqual(["computer.readFile", "computer.writeFile"]);
+  for (const role of ["member", "admin", "owner"] as const) {
+    const approved = applyInstallationCommand(
+      outcome.success.next,
+      {
+        kind: "change-grants",
+        changes: [
+          {
+            capability: "team.shell",
+            grant: {
+              operations:
+                snapshot.capabilities.find(
+                  (row) => row.capability === "team.shell",
+                )?.operations ?? [],
+              resources: "tenant-scope",
+            },
+          },
+        ],
+      },
+      {
+        by: { kind: "member", memberId: role },
+        role,
+        expectedVersion: outcome.success.next.authority.authorityVersion,
+        declaration: shellDeclaration,
+        declaredOperations: snapshot,
+        now: 2000,
+        identity: outcome.success.next,
+      },
+    );
+    if (role === "owner") expect(Result.isSuccess(approved)).toBe(true);
+    else
+      expect(approved).toEqual(
+        Result.fail({
+          kind: "refused",
+          code: role === "admin" ? "owner_required" : "not_approver",
+        }),
+      );
+  }
 });
 
 it("an installation identity without host attestation cannot grant itself Shell consent", async () => {
   const shellDeclaration = Schema.decodeUnknownSync(appDeclarationSchema)({
     ...declaration,
-    capabilities: [...declaration.capabilities, "team.workbenchHost"],
+    roles: ["shell"],
+    capabilities: [...declaration.capabilities, "team.shell"],
   });
   const snapshot = await deriveDeclaredOperations(
     release,
@@ -134,13 +173,14 @@ it("an installation identity without host attestation cannot grant itself Shell 
     outcome.success.next.authority.approvedGrants.map(
       (grant) => grant.capability,
     ),
-  ).not.toContain("team.workbenchHost");
+  ).not.toContain("team.shell");
 });
 
 it("pre-grants the declared Shell only when the host attests its built-in installation", async () => {
   const shellDeclaration = Schema.decodeUnknownSync(appDeclarationSchema)({
     ...declaration,
-    capabilities: [...declaration.capabilities, "team.workbenchHost"],
+    roles: ["shell"],
+    capabilities: [...declaration.capabilities, "team.shell"],
   });
   const snapshot = await deriveDeclaredOperations(
     release,
@@ -163,13 +203,13 @@ it("pre-grants the declared Shell only when the host attests its built-in instal
   );
   if (Result.isFailure(outcome)) throw new Error(outcome.failure.code);
   expect(outcome.success.next.authority.approvedGrants).toContainEqual({
-    capability: "team.workbenchHost",
+    capability: "team.shell",
     capabilityApproved: true,
     operations: snapshot.capabilities.find(
-      (row) => row.capability === "team.workbenchHost",
+      (row) => row.capability === "team.shell",
     )?.operations,
     fingerprints: snapshot.capabilities.find(
-      (row) => row.capability === "team.workbenchHost",
+      (row) => row.capability === "team.shell",
     )?.fingerprints,
     resources: "tenant-scope",
   });

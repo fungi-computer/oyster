@@ -18,7 +18,7 @@ export type BackgroundContext = {
   };
 };
 const input = z.strictObject({});
-const requires = ["team.workbenchHost"] as const;
+const requires = ["team.shell"] as const;
 const row = z.strictObject({
   origin: z.string(),
   result: z.string().nullable(),

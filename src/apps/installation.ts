@@ -197,7 +197,12 @@ export type GrantContext = Readonly<{
 }>;
 export type GrantRefusal = Readonly<{
   kind: "refused";
-  code: "stale_authority" | "not_approver" | "not_declared" | "invalid_command";
+  code:
+    | "stale_authority"
+    | "not_approver"
+    | "owner_required"
+    | "not_declared"
+    | "invalid_command";
 }>;
 
 /** Owners and admins approve App permissions; members manage installs only. */
@@ -221,7 +226,7 @@ export function installApprovedCapabilities<
       capability === "app.storage" ||
       (approves(role) &&
         (permissionCatalog[capability].consent === "install" ||
-          (capability === "team.workbenchHost" && builtInShell))),
+          (capability === "team.shell" && builtInShell))),
   );
 }
 
@@ -294,6 +299,12 @@ export function applyGrantCommand(
     (command.kind === "change-grants" && !approves(context.principal.role))
   )
     return refuse("not_approver");
+  if (
+    command.kind === "change-grants" &&
+    context.principal.role !== "owner" &&
+    command.changes.some((change) => change.capability === "team.shell")
+  )
+    return refuse("owner_required");
   const declared = (capability: ApprovedGrant["capability"]) =>
     context.declaredOperations.capabilities.find(
       (row) => row.capability === capability,
@@ -484,6 +495,7 @@ export const installationRefusalSchema = z.lazy(() =>
       "unavailable",
       "stale_authority",
       "not_approver",
+      "owner_required",
       "not_declared",
       "release_app_mismatch",
       "invalid_command",

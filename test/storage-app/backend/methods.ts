@@ -23,7 +23,7 @@ export const appBackend = defineAppBackend<StorageContext>({
     catalog: defineAppMethod({
       description: "Read installed surface and Gill metadata",
       effect: "read",
-      requires: ["team.workbenchHost"],
+      requires: ["team.shell"],
       input: z.strictObject({}),
       output: appCatalogResponseSchema,
       handler: async (_, context) =>

@@ -277,7 +277,8 @@ it("a member install lists every declared capability in Needs approval", async (
 it("bulk owner installs leave third-party shell authority pending with its full-access warning", async () => {
   const shell = Schema.decodeUnknownSync(appDeclarationSchema)({
     ...declaration,
-    capabilities: [...declaration.capabilities, "team.workbenchHost"],
+    roles: ["shell"],
+    capabilities: [...declaration.capabilities, "team.shell"],
   });
   const declaredOperations = await deriveDeclaredOperations(
     release,
@@ -309,13 +310,15 @@ it("bulk owner installs leave third-party shell authority pending with its full-
     expect(
       view.groups
         .flatMap((group) => group.switches)
-        .find((row) => row.capability === "team.workbenchHost"),
+        .find((row) => row.capability === "team.shell"),
     ).toMatchObject({
       on: false,
       pending: true,
-      label: "Shell",
+      label: "Run as your Team's shell",
+      caption: "Shell",
       description: "Full access to your Team and every App",
-      warning: "Only pick a shell you trust.",
+      warning:
+        "The shell runs with full access to your Team and every App inside it. Only pick a shell you trust.",
     });
     expect(
       grantRequestFor(
@@ -333,10 +336,11 @@ it("bulk owner installs leave third-party shell authority pending with its full-
 it("owner install leaves explicit-consent capabilities pending without withholding ordinary file access", async () => {
   const requested = Schema.decodeUnknownSync(appDeclarationSchema)({
     ...declaration,
+    roles: ["shell"],
     capabilities: [
       ...declaration.capabilities,
       "approvals",
-      "team.workbenchHost",
+      "team.shell",
       "git.repository",
       "workflow.publish",
       "workflow.arm",
@@ -372,7 +376,7 @@ it("owner install leaves explicit-consent capabilities pending without withholdi
     pendingCapabilities(installed.success, requested, declaredOperations),
   ).toEqual([
     "approvals",
-    "team.workbenchHost",
+    "team.shell",
     "git.repository",
     "workflow.publish",
     "workflow.arm",

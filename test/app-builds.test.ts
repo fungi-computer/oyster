@@ -1034,6 +1034,85 @@ it("builds a registered source's exact commit on the Computer into a verified Re
   ).toBeNull();
 }, 60_000);
 
+it("captures a registered fork for its read-only clone and never installs a manual candidate", async () => {
+  const fork = {
+    kind: "installation",
+    installationId: "bonsai",
+    repository: "my-fixture-key-composer",
+  } as const;
+  const target = { ...fork, scope: "read" } as const;
+  let clonePass = "";
+  const { builds, reopen } = fixture(async ({ jobId, command }) => {
+    expect(command).toContain(
+      "TEAM_BUILD_REMOTE=https://git.team.internal/git/bonsai/my-fixture-key-composer.git",
+    );
+    const pass = builds.gitPassFor(computerObjectId, target);
+    expect(pass).not.toBeNull();
+    clonePass = pass ?? "";
+    expect(reopen().admitGitPass(clonePass, target)).toEqual({
+      requestedBy: "owner-1",
+    });
+    for (const refused of [
+      { ...target, repository: "my-fixture" },
+      { ...target, repository: "another-key-fork" },
+      { ...target, installationId: "other-bonsai" },
+      { ...target, scope: "write" as const },
+    ]) {
+      expect(builds.gitPassFor(computerObjectId, refused)).toBeNull();
+      expect(builds.admitGitPass(clonePass, refused)).toBeNull();
+    }
+    const credentialId =
+      builds.admitBuild(jobId, computerObjectId)?.credentialId ?? "";
+    expect(
+      (
+        await builds.submitCandidate(
+          jobId,
+          candidate,
+          grantOf(command),
+          credentialId,
+        )
+      ).status,
+    ).toBe(200);
+    await builds.record({
+      kind: "build-status",
+      jobId,
+      credentialId,
+      status: "succeeded",
+      detail: null,
+    });
+    return 0;
+  });
+  builds.registerSource({
+    appId: parseAppId(appId),
+    location: fork,
+    recipe: normalized.recipe,
+    buildRecipeDigest: normalized.buildRecipeDigest,
+  });
+  const { build, run } = await builds.start({
+    appId,
+    sourceRevision,
+    requestedBy: "owner-1",
+  });
+  // Later source registration cannot redirect this job or widen its pass.
+  builds.registerSource({
+    appId: parseAppId(appId),
+    location: { ...fork, repository: "my-fixture" },
+    recipe: normalized.recipe,
+    buildRecipeDigest: normalized.buildRecipeDigest,
+  });
+  const done = await run();
+  expect(done.status).toBe("succeeded");
+  expect(done.release?.artifact.provenance.sourceRevision).toBe(sourceRevision);
+  expect(reopen().release(build.releaseId)).toEqual(done.release);
+  expect(done.installation).toBeNull();
+  expect(
+    await reopen().install(build.jobId, () => {
+      throw new Error("A manual candidate must not reach the installer");
+    }),
+  ).toBe(false);
+  expect(reopen().admitGitPass(clonePass, target)).toBeNull();
+});
+
 it("records the built Release in the artifact store as an installable, verified Release", async () => {
   const { builds, store } = fixture(async ({ jobId, command }) => {
     const credentialId =
