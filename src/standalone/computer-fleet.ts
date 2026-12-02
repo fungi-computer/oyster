@@ -29,7 +29,11 @@ const fleetComputerId = z.string().min(1).max(256);
 export const standaloneFleetRequestSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("create"),
-    request: computerCreateRequestSchema,
+    request: computerCreateRequestSchema.pick({
+      name: true,
+      size: true,
+      requestId: true,
+    }),
   }),
   z.strictObject({
     operation: z.enum(["list", "choices"]),
@@ -253,7 +257,9 @@ export function standaloneComputerFleetRoutes(
     },
   );
   routes.post("/api/computers", owner, async (context, { principal }) => {
-    const input = computerCreateRequestSchema.parse(await context.req.json());
+    const input = computerCreateRequestSchema
+      .pick({ name: true, size: true, requestId: true })
+      .parse(await context.req.json());
     return fleetResponse(
       await registryFor().computerFleet(principal.actor.memberId, {
         operation: "create",

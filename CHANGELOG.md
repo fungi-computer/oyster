@@ -1,5 +1,24 @@
 # @fungi.computer/oyster
 
+## 0.68.0
+
+### Minor Changes
+
+- Changes since 0.67.0:
+
+  - feat(computer): initialize environment files and setup on creation
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/computer@0.21.0
+  - @fungi.computer/veil@0.12.0
+  - @fungi.computer/shiitake@0.24.14
+  - @fungi.computer/parakeet@0.20.1
+  - @fungi.computer/shiitake-extensions@0.16.1
+  - @fungi.computer/zookeeper@0.0.97
+
 ## 0.67.0
 
 ### Minor Changes

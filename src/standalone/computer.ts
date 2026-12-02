@@ -949,9 +949,11 @@ export class ComputerDO
     // An Agent command's references come from the directory its grant names.
     const vault = this.vaultExecutionHooks({
       grants: ({ owner, subject }) =>
-        this.previewBindings.AGENT_DIRECTORY.getByName(
-          owner,
-        ).computerVaultGrants(subject.id),
+        subject.kind === "agent"
+          ? this.previewBindings.AGENT_DIRECTORY.getByName(
+              owner,
+            ).computerVaultGrants(subject.id)
+          : Promise.resolve([]),
     });
     const issuer = (context: ComputerValue) => {
       const grant =
