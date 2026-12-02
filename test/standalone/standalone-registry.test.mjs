@@ -1291,6 +1291,62 @@ test("repository App registration reads the committed root manifest and replays 
           ),
         );
         assert.deepEqual(statusReply, { status: 200, body: null });
+        const observation = appsFrameMethods.APPS.buildObservation;
+        assert.throws(() =>
+          observation.decodeArgs([{ jobId: "missing", cursor: -1 }]),
+        );
+        assert.throws(() =>
+          observation.decodeArgs([
+            { jobId: "missing", installationId: "other" },
+          ]),
+        );
+        const observationArgs = observation.decodeArgs([{ jobId: "missing" }]);
+        assert.deepEqual(observationArgs, [{ jobId: "missing", cursor: 0 }]);
+        assert.deepEqual(observation.requiredOperations(observationArgs), [
+          "buildObservation",
+        ]);
+        const observationFacts = {
+          ...statusFacts,
+          subject: {
+            ...statusFacts.subject,
+            method: { name: "apps.buildObservation", effect: "read" },
+          },
+          grants: [{ binding: "APPS", operations: ["buildObservation"] }],
+        };
+        const observe = (facts) =>
+          gate.run(facts, {}, (frame) =>
+            dispatchAppsBuildsBinding(
+              { ...env, REGISTRY: { getByName: () => registry } },
+              scope,
+              frame,
+              { instanceId, frameId: frame.frameId, binding: "APPS" },
+              "buildObservation",
+              observationArgs,
+              async () => {
+                throw new Error("Observation must not open a host");
+              },
+            ),
+          );
+        assert.deepEqual(await observe(observationFacts), {
+          status: 404,
+          body: { error: "Not found" },
+        });
+        for (const context of [
+          {
+            ...facts.subject.context,
+            actor: { kind: "team-key", keyId: "external" },
+          },
+          { ...facts.subject.context, role: "member" },
+        ]) {
+          await assert.rejects(
+            () =>
+              observe({
+                ...observationFacts,
+                subject: { ...observationFacts.subject, context },
+              }),
+            { code: "revoked" },
+          );
+        }
       },
     );
     await t.test(

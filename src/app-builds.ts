@@ -17,6 +17,11 @@
  * installed one, and records it; installing it is a separate owner act.
  */
 import * as Schema from "effect/Schema";
+import { base64url } from "jose";
+import {
+  runObservationSchema,
+  type RunObservation,
+} from "@fungi.computer/agar/run-observation";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
@@ -152,6 +157,17 @@ export type OysterBuildView = Readonly<{
   detail: string | null;
   release: Release | null;
   installation: OysterBuildInstallation | null;
+}>;
+
+/** One bounded read of the owner's existing build and retained log. */
+export type OysterBuildObservation = Readonly<{
+  run: RunObservation;
+  log: Readonly<{
+    encoding: "base64url";
+    output: string;
+    droppedBytes: number;
+  }> | null;
+  result: OysterBuildView;
 }>;
 
 /** Known preflight refusals, before a job or Computer run exists. */
@@ -437,6 +453,13 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
   const logRef = (jobId: string) =>
     parseArtifactRef(`artifact:build-log-${jobId}`);
   const logCodec = Schema.fromJsonString(buildJobLogSchema);
+  const readLog = async (jobId: string): Promise<BuildJobLog | null> => {
+    if (readJob(jobId) === null) return null;
+    const bytes = await options.artifacts.get(logRef(jobId));
+    return bytes === null
+      ? null
+      : Schema.decodeUnknownSync(logCodec)(new TextDecoder().decode(bytes));
+  };
   // Job rows and statuses stay; only the older logs of one App are removed.
   // The ranking is read from the job table each time and counts only jobs whose
   // log is stored, so a refused, revoked or expired job takes no slot, and
@@ -772,12 +795,79 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
       return job === null ? null : view(job);
     },
     /** Full raw output; the host applies the same principal guard as `read`. */
-    async readLog(jobId: string): Promise<BuildJobLog | null> {
-      if (readJob(jobId) === null) return null;
-      const bytes = await options.artifacts.get(logRef(jobId));
-      return bytes === null
-        ? null
-        : Schema.decodeUnknownSync(logCodec)(new TextDecoder().decode(bytes));
+    readLog,
+    /** Read only jobs captured from this installation. Cursors address retained,
+     * already-redacted bytes; any head/tail gap is reported separately. */
+    async observe(
+      installationId: string,
+      jobId: string,
+      cursor: number,
+    ): Promise<OysterBuildObservation | null> {
+      expire();
+      const job = readJob(jobId);
+      if (
+        job?.location.kind !== "installation" ||
+        job.location.installationId !== installationId
+      )
+        return null;
+      const stored = await readLog(jobId);
+      const bytes = stored === null ? null : base64url.decode(stored.output);
+      // A caller can resume past a pruned log or the end without inventing bytes.
+      const start = Math.min(cursor, bytes?.byteLength ?? 0);
+      const end = Math.min(start + 128 * 1024, bytes?.byteLength ?? 0);
+      const result = view(required(jobId));
+      const state: RunObservation["state"] =
+        result.status === "succeeded"
+          ? result.release === null
+            ? "unknown"
+            : result.installation?.kind === "installed"
+              ? "verified"
+              : result.installation?.kind === "failed"
+                ? "failed"
+                : "needs_review"
+          : result.status === "revoked"
+            ? "cancelled"
+            : result.status === "interrupted"
+              ? "failed"
+              : result.status;
+      const run: RunObservation = {
+        source: "oyster.build",
+        id: jobId,
+        sourceRevision: job.source_revision,
+        state,
+        requestedAt: job.issued_at,
+        log:
+          bytes === null
+            ? null
+            : {
+                cursor: end,
+                size: bytes.byteLength,
+                eof: end === bytes.byteLength,
+              },
+        outputs:
+          result.release === null
+            ? []
+            : [{ kind: "release", ref: result.release.releaseId }],
+        cost: null,
+      };
+      if (result.status === "interrupted") run.reason = "interrupted";
+      if (
+        result.status === "succeeded" &&
+        result.installation?.kind === "failed"
+      )
+        run.reason = "installation_failed";
+      return {
+        run: runObservationSchema.parse(run),
+        log:
+          bytes === null
+            ? null
+            : {
+                encoding: "base64url",
+                output: base64url.encode(bytes.subarray(start, end)),
+                droppedBytes: stored?.truncated?.droppedBytes ?? 0,
+              },
+        result,
+      };
     },
     /** Discover the current source's latest job from the caller's Git owner,
      * never a job id remembered in a browser or another installation's repo. */

@@ -1,5 +1,33 @@
 # @fungi.computer/oyster
 
+## 0.66.0
+
+### Minor Changes
+
+- Changes since 0.65.0:
+
+  - feat(bonsai): expose owner build observations
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/puffball@0.19.0
+  - @fungi.computer/agar@0.31.2
+  - @fungi.computer/braid@0.6.33
+  - @fungi.computer/forage@0.6.7
+  - @fungi.computer/mycelium@0.5.13
+  - @fungi.computer/nacre@0.10.2
+  - @fungi.computer/workflows-wire@0.7.34
+  - @fungi.computer/computer@0.20.2
+  - @fungi.computer/darkroom@0.11.37
+  - @fungi.computer/parakeet@0.19.18
+  - @fungi.computer/shiitake@0.24.11
+  - @fungi.computer/knapsack@0.4.44
+  - @fungi.computer/veil@0.11.25
+  - @fungi.computer/shiitake-extensions@0.15.13
+  - @fungi.computer/zookeeper@0.0.94
+  - @fungi.computer/computer-contract@0.6.21
+
 ## 0.65.0
 
 ### Minor Changes

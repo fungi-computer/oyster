@@ -37,6 +37,7 @@ import {
   type OysterBuildStartResult,
   type OysterAppBuilds,
   type OysterBuildView,
+  type OysterBuildObservation,
   type OysterBuildBackend,
 } from "../app-builds.js";
 import { buildJobsFromOlderOyster } from "../older-oyster-store.js";
@@ -111,6 +112,11 @@ export type StandaloneRegistryRpc = {
     installationId: string,
     repository: string,
   ): ReturnType<StandaloneRegistry["readRepositoryBuild"]>;
+  readBuildObservation(
+    installationId: string,
+    jobId: string,
+    cursor: number,
+  ): ReturnType<StandaloneRegistry["readBuildObservation"]>;
   readInstallationBuild(
     installationId: string,
     jobId: string,
@@ -766,6 +772,15 @@ export abstract class StandaloneRegistry
 
   async readBuildLog(jobId: string) {
     return (await this.#appBuilds()).readLog(jobId);
+  }
+
+  /** Owner-only APPS reads stay within the job's captured Git installation. */
+  async readBuildObservation(
+    installationId: string,
+    jobId: string,
+    cursor: number,
+  ): Promise<OysterBuildObservation | null> {
+    return (await this.#appBuilds()).observe(installationId, jobId, cursor);
   }
 
   /** A job ID alone never grants another installation access to its status. */

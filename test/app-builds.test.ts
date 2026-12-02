@@ -326,6 +326,73 @@ function fixture(
   };
 }
 
+it("observes durable build state and pages retained bytes without starting another build", async () => {
+  const raw = new Uint8Array(128 * 1024 + 7).fill(97);
+  raw.set(new TextEncoder().encode("🍄tail"), raw.length - 8);
+  const f = fixture(() => Promise.resolve(1), normalized, undefined, null, {
+    log: {
+      encoding: "base64url",
+      output: base64url.encode(raw),
+      truncated: { droppedBytes: 123 },
+    },
+  });
+  const started = await f.builds.start({
+    appId,
+    sourceRevision,
+    requestedBy: "owner",
+  });
+  const id = started.build.jobId;
+  expect(await f.builds.observe("other", id, 0)).toBeNull();
+  expect(await f.builds.observe("bonsai", "missing", 0)).toBeNull();
+  const running = await f.builds.observe("bonsai", id, 0);
+  expect(running).toMatchObject({
+    run: {
+      id,
+      source: "oyster.build",
+      sourceRevision,
+      state: "running",
+      log: null,
+      cost: null,
+    },
+    log: null,
+  });
+  expect(running?.run.startedAt).toBeUndefined();
+  await started.run();
+  const first = await f.reopen().observe("bonsai", id, 0);
+  expect(first).toMatchObject({
+    run: {
+      state: "failed",
+      log: { cursor: 131072, size: raw.length, eof: false },
+    },
+    log: { droppedBytes: 123 },
+    result: { status: "failed", release: null },
+  });
+  expect(base64url.decode(first?.log?.output ?? "")).toEqual(
+    raw.subarray(0, 131072),
+  );
+  const tail = await f
+    .reopen()
+    .observe("bonsai", id, first?.run.log?.cursor ?? 0);
+  expect(tail?.run.log).toEqual({
+    cursor: raw.length,
+    size: raw.length,
+    eof: true,
+  });
+  expect(base64url.decode(tail?.log?.output ?? "")).toEqual(
+    raw.subarray(131072),
+  );
+  expect(tail?.run.requestedAt).toBe(running?.run.requestedAt);
+  expect(tail?.run.endedAt).toBeUndefined();
+  expect(
+    (await f.builds.observe("bonsai", id, raw.length + 100))?.log?.output,
+  ).toBe("");
+  await f.store.delete(parseArtifactRef(`artifact:build-log-${id}`));
+  expect(await f.reopen().observe("bonsai", id, 0)).toMatchObject({
+    run: { state: "failed", log: null },
+    log: null,
+  });
+});
+
 it("retains a failing build's complete combined output in its existing artifact store across reopen", async () => {
   const stdout = "compiler stdout\n";
   const stderr = "Tourtois compile failed: café 🍄\r\n" + "e".repeat(50_000);
@@ -947,6 +1014,13 @@ it("builds a registered source's exact commit on the Computer into a verified Re
   expect(build.status).toBe("running");
   const done = await run();
   expect(done.status).toBe("succeeded");
+  expect(await builds.observe("bonsai", build.jobId, 0)).toMatchObject({
+    run: {
+      state: "needs_review",
+      outputs: [{ kind: "release", ref: build.releaseId }],
+    },
+    result: { release: done.release },
+  });
   expect(done.release?.releaseId).toBe(build.releaseId);
   expect(done.release?.artifact.provenance.sourceRevision).toBe(sourceRevision);
   expect(builds.release(build.releaseId)).toEqual(done.release);
@@ -1544,6 +1618,9 @@ for (const missingOutput of [false, true]) {
       detail: "Build expired without a result",
       release: null,
     });
+    expect(await after.observe("bonsai", build.jobId, 0)).toMatchObject({
+      run: { state: "failed", reason: "interrupted" },
+    });
     expect(after.admitBuild(build.jobId, computerObjectId)).toBeNull();
     expect(
       (
@@ -1993,6 +2070,9 @@ it.each(["installed", "needs_consent", "failed"] as const)(
       installAt: "my-fixture",
     });
     await run();
+    expect((await reopen().observe("bonsai", build.jobId, 0))?.run.state).toBe(
+      "needs_review",
+    );
     const outcome =
       kind === "failed"
         ? {
@@ -2017,6 +2097,13 @@ it.each(["installed", "needs_consent", "failed"] as const)(
         throw new Error("Terminal installations must not run twice");
       }),
     ).toBe(false);
+    expect((await reopen().observe("bonsai", build.jobId, 0))?.run.state).toBe(
+      kind === "installed"
+        ? "verified"
+        : kind === "failed"
+          ? "failed"
+          : "needs_review",
+    );
     expect(decisions).toBe(1);
     expect(reopen().read(build.jobId)).toMatchObject({
       status: "succeeded",

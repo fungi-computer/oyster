@@ -55,6 +55,10 @@ const buildStatusArgs = Schema.decodeUnknownSync(
   ]),
   { onExcessProperty: "error" },
 );
+const buildObservationInput = z.strictObject({
+  jobId: z.string().min(1).max(256),
+  cursor: z.number().int().nonnegative().default(0),
+});
 const selectInput = z.lazy(() =>
   z.strictObject({
     installationId: z.string().min(1).max(256),
@@ -85,6 +89,11 @@ export const appsFrameMethods = {
       decodeArgs: buildStatusArgs,
       decodeResult: Schema.decodeUnknownSync(Schema.Json),
       requiredOperations: () => ["buildStatus"],
+    },
+    buildObservation: {
+      decodeArgs: (raw) => z.tuple([buildObservationInput]).parse(raw),
+      decodeResult: Schema.decodeUnknownSync(Schema.Json),
+      requiredOperations: () => ["buildObservation"],
     },
     select: {
       decodeArgs: (raw) => z.tuple([selectInput]).parse(raw),
@@ -251,6 +260,21 @@ export async function dispatchAppsBuildsBinding(
         ? { status: 202, body: result.build }
         : buildStartFailureReply(result.reason),
     );
+  }
+  if (method === "buildObservation") {
+    if (frame.facts.selection.owner.kind !== "installation")
+      throw new AppInstanceError("revoked");
+    const [input] = z.tuple([buildObservationInput]).parse(args);
+    const observation = await buildRegistry(env, scope).readBuildObservation(
+      frame.facts.selection.owner.id,
+      input.jobId,
+      input.cursor,
+    );
+    frame.signal.throwIfAborted();
+    return Schema.decodeUnknownSync(Schema.Json)({
+      status: observation === null ? 404 : 200,
+      body: observation ?? { error: "Not found" },
+    });
   }
   if (method === "buildStatus") {
     const [input] = buildStatusArgs(args);
