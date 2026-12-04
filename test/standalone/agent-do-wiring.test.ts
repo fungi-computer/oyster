@@ -195,7 +195,7 @@ it("passes the Agent's durable archive flag into the common Shiitake door", asyn
   }
 });
 
-it("gives an Oyster Agent skills but no setup.finish, so the setup skill never reaches the money line", async () => {
+it("gives an Oyster Agent skills without the hosted Team completion tool", async () => {
   await withProbe(
     () => 100_000_000,
     ({ extensions }) => {

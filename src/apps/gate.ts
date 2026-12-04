@@ -78,6 +78,8 @@ export type GateRequest = z.output<typeof gateRequestSchema>;
 /** Immutable values the host already read; resource/grantor freshness remains host-owned. */
 export type GateFacts = Readonly<{
   principal: HostPrincipal;
+  /** Fresh host decision from the key's grants and the selected verified Release. */
+  repositoryScope?: "supported" | "unsupported" | undefined;
   installation: Readonly<
     Pick<Installation, "status" | "instanceId" | "authority"> & {
       artifactDigest: string;
@@ -120,6 +122,7 @@ export const gateRefusalSchema = z.lazy(() =>
     kind: z.literal("refused"),
     code: z.enum([
       "unavailable",
+      "repository_scope_unsupported",
       "stale_authority",
       "not_declared",
       "not_approved",
@@ -299,6 +302,8 @@ function admissionRefusal(
     !Schema.is(appToolAccessSchema)(facts.access)
   )
     return refusal("not_approved");
+  if (facts.repositoryScope === "unsupported")
+    return refusal("repository_scope_unsupported");
   return null;
 }
 

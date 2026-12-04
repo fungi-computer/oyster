@@ -5,6 +5,8 @@ import {
 import {
   appGitPushFactSchema,
   gitPushQuestionSchema,
+  gitRepositoryQuestionSchema,
+  type GitRepositoryQuestion,
   gitPushVerdictSchema,
   type AppGitPushFact,
   type GitPushQuestion,
@@ -251,7 +253,11 @@ export type AppRegionHostEvent =
   | Exclude<AppRegionEvent, { kind: "connect" }>;
 /** One admitted connection to a running App backend. */
 export type AppBackendConnection = Readonly<{
-  /** Ask the App about the whole external push under this admitted connection. */
+  /** Ask the App about repository reach under this admitted connection. */
+  authorizeGitRepository?: (
+    question: GitRepositoryQuestion,
+  ) => Effect.Effect<boolean, Error>;
+  /** Ask the App to admit a whole push under this connection. */
   authorizeGitPush?: (
     question: GitPushQuestion,
   ) => Effect.Effect<GitPushVerdict, Error>;
@@ -310,7 +316,12 @@ export type AppInstance<Host> = Readonly<{
     source: string,
     input: GillCall,
   ) => Effect.Effect<GillReply, Error>;
-  /** Authorize a whole external push through the same frame-bound connection. */
+  /** Admit repository reach through the same frame-bound connection. */
+  authorizeGitRepository: (
+    frame: InvocationFrame<Host>,
+    question: GitRepositoryQuestion,
+  ) => Effect.Effect<boolean, Error>;
+  /** Admit a whole push through the same frame-bound connection. */
   authorizeGitPush: (
     frame: InvocationFrame<Host>,
     question: GitPushQuestion,
@@ -591,6 +602,24 @@ export function createAppInstance<Host>(
           : new Error("App Gill context invalid", { cause }),
       ),
     );
+  const authorizeGitRepository = (
+    frame: InvocationFrame<Host>,
+    raw: GitRepositoryQuestion,
+  ) =>
+    Effect.try({
+      try: () => gitRepositoryQuestionSchema.parse(raw),
+      catch: (cause) => new Error("Git repository question invalid", { cause }),
+    }).pipe(
+      Effect.flatMap((question) =>
+        connect(frame).pipe(
+          Effect.flatMap((connection) =>
+            connection.authorizeGitRepository === undefined
+              ? Effect.succeed(false)
+              : connection.authorizeGitRepository(question),
+          ),
+        ),
+      ),
+    );
   const authorizeGitPush = (
     frame: InvocationFrame<Host>,
     raw: GitPushQuestion,
@@ -704,6 +733,7 @@ export function createAppInstance<Host>(
     fetch,
     call,
     gill,
+    authorizeGitRepository,
     authorizeGitPush,
     onGitPush,
     inspect: () => lock.withPermits(1)(read),

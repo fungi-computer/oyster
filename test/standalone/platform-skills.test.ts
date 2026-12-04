@@ -145,7 +145,7 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain("make no file edit except the cleanup below");
     expect(text).toContain("skip the patch when the section is already gone");
     expect(text).toContain("you never retry it");
-    expect(text).toContain("by exactly `await env.setup.finish({})`");
+    expect(text).toContain("by exactly `await env.setup.complete({})`");
     expect(text).toContain("never search or list with `forage` to find it");
   });
 
@@ -205,10 +205,10 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain("at most 3 ordinary `question.ask` cards");
     expect(text).toContain('"Do it", "Change something", "Skip"');
     expect(text).toContain('Delete the "First conversation" section');
-    expect(text).toContain("call `setup.finish()` once");
+    expect(text).toContain("call `setup.complete()` once");
     expect(text).toContain("`gitTeam.clone`");
     expect(text.indexOf("First result")).toBeLessThan(
-      text.indexOf("call `setup.finish()`"),
+      text.indexOf("call `setup.complete()`"),
     );
     expect(text).not.toMatch(/Shed|Trellis|Bonsai/u);
   });
@@ -235,7 +235,7 @@ describe("the built-in skill bundle", () => {
     // Once, and before the hand-off.
     expect(finish.split("Offer a name")).toHaveLength(2);
     expect(finish.indexOf("Offer a name")).toBeLessThan(
-      finish.indexOf("call `setup.finish()`"),
+      finish.indexOf("call `setup.complete()`"),
     );
   });
 
@@ -444,35 +444,16 @@ describe("the built-in skill bundle", () => {
     expect(text).not.toMatch(/count against the 3 questions/u);
   });
 
-  it("gives the money line only to a host that has setup.finish", () => {
+  it("makes the upgrade optional and completes setup without ending credit", () => {
     const text =
       platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
         ?.content ?? "";
-    const finish = text.slice(text.indexOf("5. Finish."));
-    const outside = text.slice(0, text.indexOf("5. Finish."));
-    const bullets = finish
-      .split(/\n {3}- /u)
-      .map((bullet) => bullet.replace(/\s+/gu, " "));
-    const money = bullets.filter((bullet) => bullet.includes("start Pro"));
-    expect(money).toHaveLength(1);
-    expect(money[0]).toMatch(/^When the `setup.finish` tool is available/u);
-    expect(money[0]).toMatch(/call\s+`setup\.finish\(\)`\s+once/u);
-    // Nothing before step 5, and no unconditional bullet in it, says Pro or wallet.
-    expect(outside).not.toMatch(/start Pro|wallet|Pro\b/u);
-    const absent = bullets.filter((bullet) =>
-      bullet.startsWith("When the `setup.finish` tool is absent"),
+    expect(text).toContain("env.setup.complete({})");
+    expect(text).toContain(
+      "You can explore Pro in Settings whenever you want.",
     );
-    expect(absent).toHaveLength(1);
-    expect(absent[0]).toContain(
-      "finish after the offers and cleanup above are complete",
-    );
-    expect(absent[0]).toContain(
-      "Its absence never skips the name card or widget approval",
-    );
-    const unconditional = bullets.filter(
-      (bullet) => !bullet.startsWith("When the `setup.finish` tool"),
-    );
-    for (const bullet of unconditional.slice(1))
-      expect(bullet).not.toMatch(/Pro\b|wallet|setup\.finish/u);
+    expect(text).toContain("It never ends invite credit");
+    expect(text).toContain("even when the person declines the upgrade offer");
+    expect(text).not.toContain("To keep going with me, start Pro");
   });
 });

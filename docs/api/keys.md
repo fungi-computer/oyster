@@ -14,7 +14,12 @@
 
 ```ts
 type OysterKeyCapability =
-  "apps.read" | "apps.use" | "agents.use" | "computer.use" | "machine.enroll";
+  | "apps.read"
+  | "apps.use"
+  | "repos.use"
+  | "agents.use"
+  | "computer.use"
+  | "machine.enroll";
 ```
 
 Every capability an Oyster key may carry.

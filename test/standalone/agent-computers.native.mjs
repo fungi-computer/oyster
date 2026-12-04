@@ -10,7 +10,7 @@ import test from "node:test";
 import { installRelease, packRelease } from "@fungi.computer/oyster/pack";
 import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
 import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
-import { createShiitakeClient } from "@fungi.computer/shiitake/client";
+import { createSessionClient } from "@fungi.computer/session-wire";
 import {
   nativeAppClient,
   nativeWorkflowRoot,
@@ -117,7 +117,7 @@ await test("an Agent's attached Computers are independent, explicit and revocabl
     await attach("Birch", "att-birch");
     assert.equal(projection.attachments.length, 1);
 
-    client = createShiitakeClient({
+    client = createSessionClient({
       baseUrl: `${host.origin}/agents/${agentId}`,
       fetch: (input, init) => {
         const request = new Request(input, init);

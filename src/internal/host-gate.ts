@@ -8,6 +8,8 @@ import { deriveDeclaredOperations } from "../apps/operations.js";
 import type { OysterHost } from "../host.js";
 import {
   appToolAccess,
+  keyRepositoryScope,
+  repositoryScopeSupport,
   authorityOf,
   hostAuthorityPorts,
 } from "../authorization.js";
@@ -68,12 +70,20 @@ export async function hostGateFacts(
   // Only Agents and keys hold tool policy (`authorization.ts`); `null`
   // refuses `not_approved`, the same as an Agent with no approval.
   const ports = hostAuthorityPorts(host);
+  const authority = await authorityOf(principal, ports);
   const toolPolicy = await appToolAccess(
-    await authorityOf(principal, ports),
+    authority,
     installation.installationId,
     ports,
   );
   return {
+    repositoryScope: repositoryScopeSupport(
+      installation.release.appId,
+      release.declaration,
+      authority.kind === "key" && authority.key !== null
+        ? keyRepositoryScope(authority.key)
+        : undefined,
+    ),
     installation: {
       status: installation.status,
       instanceId: installation.instanceId,

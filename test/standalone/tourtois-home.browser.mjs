@@ -234,7 +234,7 @@ async function installChild(installationId, displayName) {
   // Each load stamps a fresh token, so a reload is visible to the proof.
   const code = await build({
     stdin: {
-      contents: `import React from 'react'; import {mountApp} from '@fungi.computer/agar/react'; const load = String(Math.random()).slice(2); mountApp(document.getElementById('root'),{name:${JSON.stringify(displayName)}},({app,status})=>React.createElement('main',{'data-child-ready':app!==null,'data-load':load,style:{minHeight:'100vh',margin:0,padding:'16px',boxSizing:'border-box',font:'16px system-ui',background:'#f3c96b',color:'#1d1d1d'}},app?${JSON.stringify(displayName)}:status));`,
+      contents: `import React from 'react'; import { mountApp } from '@fungi.computer/agar-browser/react'; const load = String(Math.random()).slice(2); mountApp(document.getElementById('root'),{name:${JSON.stringify(displayName)}},({app,status})=>React.createElement('main',{'data-child-ready':app!==null,'data-load':load,style:{minHeight:'100vh',margin:0,padding:'16px',boxSizing:'border-box',font:'16px system-ui',background:'#f3c96b',color:'#1d1d1d'}},app?${JSON.stringify(displayName)}:status));`,
       resolveDir: root,
       loader: "js",
     },

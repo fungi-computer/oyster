@@ -175,7 +175,7 @@ test("a current App negotiates protocol 2 with a frozen old host without compute
   const bundles = await Promise.all(
     [
       agarV2HostSource,
-      `import { connectApp } from "@fungi.computer/agar";
+      `import { connectApp } from "@fungi.computer/agar-browser";
       try {
         const app = await connectApp({host:"parent"});
         await app.ui.showToast({message:"The App is running"});
@@ -250,7 +250,7 @@ async function assertContextLaunch(previous) {
     stdin: {
       contents: previous
         ? agarV2AppSource
-        : `import { connectApp } from "@fungi.computer/agar";
+        : `import { connectApp } from "@fungi.computer/agar-browser";
         const app = await connectApp({ host: "parent" });
         document.body.textContent = JSON.stringify(app.context.get());`,
       resolveDir: new globalThis.URL("..", import.meta.url).pathname,
@@ -349,7 +349,7 @@ async function assertContextLaunch(previous) {
 test("host browser actions save exact bytes and copy text from an opaque App click", async () => {
   const guest = await build({
     stdin: {
-      contents: `import { connectApp } from "@fungi.computer/agar";
+      contents: `import { connectApp } from "@fungi.computer/agar-browser";
         const app = await connectApp({ host: "parent" });
         const output = document.createElement("output");
         document.body.append(output);

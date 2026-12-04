@@ -1,3 +1,5 @@
+import { URL } from "node:url";
+import { readFile } from "node:fs/promises";
 const { Request } = globalThis;
 import assert from "node:assert/strict";
 import { ownerKeyAuth, ownerKeyCookieName } from "@fungi.computer/oyster/auth";
@@ -566,4 +568,16 @@ assert.throws(
       memberId: "member-one",
     }),
   Schema.isSchemaError,
+);
+
+const agarManifest = JSON.parse(
+  await readFile(
+    new URL("../package.json", import.meta.resolve("@fungi.computer/agar")),
+    "utf8",
+  ),
+);
+assert.equal(agarManifest.dependencies["@opentui/keymap"], undefined);
+assert.equal(
+  agarManifest.peerDependenciesMeta["@tanstack/react-query"].optional,
+  true,
 );

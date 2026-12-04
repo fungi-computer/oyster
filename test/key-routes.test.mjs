@@ -18,6 +18,7 @@ import {
   reachesComputer,
 } from "../dist/authorization.js";
 import { computerHost } from "./computer-host.fixture.mjs";
+import { backgroundOriginKey } from "@fungi.computer/puffball/background-replay";
 
 // workers-git.js imports `cloudflare:workers` at module scope for its
 // DurableObject base classes; this redirects it to the same plain-JS stand-in
@@ -442,4 +443,227 @@ test("a key limited to one Computer stays on it after the owner switches Compute
     { kind: "refused", status: 401 },
   );
   assert.equal(reachesComputer({ kind: "key", key: null }, "spare"), false);
+});
+
+test("issued repository grants become host caller facts without granting App reach", async () => {
+  const keys = keysNamespace();
+  try {
+    const scope = tenantScope(defaultTenant, "https://oyster.example");
+    const app = createOyster({
+      ...(await computerHost(owner, "fixed-computer")),
+      ownerRoutes: gitAdminRoutes({ KEYS: keys }, scope),
+    });
+    const targets = { kind: "selected", ids: ["bonsai/guestbook"] };
+    const issued = await app.request("/api/keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "repo-key",
+        grants: [{ capability: "repos.use", targets }],
+      }),
+    });
+    assert.equal(issued.status, 201);
+    const { plaintext } = await issued.json();
+    const auth = ownerOrKeyAuth(
+      ownerKeySecret,
+      "owner",
+      memoryOwnerSessions(),
+      () => keys.getByName(scope.durableName("keys")),
+    );
+    const request = () =>
+      new Request("https://oyster.example/mcp", {
+        headers: { Authorization: `Bearer ${plaintext}` },
+      });
+    const authenticated = await auth.authenticate(request());
+    assert.equal(authenticated.kind, "admitted");
+    assert.deepEqual(authenticated.principal.repositoryScope, targets);
+    const { invocationCallerContext } = await import("../dist/invocation.js");
+    assert.deepEqual(
+      invocationCallerContext(authenticated.principal, null, defaultTenant)
+        .repositoryScope,
+      targets,
+    );
+    const live = await keys
+      .getByName(scope.durableName("keys"))
+      .live("repo-key");
+    assert.equal(keyAppAccess(live, "bonsai"), null);
+    await keys
+      .getByName(scope.durableName("keys"))
+      .revoke("owner", "revoke-repo-key", "repo-key");
+    assert.equal((await auth.authenticate(request())).kind, "refused");
+  } finally {
+    keys.database.close();
+  }
+});
+
+test("older Bonsai releases refuse scoped keys before invoking App code", async () => {
+  const { oysterAppMethods, appSurfaceCache } = await import("../dist/mcp.js");
+  const { invokeModuleOperation } =
+    await import("@fungi.computer/mycelium/remote");
+  const cause =
+    "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.";
+  for (const method of [
+    "context",
+    "changes.list",
+    "changes.get",
+    "checks.request",
+    "checks.report",
+  ]) {
+    for (const supported of [false, true]) {
+      for (const actor of ["scoped-key", "unscoped-key", "owner", "member"]) {
+        const isKey = actor.endsWith("key");
+        const principal = isKey
+          ? { actor: { kind: "team-key", keyId: "composer" } }
+          : { actor: { kind: "member", memberId: actor }, role: actor };
+        const declaration = {
+          api: {
+            methods: {
+              [method]: {
+                description: "Observe admission before older App execution",
+                input: { type: "object" },
+                output: { type: "object" },
+                effect: method.startsWith("checks.") ? "write" : "read",
+                requires: [],
+              },
+            },
+          },
+        };
+        if (supported) declaration.repositoryScopedKeys = true;
+        const source = await computerHost(principal, null, declaration);
+        const installed = await source.installations.get("context-probe");
+        const installation = {
+          ...installed,
+          release: { ...installed.release, appId: "app_bonsai" },
+        };
+        const grants = [
+          {
+            capability: "apps.use",
+            targets: { kind: "selected", ids: ["context-probe"] },
+          },
+        ];
+        if (actor === "scoped-key")
+          grants.push({
+            capability: "repos.use",
+            targets: { kind: "selected", ids: ["context-probe/pond"] },
+          });
+        let calls = 0;
+        const host = {
+          ...source,
+          backgroundOriginKey: () =>
+            backgroundOriginKey("repository-scope-test-origin"),
+          keys: {
+            live: async () => ({
+              keyId: "composer",
+              owner: "owner",
+              grantVersion: 1,
+              grants,
+            }),
+          },
+          installations: {
+            ...source.installations,
+            get: async () => installation,
+            list: async () => [installation],
+          },
+          instances: {
+            get: (...args) => {
+              const instance = source.instances.get(...args);
+              return {
+                ...instance,
+                call: (...callArgs) => {
+                  calls++;
+                  return instance.call(...callArgs);
+                },
+              };
+            },
+          },
+        };
+        const app = createOyster(host);
+        const response = await app.request(
+          `/apps/context-probe/methods/${method}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          },
+        );
+        if (!supported && actor === "scoped-key") {
+          assert.equal(response.status, 403);
+          assert.deepEqual(await response.json(), {
+            error: "repository_scope_unsupported",
+            message: cause,
+          });
+          assert.equal(
+            calls,
+            0,
+            "an older Release never receives the scoped caller",
+          );
+        } else {
+          assert.equal(response.status, 200, `${actor}, support=${supported}`);
+          assert.equal(calls, 1);
+        }
+        const access = isKey
+          ? {
+              kind: "key",
+              keyId: "composer",
+              byInstallation: new Map([
+                [
+                  "context-probe",
+                  keyAppAccess(
+                    await host.keys.live("composer"),
+                    "context-probe",
+                  ),
+                ],
+              ]),
+            }
+          : null;
+        const methods = await oysterAppMethods(
+          host,
+          principal,
+          access,
+          appSurfaceCache(host),
+        );
+        const acquired = await methods.acquire({
+          signal: new globalThis.AbortController().signal,
+        });
+        try {
+          const [module] = acquired.snapshot.modules;
+          assert.ok(module);
+          const invoke = () =>
+            invokeModuleOperation(
+              module,
+              method,
+              {},
+              {
+                executionId: "older-release-proof",
+                toolCallId: actor,
+                signal: new globalThis.AbortController().signal,
+              },
+            );
+          if (!supported && actor === "scoped-key") {
+            await assert.rejects(invoke(), { message: cause });
+            assert.equal(
+              calls,
+              0,
+              "MCP also refuses before older App execution",
+            );
+          } else {
+            const result = await invoke();
+            if (method.startsWith("checks.")) {
+              // This fixture has no approval queue. Supported writes reach that
+              // ordinary boundary; older scoped writes must fail before it.
+              assert.deepEqual(result, {
+                kind: "refused",
+                reason: "not-granted",
+              });
+              assert.equal(calls, 1);
+            } else {
+              assert.equal(calls, 2);
+            }
+          }
+        } finally {
+          await acquired.release();
+        }
+      }
+    }
+  }
 });

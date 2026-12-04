@@ -164,6 +164,7 @@ export async function deliverBackground(
           case "level_too_low":
           case "requires_not_granted":
             return { kind: "refused", code: verdict.code };
+          case "repository_scope_unsupported":
           case "not_declared":
           case "approval_required":
           case "invalid_input":

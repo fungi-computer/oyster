@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import {
-  connectApp,
   type AppRoot,
   type AppConnectMessage,
   type AppReadyMessage,
 } from "@fungi.computer/agar";
+import { connectApp } from "@fungi.computer/agar-browser";
 import {
   agentSessionRead,
   agentSessionWrite,

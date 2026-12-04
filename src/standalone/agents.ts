@@ -25,9 +25,9 @@ import {
 import {
   AcceptedSchema,
   bindSessionExtension,
-} from "@fungi.computer/shiitake/client";
-import { createShiitakeClient } from "@fungi.computer/shiitake/client";
-import { ShiitakeError } from "@fungi.computer/shiitake";
+} from "@fungi.computer/session-wire";
+import { createSessionClient } from "@fungi.computer/session-wire";
+import { ShiitakeError } from "@fungi.computer/session-wire";
 import {
   AgentArchiveRefused,
   AgentCreateRefused,
@@ -313,11 +313,11 @@ import {
   agentIds,
   createAgentDirectory,
   createFleetSessions,
-  commandSettlementSchema,
   DirectoryError,
   type AgentGrant,
   type FleetMessage,
 } from "@fungi.computer/shiitake/fleet";
+import { commandSettlementSchema } from "@fungi.computer/session-wire/client-wire";
 import type { AppSurfaceCache, OysterExtensionCall } from "../mcp.js";
 import {
   appToolPolicySchema,
@@ -1572,7 +1572,7 @@ export abstract class StandaloneAgentBase<
           }
         };
         await admit();
-        const agent = createShiitakeClient({
+        const agent = createSessionClient({
           baseUrl: "https://agent.internal",
           fetch: async (input, init) => {
             await admit();

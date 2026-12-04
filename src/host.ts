@@ -1,3 +1,4 @@
+import { repositoryScopeUnsupportedMessage } from "./authorization.js";
 import type {
   OysterApprovalCall,
   OysterApprovalResult,
@@ -79,6 +80,7 @@ import type { OysterRootDirectory } from "./root-data.js";
 import {
   type AppGitPushFact,
   type GitPushQuestion,
+  type GitRepositoryQuestion,
   type GitPushVerdict,
   type GitWriter,
 } from "@fungi.computer/agar/git";
@@ -350,7 +352,12 @@ export type InstanceHandle = Readonly<{
     facts: InvocationFacts,
     refusal: BackgroundSyncRefusal,
   ) => Promise<void>;
-  /** Ask a whole-push policy under host-admitted immutable caller facts. */
+  /** Ask repository reach policy under host-admitted immutable caller facts. */
+  authorizeGitRepository?: (
+    facts: InvocationFacts,
+    question: GitRepositoryQuestion,
+  ) => Promise<boolean>;
+  /** Ask whole-push policy under host-admitted immutable caller facts. */
   authorizeGitPush: (
     facts: InvocationFacts,
     question: GitPushQuestion,
@@ -593,7 +600,12 @@ function refusal(status: number, error: string, retryAfter?: number): Response {
   const init: ResponseInit = { status };
   if (retryAfter !== undefined)
     init.headers = { "Retry-After": String(retryAfter) };
-  return Response.json({ error }, init);
+  return Response.json(
+    error === "repository_scope_unsupported"
+      ? { error, message: repositoryScopeUnsupportedMessage }
+      : { error },
+    init,
+  );
 }
 
 function installationOperationRefusal(

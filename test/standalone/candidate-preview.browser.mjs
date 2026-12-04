@@ -218,7 +218,7 @@ async function selfHostedProof() {
   const bundle = await build({
     stdin: {
       contents: `
-import { connectApp } from "@fungi.computer/agar";
+import { connectApp } from "@fungi.computer/agar-browser";
 import { computerReadFile, computerTerminal } from "@fungi.computer/agar/computer";
 import { appBackend, appRegion } from "@fungi.computer/agar/backend";
 import { appStorage } from "@fungi.computer/agar/storage";

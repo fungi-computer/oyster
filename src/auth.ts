@@ -1,3 +1,4 @@
+import { keyRepositoryScope } from "./authorization.js";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { parse } from "hono/utils/cookie";
@@ -268,11 +269,16 @@ export function ownerOrKeyAuth(
       // The one place a named key is admitted for every door (Git, MCP, HTTP):
       // stamp its Ear Tag last-used time here, so no caller can miss it.
       await stampLastUsed(verified.value.keyId);
+      const repositoryScope = keyRepositoryScope(verified.value.scope);
+      const principal = {
+        actor: { kind: "team-key" as const, keyId: verified.value.keyId },
+      };
       return {
         kind: "admitted",
-        principal: {
-          actor: { kind: "team-key", keyId: verified.value.keyId },
-        },
+        principal:
+          repositoryScope === undefined
+            ? principal
+            : { ...principal, repositoryScope },
       };
     },
     login: (request) =>

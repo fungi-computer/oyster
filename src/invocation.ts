@@ -1,3 +1,4 @@
+import { keyRepositoryScope } from "./authorization.js";
 import type { TenantId, TenantPrincipal } from "./tenant.js";
 import type { OysterHost } from "./host.js";
 import type { VerifiedRelease } from "./release.js";
@@ -304,6 +305,11 @@ function immutableFacts(facts: InvocationFacts): InvocationFacts {
   Object.freeze(facts.selection);
   if (facts.subject.kind === "call") {
     Object.freeze(facts.subject.context.actor);
+    if (facts.subject.context.repositoryScope !== undefined) {
+      if (facts.subject.context.repositoryScope.kind === "selected")
+        Object.freeze(facts.subject.context.repositoryScope.ids);
+      Object.freeze(facts.subject.context.repositoryScope);
+    }
     if (facts.subject.context.workflow) {
       Object.freeze(facts.subject.context.workflow.armedBy);
       Object.freeze(facts.subject.context.workflow);
@@ -595,7 +601,12 @@ export function invocationCallerContext(
 ): AppMethodCallContext {
   const { actor } = principal;
   const scope = { kind: "standalone", tenant } as const;
-  if (!("role" in principal)) return { scope, computerId, actor };
+  if (!("role" in principal)) {
+    const context = { scope, computerId, actor };
+    return principal.repositoryScope === undefined
+      ? context
+      : { ...context, repositoryScope: principal.repositoryScope };
+  }
   return principal.soleMember === true
     ? { scope, computerId, actor, role: principal.role, soleMember: true }
     : { scope, computerId, actor, role: principal.role };
@@ -613,7 +624,13 @@ export const invocationFacts = {
   ): InvocationFacts => {
     let subject: Extract<InvocationFacts["subject"], { kind: "call" }> = {
       kind: "call",
-      context,
+      context:
+        context.repositoryScope === undefined
+          ? context
+          : {
+              ...context,
+              repositoryInstallationId: authority.selection.owner.id,
+            },
     };
     if (method !== undefined) subject = { ...subject, method };
     if (sessionId !== undefined) subject = { ...subject, sessionId };
@@ -740,7 +757,7 @@ export function admittedRegionConnectFacts(
 
 /** Seal the host-verified named method after its current admission checks. */
 export async function admittedMethodCallerFacts(
-  host: Pick<OysterHost, "backgroundOriginKey">,
+  host: Pick<OysterHost, "backgroundOriginKey" | "keys">,
   installation: Installation,
   release: VerifiedRelease,
   context: AppMethodCallContext,
@@ -752,6 +769,18 @@ export async function admittedMethodCallerFacts(
 ): Promise<InvocationFacts> {
   if (release.api?.methods[method.name]?.effect !== method.effect)
     throw new Error("Invocation method is not verified by the Release");
+  if (context.actor.kind === "team-key" && host.keys !== undefined) {
+    const key = await host.keys.live(context.actor.keyId);
+    if (key === null) throw new AppInstanceError("revoked");
+    const identity = { ...context };
+    delete identity.repositoryScope;
+    delete identity.repositoryInstallationId;
+    const repositoryScope = keyRepositoryScope(key);
+    context =
+      repositoryScope === undefined
+        ? identity
+        : { ...identity, repositoryScope };
+  }
   let origin: BackgroundOrigin | undefined;
   if (method.effect === "write" && mayDefer(context, ancestry)) {
     if (host.backgroundOriginKey === undefined)

@@ -1494,3 +1494,46 @@ test("the real host and Worker serve nothing undeclared under /api", async () =>
     ],
   ]);
 });
+
+test("repository scope narrows only keys carrying repos.use and keeps installation-qualified targets", async () => {
+  const { keyRepositoryScope, keyAppAccess } =
+    await import("../dist/authorization.js");
+  const key = {
+    keyId: "composer",
+    owner: "owner",
+    grantVersion: 1,
+    grants: [],
+  };
+  assert.equal(keyRepositoryScope(key), undefined);
+  const grant = {
+    capability: "repos.use",
+    targets: { kind: "selected", ids: ["bonsai/guestbook", "second/pond"] },
+  };
+  assert.deepEqual(
+    keyRepositoryScope({ ...key, grants: [grant] }),
+    grant.targets,
+  );
+  const { oysterKeyVocabulary } = await import("../dist/keys.js");
+  assert.deepEqual(
+    keyRepositoryScope({
+      ...key,
+      grants: oysterKeyVocabulary.canonicalGrants([
+        { capability: "repos.use", targets: { kind: "selected", ids: [] } },
+      ]),
+    }),
+    { kind: "selected", ids: [] },
+    "an empty selection stays a restriction, never becomes unscoped",
+  );
+  assert.equal(
+    keyAppAccess({ ...key, grants: [grant] }, "bonsai"),
+    null,
+    "repository reach never supplies App access",
+  );
+  assert.deepEqual(
+    keyRepositoryScope({
+      ...key,
+      grants: [{ capability: "repos.use", targets: { kind: "all" } }],
+    }),
+    { kind: "all" },
+  );
+});

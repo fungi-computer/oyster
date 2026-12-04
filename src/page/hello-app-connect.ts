@@ -1,4 +1,4 @@
-import { connectApp } from "@fungi.computer/agar";
+import { connectApp } from "@fungi.computer/agar-browser";
 
 // The starter Hello App's page script, bundled into `helloAppScript`. An App
 // is open once its page announces itself to the host; a page that never does

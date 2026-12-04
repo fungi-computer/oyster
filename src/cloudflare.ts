@@ -1057,6 +1057,26 @@ export function createCloudflareAppInstance<FacetClass, Host>(
                   () => new Error("App execution failed"),
                 ),
             }),
+          authorizeGitRepository: (question) =>
+            Effect.tryPromise({
+              try: async () => {
+                const result = await stub.invoke(
+                  "authorizeGitRepository",
+                  [question],
+                  bindings,
+                );
+                if (frame.signal.aborted) throw new AppInstanceError("revoked");
+                return result === true;
+              },
+              catch: (cause) =>
+                facetFailure(
+                  frame,
+                  "git_push",
+                  cause,
+                  () =>
+                    new Error("App repository authorization failed", { cause }),
+                ),
+            }),
           authorizeGitPush: (question) =>
             Effect.tryPromise({
               try: async () => {

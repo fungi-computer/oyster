@@ -1,3 +1,4 @@
+import { repositoryScopeUnsupportedMessage } from "./authorization.js";
 /** One admitted path for external and installation-authored repository writes. */
 import {
   appGitPushFactSchema,
@@ -15,7 +16,7 @@ import {
 } from "@fungi.computer/agar/git";
 import { gitRepositoryNameSchema } from "@fungi.computer/puffball/git-representation";
 import {
-  acceptedRefs,
+  readReceivePackReport,
   parseReceivePack,
   refusalReport,
 } from "@fungi.computer/agar/git-wire";
@@ -88,6 +89,18 @@ const ids = defineIdFamily({
 const ZERO = "0".repeat(40);
 const MAX_BYTES = 64 * 1024 * 1024;
 
+/** A live grant refusal, distinct from provider and execution failures. */
+export class GitGrantRefused extends Error {
+  constructor(readonly reason?: "unsupported_release") {
+    super(
+      reason === "unsupported_release"
+        ? repositoryScopeUnsupportedMessage
+        : "Git host grant refused",
+    );
+    this.name = "GitGrantRefused";
+  }
+}
+
 /** Fixed order: host grant, Workflow ceiling, App policy, provider exchange, durable journal. */
 export function createAdmittedGit(
   ports: Readonly<{
@@ -114,7 +127,7 @@ export function createAdmittedGit(
     )
       throw new Error("Git installation authority mismatch");
     if (!(await grants.admits(writer, repository, scope)))
-      throw new Error("Git host grant refused");
+      throw new GitGrantRefused();
     ports.beforeProvider?.();
   }
   const refusal = (
@@ -191,22 +204,37 @@ export function createAdmittedGit(
       );
       if (!verdict.allowed) return refusal(updates, capabilities, verdict);
     }
-    const unexplained: { ref: string; journaled: string | null }[] = [];
-    for (const { ref, before } of updates) {
-      const tip = await journal.tip(repository, ref);
-      if ((before === ZERO ? null : before) !== tip)
-        unexplained.push({ ref, journaled: tip });
-    }
+    const journaled = new Map<string, string | null>();
+    for (const { ref } of updates)
+      journaled.set(ref, await journal.tip(repository, ref));
     // Reopen the grant after asynchronous App/journal work, immediately before I/O.
     await admit(writer, repository, "write");
     const response = await store.exchange(repository, request);
     if (response.status < 200 || response.status >= 300) return response;
-    const accepted = acceptedRefs(
+    const accepted = readReceivePackReport(
       response.body,
       capabilities.includes("side-band") ||
         capabilities.includes("side-band-64k"),
+      capabilities.includes("report-status-v2"),
     );
-    const moved = updates.filter(({ ref }) => accepted.has(ref));
+    const moved = accepted.map((result): GitRefUpdate => {
+      const command = updates.find(({ ref }) => ref === result.sourceRef);
+      if (command === undefined)
+        throw new Error("Git report names an unrequested command");
+      return {
+        ref: result.ref,
+        before: result.previous ?? command.before,
+        after: result.commit ?? command.after,
+      };
+    });
+    const unexplained: { ref: string; journaled: string | null }[] = [];
+    for (const { ref, before } of moved) {
+      const tip = journaled.has(ref)
+        ? (journaled.get(ref) ?? null)
+        : await journal.tip(repository, ref);
+      if ((before === ZERO ? null : before) !== tip)
+        unexplained.push({ ref, journaled: tip });
+    }
     if (moved.length > 0) {
       const fact = appGitPushFactSchema.parse({
         repository,
@@ -214,8 +242,7 @@ export function createAdmittedGit(
         updates: moved,
         eventId: ids.event.generate(),
       });
-      const unknownMoves = unexplained.filter(({ ref }) => accepted.has(ref));
-      if (unknownMoves.length > 0) fact.unexplained = unknownMoves;
+      if (unexplained.length > 0) fact.unexplained = unexplained;
       await journal.record(fact);
     }
     return response;

@@ -51,6 +51,9 @@ export type { ComputerControlPort } from "./computer-control-port.js";
 import type { OysterHost, OysterJson } from "./host.js";
 import {
   appToolAccess,
+  keyRepositoryScope,
+  repositoryScopeSupport,
+  repositoryScopeUnsupportedMessage,
   authorityOf,
   hostAuthorityPorts,
 } from "./authorization.js";
@@ -90,10 +93,10 @@ const fleetComputerId = z.strictObject({
   computerId: z.string().min(1).max(256),
 });
 /**
- * `reason: true` asks for a failed start's plain-words reason. Callers that
+ * `reason: true` asks for a failed start or stopped runtime's plain-words reason. Callers that
  * never ask get the state shape every released client decodes strictly.
  */
-const fleetStateRead = z.strictObject({
+const fleetStateInput = z.strictObject({
   computerId: z.string().min(1).max(256),
   reason: z.literal(true).exactOptional(),
 });
@@ -188,31 +191,38 @@ export function computerControlSpecs(port: ComputerControlPort) {
       replay: "safe" as const,
       access: "read" as const,
       description:
-        "Read runtime state without waking a Computer, including its live admission queue position. Pass reason: true to get why a failed start failed.",
-      input: fleetStateRead,
+        "Read runtime state without waking a Computer, including its live admission queue position. Pass reason: true to get why a start failed or a runtime stopped.",
+      input: fleetStateInput,
       output: computerStateSchema,
       /** Return liveness without waking the runtime. */
       execute: async (
-        input: z.output<typeof fleetStateRead>,
+        input: z.output<typeof fleetStateInput>,
         context: InvocationContext,
       ): Promise<z.output<typeof computerStateSchema>> => {
         const state = await port.state(input.computerId, context);
-        if (state.state !== "start_failed" || input.reason === true)
-          return state;
-        return { state: state.state };
+        if (!("reason" in state) || input.reason === true) return state;
+        return state.state === "sleeping"
+          ? { state: "sleeping" }
+          : { state: "start_failed" };
       },
     },
     start: {
       replay: "unsafe" as const,
       description:
-        "Start a hosted Computer through ordinary admission. Waits until connected; poll computers.state while queued. Safe to retry.",
-      input: fleetComputerId,
+        "Start a hosted Computer through ordinary admission. Waits until connected; poll computers.state while queued. Pass reason: true to include a failure or stop reason. Safe to retry.",
+      input: fleetStateInput,
       output: computerStateSchema,
-      /** Admit and start this Computer. */
-      execute: (
-        input: z.output<typeof fleetComputerId>,
+      /** Admit and start this Computer; reasons require the caller's opt-in. */
+      execute: async (
+        input: z.output<typeof fleetStateInput>,
         context: InvocationContext,
-      ) => port.start(input.computerId, context),
+      ): Promise<z.output<typeof computerStateSchema>> => {
+        const state = await port.start(input.computerId, context);
+        if (!("reason" in state) || input.reason === true) return state;
+        return state.state === "sleeping"
+          ? { state: "sleeping" }
+          : { state: "start_failed" };
+      },
     },
     create: {
       replay: "unsafe" as const,
@@ -348,9 +358,11 @@ export class AppMethodRefused extends Error {
     detail?: string,
   ) {
     super(
-      detail === undefined
-        ? `App method refused: ${code}`
-        : `App method refused: ${code}: ${detail}`,
+      code === "repository_scope_unsupported"
+        ? repositoryScopeUnsupportedMessage
+        : detail === undefined
+          ? `App method refused: ${code}`
+          : `App method refused: ${code}: ${detail}`,
     );
   }
 }
@@ -553,9 +565,17 @@ const callAdmittedAppMethod = async (
       throw new AppMethodRefused("stale_authority");
   }
   signal?.throwIfAborted();
+  const authority = await authorityOf(principal, hostAuthorityPorts(host));
   const json = Schema.decodeUnknownSync(Schema.Json)(input);
   const decision = admits(
     {
+      repositoryScope: repositoryScopeSupport(
+        installation.release.appId,
+        declaration,
+        authority.kind === "key" && authority.key !== null
+          ? keyRepositoryScope(authority.key)
+          : undefined,
+      ),
       installation: {
         status: installation.status,
         instanceId: installation.instanceId,
@@ -764,6 +784,19 @@ export async function oysterAppSnapshot(
       direct: () => Promise<OysterJson>,
     ): Promise<OysterJson> => {
       if (mode === "direct" || effect === "read") return direct();
+      // Approval cannot queue a scoped call into an older Bonsai Release.
+      // Direct calls recheck the same live support fact at their App gate.
+      const authority = await authorityOf(principal, hostAuthorityPorts(host));
+      if (
+        repositoryScopeSupport(
+          installation.release.appId,
+          release.declaration,
+          authority.kind === "key" && authority.key !== null
+            ? keyRepositoryScope(authority.key)
+            : undefined,
+        ) === "unsupported"
+      )
+        throw new AppMethodRefused("repository_scope_unsupported");
       if (host.approvals === undefined)
         return { kind: "refused", reason: "not-granted" };
       const fence = fences[id];

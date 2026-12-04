@@ -18,7 +18,12 @@ import type {
 
 /** Every capability an Oyster key may carry. */
 export type OysterKeyCapability =
-  "apps.read" | "apps.use" | "agents.use" | "computer.use" | "machine.enroll";
+  | "apps.read"
+  | "apps.use"
+  | "repos.use"
+  | "agents.use"
+  | "computer.use"
+  | "machine.enroll";
 
 /**
  * `apps.use` also reaches `apps.read` (one level, per `defineGrants`'s own
@@ -35,6 +40,7 @@ export const oysterKeyVocabulary: GrantVocabulary<OysterKeyCapability> =
     capabilities: [
       "apps.read",
       "apps.use",
+      "repos.use",
       "agents.use",
       "computer.use",
       "machine.enroll",

@@ -1,3 +1,8 @@
+import {
+  keyAppAccess,
+  keyRepositoryScope,
+  repositoryScopeSupport,
+} from "./authorization.js";
 import type { AppSetup } from "@fungi.computer/agar";
 import {
   defaultTenant,
@@ -10,6 +15,7 @@ import {
 } from "./tenant.js";
 import { createOysterMcpOwner } from "./mcp-owner.js";
 import {
+  GitGrantRefused,
   createAdmittedGit,
   createInstallationGitAdmission,
 } from "./git-admission.js";
@@ -1841,6 +1847,8 @@ export type OysterWorkerGitOptions<Env extends OysterGitWorkerEnv> = Pick<
   Readonly<{
     /** The tenant whose registry and repositories Git reaches. */
     scope: TenantScope;
+    /** Owner-checked live authority for external key Git requests. */
+    keysLive?: OysterKeysLivePort;
   }>;
 
 /** One live guest frame's Git custody; never a guest argument. */
@@ -1945,11 +1953,84 @@ export function oysterWorkerGit<Env extends OysterGitWorkerEnv>(
               ),
           },
           grants: {
-            admits: createInstallationGitAdmission({
-              currentInstallation,
-              declaration: async (current) =>
-                (await backendFor(current))?.declaration ?? null,
-            }),
+            admits: async (writer, repository, access) => {
+              const installationAdmits = createInstallationGitAdmission({
+                currentInstallation,
+                declaration: async (current) =>
+                  (await backendFor(current))?.declaration ?? null,
+              });
+              if (!(await installationAdmits(writer, repository, access)))
+                return false;
+              if (writer.kind !== "actor" || writer.actor.kind !== "team-key")
+                return true;
+              const key = await options.keysLive?.(writer.actor.keyId);
+              if (key == null) return false;
+              const appAccess = keyAppAccess(key, installation.installationId);
+              if (
+                appAccess === null ||
+                (access === "write" && appAccess.level !== "write")
+              )
+                return false;
+              const repositoryScope = keyRepositoryScope(key);
+              if (repositoryScope === undefined) return true;
+              const prefix = `${installation.installationId}/`;
+              const repositories =
+                repositoryScope.kind === "all"
+                  ? "all"
+                  : repositoryScope.ids
+                      .filter((id) => id.startsWith(prefix))
+                      .map((id) => id.slice(prefix.length));
+              const current = await currentInstallation();
+              if (current?.instanceId == null) return false;
+              const backend = await backendFor(current);
+              if (backend === null) return false;
+              if (
+                repositoryScopeSupport(
+                  current.release.appId,
+                  backend.declaration,
+                  repositoryScope,
+                ) === "unsupported"
+              )
+                throw new GitGrantRefused("unsupported_release");
+              if (repositories !== "all" && repositories.length === 0)
+                return false;
+              const deadlineAt = Math.min(
+                Date.now() + APP_INVOCATION_CEILING_MS,
+                invocation?.facts.deadlineAt ?? Infinity,
+              );
+              const facts = invocationFacts.fromCaller(
+                {
+                  instanceId: current.instanceId,
+                  selection: selectionOf(current),
+                  artifactDigest: backend.digest,
+                  grants: [],
+                  ancestry: [],
+                },
+                {
+                  scope: { kind: "standalone", tenant: scope.tenantId },
+                  computerId: null,
+                  actor: writer.actor,
+                },
+                { deadlineAt, grantExpiresAt: deadlineAt },
+              );
+              if (
+                !(await stub.authorizeGitRepository(
+                  facts,
+                  { repository, keyId: key.keyId, repositories },
+                  undefined,
+                  scope.tenantId,
+                ))
+              )
+                return false;
+              // App policy may have waited while the installation was disabled
+              // or replaced. Reopen its selection before provider access too.
+              if ((await currentInstallation()) === null) return false;
+              const fresh = await options.keysLive?.(key.keyId);
+              return (
+                fresh?.owner === key.owner &&
+                fresh.grantVersion === key.grantVersion
+              );
+            },
           },
           policy: {
             authorize: async (question) => {
@@ -2083,7 +2164,7 @@ export async function oysterGitWorkerHost<Env extends OysterGitWorkerEnv>(
     ...(agents === undefined ? [] : agentCapabilities(agents)),
     ...(options.capabilities?.(env, workspace) ?? []),
   ];
-  let gitOptions: OysterWorkerGitOptions<Env> = { scope };
+  let gitOptions: OysterWorkerGitOptions<Env> = { scope, keysLive };
   if (options.workflowGitPass !== undefined)
     gitOptions = { ...gitOptions, workflowGitPass: options.workflowGitPass };
   if (options.buildGitPass !== undefined)

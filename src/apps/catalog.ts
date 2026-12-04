@@ -52,6 +52,13 @@ function entry(
 
 /** Every capability selects one consent class and one resource grammar. */
 export const permissionCatalog = {
+  "team.issue-index.read": entry(
+    "data",
+    "Read Team issues",
+    "read the Team's validated issue index and validation status.",
+    "read",
+    "ask",
+  ),
   approvals: entry(
     "apps",
     "Review approvals",

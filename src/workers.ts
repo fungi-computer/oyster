@@ -96,6 +96,7 @@ import type {
   AppGitPushFact,
   GitBinding,
   GitPushQuestion,
+  GitRepositoryQuestion,
   GitPushVerdict,
 } from "@fungi.computer/agar/git";
 import {
@@ -1234,6 +1235,9 @@ type InstanceTarget = Readonly<{
   gill(
     ...args: Parameters<OysterInstance["gill"]>
   ): Promise<InstanceResult<unknown>>;
+  authorizeGitRepository(
+    ...args: Parameters<OysterInstance["authorizeGitRepository"]>
+  ): ReturnType<OysterInstance["authorizeGitRepository"]>;
   authorizeGitPush(
     ...args: Parameters<OysterInstance["authorizeGitPush"]>
   ): Promise<GitPushVerdict>;
@@ -1306,6 +1310,8 @@ function instanceHandle(
         ? { ok: true, value: decodeGillReply(reply.value) }
         : reply;
     },
+    authorizeGitRepository: (facts, question) =>
+      target.authorizeGitRepository(facts, question, budget, tenantId),
     authorizeGitPush: (facts, question) =>
       target.authorizeGitPush(facts, question, budget, tenantId),
     onGitPush: (facts, fact) => target.onGitPush(facts, fact, budget, tenantId),
@@ -2263,6 +2269,21 @@ export class OysterInstance<
     );
   }
   /** Ask the App's declared authorizer through the same frame-bound connection. */
+  authorizeGitRepository(
+    facts: InvocationFacts,
+    question: GitRepositoryQuestion,
+    limits?: GuestLimits,
+    tenantId: TenantId = defaultTenant,
+  ): Promise<boolean> {
+    return this.withFrame(
+      facts,
+      limits,
+      (runtime, frame) =>
+        Effect.runPromise(runtime.authorizeGitRepository(frame, question)),
+      tenantId,
+    );
+  }
+  /** Ask the App to admit a whole push through an authority-bound frame. */
   authorizeGitPush(
     facts: InvocationFacts,
     question: GitPushQuestion,

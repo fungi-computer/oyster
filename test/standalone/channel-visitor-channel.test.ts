@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { memoryHost } from "@fungi.computer/shiitake/testing";
-import { parseSessionSnapshot } from "@fungi.computer/shiitake/client";
+import { parseSessionSnapshot } from "@fungi.computer/session-wire";
 import { FungiMessageMetaSchema } from "@fungi.computer/agar/agents";
 import { expect, it } from "vitest";
 

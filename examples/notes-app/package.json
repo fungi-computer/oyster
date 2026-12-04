@@ -4,7 +4,8 @@
   "type": "module",
   "dependencies": {
     "@fungi.computer/agar": "workspace:*",
-    "zod": "4.4.3"
+    "zod": "4.4.3",
+    "@fungi.computer/agar-browser": "workspace:*"
   },
   "devDependencies": {
     "typescript": "5.9.3",

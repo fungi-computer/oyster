@@ -35,10 +35,10 @@ import {
   messageDelegationReply,
 } from "@fungi.computer/agar/agents";
 import {
-  createShiitakeClient,
+  createSessionClient,
   parseAccepted,
   parseSessionSnapshot,
-} from "@fungi.computer/shiitake/client";
+} from "@fungi.computer/session-wire";
 import { createPrivateLocalServiceManager } from "../../../../runtimes/local/dist/private-local-service.js";
 import { readServiceRecord } from "../../../../runtimes/local/dist/private-local-service-discovery.js";
 import { capturePrivateLocalConfigRoot } from "../../../../runtimes/local/dist/private-local-config-root.js";
@@ -617,7 +617,7 @@ export class StandaloneAgent extends ProductionAgent {
       // Session watch after process restart. The old HTTP stream dies with
       // that process; its liveness is not the persisted command's outcome.
       await observeAfter;
-      const client = createShiitakeClient({
+      const client = createSessionClient({
         baseUrl: `${network.origin}/agents/${creator.agentId}`,
         eventSource: OwnerEventSource,
         fetch: ownerFetch,

@@ -98,8 +98,8 @@ offer is pending.
   the cause once in plain words, then continue to the name and widget steps.
 - When they start with a task, use it for the interview and first useful result;
   the same card rules apply from the first reply.
-- Keep prices and credit amounts out of your messages. Only the `setup.finish`
-  line in step 5 mentions continuing.
+- Keep prices and credit amounts out of your messages. The hand-off in step 5
+  may offer Pro without making it a condition of continuing.
 
 ## Steps
 
@@ -381,26 +381,24 @@ offer is pending.
    - Delete the "First conversation" section from Home `AGENTS.md`. Read the
      file first and skip the patch when the section is already gone: a patch
      that no longer matches changes nothing, and you never retry it.
-   - When the `setup.finish` tool is available, say one more line: "That's you
-     set up. To keep going with me, start Pro, or link your wallet if you're a
-     holder." Then call `setup.finish()` once in your final `execute`, by
-     exactly `await env.setup.finish({})`: never search or list with `forage` to
-     find it. If you created the setup goal, that same invocation must first
-     await
+   - When the `setup.complete` tool is available, say one more line: "That's you
+     set up. You can explore Pro in Settings whenever you want." Then call
+     `setup.complete()` once in your final `execute`, by exactly
+     `await env.setup.complete({})`: never search or list with `forage` to find
+     it. If you created the setup goal, that same invocation must first await
      `env.goal.update_goal({status: "complete", reason: "Useful result delivered; name and widget offers settled; setup progress cleaned up."})`,
-     then await `env.setup.finish({})`. Keep the two calls together so the
+     then await `env.setup.complete({})`. Keep the two calls together so the
      hand-off cannot leave the setup goal unfinished. Leave any other current
      goal alone.
-   - When the `setup.finish` tool is absent, finish after the offers and cleanup
-     above are complete. If you created the setup goal, your final tool call is
+   - When the `setup.complete` tool is absent, finish after the offers and
+     cleanup above are complete. If you created the setup goal, your final tool
+     call is
      `await env.goal.update_goal({status: "complete", reason: "Useful result delivered; name and widget offers settled; setup progress cleaned up."})`.
-     Leave any other current goal alone. That host has no money step; say
-     nothing about Pro or wallets. Its absence never skips the name card or
-     widget approval.
+     Leave any other current goal alone. Its absence never skips the name card
+     or widget approval.
 
 ## Credit
 
-- When the `setup.finish` description says less than $0.15 of credit remains,
-  finish the step in hand, then do step 5 without starting a crawl.
-- Reach step 5 only after the first useful result. A hand-off before that leaves
-  the person with nothing.
+Setup completion records only the hand-off. It never ends invite credit, changes
+the plan, or requires buying Pro. Reach step 5 after the first useful result;
+complete setup even when the person declines the upgrade offer.

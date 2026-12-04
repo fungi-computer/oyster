@@ -1,4 +1,4 @@
-import type { ShiitakeAgent } from "@fungi.computer/shiitake/client";
+import type { SessionAgent } from "@fungi.computer/session-wire";
 import {
   almanacContract,
   Schedule,
@@ -18,7 +18,7 @@ const loop = Schema.NullOr(LoopProjection);
  * Durable pause markers are written before the commands, so restart can retry.
  */
 export async function reconcileArchiveSchedules(
-  owner: ShiitakeAgent,
+  owner: SessionAgent,
   archive: ReturnType<typeof agentArchive>,
   archived: boolean,
 ): Promise<void> {

@@ -590,6 +590,17 @@ const readOnly = await capabilityFixture({
   adapters: capabilities,
   agents: adapter,
 });
+assert.equal(
+  (await call("/agents/agent_1/capabilities", {}, "owner", readOnly.app))
+    .status,
+  200,
+);
+assert.equal(forwarded.at(-1), "/capabilities");
+assert.equal(
+  (await call("/agents/agent_1/capabilities", { method: "POST" })).status,
+  404,
+);
+assert.equal((await call("/agents/agent_9/capabilities")).status, 404);
 const modelSendOnly = await capabilityFixture({
   capabilities: ["agent.send"],
   adapters: capabilities,

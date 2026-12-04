@@ -1,4 +1,4 @@
-import { connectApp } from "@fungi.computer/agar";
+import { connectApp } from "@fungi.computer/agar-browser";
 import { appRegion } from "@fungi.computer/agar/backend";
 import * as z from "zod";
 

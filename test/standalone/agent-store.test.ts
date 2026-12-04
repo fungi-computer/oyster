@@ -1,15 +1,13 @@
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
-import { parseAccepted } from "@fungi.computer/shiitake/client";
+import { parseAccepted } from "@fungi.computer/session-wire";
 import {
   createFleetDelegation,
   type AgentGrant,
 } from "@fungi.computer/shiitake/fleet";
-import {
-  AttentionItemSchema,
-  defineExtension,
-  ExtensionId,
-} from "@fungi.computer/shiitake/extensions";
+import { defineExtension } from "@fungi.computer/shiitake/extensions";
+import { AttentionItemSchema } from "@fungi.computer/session-wire/session-attention";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import {
   type CloudflareShiitakeState,
   type CloudflareShiitakeOptions,

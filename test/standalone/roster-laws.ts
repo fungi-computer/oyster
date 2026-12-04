@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import type { ShiitakeAgent } from "@fungi.computer/shiitake/client";
+import type { SessionAgent } from "@fungi.computer/session-wire";
 
 /** The same real client commands on Hub and standalone, not a roster-source assertion. */
 export async function ordinaryRosterLaw(
-  agent: ShiitakeAgent,
+  agent: SessionAgent,
   sessionId: string,
 ) {
   const roster = await agent.extensions.list();

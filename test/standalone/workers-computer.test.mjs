@@ -56,7 +56,7 @@ const { applyInstallationCommand, deriveDeclaredOperations } =
   await import("@fungi.computer/oyster/apps");
 const Result = await import("effect/Result");
 const { bindAgentExtension, bindSessionExtension } =
-  await import("@fungi.computer/shiitake/client");
+  await import("@fungi.computer/session-wire");
 const { almanacContract } =
   await import("@fungi.computer/shiitake-extensions/almanac");
 const { loopContract } =

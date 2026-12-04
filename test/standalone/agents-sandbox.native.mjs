@@ -12,7 +12,7 @@ import { fileURLToPath, URL } from "node:url";
 import { installRelease, packRelease } from "@fungi.computer/oyster/pack";
 import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
 import { appAgentSchema } from "@fungi.computer/agar/agents";
-import { createShiitakeClient } from "@fungi.computer/shiitake/client";
+import { createSessionClient } from "@fungi.computer/session-wire";
 import * as Schema from "effect/Schema";
 import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import {
@@ -296,7 +296,7 @@ await test("standalone Agent first reply uses real native Shed runCommand", asyn
     const { agentId } = Schema.decodeUnknownSync(appAgentSchema)(
       await created.json(),
     );
-    client = createShiitakeClient({
+    client = createSessionClient({
       baseUrl: `${host.origin}/agents/${agentId}`,
       fetch: (input, init) => {
         const request = new Request(input, init);

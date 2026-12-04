@@ -277,6 +277,7 @@ caller of its own.
 
 ```ts
 type AppBackendConnection = Readonly<{
+  authorizeGitRepository?: (question) => Effect.Effect<boolean, Error>;
   authorizeGitPush?: (question) => Effect.Effect<GitPushVerdict, Error>;
   onGitPush?: (fact) => Effect.Effect<void, Error>;
   syncRefused?: (refusal) => Effect.Effect<void, Error>;
@@ -300,6 +301,7 @@ type AppInstance<Host> = Readonly<{
   fetch: (frame, request) => Effect.Effect<Response, Error>;
   call: (frame, api, name, input) => Effect.Effect<AppMethodReply, Error>;
   gill: (frame, api, source, input) => Effect.Effect<GillReply, Error>;
+  authorizeGitRepository: (frame, question) => Effect.Effect<boolean, Error>;
   authorizeGitPush: (frame, question) => Effect.Effect<GitPushVerdict, Error>;
   onGitPush: (frame, fact) => Effect.Effect<void, Error>;
   syncRefused: (frame, refusal) => Effect.Effect<void, Error>;

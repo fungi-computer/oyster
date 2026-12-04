@@ -1,6 +1,7 @@
 /* global console, TextEncoder, TextDecoder, AbortController */
 import assert from "node:assert/strict";
 import { createAdmittedGit } from "../src/git.ts";
+import { pktLine } from "@fungi.computer/agar/git-wire";
 
 const calls = [];
 const line = `${"0".repeat(40)} ${"a".repeat(40)} refs/heads/main\0report-status\n`;
@@ -249,3 +250,35 @@ function acceptedFixture(overrides = {}) {
 console.log(
   "Git admission actor, Workflow ceiling, installation writes, revocation and durable journal: PASS",
 );
+
+{
+  const fixture = acceptedFixture({
+    store: {
+      exchange: async () => ({
+        status: 200,
+        headers: {},
+        body: new TextEncoder().encode(
+          pktLine("unpack ok\n") +
+            pktLine("ok refs/for/main\n") +
+            pktLine("option refname refs/heads/main\n") +
+            pktLine(`option old-oid ${"0".repeat(40)}\n`) +
+            pktLine(`option new-oid ${"b".repeat(40)}\n`) +
+            "0000",
+        ),
+      }),
+      refs: async () => [],
+    },
+  });
+  await fixture.git.push(writer, "notes", {
+    ...request,
+    body: new TextEncoder().encode(
+      pktLine(
+        `${"0".repeat(40)} ${"a".repeat(40)} refs/for/main\0report-status-v2\n`,
+      ) + "0000",
+    ),
+  });
+  assert.deepEqual(fixture.facts[0].updates, [
+    { ref: "refs/heads/main", before: "0".repeat(40), after: "b".repeat(40) },
+  ]);
+}
+console.log("Git admission negotiated v2 rewritten reference journal: PASS");

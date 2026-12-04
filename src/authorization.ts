@@ -17,7 +17,11 @@ import { Hono, type Context, type Env, type ErrorHandler } from "hono";
 import { timing } from "hono/timing";
 import type { MiddlewareHandler } from "hono/types";
 import * as Schema from "effect/Schema";
-import type { HostActor } from "@fungi.computer/puffball/app";
+import type {
+  HostActor,
+  AppMethodCallContext,
+  AppDeclaration,
+} from "@fungi.computer/puffball/app";
 import type { ApprovedGrant } from "./apps/installation.js";
 import type { AppToolPolicy } from "./apps/tools.js";
 import { oysterKeyVocabulary, type LiveOysterKey } from "./keys.js";
@@ -52,6 +56,42 @@ export function keyAppAccess(
     revision: `key:${key.keyId}:${String(key.grantVersion)}`,
     grantedBy: key.owner,
   };
+}
+
+/** Repository grants only narrow App access; absence retains unscoped behavior. */
+export function keyRepositoryScope(
+  key: Pick<LiveOysterKey, "grants">,
+): AppMethodCallContext["repositoryScope"] {
+  const grants = key.grants.filter((grant) => grant.capability === "repos.use");
+  if (grants.length === 0) return undefined;
+  if (grants.some((grant) => grant.targets.kind === "all"))
+    return { kind: "all" };
+  return {
+    kind: "selected",
+    ids: [
+      ...new Set(
+        grants.flatMap((grant) =>
+          grant.targets.kind === "selected" ? grant.targets.ids : [],
+        ),
+      ),
+    ],
+  };
+}
+
+/** Plain cause shared by App and Git admission for a scoped key's older Release. */
+export const repositoryScopeUnsupportedMessage =
+  "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.";
+
+/** A verified Release must opt in before a scoped key may enter its Bonsai code. */
+export function repositoryScopeSupport(
+  appId: string,
+  declaration: AppDeclaration | null | undefined,
+  scope: AppMethodCallContext["repositoryScope"],
+): "supported" | "unsupported" | undefined {
+  if (appId !== "app_bonsai" || scope === undefined) return undefined;
+  return declaration?.repositoryScopedKeys === true
+    ? "supported"
+    : "unsupported";
 }
 
 /** Agent access is scoped to the granted Agent ids, never inferred from App grants. */

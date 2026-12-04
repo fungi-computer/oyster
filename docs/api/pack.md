@@ -340,6 +340,7 @@ function previewBuiltRelease(input): Promise<{
     | "computer.writeFile"
     | "computer.execute"
     | "approvals"
+    | "team.issue-index.read"
     | "agent.list"
     | "agent.manage"
     | "agent.rename"
@@ -377,6 +378,7 @@ function previewBuiltRelease(input): Promise<{
       | "computer.writeFile"
       | "computer.execute"
       | "approvals"
+      | "team.issue-index.read"
       | "agent.list"
       | "agent.manage"
       | "agent.rename"
@@ -423,25 +425,25 @@ whether it would update an existing installation.
 
 `Promise`\<\{ `name`: `string`; `capabilities`: readonly ( \| `"computer.list"`
 \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"approvals"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \|
-`"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \|
-`"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \|
-`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \|
-`"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
+\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"llm.generation"` \| `"media.generation"` \|
+`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
 `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
 `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`)[]; `update`: \| \{ `installationId`: `string`;
 `needsApproval`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \|
 `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
-`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"llm.generation"` \| `"media.generation"` \|
+`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`)[]; \} \| `null`; \}\>
 
 ---
@@ -457,6 +459,7 @@ function previewRelease(input): Promise<{
     | "computer.writeFile"
     | "computer.execute"
     | "approvals"
+    | "team.issue-index.read"
     | "agent.list"
     | "agent.manage"
     | "agent.rename"
@@ -494,6 +497,7 @@ function previewRelease(input): Promise<{
       | "computer.writeFile"
       | "computer.execute"
       | "approvals"
+      | "team.issue-index.read"
       | "agent.list"
       | "agent.manage"
       | "agent.rename"
@@ -553,25 +557,25 @@ Releases once before any install.
 
 `Promise`\<\{ `name`: `string`; `capabilities`: readonly ( \| `"computer.list"`
 \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"approvals"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \|
-`"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \|
-`"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \|
-`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \|
-`"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
+\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"llm.generation"` \| `"media.generation"` \|
+`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
 `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
 `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`)[]; `update`: \| \{ `installationId`: `string`;
 `needsApproval`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \|
 `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
-`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"llm.generation"` \| `"media.generation"` \|
+`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`)[]; \} \| `null`; `release`: \{ `releaseId`:
 `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`;
 `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`:

@@ -41,6 +41,7 @@ type TenantPrincipal =
           kind: "member";
         }
       >;
+      repositoryScope?: AppMethodCallContext["repositoryScope"];
     }>;
 ```
 

@@ -2109,9 +2109,11 @@ try {
       const eventRow = workflowsFrame
         .locator(`[data-run-id="${eventRun.runId}"]`)
         .first();
-      await expectUi(eventRow).toContainText("Event", {
-        timeout: loadScaledMs(15_000),
-      });
+      await expectUi(eventRow.getByRole("button")).toHaveAttribute(
+        "title",
+        /^Event · /u,
+        { timeout: loadScaledMs(15_000) },
+      );
       await eventRow.getByRole("button").click();
       await expectUi(
         workflowsFrame.locator(`.wf-run-view[data-run-id="${eventRun.runId}"]`),
@@ -2125,9 +2127,11 @@ try {
       const scheduleRow = workflowsFrame
         .locator(`[data-run-id="${scheduleRun.runId}"]`)
         .first();
-      await expectUi(scheduleRow).toContainText("Schedule", {
-        timeout: loadScaledMs(15_000),
-      });
+      await expectUi(scheduleRow.getByRole("button")).toHaveAttribute(
+        "title",
+        /^Schedule · /u,
+        { timeout: loadScaledMs(15_000) },
+      );
       await scheduleRow.getByRole("button").click();
       await expectUi(
         workflowsFrame.locator(

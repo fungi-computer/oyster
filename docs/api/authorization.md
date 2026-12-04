@@ -779,6 +779,17 @@ router.
 | ------------------- |
 | `E` _extends_ `Env` |
 
+## Variables
+
+### repositoryScopeUnsupportedMessage
+
+```ts
+const repositoryScopeUnsupportedMessage: "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key." =
+  "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.";
+```
+
+Plain cause shared by App and Git admission for a scoped key's older Release.
+
 ## Functions
 
 ### keyAppAccess()
@@ -813,6 +824,61 @@ name for MCP) to reach the full `AppToolAccess`.
 
 \| \{ `level`: `"read"` \| `"write"`; `revision`: `string`; `grantedBy`:
 `string`; \} \| `null`
+
+---
+
+### keyRepositoryScope()
+
+```ts
+function keyRepositoryScope(key):
+  | {
+      kind: "all";
+    }
+  | {
+      kind: "selected";
+      ids: string[];
+    }
+  | undefined;
+```
+
+Repository grants only narrow App access; absence retains unscoped behavior.
+
+#### Parameters
+
+| Parameter | Type                                                           |
+| --------- | -------------------------------------------------------------- |
+| `key`     | `Pick`\<[`LiveOysterKey`](keys.md#liveoysterkey), `"grants"`\> |
+
+#### Returns
+
+\| \{ `kind`: `"all"`; \} \| \{ `kind`: `"selected"`; `ids`: `string`[]; \} \|
+`undefined`
+
+---
+
+### repositoryScopeSupport()
+
+```ts
+function repositoryScopeSupport(
+  appId,
+  declaration,
+  scope,
+): "supported" | "unsupported" | undefined;
+```
+
+A verified Release must opt in before a scoped key may enter its Bonsai code.
+
+#### Parameters
+
+| Parameter     | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appId`       | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `declaration` | \| `Readonly`\<\{ `api?`: `Readonly`\<\{ `methods`: `Readonly`\<`Record`\<`string`, `Readonly`\<\{ `description`: `string`; `input`: \{ \[`key`: ...\]: ...; \}; `output`: \{ \[`key`: ...\]: ...; \}; `effect`: ... \| ... \| ...; `requires`: readonly ...; `pending?`: ... \| ...; `hidden?`: ... \| ...; `label?`: ... \| ...; `precheck?`: ... \| ...; `present?`: ... \| ...; \}\>\>\>; `toolFamily?`: `Readonly`\<\{ `name`: `string`; `list`: `string`; `call`: `string`; \}\>; `events?`: `Readonly`\<`Record`\<`string`, `Readonly`\<\{ `description`: ...; `payload`: ...; \}\>\>\>; \}\>; `displayName?`: `string`; `capabilities`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`: readonly `Readonly`\<\{ `appId`: `string`; `methods`: readonly `string`[]; \}\>[]; `guidance?`: `string`; `handlers`: readonly `"file.open"`[]; `receives?`: readonly `"git.push"`[]; `icon?`: `string`; `roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \| `"terminal"`)[]; `storage?`: readonly `Readonly`\<\{ `key`: `string`; `scopes`: readonly (`"team"` \| `"member"`)[]; `maxBytes`: `number`; \}\>[]; `commands?`: readonly `Readonly`\<\{ `id`: `string`; `title`: `string`; `category`: `string`; `description?`: `string`; `sigil?`: `string`; `projections?`: `Readonly`\<\{ `bindings?`: ... \| ...; `agent?`: ... \| ...; `help?`: ... \| ...; `menu?`: ... \| ...; `palette?`: ... \| ...; `slash?`: ... \| ...; \}\>; \}\>[]; `gills?`: readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: readonly `Readonly`\<\{ `name`: \| `"BACKGROUND"` \| `"GIT"` \| `"EVENTS"` \| `"APPS"` \| `"WORKFLOWS"` \| `"APP_STORAGE"` \| `"MEDIA"` \| `"COMPUTER"` \| `"INBOX"` \| `"AGENTS"`; `operations`: readonly `string`[]; \}\>[]; `sync?`: `Readonly`\<\{ `method`: `string`; \}\>; \}\>; \}\> \| `null` \| `undefined` |
+| `scope`       | \| \{ `kind`: `"all"`; \} \| \{ `kind`: `"selected"`; `ids`: `string`[]; \} \| `undefined`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+#### Returns
+
+`"supported"` \| `"unsupported"` \| `undefined`
 
 ---
 

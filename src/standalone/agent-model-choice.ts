@@ -1,4 +1,4 @@
-import { ModelPreferenceSchema } from "@fungi.computer/shiitake/model-preference";
+import { ModelPreferenceSchema } from "@fungi.computer/session-wire/model-preference";
 import { cloudflareWorkersAIProvider } from "@earendil-works/pi-ai/providers/cloudflare-workers-ai";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import {

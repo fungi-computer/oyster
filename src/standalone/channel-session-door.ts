@@ -1,12 +1,12 @@
 import { authorMeta } from "@fungi.computer/agar/agents";
-import { ShiitakeError } from "@fungi.computer/shiitake";
+import { ShiitakeError } from "@fungi.computer/session-wire";
 import type { ShiitakeOwnerAgent } from "@fungi.computer/shiitake/cloudflare";
 import {
   participantSnapshot,
   visitorPendingPrompt,
   visitorSnapshot,
   type ParticipantPolicy,
-} from "@fungi.computer/shiitake/client";
+} from "@fungi.computer/session-wire";
 import { visitorStream } from "@fungi.computer/shiitake/server-visitor-stream";
 import type {
   ChannelConversations,

@@ -1,7 +1,7 @@
 /** Smart-HTTP routing; all writes enter the same admitted Git path. */
 import { z } from "zod";
 import type { GitWriter } from "@fungi.computer/agar/git";
-import type { AdmittedGit } from "./git-admission.js";
+import { GitGrantRefused, type AdmittedGit } from "./git-admission.js";
 
 /** The repository and access one smart-HTTP request names. */
 export type GitDoorTarget = Readonly<{
@@ -135,5 +135,20 @@ export function createGitDoor(host: GitDoorHost): GitDoor {
       headers: response.headers,
     });
   };
-  return { fetch: smartHttp };
+  return {
+    fetch: async (request) => {
+      try {
+        return await smartHttp(request);
+      } catch (error) {
+        if (error instanceof GitGrantRefused)
+          return text(
+            error.reason === "unsupported_release"
+              ? error.message
+              : "Git access to this repository was refused",
+            403,
+          );
+        throw error;
+      }
+    },
+  };
 }

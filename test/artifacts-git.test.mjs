@@ -601,6 +601,7 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
       { ...backend, mediaType: backendMediaType },
       {
         capabilities: ["git.repository"],
+        repositoryScopedKeys: true,
         handlers: [],
         roles: [],
         backend: {
@@ -611,7 +612,7 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
     "release-manifest",
   );
   const release = {
-    appId: "app_fixture",
+    appId: "app_bonsai",
     releaseId: "rel_fixture",
     artifact: {
       artifactRef: root.artifactRef,
@@ -659,6 +660,20 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
     providerReads++;
     return new globalThis.Response("0000");
   });
+  let scopedKey = {
+    keyId: "composer",
+    owner: "owner",
+    grantVersion: 1,
+    grants: [
+      { capability: "apps.use", targets: { kind: "selected", ids: ["notes"] } },
+      {
+        capability: "repos.use",
+        targets: { kind: "selected", ids: ["notes/source"] },
+      },
+    ],
+  };
+  let revokeDuringPolicy = false;
+  let disableDuringPolicy = false;
   const env = {
     OYSTER_OWNER_KEY: "fixture-owner-key-that-is-long-enough",
     OYSTER_ORIGIN: "https://fixture.invalid",
@@ -674,7 +689,30 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
     },
     INSTANCES: {
       getByName: () => ({
+        gitTip: async () => null,
+        authorizeGitRepository: async (policyFacts, question) => {
+          assert.deepEqual(policyFacts.grants, []);
+          assert.equal(policyFacts.subject.context.actor.keyId, "composer");
+          assert.deepEqual(question.repositories, ["source"]);
+          if (revokeDuringPolicy) scopedKey = null;
+          if (disableDuringPolicy)
+            current = { ...installation, status: "disabled" };
+          return (
+            question.repository === "source" ||
+            question.repository === "own-fork"
+          );
+        },
         authorizeGitPush: async (policyFacts, question) => {
+          if (question.writer.actor.kind === "team-key")
+            return question.repository === "own-fork"
+              ? { allowed: true }
+              : {
+                  allowed: false,
+                  refused: question.updates.map((update) => ({
+                    ref: update.ref,
+                    message: "Keys push only their own forks",
+                  })),
+                };
           assert.deepEqual(policyFacts.grants, []);
           assert.deepEqual(policyFacts.ancestry, []);
           assert.equal(policyFacts.artifactDigest, backend.digest);
@@ -710,6 +748,28 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
       actor: { kind: "member", memberId: "member_fixture" },
     },
     { deadlineAt: Date.now() + 10_000, grantExpiresAt: Date.now() + 10_000 },
+  );
+  const scopedFacts = invocationFacts.fromCaller(
+    {
+      instanceId: installation.instanceId,
+      selection: selectionOf(installation),
+      artifactDigest: backend.digest,
+      grants: [],
+      ancestry: [],
+    },
+    {
+      scope: { kind: "standalone", tenant: "default" },
+      computerId: null,
+      actor: { kind: "team-key", keyId: "composer" },
+      repositoryScope: { kind: "selected", ids: ["notes/source"] },
+      repositoryInstallationId: "another-installation",
+    },
+    { deadlineAt: facts.deadlineAt, grantExpiresAt: facts.deadlineAt },
+  );
+  assert.equal(
+    scopedFacts.subject.context.repositoryInstallationId,
+    "notes",
+    "only the host's actual selection pins repository scope",
   );
   const gate = createInvocationGate({
     abortGuest: () => Promise.resolve(),
@@ -765,6 +825,111 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
         },
       );
       assert.equal(providerReads, before);
+      await t.test(
+        "repository-scoped keys recheck reach before provider I/O",
+        async () => {
+          const keyGit = await oysterWorkerGit(
+            env,
+            { scope, keysLive: async () => scopedKey },
+            { invocation: frame },
+          ).git(installation);
+          const writer = {
+            kind: "actor",
+            actor: { kind: "team-key", keyId: "composer" },
+          };
+          const read = {
+            service: "upload-pack",
+            phase: "advertise",
+            headers: {},
+            body: null,
+          };
+          const push = {
+            service: "receive-pack",
+            phase: "exchange",
+            headers: {},
+            body: new globalThis.TextEncoder().encode(
+              pktLine(
+                `${"0".repeat(40)} ${"a".repeat(40)} refs/heads/main\0report-status\n`,
+              ) + "0000",
+            ),
+          };
+          await keyGit.read(writer, "source", read);
+          await keyGit.read(writer, "own-fork", read);
+          const { createGitDoor } = await import("../dist/git-door.js");
+          const door = createGitDoor({
+            authenticate: async () => writer,
+            git: async () => keyGit,
+          });
+          const refused = await gitFetch(
+            door,
+            "/git/notes/foreign-fork.git/info/refs?service=git-upload-pack",
+          );
+          assert.equal(refused.status, 403);
+          assert.equal(
+            await refused.text(),
+            "Git access to this repository was refused",
+          );
+          const reached = providerReads;
+          for (const repo of ["foreign-fork", "other-repo"]) {
+            await assert.rejects(
+              keyGit.read(writer, repo, read),
+              /Git host grant refused/,
+            );
+            await assert.rejects(
+              keyGit.push(writer, repo, push),
+              /Git host grant refused/,
+            );
+          }
+          await keyGit.push(writer, "source", push);
+          assert.equal(
+            providerReads,
+            reached,
+            "scope and canonical push refusals reach no provider",
+          );
+          await keyGit.push(writer, "own-fork", push);
+          assert.ok(
+            providerReads > reached,
+            "an own-fork push reaches the provider",
+          );
+          const beforeDisable = providerReads;
+          disableDuringPolicy = true;
+          await assert.rejects(
+            keyGit.read(writer, "source", read),
+            /Git host grant refused/,
+          );
+          assert.equal(providerReads, beforeDisable);
+          disableDuringPolicy = false;
+          current = installation;
+          const admittedKey = scopedKey;
+          const beforeRevocation = providerReads;
+          revokeDuringPolicy = true;
+          await assert.rejects(
+            keyGit.read(writer, "source", read),
+            /Git host grant refused/,
+          );
+          await assert.rejects(
+            keyGit.read(writer, "source", read),
+            /Git host grant refused/,
+          );
+          assert.equal(providerReads, beforeRevocation);
+          revokeDuringPolicy = false;
+          scopedKey = {
+            ...admittedKey,
+            grants: [
+              {
+                capability: "apps.use",
+                targets: { kind: "selected", ids: ["notes"] },
+              },
+            ],
+          };
+          await keyGit.read(writer, "other-repo", read);
+          assert.ok(
+            providerReads > beforeRevocation,
+            "unscoped keys retain their repository access",
+          );
+        },
+      );
+      const afterScoped = providerReads;
       current = {
         ...installation,
         authority: {
@@ -773,10 +938,10 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
         },
       };
       await assert.rejects(git.info("fork"));
-      assert.equal(providerReads, before);
+      assert.equal(providerReads, afterScoped);
       current = { ...installation, status: "disabled" };
       await assert.rejects(git.info("fork"));
-      assert.equal(providerReads, before);
+      assert.equal(providerReads, afterScoped);
       current = installation;
       for (const captured of [
         { ...release, releaseId: "rel_other" },
@@ -808,7 +973,7 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
           )
         ).binding(facts.subject.context.actor);
         await assert.rejects(denied.info("fork"));
-        assert.equal(providerReads, before);
+        assert.equal(providerReads, afterScoped);
       }
       const altered = {
         ...frame,
@@ -829,12 +994,89 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
           .binding(facts.subject.context.actor)
           .info("fork"),
       );
-      assert.equal(providerReads, before);
+      assert.equal(providerReads, afterScoped);
     },
   );
-  const before = providerReads;
+  const afterFrame = providerReads;
   await assert.rejects(retainedGit.info("fork"));
-  assert.equal(providerReads, before);
+  assert.equal(providerReads, afterFrame);
+  const olderDeclaration = {
+    capabilities: ["git.repository"],
+    handlers: [],
+    roles: [],
+    backend: { bindings: [{ name: "GIT", operations: ["read", "exchange"] }] },
+  };
+  const olderRoot = await put(
+    createAppBuild(
+      { ...ui, mediaType: "text/html; charset=utf-8" },
+      { ...backend, mediaType: backendMediaType },
+      olderDeclaration,
+    ),
+    "older-release-manifest",
+  );
+  const olderRelease = {
+    ...release,
+    releaseId: "rel_older",
+    artifact: {
+      ...release.artifact,
+      artifactRef: olderRoot.artifactRef,
+      artifactDigest: olderRoot.digest,
+    },
+  };
+  current = await approvedInstallation({
+    installationId: "notes",
+    instanceId: instanceIds.instance.generate(),
+    release: olderRelease,
+    declaration: olderDeclaration,
+  });
+  const oldKey = {
+    ...scopedKey,
+    grants: [
+      ...scopedKey.grants,
+      {
+        capability: "repos.use",
+        targets: { kind: "selected", ids: ["notes/source"] },
+      },
+    ],
+  };
+  const oldGit = await oysterWorkerGit(env, {
+    scope: tenantScope(defaultTenant, env.OYSTER_ORIGIN),
+    keysLive: async () => oldKey,
+  }).git(current);
+  const { createGitDoor } = await import("../dist/git-door.js");
+  const writer = {
+    kind: "actor",
+    actor: { kind: "team-key", keyId: "composer" },
+  };
+  const oldDoor = createGitDoor({
+    authenticate: async () => writer,
+    git: async () => oldGit,
+  });
+  const refused = await gitFetch(
+    oldDoor,
+    "/git/notes/source.git/info/refs?service=git-upload-pack",
+  );
+  assert.equal(refused.status, 403);
+  assert.equal(
+    await refused.text(),
+    "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.",
+  );
+  assert.equal(
+    providerReads,
+    afterFrame,
+    "older Releases reach no repository provider",
+  );
+  oldKey.grants = scopedKey.grants;
+  const allowed = await gitFetch(
+    oldDoor,
+    "/git/notes/source.git/info/refs?service=git-upload-pack",
+  );
+  assert.equal(
+    allowed.status,
+    200,
+    "an unscoped key retains access to the older Release",
+  );
+  assert.ok(providerReads > afterFrame);
 });
 
 test("credential minting coalesces only the same repository and scope", async () => {

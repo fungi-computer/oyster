@@ -28,6 +28,8 @@ export type TenantPrincipal =
   | Readonly<{
       /** An Agent or Team key retains its canonical actor identity. */
       actor: Exclude<HostActor, { kind: "member" }>;
+      /** Authenticated key grants; never supplied by App arguments. */
+      repositoryScope?: import("@fungi.computer/puffball/app").AppMethodCallContext["repositoryScope"];
     }>;
 
 /** The single-tenant Oyster identity whose durable names remain unchanged. */

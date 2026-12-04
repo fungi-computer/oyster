@@ -21,7 +21,7 @@ import { fileURLToPath, URL } from "node:url";
 import test from "node:test";
 import { installRelease, packRelease } from "@fungi.computer/oyster/pack";
 import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
-import { createShiitakeClient } from "@fungi.computer/shiitake/client";
+import { createSessionClient } from "@fungi.computer/session-wire";
 import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import { labComputer } from "./lab-computer.fixture.mjs";
 import {
@@ -138,7 +138,7 @@ await test("Vault references: only bound sites get the key; the Agent never sees
       agentId,
     });
 
-    client = createShiitakeClient({
+    client = createSessionClient({
       baseUrl: `${host.origin}/agents/${agentId}`,
       fetch: (input, init) => {
         const request = new Request(input, init);

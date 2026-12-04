@@ -1,4 +1,4 @@
-import { connectApp } from "@fungi.computer/agar";
+import { connectApp } from "@fungi.computer/agar-browser";
 import { appMethods } from "@fungi.computer/agar/backend";
 import { computerReadFile } from "@fungi.computer/agar/computer";
 import * as z from "zod";

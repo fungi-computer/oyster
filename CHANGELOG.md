@@ -1,5 +1,63 @@
 # @fungi.computer/oyster
 
+## 0.69.0
+
+### Minor Changes
+
+- Changes since 0.68.0:
+
+  - fix(agar): retain test inputs and workspace smoke
+  - fix(session-wire): remove shiitake wire re-exports
+  - fix(tracker): require consent for provisioned issue-index reads
+  - feat(session-wire): extract the neutral session transport
+  - feat(tracker): expose member-admitted issue index reads
+  - fix(oyster): refuse old scoped releases before mcp approvals
+  - fix(oyster): exhaust scoped release refusal in delivery
+  - fix(composer): refuse scoped keys on unsupported bonsai releases
+  - fix(computer): preserve literal states when omitting reasons
+  - feat(tracker): record provider-confirmed human pushes
+  - fix(composer): correct scoped lint and git journal fixture
+  - fix(oyster): recheck installation after repository policy
+  - fix(computer): prioritize restarts and opt in to stop reasons
+  - feat(oyster): restrict keys to their repositories and changes
+  - fix(sdk): retain ordinary sleep alongside named stops
+  - fix(oyster): preserve the declared computer start result
+  - fix(setup): complete capability and public contract integration
+  - feat(setup): record team hand-off without ending credit
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.33.0
+  - @fungi.computer/caps@0.15.1
+  - @fungi.computer/computer@0.22.0
+  - @fungi.computer/darkroom@0.11.40
+  - @fungi.computer/forage@0.7.1
+  - @fungi.computer/nacre@0.11.0
+  - @fungi.computer/parakeet@0.21.0
+  - @fungi.computer/puffball@0.21.0
+  - @fungi.computer/session-wire@0.0.1
+  - @fungi.computer/shiitake-extensions@0.17.0
+  - @fungi.computer/shiitake@0.25.0
+  - @fungi.computer/zookeeper@0.1.0
+  - @fungi.computer/braid@0.6.36
+  - @fungi.computer/workflows-wire@0.7.37
+  - @fungi.computer/knapsack@0.4.46
+  - @fungi.computer/mycelium@0.5.15
+  - @fungi.computer/veil@0.12.1
+  - @fungi.computer/computer-contract@0.6.23
+
 ## 0.68.0
 
 ### Minor Changes

@@ -1,4 +1,4 @@
-import { ShiitakeError } from "@fungi.computer/shiitake";
+import { ShiitakeError } from "@fungi.computer/session-wire";
 import type { CloudflareShiitake } from "@fungi.computer/shiitake/cloudflare";
 import {
   AgentArchiveRefused,

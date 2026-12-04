@@ -44,10 +44,8 @@ import {
   fauxAssistantMessage,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import {
-  defineExtension,
-  ExtensionId,
-} from "@fungi.computer/shiitake/extensions";
+import { defineExtension } from "@fungi.computer/shiitake/extensions";
+import { ExtensionId } from "@fungi.computer/session-wire/extension-contract";
 import { agentExtensionMethodNames } from "@fungi.computer/agar/backend-definition";
 import {
   hostAgentExtension,

@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { memoryHost, fauxModelSource } from "@fungi.computer/shiitake/testing";
-import { ShiitakeError } from "@fungi.computer/shiitake";
+import { ShiitakeError } from "@fungi.computer/session-wire";
 import type { CloudflareShiitakeOptions } from "@fungi.computer/shiitake/cloudflare";
 import { FungiMessageMetaSchema } from "@fungi.computer/agar/agents";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
