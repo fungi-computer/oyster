@@ -1328,24 +1328,6 @@ export async function tryOyster(
         return result;
       });
     };
-    await setupTask("Starting the local Computer", async () => {
-      try {
-        const computer = await effects.startComputer({
-          directory,
-          url,
-          key,
-          signal,
-        });
-        closeComputer = () => computer.stop();
-        computerReady = true;
-      } catch (cause) {
-        if (signal.aborted) throw cause;
-        ui.warn(
-          `The Computer runtime is unavailable (${innermostError(cause).message}).`,
-          "Files remain available. Fix the runtime and restart oyster try to run commands.",
-        );
-      }
-    });
     const packageStoreDirectory = join(directory, ".oyster", "package-store");
     // Offline, every saved App fails the same check for the same cause: say it
     // once, naming the Apps kept, after the last check has run.
@@ -1461,6 +1443,26 @@ export async function tryOyster(
           ? `Sign in at ${url}/login, then open your Hello App at ${url}/apps/hello/. The desktop was not reinstalled.`
           : `Sign in, then review App access at ${accessUrl}. Your saved installation and approvals were not changed.`,
       );
+    // Computer attachment initializes MCP and reads installed App declarations.
+    // Finish migrating the saved desktop before exposing that catalog to it.
+    await setupTask("Starting the local Computer", async () => {
+      try {
+        const computer = await effects.startComputer({
+          directory,
+          url,
+          key,
+          signal,
+        });
+        closeComputer = () => computer.stop();
+        computerReady = true;
+      } catch (cause) {
+        if (signal.aborted) throw cause;
+        ui.warn(
+          `The Computer runtime is unavailable (${innermostError(cause).message}).`,
+          "Files remain available. Fix the runtime and restart oyster try to run commands.",
+        );
+      }
+    });
     const link = await setupTask(
       desktopReady ? "Preparing desktop sign-in" : "Preparing recovery sign-in",
       async () => {

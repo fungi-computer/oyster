@@ -1026,14 +1026,24 @@ export async function oysterAppMethods(
     preloadedInstallations ?? (await host.installations.list());
   // Grants need only admitted Release data, not modules, fences or listings.
   const grants: Record<string, AppToolPolicy["level"]> = {};
+  const verifiedInstallations: Installation[] = [];
   for (const installation of installations) {
     if (installation.status !== "enabled" || installation.instanceId === null)
       continue;
     const captured = capturedAccessFor(access, installation.installationId);
     if (access?.kind === "key" && captured === null) continue;
-    if ((await surfaces(installation.release)) !== null)
-      grants[`oyster-app:${installation.installationId}`] =
-        captured?.level ?? "write";
+    try {
+      if ((await surfaces(installation.release)) === null) continue;
+    } catch (cause) {
+      console.error(
+        `App ${installation.installationId} was omitted from the Computer catalog:`,
+        cause,
+      );
+      continue;
+    }
+    verifiedInstallations.push(installation);
+    grants[`oyster-app:${installation.installationId}`] =
+      captured?.level ?? "write";
   }
   const version = await sha256(
     new TextEncoder().encode(
@@ -1061,7 +1071,7 @@ export async function oysterAppMethods(
         host,
         surfaces,
         principal,
-        installations,
+        verifiedInstallations,
         access,
         session?.sessionId ?? null,
         "approval",

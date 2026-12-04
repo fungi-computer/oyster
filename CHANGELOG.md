@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.69.1
+
+### Patch Changes
+
+- Changes since 0.69.0:
+
+  - fix(oyster): retain the catalog failure in its diagnostic
+  - fix(oyster): isolate invalid apps from the computer catalog
+  - fix(oyster): type failures when inspecting stored app roots
+  - fix(oyster): attach the computer after desktop migration
+  - fix(oyster): migrate saved desktops across the shell contract
+
 ## 0.69.0
 
 ### Minor Changes

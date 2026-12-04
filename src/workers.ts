@@ -196,7 +196,7 @@ import {
   appStorageResetSchema,
 } from "@fungi.computer/agar/storage";
 import { createOysterRootData, type OysterRootDirectory } from "./root-data.js";
-import { backendCache, resolveBackend } from "./release.js";
+import { backendCache, storedRootHasBackend } from "./release.js";
 import type { AppApi } from "@fungi.computer/puffball";
 import type { AppDeclaration } from "@fungi.computer/puffball/app";
 import {
@@ -844,10 +844,10 @@ export class OysterRegistry<
           installation.release.artifact.artifactDigest)
     )
       if (
-        (await resolveBackend(
+        await storedRootHasBackend(
           r2ArtifactStore(this.env.RELEASES),
           previous.release,
-        )) !== null
+        )
       ) {
         if (
           this.generation() !== expectedGeneration ||

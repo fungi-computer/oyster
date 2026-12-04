@@ -478,7 +478,20 @@ describe("oyster try", () => {
     writeFileSync(join(directory, "wrangler.jsonc"), "{}");
     mkdirSync(join(directory, "hello-app"));
     writeFileSync(join(directory, "hello-app", "user.ts"), "// my edits");
+    let desktopMigrated = false;
     const next = effects({
+      installDesktop: vi.fn(() => {
+        desktopMigrated = true;
+        return Promise.resolve("ready" as const);
+      }),
+      startComputer: vi.fn(() => {
+        // Attaching initializes MCP, whose catalog reads installed App roots.
+        if (!desktopMigrated)
+          return Promise.reject(
+            new Error("Retired desktop blocks MCP initialization"),
+          );
+        return Promise.resolve({ stop: () => Promise.resolve() });
+      }),
       startServer: vi.fn(async () => {
         expect(await readFile(join(directory, "package.json"), "utf8")).toBe(
           manifest,
@@ -495,7 +508,10 @@ describe("oyster try", () => {
         };
       }),
     });
-    await runTry([directory, "--no-open"], next.fake, plain().ui);
+    const output = plain();
+    await runTry([directory, "--no-open"], next.fake, output.ui);
+    expect(output.text()).not.toContain("The Computer runtime is unavailable");
+    expect(next.fake.startComputer).toHaveBeenCalledOnce();
     expect(next.fake.installDependencies).toHaveBeenCalledOnce();
     expect(await readFile(join(directory, ".oyster-owner"), "utf8")).toBe(key);
     expect(

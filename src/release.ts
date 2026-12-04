@@ -13,6 +13,7 @@ import {
 } from "@fungi.computer/puffball/assets";
 import {
   backendJsonSchema,
+  backendMediaType,
   type DurableBackend,
 } from "@fungi.computer/puffball/backend";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
@@ -261,6 +262,43 @@ async function readBackend(
     });
   } catch (cause) {
     throw new ReleaseError("invalid_release", "Invalid backend", { cause });
+  }
+}
+
+const storedBackendPresenceSchema = Schema.fromJsonString(
+  Schema.Struct({
+    format: Schema.Literal("fungi-app-v1"),
+    backend: Schema.optionalKey(
+      Schema.Struct({ mediaType: Schema.Literal(backendMediaType) }),
+    ),
+  }),
+);
+
+/**
+ * Read a stored root's backend presence for revocation without admitting its
+ * declaration. Retired vocabulary can be migrated; execution still requires
+ * the full Release decoder.
+ */
+export async function storedRootHasBackend(
+  store: ArtifactStore,
+  release: Release,
+): Promise<boolean> {
+  const bytes = await readVerified(
+    store,
+    release.artifact.artifactRef,
+    release.artifact.artifactDigest,
+  );
+  try {
+    return (
+      Schema.decodeUnknownSync(storedBackendPresenceSchema)(decodeText(bytes))
+        .backend !== undefined
+    );
+  } catch (cause) {
+    throw new ReleaseError(
+      "invalid_release",
+      `Invalid App root ${release.artifact.artifactRef}: cannot determine whether it has a backend`,
+      { cause },
+    );
   }
 }
 

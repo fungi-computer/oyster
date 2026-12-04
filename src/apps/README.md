@@ -52,6 +52,14 @@ freshly derived digest differs, so an owner never approves operations they were
 not shown. `change-grants` for an unchanged Release succeeds, refreshes the
 digest and drops untouched approvals the declaration no longer carries.
 
+An older desktop is upgraded through ordinary Release selection, preserving its
+installation, Instance, App data and carried consent. Revoking the prior
+Instance checks its digest-verified root for a backend without decoding the
+retired App declaration. A vocabulary change must not prevent migration to the
+new Release; the new Release still receives full verification, preparation and
+admission. The old immutable artifacts are not rewritten or made executable
+again.
+
 Stored grants contain one explicit operation list per capability. Resources are
 opaque host-minted references or `tenant-scope`, which the host resolves against
 its current tenant resources. The pure gate does not resolve resources or check

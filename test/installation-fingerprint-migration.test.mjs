@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { TextEncoder } from "node:util";
 import { URL } from "node:url";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { defaultTenant, tenantScope } from "../src/tenant.ts";
@@ -25,7 +26,7 @@ const { declaration, descriptors, release } = await import("./apps-fixture.ts");
 
 const origin = "https://oyster.invalid";
 
-function registryOver(db) {
+function registryOver(db, env = {}) {
   const storage = fromNodeSqlite(db);
   return new OysterRegistry(
     {
@@ -34,7 +35,7 @@ function registryOver(db) {
       storage: { ...storage, getAlarm: async () => null },
       blockConcurrencyWhile: (work) => work(),
     },
-    { OYSTER_ORIGIN: origin },
+    { OYSTER_ORIGIN: origin, ...env },
   );
 }
 
@@ -258,3 +259,245 @@ test("reopening a shipped shell preserves its stored consent and retained comman
   );
   db.close();
 });
+
+test("an Oyster 0.18 desktop upgrades its stored selection and consent without losing its data", async () => {
+  const { sha256, resolveBackend } = await import("../src/release.ts");
+  const { instanceIds } = await import("../src/instance-id.ts");
+  const { applyInstallationCommand } =
+    await import("../src/apps/installation.ts");
+  const oldRoot = new TextEncoder().encode(
+    JSON.stringify({
+      format: "fungi-app-v1",
+      ui: {
+        artifactRef: "artifact:old-ui",
+        digest: release.artifact.artifactDigest,
+        mediaType: "application/vnd.fungi.app-assets+json",
+        version: "0.18.2",
+        byteLength: 100,
+      },
+      backend: {
+        artifactRef: "artifact:old-backend",
+        digest: release.artifact.artifactDigest,
+        mediaType: "application/vnd.fungi.app-backend+json",
+        version: "0.18.2",
+        byteLength: 100,
+      },
+      declaration: {
+        capabilities: ["team.workbenchHost", "app.storage"],
+        roles: ["dashboard"],
+        handlers: [],
+      },
+    }),
+  );
+  const oldRelease = {
+    ...release,
+    releaseId: "rel_olddesktop",
+    artifact: {
+      ...release.artifact,
+      artifactRef: "artifact:old-desktop",
+      artifactDigest: await sha256(oldRoot),
+    },
+  };
+  const artifacts = {
+    get: async (ref) =>
+      ref === oldRelease.artifact.artifactRef ? oldRoot : null,
+  };
+  // Retired executable metadata stays retired. Fencing its Instance must not
+  // require admitting the old capability or role under the new contract.
+  await assert.rejects(
+    resolveBackend(artifacts, oldRelease),
+    /Invalid App root/,
+  );
+  const db = new DatabaseSync(":memory:");
+  registryOver(db);
+  const instanceId = instanceIds.instance.generate();
+  const legacy = {
+    installationId: "tourtois",
+    instanceId,
+    appId: release.appId,
+    release: oldRelease,
+    releasePin: "pinned",
+    status: "enabled",
+    authority: {
+      authorityVersion: 2,
+      declaredOperationsDigest: oldRelease.artifact.artifactDigest,
+      approvedGrants: [
+        {
+          capability: "team.workbenchHost",
+          capabilityApproved: true,
+          operations: ["binding:APPS:catalog"],
+          resources: "tenant-scope",
+        },
+      ],
+      approval: {
+        by: { kind: "member", memberId: "owner" },
+        at: 1234,
+        authorityVersion: 2,
+      },
+    },
+  };
+  db.prepare("INSERT INTO installations VALUES (?, ?)").run(
+    "tourtois",
+    JSON.stringify(legacy),
+  );
+  db.prepare(
+    "INSERT INTO hub_app_storage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    "installation:tourtois",
+    release.appId,
+    "desktop-layout",
+    "team",
+    "",
+    0,
+    JSON.stringify({ windows: ["my-saved-window"] }),
+    17,
+    100,
+  );
+  const savedData = db.prepare("SELECT * FROM hub_app_storage").all();
+  const revoked = [];
+  const registry = registryOver(db, {
+    RELEASES: {
+      get: async (ref) => {
+        const bytes = await artifacts.get(ref);
+        return bytes === null
+          ? null
+          : { arrayBuffer: async () => bytes.buffer };
+      },
+    },
+    INSTANCES: {
+      getByName: (id) => ({
+        revoke: async (...args) => {
+          revoked.push([id, ...args]);
+        },
+      }),
+    },
+  });
+  const before = registry.get("tourtois");
+  assert.equal(before.authority.approvedGrants[0].capability, "team.shell");
+  assert.equal(grantsOf(db)[0].capability, "team.shell");
+  const generation = registry.generation();
+  const currentDeclaration = {
+    capabilities: ["team.shell"],
+    roles: ["shell"],
+    handlers: [],
+    backend: { bindings: [{ name: "APPS", operations: ["catalog"] }] },
+  };
+  const selected = applyInstallationCommand(
+    before,
+    { kind: "select-release", release, releasePin: "pinned" },
+    {
+      by: { kind: "member", memberId: "owner" },
+      role: "owner",
+      expectedVersion: 2,
+      declaration: currentDeclaration,
+      declaredOperations: await deriveDeclaredOperations(
+        release,
+        currentDeclaration,
+        [],
+      ),
+      now: 5678,
+      identity: { installationId: "tourtois", instanceId },
+    },
+  );
+  assert.equal(selected._tag, "Success");
+  const next = selected.success.next;
+  try {
+    assert.deepEqual(await registry.compareAndPut(next, 2, generation), {
+      ok: true,
+    });
+    assert.deepEqual(revoked, [
+      [instanceId, "tourtois", undefined, defaultTenant],
+    ]);
+    assert.deepEqual(registry.get("tourtois"), next);
+    assert.equal(next.instanceId, instanceId);
+    assert.equal(next.authority.approvedGrants[0].capability, "team.shell");
+    assert.deepEqual(next.authority.approvedGrants[0].operations, [
+      "binding:APPS:catalog",
+    ]);
+    assert.deepEqual(
+      db.prepare("SELECT * FROM hub_app_storage").all(),
+      savedData,
+    );
+    assert.equal(registry.generation(), generation);
+    const reopened = registryOver(db);
+    assert.deepEqual(reopened.get("tourtois"), next);
+    assert.deepEqual(
+      db.prepare("SELECT * FROM hub_app_storage").all(),
+      savedData,
+    );
+  } finally {
+    db.close();
+  }
+});
+
+for (const [name, bytes] of [
+  ["invalid JSON", new TextEncoder().encode("{invalid")],
+  ["invalid UTF-8", new Uint8Array([0xff])],
+  [
+    "invalid root format",
+    new TextEncoder().encode(JSON.stringify({ format: "unknown" })),
+  ],
+]) {
+  test(`invalid stored root (${name}) refuses selection with its artifact named`, async () => {
+    const { sha256, ReleaseError } = await import("../src/release.ts");
+    const { approvedInstallation } =
+      await import("../src/testing/installation.ts");
+    const { instanceIds } = await import("../src/instance-id.ts");
+    const badRelease = {
+      ...release,
+      artifact: {
+        ...release.artifact,
+        artifactRef: "artifact:invalid-root",
+        artifactDigest: await sha256(bytes),
+      },
+    };
+    const db = new DatabaseSync(":memory:");
+    const registry = registryOver(db, {
+      RELEASES: {
+        get: async () => ({ arrayBuffer: async () => bytes.buffer }),
+      },
+      INSTANCES: {
+        getByName: () => {
+          throw new Error("Invalid root must not reach revocation");
+        },
+      },
+    });
+    try {
+      const previous = await approvedInstallation({
+        release: badRelease,
+        declaration,
+        installationId: "notes",
+        instanceId: instanceIds.instance.generate(),
+        descriptors,
+      });
+      const generation = registry.generation();
+      assert.deepEqual(await registry.compareAndPut(previous, 0, generation), {
+        ok: true,
+      });
+      const next = {
+        ...previous,
+        release,
+        authority: {
+          ...previous.authority,
+          authorityVersion: previous.authority.authorityVersion + 1,
+        },
+      };
+      await assert.rejects(
+        registry.compareAndPut(
+          next,
+          previous.authority.authorityVersion,
+          generation,
+        ),
+        (cause) => {
+          assert.ok(cause instanceof ReleaseError);
+          assert.equal(cause.code, "invalid_release");
+          assert.ok(cause.message.includes(badRelease.artifact.artifactRef));
+          return true;
+        },
+      );
+      assert.deepEqual(registry.get("notes"), previous);
+    } finally {
+      db.close();
+    }
+  });
+}

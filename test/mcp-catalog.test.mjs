@@ -1292,10 +1292,21 @@ test("the MCP loader exposes dotted App methods as nested operations under one c
         artifactDigest: collision.digest,
       },
     };
-    await assert.rejects(
-      load({ actor: { kind: "team-key", keyId: "morel" } }),
-      /Invalid App root/u,
+    const rejected = await load({
+      actor: { kind: "team-key", keyId: "morel" },
+    });
+    assert.equal(
+      rejected.grants[`oyster-app:${row.installationId}`],
+      undefined,
     );
+    const source = rejected.sources.find(
+      (source) => source.id === "oyster-apps",
+    );
+    const rejectedLease = await source.acquire({
+      signal: new AbortController().signal,
+    });
+    assert.deepEqual(rejectedLease.snapshot.modules, []);
+    await rejectedLease.release();
   }
 });
 
@@ -2388,4 +2399,72 @@ test("two writes in one host execution remain distinct and replay by the same or
   } finally {
     await lease.release();
   }
+});
+
+test("a retired App root is omitted once while good Apps and the Computer stay online", async (t) => {
+  const legacyBuild = JSON.parse(
+    new TextDecoder().decode(files.get(root.artifactRef)),
+  );
+  legacyBuild.declaration.roles = ["dashboard"];
+  legacyBuild.declaration.capabilities = ["team.workbenchHost"];
+  const legacyRoot = await put(json(legacyBuild));
+  const bad = installation("old-desktop");
+  bad.release = {
+    ...bad.release,
+    releaseId: "rel_legacydesktop",
+    artifact: {
+      ...bad.release.artifact,
+      artifactRef: legacyRoot.artifactRef,
+      artifactDigest: legacyRoot.digest,
+    },
+  };
+  const rows = [...installed, bad];
+  const logged = [];
+  t.mock.method(console, "error", (...args) => {
+    logged.push(args);
+  });
+  const current = approvalHost({
+    ...host,
+    installations: installationStore({
+      list: async () => rows,
+      get: async (id) => rows.find((row) => row.installationId === id) ?? null,
+    }),
+    computerId: "workspace",
+    computer: () => ({
+      getCapabilities: async () => [],
+      call: async () => ({}),
+    }),
+  });
+  const load = oysterMcpCatalogLoad(current);
+  const owner = { actor: { kind: "member", memberId: "owner" }, role: "owner" };
+  const snapshot = await load(owner);
+  assert.equal(snapshot.grants["computer:workspace"], "write");
+  assert.equal(snapshot.grants["oyster-app:notes"], "write");
+  assert.equal(snapshot.grants["oyster-app:diary"], "write");
+  assert.equal(snapshot.grants["oyster-app:old-desktop"], undefined);
+  const runtime = await Mycelium.make({
+    sources: snapshot.sources,
+    access: { grants: snapshot.grants },
+    sandbox: directSandbox(async () => null),
+  });
+  const lease = await runtime.acquire();
+  try {
+    assert.ok(lease.catalog.describe({ path: "NOTES.readNote" }));
+    assert.ok(lease.catalog.describe({ path: "DIARY.readNote" }));
+    assert.throws(() =>
+      lease.catalog.describe({ path: "OLD_DESKTOP.readNote" }),
+    );
+    assert.equal(logged.length, 1);
+    assert.match(logged[0][0], /old-desktop/u);
+    assert.equal(logged[0][1].code, "invalid_release");
+    assert.match(logged[0][1].message, /Invalid App root/u);
+  } finally {
+    await lease.release();
+    await runtime.close();
+  }
+  // Correcting the saved selection makes a later capture discoverable again.
+  bad.release = release;
+  const repaired = await load(owner);
+  assert.equal(repaired.grants["oyster-app:old-desktop"], "write");
+  assert.equal(logged.length, 1);
 });
