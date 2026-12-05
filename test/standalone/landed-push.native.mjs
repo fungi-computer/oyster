@@ -320,16 +320,16 @@ try {
     });
     return { isError: result.isError, text: JSON.stringify(result.content) };
   };
-  const layout = { view: "overview", placements: [] };
   await mcp.connect(transport);
   const listed = await executeAsKey("return await env.BONSAI.repos.list({})");
   assert.notEqual(listed.isError, true, listed.text);
   assert.match(listed.text, /pond/u);
   // The key's own apps.use grant is its write confirmation.
-  const layoutSaved = await executeAsKey(
-    `return await env.BONSAI.insights.layout.save({ repo: "pond", tiles: ${JSON.stringify(layout)} })`,
+  const forkCreated = await executeAsKey(
+    'return await env.BONSAI.repos.fork({ repo: "pond" })',
   );
-  assert.notEqual(layoutSaved.isError, true, layoutSaved.text);
+  assert.notEqual(forkCreated.isError, true, forkCreated.text);
+  assert.match(forkCreated.text, /pond--ada/u);
   assert.equal(elicited, 0, "An owner-approved key's App write is not asked");
   assert.equal((await listAs({})).status, 401, "Anonymous repos.list");
   assert.equal(

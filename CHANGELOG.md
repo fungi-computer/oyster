@@ -1,5 +1,26 @@
 # @fungi.computer/oyster
 
+## 0.71.4
+
+### Patch Changes
+
+- Changes since 0.71.3:
+
+  - Updated starter Apps for the Bonsai release.
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Shiitake release.
+  - Updated starter Apps for the Carrier release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/carrier@0.2.9
+  - @fungi.computer/shiitake@0.25.3
+  - @fungi.computer/seam@0.2.10
+  - @fungi.computer/parakeet@0.21.4
+  - @fungi.computer/shiitake-extensions@0.17.3
+  - @fungi.computer/zookeeper@0.1.3
+  - @fungi.computer/computer@0.22.2
+
 ## 0.71.3
 
 ### Patch Changes
