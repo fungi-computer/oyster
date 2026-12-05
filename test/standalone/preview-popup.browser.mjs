@@ -337,12 +337,12 @@ commit({
     }),
   ),
 });
-// A standalone App page has no desktop chrome. Retain its real mount and
-// expose the public host action used by Tourtois to open Shed's Ports tray.
+// A standalone App page has no desktop chrome. Retain its real mount;
+// the proof opens the preview through Shed's own Ports tab.
 const pageBundle = await bundle({
   stdin: {
     contents: `import { mountOysterPage } from "@fungi.computer/oyster/page";
-      globalThis.previewProofHost = await mountOysterPage();`,
+      await mountOysterPage();`,
     resolveDir: new URL("../../", import.meta.url).pathname,
   },
   bundle: true,
@@ -498,16 +498,9 @@ try {
       documentResponse.headers()["content-security-policy"];
     assert.ok(documentPolicy.endsWith(`sandbox ${sandbox}`));
     const frame = page.frameLocator("#oyster-app");
-    await frame.getByText("Terminal unavailable", { exact: true }).waitFor();
-    await page.waitForFunction(() => globalThis.previewProofHost !== undefined);
-    assert.equal(
-      await page.evaluate(() =>
-        globalThis.previewProofHost.activateStatus({ itemId: "ports" }),
-      ),
-      true,
-    );
+    await frame.getByRole("tab", { name: /^Ports/ }).click();
     const button = frame.getByRole("button", {
-      name: "Open preview of port 3000",
+      name: "Open port 3000 in a new tab",
       exact: true,
     });
     await button.waitFor();
@@ -955,7 +948,7 @@ try {
     ),
   );
   console.log(
-    "Oyster owner entry / captured Shed opaque UI / public host status action / persisted session / Worker-fenced popup gate PASS; physical port I/O fake",
+    "Oyster owner entry / captured Shed Ports tab / persisted session / Worker-fenced popup gate PASS; physical port I/O fake",
   );
 } finally {
   await browser.close();

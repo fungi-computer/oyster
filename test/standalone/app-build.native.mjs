@@ -40,7 +40,7 @@ import {
   createFirstPartyAppSourceDistribution,
   createLocalCommitSourceCapture,
 } from "@fungi.computer/oyster/build";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 
 const appDeclaration = buildAppDeclaration(
   appBackend,

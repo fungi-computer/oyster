@@ -75,7 +75,7 @@ import {
   standaloneAppSet,
   trialStarterOrder,
   type StarterApp,
-} from "./app-set.js";
+} from "../starter-apps.js";
 import { startSignInLink, type SignInLink } from "./sign-in-link.js";
 import {
   reportTrialStarters,

@@ -16,7 +16,7 @@ import process from "node:process";
 import { parse } from "jsonc-parser";
 import * as z from "zod";
 import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
 import { hookEvent } from "../../../../apps/bonsai/shared/hooks.ts";
 import { readCopyRebuilding } from "@fungi.computer/agar/roles/files";

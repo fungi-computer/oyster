@@ -1,6 +1,7 @@
+import { standaloneAppSet } from "./starter-apps.js";
 import {
   ReleaseError,
-  storedRootDisplayName,
+  storedRootPresentation,
   type ArtifactStore,
 } from "./release.js";
 import { failureDiagnostic } from "./cause-class.js";
@@ -62,6 +63,8 @@ export type OysterRootDataOptions = Parameters<typeof createAppStorage>[0] &
       Pick<Awaited<ReturnType<typeof verifyRelease>>, "declaration" | "ui">
     >;
   }>;
+
+const oysterCommand = "npx @fungi.computer/oyster";
 
 /** Data adapters for a standalone workbench over the root's existing owners. */
 export function createOysterRootData(options: OysterRootDataOptions) {
@@ -154,12 +157,15 @@ export function createOysterRootData(options: OysterRootDataOptions) {
                 throw cause;
               }
               let displayName: string;
+              let icon: string | null;
               try {
+                const presentation = await storedRootPresentation(
+                  options.artifacts,
+                  installation.release,
+                );
                 displayName =
-                  (await storedRootDisplayName(
-                    options.artifacts,
-                    installation.release,
-                  )) ?? installation.installationId;
+                  presentation.displayName ?? installation.installationId;
+                icon = presentation.icon ?? null;
               } catch (nameFailure) {
                 if (!(nameFailure instanceof ReleaseError)) {
                   console.error("App directory verification failed", {
@@ -169,17 +175,30 @@ export function createOysterRootData(options: OysterRootDataOptions) {
                   throw nameFailure;
                 }
                 displayName = installation.installationId;
+                icon = null;
               }
-              return {
-                entry: null,
-                candidate: null,
-                rejected: {
-                  installationId: installation.installationId,
-                  appId: installation.release.appId,
-                  displayName,
-                  cause: cause.code,
-                },
+              const starter = standaloneAppSet.find(
+                (app) =>
+                  app.appId === installation.release.appId &&
+                  app.installationId === installation.installationId,
+              );
+              const reinstallCommand = starter
+                ? `${oysterCommand} install-apps --only ${starter.installationId}`
+                : `${oysterCommand} install ./path-to-your-built-release --installation-id ${installation.installationId}`;
+              const rejected: NonNullable<
+                WorkbenchDirectory["needsUpdate"]
+              >[number] = {
+                installationId: installation.installationId,
+                appId: installation.release.appId,
+                displayName,
+                icon,
+                reinstallCommand,
+                cause: cause.code,
               };
+              if (starter === undefined)
+                rejected.reinstallHint =
+                  "Build the App again, then run this with your release folder.";
+              return { entry: null, candidate: null, rejected };
             }
           }),
       );

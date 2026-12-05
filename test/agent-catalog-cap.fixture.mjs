@@ -15,7 +15,7 @@ import { appSurfaceCache, oysterAppMethods } from "../dist/mcp.js";
 import { sha256, verifyRelease } from "../dist/release.js";
 
 const mode = z.enum(["apps", "control", "all-writes"]).parse(process.argv[2]);
-// Starter installation identities: src/standalone/app-set.ts.
+// Starter installation identities: src/starter-apps.ts.
 // Visible counts copied from each apps/<name>/backend/methods.ts appBackend
 // at 73d2028539 (through its maintained definition, including imported methods).
 // Effects alternate to exercise the requested ~half-write share, not the Apps'

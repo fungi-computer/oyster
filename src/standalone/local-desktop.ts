@@ -12,7 +12,7 @@ import * as z from "zod";
 import { installRelease, packRelease } from "../pack.js";
 import { appBuildRecipe, readBuildManifest } from "../build/workspace-build.js";
 import { installationSchema } from "../apps/installation.js";
-import { standaloneAppSet, type StarterApp } from "./app-set.js";
+import { standaloneAppSet, type StarterApp } from "../starter-apps.js";
 
 const repositoryUrl = (app: StarterApp) =>
   `https://github.com/fungi-computer/${app.repository}.git`;

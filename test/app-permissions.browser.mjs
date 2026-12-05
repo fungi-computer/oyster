@@ -560,12 +560,15 @@ test(
     t.after(() => browser.close());
     for (const width of [1440, 390]) {
       for (const theme of ["light", "dark"]) {
-        const fixture = await skippedAppsFixture(shellCode);
+        const fixture = await skippedAppsFixture(shellCode, {
+          includeStarter: true,
+        });
         const page = await browser.newPage({
           viewport: { width, height: 900 },
           colorScheme: theme,
           reducedMotion: "reduce",
           deviceScaleFactor: 1,
+          permissions: ["clipboard-read", "clipboard-write"],
         });
         const errors = [];
         page.on("pageerror", (error) => errors.push(error.message));
@@ -584,15 +587,16 @@ test(
         });
         const openApps = async () => {
           await page.goto("http://localhost/apps/desktop/");
-          await page
+          const opener = await page
             .getByRole("button", { name: "System Settings", exact: true })
-            .click();
-          // This bare opener belongs to the proof harness, not Tourtois chrome.
-          await page
-            .getByRole("button", { name: "System Settings", exact: true })
-            .evaluate((button) => {
-              button.style.visibility = "hidden";
-            });
+            .elementHandle();
+          assert.ok(opener);
+          await opener.click();
+          // Dialog removes background controls from accessibility queries.
+          // Keep the harness opener handle so capture cleanup has no timing race.
+          await opener.evaluate((button) => {
+            button.style.visibility = "hidden";
+          });
           if (width === 390)
             await page
               .getByRole("combobox", { name: "Settings category" })
@@ -608,10 +612,9 @@ test(
         await rejected.waitFor();
         assert.equal(
           await rejected
-            .getByText(
-              "Release cannot be read; reinstall with oyster install.",
-              { exact: true },
-            )
+            .getByText("This version can't be opened by your Oyster.", {
+              exact: true,
+            })
             .count(),
           1,
         );
@@ -636,7 +639,7 @@ test(
           "skipped App name matches its neighbours",
         );
         const gutter = await rejected
-          .locator('[aria-hidden="true"]')
+          .locator(':scope > [aria-hidden="true"]')
           .boundingBox();
         assert.equal(
           gutter?.width,
@@ -649,7 +652,7 @@ test(
           "the full App name fits at this viewport",
         );
         const notice = rejected.getByText(
-          "Release cannot be read; reinstall with oyster install.",
+          "This version can't be opened by your Oyster.",
           { exact: true },
         );
         const nameBox = await name.boundingBox();
@@ -671,16 +674,42 @@ test(
           nameBox && causeBox && Math.abs(nameBox.width - causeBox.width) < 1,
           "the name gets the full text column without an early width cap",
         );
-        assert.match(
-          await notice.getAttribute("title"),
-          /oyster install <release-directory> --installation-id old-notes/u,
-        );
         assert.equal(
           await notice.evaluate((node) => node.scrollWidth <= node.clientWidth),
           true,
           "the cause and next step fit at this viewport",
         );
-        assert.equal(await rejected.locator("svg,[data-sigil]").count(), 0);
+        assert.equal(
+          await rejected.locator('[data-sigil="inkcap"]').count(),
+          1,
+        );
+        const generic = page.locator('[data-app-reinstall="old-notes"]');
+        const starter = page.locator('[data-app-reinstall="inkcap"]');
+        await generic
+          .getByText(
+            "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id old-notes",
+            { exact: true },
+          )
+          .waitFor();
+        await starter
+          .getByText("npx @fungi.computer/oyster install-apps --only inkcap", {
+            exact: true,
+          })
+          .waitFor();
+        await page
+          .getByText(
+            "Build the App again, then run this with your release folder.",
+            { exact: true },
+          )
+          .waitFor();
+        await page
+          .getByText(
+            "In your terminal, set OYSTER_URL to this Oyster's address and OYSTER_OWNER_KEY to your owner sign-in key (saved in .oyster-owner for a try project).",
+            { exact: true },
+          )
+          .waitFor();
+        assert.equal(await generic.locator("code").isVisible(), true);
+        assert.equal(await starter.locator("code").isVisible(), true);
         assert.equal((await rejected.innerText()).includes("!"), false);
         const rows = page.locator(
           '[aria-label="Apps to review"] > li, [aria-label="Apps needing update"] > li',
@@ -707,10 +736,60 @@ test(
         assert.equal(await rejected.count(), 1);
         assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
         await fixture.assertRetained();
+        // A long custom command stays within the 32px row; keyboard users
+        // can scroll its inline text to the installation ID and back.
+        const commandText = generic.locator("code");
+        await commandText.focus();
+        await commandText.press("End");
+        await page.waitForFunction(() => {
+          const code = globalThis.document.querySelector(
+            '[data-app-reinstall="old-notes"] code',
+          );
+          return (
+            code !== null &&
+            code.scrollTop + code.clientHeight >= code.scrollHeight - 1
+          );
+        });
+        await commandText.press("Home");
+        await page.waitForFunction(
+          () =>
+            globalThis.document.querySelector(
+              '[data-app-reinstall="old-notes"] code',
+            )?.scrollTop === 0,
+        );
         await page.screenshot({
           path: join(output, `skipped-apps-${theme}-${width}.png`),
           fullPage: true,
         });
+        for (const [name, command] of [
+          [
+            "Old Notes",
+            "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id old-notes",
+          ],
+          ["Inkcap", "npx @fungi.computer/oyster install-apps --only inkcap"],
+        ]) {
+          const copy = page.getByRole("button", {
+            name: `Copy reinstall command for ${name}`,
+            exact: true,
+          });
+          await copy.focus();
+          await copy.press("Enter");
+          await page
+            .getByRole("button", {
+              name: `Copy reinstall command for ${name}`,
+              exact: true,
+            })
+            .getByText("Copied", { exact: true })
+            .waitFor();
+          const copied = await page.evaluate(() =>
+            globalThis.navigator.clipboard.readText(),
+          );
+          assert.equal(copied, command);
+          assert.doesNotMatch(copied, /[<>]/);
+          await copy
+            .getByText("Copy", { exact: true })
+            .waitFor({ timeout: 3500 });
+        }
         await fixture.correctSelection();
         await openApps();
         await page

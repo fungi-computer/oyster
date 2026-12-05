@@ -27,7 +27,7 @@ import { probeDeclaration } from "./workflow-probe/declaration.ts";
 import { printsDeclaration } from "./workflow-prints/declaration.ts";
 
 import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { buildAppDeclaration } from "@fungi.computer/agar/backend-declaration";
 import { appBackend as workflowsBackend } from "../../../../apps/trellis/backend/methods.ts";
 import workflowsMetadata from "../../../../apps/trellis/package.json" with { type: "json" };

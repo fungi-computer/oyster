@@ -442,6 +442,11 @@ test("owner directory names skipped Apps, keeps healthy Apps usable and clears a
       installationId: "old-notes",
       appId: "app_oldnotes",
       displayName: "Old Notes",
+      icon: "inkcap",
+      reinstallCommand:
+        "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id old-notes",
+      reinstallHint:
+        "Build the App again, then run this with your release folder.",
       cause: "invalid_release",
     },
   ]);

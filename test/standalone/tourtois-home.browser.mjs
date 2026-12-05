@@ -35,7 +35,7 @@ import {
   workbenchDirectorySchema,
   workbenchComputerDirectorySchema,
 } from "@fungi.computer/nacre/workbench-directory";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { labComputer } from "./lab-computer.fixture.mjs";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
 import {

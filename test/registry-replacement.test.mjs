@@ -1,3 +1,4 @@
+import { standaloneAppSet } from "../dist/starter-apps.js";
 import { memoryOwnerSessions } from "./memory-owner-sessions.mjs";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
@@ -26,10 +27,7 @@ import console from "node:console";
 import { buildAppApi } from "@fungi.computer/agar/backend-declaration";
 import { appBackend as notesBackend } from "../examples/notes-app/backend/methods.ts";
 import { installApps } from "../dist/standalone/install-apps-cli.js";
-import {
-  installStandaloneAppSet,
-  standaloneAppSet,
-} from "../dist/standalone/app-set.js";
+import { installStandaloneAppSet } from "../dist/standalone/app-set.js";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { memoryHost } from "@fungi.computer/shiitake/testing";
 import { createAgentDirectory } from "@fungi.computer/shiitake/fleet";

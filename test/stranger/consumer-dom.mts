@@ -255,6 +255,9 @@ export type DMediaSurface = typeof DMedia;
 import type * as DStandaloneAppSet from "@fungi.computer/oyster/standalone/app-set";
 export type DStandaloneAppSetSurface = typeof DStandaloneAppSet;
 
+import type * as DStarterApps from "@fungi.computer/oyster/starter-apps";
+export type DStarterAppsSurface = typeof DStarterApps;
+
 import type * as DTenant from "@fungi.computer/oyster/tenant";
 export type DTenantSurface = typeof DTenant;
 

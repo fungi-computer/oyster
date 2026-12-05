@@ -13,7 +13,7 @@ import { URL, fileURLToPath } from "node:url";
 import { chromium, expect } from "playwright/test";
 import { z } from "zod";
 import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import {
   launchIsolatedChromium,

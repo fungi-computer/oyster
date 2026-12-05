@@ -127,6 +127,11 @@ await describe("standalone Oyster workbench data", async () => {
             installationId: "notes",
             appId: "app_notes",
             displayName: "notes",
+            icon: null,
+            reinstallCommand:
+              "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id notes",
+            reinstallHint:
+              "Build the App again, then run this with your release folder.",
             cause: code,
           },
         ]);
@@ -198,6 +203,11 @@ await describe("standalone Oyster workbench data", async () => {
             installationId: "notes",
             appId: "app_notes",
             displayName: "notes",
+            icon: null,
+            reinstallCommand:
+              "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id notes",
+            reinstallHint:
+              "Build the App again, then run this with your release folder.",
             cause: "invalid_release",
           },
         ]);
@@ -229,6 +239,78 @@ await describe("standalone Oyster workbench data", async () => {
     }
   });
 
+  for (const [appId, id, command] of [
+    [
+      "app_tourtois",
+      "tourtois",
+      "npx @fungi.computer/oyster install-apps --only tourtois",
+    ],
+    [
+      "app_bonsai",
+      "bonsai",
+      "npx @fungi.computer/oyster install-apps --only bonsai",
+    ],
+    ["app_shed", "shed", "npx @fungi.computer/oyster install-apps --only shed"],
+    [
+      "app_inkcap",
+      "inkcap",
+      "npx @fungi.computer/oyster install-apps --only inkcap",
+    ],
+    [
+      "app_trellis",
+      "trellis",
+      "npx @fungi.computer/oyster install-apps --only trellis",
+    ],
+    [
+      "app_prints",
+      "prints",
+      "npx @fungi.computer/oyster install-apps --only prints",
+    ],
+    [
+      "app_grove",
+      "grove",
+      "npx @fungi.computer/oyster install-apps --only grove",
+    ],
+    [
+      "app_inkcap",
+      "my-notes",
+      "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id my-notes",
+    ],
+    [
+      "app_custom",
+      "inkcap",
+      "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id inkcap",
+    ],
+  ] as const) {
+    await it(`offers the recovery command for ${appId} installed as ${id}`, async () => {
+      const f = await fixture(true, declaration, undefined, () =>
+        Promise.reject(new ReleaseError("invalid_release", "Invalid root")),
+      );
+      try {
+        f.replace(
+          f.installations().map((app) => {
+            const selected = Schema.decodeUnknownSync(releaseSchema)({
+              ...app.release,
+              appId,
+            });
+            return {
+              ...app,
+              installationId: id,
+              appId: selected.appId,
+              release: selected,
+            };
+          }),
+        );
+        const copiedCommand = (await f.root.directory()).needsUpdate?.[0]
+          ?.reinstallCommand;
+        assert.equal(copiedCommand, command);
+        assert.doesNotMatch(copiedCommand, /[<>]/);
+      } finally {
+        f.database.close();
+      }
+    });
+  }
+
   await it("keeps healthy Apps and names the unreadable saved release until its selection is corrected", async () => {
     const encoder = new TextEncoder();
     const uiBytes = new TextEncoder().encode(
@@ -252,6 +334,7 @@ await describe("standalone Oyster workbench data", async () => {
         declaration: {
           ...declaration,
           displayName: "Old Notes",
+          icon: "inkcap",
           roles: ["dashboard"],
           capabilities: ["team.workbenchHost"],
         },
@@ -320,6 +403,11 @@ await describe("standalone Oyster workbench data", async () => {
           installationId: "old-notes",
           appId: "app_notes",
           displayName: "Old Notes",
+          icon: "inkcap",
+          reinstallCommand:
+            "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id old-notes",
+          reinstallHint:
+            "Build the App again, then run this with your release folder.",
           cause: "invalid_release",
         },
       ]);

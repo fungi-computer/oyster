@@ -267,33 +267,36 @@ async function readBackend(
   }
 }
 
-const storedDisplayNameSchema = Schema.fromJsonString(
+const storedPresentationSchema = Schema.fromJsonString(
   Schema.Struct({
     declaration: Schema.optionalKey(
       Schema.Struct({
         displayName: Schema.optionalKey(Schema.NonEmptyString),
+        icon: Schema.optionalKey(Schema.NonEmptyString),
       }),
     ),
   }),
 );
 
-/** Read only a verified stored root's name, without admitting its declaration. */
-export async function storedRootDisplayName(
+/** Read a verified stored root's name and icon without admitting its declaration. */
+export async function storedRootPresentation(
   store: ArtifactStore,
   release: Release,
-): Promise<string | undefined> {
+): Promise<Readonly<{ displayName?: string; icon?: string }>> {
   const bytes = await readVerified(
     store,
     release.artifact.artifactRef,
     release.artifact.artifactDigest,
   );
   try {
-    return Schema.decodeUnknownSync(storedDisplayNameSchema)(decodeText(bytes))
-      .declaration?.displayName;
+    return (
+      Schema.decodeUnknownSync(storedPresentationSchema)(decodeText(bytes))
+        .declaration ?? {}
+    );
   } catch (cause) {
     throw new ReleaseError(
       "invalid_release",
-      `Invalid App root ${release.artifact.artifactRef}: cannot read its display name`,
+      `Invalid App root ${release.artifact.artifactRef}: cannot read its presentation`,
       { cause },
     );
   }

@@ -17,7 +17,7 @@ import {
   portsOf,
 } from "../../../../tooling/proof-runner/isolated-chromium.mjs";
 import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
 import { seedDemo } from "../../../../apps/bonsai/scripts/seed-demo.mjs";
 

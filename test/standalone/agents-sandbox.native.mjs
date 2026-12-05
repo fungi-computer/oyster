@@ -10,7 +10,7 @@ import process from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 import { installRelease, packRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { appAgentSchema } from "@fungi.computer/agar/agents";
 import { createSessionClient } from "@fungi.computer/session-wire";
 import * as Schema from "effect/Schema";

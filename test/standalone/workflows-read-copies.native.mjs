@@ -19,7 +19,7 @@ import { URL, fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 

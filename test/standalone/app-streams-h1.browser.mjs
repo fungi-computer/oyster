@@ -13,7 +13,7 @@ import process from "node:process";
 import { URL, fileURLToPath } from "node:url";
 import { chromium } from "playwright/test";
 import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import { grantDeclaredAppCapabilities } from "./owner-grants.fixture.mjs";
 import {

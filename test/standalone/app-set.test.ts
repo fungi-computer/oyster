@@ -1,3 +1,4 @@
+import { standaloneAppSet, type StarterApp } from "../../src/starter-apps.js";
 import * as Schema from "effect/Schema";
 import {
   afterAll,
@@ -44,10 +45,8 @@ import {
 import { appPermissionPageSchema } from "../../src/apps/permissions.js";
 import {
   installStandaloneAppSet,
-  standaloneAppSet,
   type StarterAppReview,
   type StarterAppSource,
-  type StarterApp,
   noStarterBuildBackendMessage,
 } from "../../src/standalone/app-set.js";
 import {

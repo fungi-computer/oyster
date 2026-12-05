@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { desktopApp } from "../../src/standalone/local-desktop.js";
-import { standaloneAppSet } from "../../src/standalone/app-set.js";
+import { standaloneAppSet } from "../../src/starter-apps.js";
 import {
   tryEffects,
   type StarterInstalls,

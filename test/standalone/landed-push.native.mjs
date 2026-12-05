@@ -32,7 +32,7 @@ import {
 import { buildAppDeclaration } from "@fungi.computer/agar/backend-declaration";
 import { appBackend } from "../../../../apps/bonsai/backend/methods.ts";
 import { publishSource } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import packageMetadata from "../../../../apps/bonsai/package.json" with { type: "json" };
 import { gitCommands } from "../../../../apps/bonsai/web/git-commands.ts";
 

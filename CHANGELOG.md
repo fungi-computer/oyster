@@ -1,5 +1,31 @@
 # @fungi.computer/oyster
 
+## 0.71.0
+
+### Minor Changes
+
+- Changes since 0.70.5:
+
+  - fix(oyster): make copied app update commands usable
+  - fix(oyster): move remaining starter catalog consumers
+  - feat(oyster): show copyable app reinstall commands
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.34.0
+  - @fungi.computer/nacre@0.13.0
+  - @fungi.computer/braid@0.6.37
+  - @fungi.computer/computer@0.22.1
+  - @fungi.computer/darkroom@0.11.41
+  - @fungi.computer/parakeet@0.21.3
+  - @fungi.computer/session-wire@0.0.3
+  - @fungi.computer/shiitake@0.25.2
+  - @fungi.computer/workflows-wire@0.7.38
+  - @fungi.computer/shiitake-extensions@0.17.2
+  - @fungi.computer/zookeeper@0.1.2
+
 ## 0.70.5
 
 ### Patch Changes

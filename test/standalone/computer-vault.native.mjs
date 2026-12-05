@@ -20,7 +20,7 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath, URL } from "node:url";
 import test from "node:test";
 import { installRelease, packRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/standalone/app-set";
+import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { createSessionClient } from "@fungi.computer/session-wire";
 import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import { labComputer } from "./lab-computer.fixture.mjs";

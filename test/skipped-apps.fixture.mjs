@@ -9,7 +9,10 @@ import { computerHost } from "./computer-host.fixture.mjs";
 import { homePageFixture } from "./home-page.fixture.mjs";
 
 /** Real Registry/Release/directory/HTTP owners over disposable saved App state. */
-export async function skippedAppsFixture(shellCode) {
+export async function skippedAppsFixture(
+  shellCode,
+  { includeStarter = false } = {},
+) {
   const owner = { actor: { kind: "member", memberId: "owner" }, role: "owner" };
   const instanceFixture = await computerHost(owner, null, { capabilities: [] });
   const probe = await instanceFixture.installations.get("context-probe");
@@ -63,11 +66,13 @@ export async function skippedAppsFixture(shellCode) {
         )),
         mediaType: "text/html; charset=utf-8",
       };
-      for (const [id, name] of [
+      const apps = [
         ["notes", "Notes"],
         ["diary", "Diary"],
         ["old-notes", "Old Notes"],
-      ]) {
+      ];
+      if (includeStarter) apps.push(["inkcap", "Inkcap"]);
+      for (const [id, name] of apps) {
         const declaration = {
           ...probeBuild.declaration,
           displayName: name,
@@ -90,8 +95,8 @@ export async function skippedAppsFixture(shellCode) {
           },
         };
         let selected = release;
-        if (id === "old-notes") {
-          corrected = release;
+        if (id === "old-notes" || id === "inkcap") {
+          if (id === "old-notes") corrected = release;
           const retiredRoot = await put(
             JSON.stringify({
               ...currentBuild,
@@ -104,7 +109,7 @@ export async function skippedAppsFixture(shellCode) {
           );
           selected = {
             ...release,
-            releaseId: "rel_retirednotes",
+            releaseId: `rel_retired${id.replaceAll("-", "")}`,
             artifact: {
               ...release.artifact,
               artifactRef: retiredRoot.artifactRef,
