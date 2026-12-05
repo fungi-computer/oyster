@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.71.1
+
+### Patch Changes
+
+- Changes since 0.71.0:
+
+  - fix(tourtois): keep app update commands readable on phones
+  - fix(oyster): attest authenticated member session input
+
 ## 0.71.0
 
 ### Minor Changes

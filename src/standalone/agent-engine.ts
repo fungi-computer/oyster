@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+import { InputSourceSchema, type InputSource } from "@fungi.computer/shiitake";
 import type {
   ColdSessionPage,
   ColdSessionPageRequest,
@@ -39,13 +41,19 @@ export type AgentEngine = Readonly<{
   close: () => Promise<void>;
 }>;
 
-/** Shiitake as an Agent engine: its composable Cloudflare owner, unchanged. */
+/** Shiitake as an Agent engine, accepting input provenance from Oyster’s admitted HTTP door. */
 export function shiitakeEngine(
   ctx: CloudflareShiitakeState,
   env: StandaloneAgentEnv,
   options: () => CloudflareShiitakeOptions | Promise<CloudflareShiitakeOptions>,
 ): AgentEngine {
   const owner = new (class extends ShiitakeOwner<StandaloneAgentEnv> {
+    protected override inputSourceForRequest(request: Request): InputSource {
+      const source = Schema.decodeUnknownResult(InputSourceSchema)(
+        request.headers.get("x-fungi-agent-input-source"),
+      );
+      return source._tag === "Success" ? source.success : "host";
+    }
     protected override shiitakeOptions() {
       return options();
     }

@@ -696,12 +696,11 @@ test(
             exact: true,
           })
           .waitFor();
-        await page
-          .getByText(
-            "Build the App again, then run this with your release folder.",
-            { exact: true },
-          )
-          .waitFor();
+        const buildHint = page.getByText(
+          "Build the App again; use its release folder.",
+          { exact: true },
+        );
+        await buildHint.waitFor();
         await page
           .getByText(
             "In your terminal, set OYSTER_URL to this Oyster's address and OYSTER_OWNER_KEY to your owner sign-in key (saved in .oyster-owner for a try project).",
@@ -712,7 +711,7 @@ test(
         assert.equal(await starter.locator("code").isVisible(), true);
         assert.equal((await rejected.innerText()).includes("!"), false);
         const rows = page.locator(
-          '[aria-label="Apps to review"] > li, [aria-label="Apps needing update"] > li',
+          '[aria-label="Apps to review"] > li, [aria-label="Apps needing update"] > li:not([data-app-reinstall])',
         );
         for (const row of await rows.all()) {
           const box = await row.boundingBox();
@@ -736,26 +735,95 @@ test(
         assert.equal(await rejected.count(), 1);
         assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
         await fixture.assertRetained();
-        // A long custom command stays within the 32px row; keyboard users
-        // can scroll its inline text to the installation ID and back.
-        const commandText = generic.locator("code");
-        await commandText.focus();
-        await commandText.press("End");
-        await page.waitForFunction(() => {
-          const code = globalThis.document.querySelector(
-            '[data-app-reinstall="old-notes"] code',
+        const helpLeft = await page
+          .locator(".tourtois-app-reinstall-help")
+          .evaluate(
+            (node) =>
+              node.getBoundingClientRect().left +
+              Number.parseFloat(globalThis.getComputedStyle(node).paddingLeft),
           );
-          return (
-            code !== null &&
-            code.scrollTop + code.clientHeight >= code.scrollHeight - 1
+        const commandLeft = (await generic.locator("code").boundingBox())?.x;
+        assert.ok(
+          commandLeft !== undefined && Math.abs(helpLeft - commandLeft) < 1,
+          "reinstall help aligns with the list text",
+        );
+        assert.equal(
+          await page
+            .locator(".tourtois-app-reinstall-help")
+            .evaluate((node) => globalThis.getComputedStyle(node).fontSize),
+          await buildHint.evaluate(
+            (node) => globalThis.getComputedStyle(node).fontSize,
+          ),
+          "help keeps the compact hint typography",
+        );
+        for (const command of [generic, starter]) {
+          const layout = await command.locator("code").evaluate((node) => {
+            const walker = globalThis.document.createTreeWalker(
+              node,
+              globalThis.NodeFilter.SHOW_TEXT,
+            );
+            const parts = [];
+            let offset = 0;
+            while (walker.nextNode()) {
+              const text = walker.currentNode;
+              const end = offset + (text.textContent?.length ?? 0);
+              parts.push({ node: text, start: offset, end });
+              offset = end;
+            }
+            const brokenWords = [];
+            for (const word of (node.textContent ?? "").matchAll(/\S+/gu)) {
+              const start = word.index;
+              const end = start + word[0].length;
+              const first = parts.find(
+                (part) => start >= part.start && start < part.end,
+              );
+              const last = parts.find(
+                (part) => end > part.start && end <= part.end,
+              );
+              if (!first || !last)
+                throw new Error("Missing visible command text");
+              const range = globalThis.document.createRange();
+              range.setStart(first.node, start - first.start);
+              range.setEnd(last.node, end - last.start);
+              if (
+                new Set(
+                  [...range.getClientRects()]
+                    .filter((rect) => rect.width > 0)
+                    .map((rect) => Math.round(rect.top)),
+                ).size > 1
+              )
+                brokenWords.push(word[0]);
+            }
+            return {
+              wholeCommandVisible:
+                node.scrollHeight <= node.clientHeight &&
+                node.scrollWidth <= node.clientWidth,
+              brokenWords,
+            };
+          });
+          assert.equal(
+            layout.wholeCommandVisible,
+            true,
+            "the whole command is readable without scrolling",
           );
-        });
-        await commandText.press("Home");
-        await page.waitForFunction(
-          () =>
-            globalThis.document.querySelector(
-              '[data-app-reinstall="old-notes"] code',
-            )?.scrollTop === 0,
+          assert.deepEqual(
+            layout.brokenWords,
+            [],
+            "commands wrap only at spaces",
+          );
+        }
+        assert.equal(
+          await buildHint.evaluate((node) => {
+            const range = globalThis.document.createRange();
+            range.selectNodeContents(node);
+            return (
+              range.getBoundingClientRect().height <=
+              Number.parseFloat(globalThis.getComputedStyle(node).lineHeight) +
+                1
+            );
+          }),
+          true,
+          "the build hint fits on one line",
         );
         await page.screenshot({
           path: join(output, `skipped-apps-${theme}-${width}.png`),

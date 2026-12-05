@@ -911,33 +911,41 @@ function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
           );
         },
       )
-      .all("/agents/:agentId/*", agent(), async (context, { agentId }) => {
-        if (!agentIdPattern.test(agentId)) return refusal(404, "No such agent");
-        const incoming = context.req.raw;
-        const url = new URL(incoming.url);
-        const path = url.pathname.slice(`/agents/${agentId}`.length);
-        if (!(
-          ((path === "/models" || path === "/capabilities") &&
-            incoming.method === "GET") ||
-          path === "/acp" ||
-          path === "/sessions" ||
-          path.startsWith("/sessions/") ||
-          path.startsWith("/browser/")
-        ))
-          return refusal(404, "Not found");
-        const length = Number(incoming.headers.get("content-length") ?? "0");
-        if (length > maxAgentRequestBytes)
-          return refusal(413, "Request too large");
-        const target = new URL(`https://agent.internal${path}${url.search}`);
-        // A desk window's Computer routing hint is the host's to admit; the
-        // Agent's Session routes decode a closed query that refuses it.
-        target.searchParams.delete(computerTargetParam);
-        const response = await agents.fetch(
-          agentId,
-          new Request(target, incoming),
-        );
-        return response ?? refusal(404, "No such agent");
-      })
+      .all(
+        "/agents/:agentId/*",
+        agent(),
+        async (context, { agentId, principal }) => {
+          if (!agentIdPattern.test(agentId))
+            return refusal(404, "No such agent");
+          const incoming = context.req.raw;
+          const url = new URL(incoming.url);
+          const path = url.pathname.slice(`/agents/${agentId}`.length);
+          if (!(
+            ((path === "/models" || path === "/capabilities") &&
+              incoming.method === "GET") ||
+            path === "/acp" ||
+            path === "/sessions" ||
+            path.startsWith("/sessions/") ||
+            path.startsWith("/browser/")
+          ))
+            return refusal(404, "Not found");
+          const length = Number(incoming.headers.get("content-length") ?? "0");
+          if (length > maxAgentRequestBytes)
+            return refusal(413, "Request too large");
+          const target = new URL(`https://agent.internal${path}${url.search}`);
+          // A desk window's Computer routing hint is the host's to admit; the
+          // Agent's Session routes decode a closed query that refuses it.
+          target.searchParams.delete(computerTargetParam);
+          const forwarded = new Request(target, incoming);
+          // Only this authenticated member door can attest person-typed input.
+          // App RPC sends, channel messages and Agent mail use the host default.
+          forwarded.headers.delete("x-fungi-agent-input-source");
+          if (principal.actor.kind === "member")
+            forwarded.headers.set("x-fungi-agent-input-source", "person");
+          const response = await agents.fetch(agentId, forwarded);
+          return response ?? refusal(404, "No such agent");
+        },
+      )
       .get(
         "/member/inbox",
         agentCollection(),

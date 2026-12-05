@@ -1,3 +1,25 @@
+import { authorMeta } from "@fungi.computer/agar/agents";
+import {
+  fauxAssistantMessage,
+  fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
+import { createKeyStore } from "@fungi.computer/ear-tag/keys";
+import { fromNodeSqlite as keySql } from "@fungi.computer/ear-tag/keys/node";
+import { directSandbox } from "@fungi.computer/mycelium/testing";
+import { botanicalAgentExtensions } from "@fungi.computer/shiitake-extensions/roster";
+import { questionContract } from "@fungi.computer/shiitake-extensions/question";
+import { createSessionClient } from "@fungi.computer/session-wire";
+import { ownerOrKeyAuth } from "../../src/auth.js";
+import { ownerSessionStore } from "../../src/owner-sessions.js";
+import { oysterKeyVocabulary } from "../../src/keys.js";
+import { StandaloneAgentBase } from "../../src/standalone/agents.js";
+import { channelSessionDoor } from "../../src/standalone/channel-session-door.js";
+import { cloudflareStorageFixture } from "./cloudflare-storage.fixture.js";
+import {
+  agentDurableObjectState,
+  agentEnv,
+  unavailable,
+} from "./agent-do-state.fixture.js";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import {
   ShiitakeOwner,
@@ -71,25 +93,18 @@ const notInTestSync = (): never => {
   throw new Error("This test only opens one fresh Agent's Session");
 };
 
-it("opens a fresh Agent's new Session from a desk window that carries its Computer hint", async () => {
-  const database = new DatabaseSync(":memory:");
-  const agent = freshAgent(database);
-  const owner = {
-    actor: { kind: "member", memberId: "owner" },
-    role: "owner",
-  } as const;
+function routedAgents(fetch: OysterAgents["fetch"]): OysterAgents {
   const fresh = {
     agentId: "agent_fresh",
     name: "Fresh",
     avatar: seededAvatar("agent_fresh"),
-    sessionOperations: ["agent.read", "agent.send", "agent.manage"],
-  } as const;
-  const agents: OysterAgents = {
+    sessionOperations: ["agent.read", "agent.send", "agent.manage"] as const,
+  };
+  return {
     list: () => Promise.resolve([fresh]),
     setArchived: notInTest,
     ensureStarter: notInTest,
-    fetch: (agentId, request) =>
-      agentId === fresh.agentId ? agent.fetch(request) : Promise.resolve(null),
+    fetch,
     policyRevision: () => Promise.resolve(null),
     policyStatus: () => Promise.resolve(null),
     appToolPolicy: () => Promise.resolve(null),
@@ -123,6 +138,24 @@ it("opens a fresh Agent's new Session from a desk window that carries its Comput
     revision: notInTest,
     visit: notInTest,
   };
+}
+
+it("opens a fresh Agent's new Session from a desk window that carries its Computer hint", async () => {
+  const database = new DatabaseSync(":memory:");
+  const agent = freshAgent(database);
+  const owner = {
+    actor: { kind: "member", memberId: "owner" },
+    role: "owner",
+  } as const;
+  const fresh = {
+    agentId: "agent_fresh",
+    name: "Fresh",
+    avatar: seededAvatar("agent_fresh"),
+    sessionOperations: ["agent.read", "agent.send", "agent.manage"],
+  } as const;
+  const agents = routedAgents((agentId, request) =>
+    agentId === fresh.agentId ? agent.fetch(request) : Promise.resolve(null),
+  );
   const liveKey = () => Promise.resolve(null);
   const host = await capabilityFixture({
     capabilities: ["agent.list", "agent.manage", "agent.read", "agent.send"],
@@ -163,6 +196,222 @@ it("opens a fresh Agent's new Session from a desk window that carries its Comput
       messages: [],
     });
   } finally {
+    database.close();
+  }
+});
+
+/** The real standalone Agent engine, with only model/tools replaced. */
+class QuestionAgent extends StandaloneAgentBase {
+  constructor(
+    state: DurableObjectState,
+    private readonly options: CloudflareShiitakeOptions,
+  ) {
+    super(state, agentEnv());
+  }
+  protected hostFor(): never {
+    return unavailable();
+  }
+  protected override shiitakeOptions() {
+    return Promise.resolve(this.options);
+  }
+  client() {
+    return this.shiitake();
+  }
+  close() {
+    return this.closeShiitake();
+  }
+}
+
+it("an authenticated Oyster member follow-up releases a live question; host follow-ups do not", async () => {
+  const database = new DatabaseSync(":memory:");
+  const ownerSql = fromNodeSqlite(database);
+  const tasks: Promise<unknown>[] = [];
+  const state = agentDurableObjectState(() => 0);
+  Object.assign(state.storage, cloudflareStorageFixture(ownerSql));
+  Object.assign(state, {
+    waitUntil: (task: Promise<unknown>) => {
+      tasks.push(task);
+    },
+  });
+  const faux = fauxModel([]);
+  faux.setResponses([
+    fauxAssistantMessage(fauxToolCall("execute", { code: "question.ask" }), {
+      stopReason: "toolUse",
+    }),
+    ...Array.from({ length: 6 }, () =>
+      fauxAssistantMessage("Using a plain file."),
+    ),
+  ]);
+  const agent = new QuestionAgent(state, {
+    extensions: botanicalAgentExtensions,
+    instructions: {
+      load: () => Promise.resolve({ revision: "test", text: "Ask once." }),
+    },
+    model: {
+      acquire: () =>
+        Promise.resolve({
+          model: faux.model,
+          stream: faux.stream,
+          retryable: () => false,
+          release: () => Promise.resolve(),
+        }),
+    },
+    tools: {
+      sandbox: directSandbox(async (bindings) => {
+        const ask = bindings.question?.ask;
+        if (ask === undefined)
+          throw new Error("Question capability is missing");
+        return await ask({
+          questions: [
+            {
+              id: "storage",
+              header: "Storage",
+              question: "Where should notes go?",
+              options: [
+                { label: "SQLite", description: "Use a database." },
+                { label: "Files", description: "Use a plain file." },
+              ],
+            },
+          ],
+        });
+      }),
+    },
+  });
+  const keys = createKeyStore({
+    sql: keySql(database),
+    commit: (body) => Promise.resolve(body()),
+    vocabulary: oysterKeyVocabulary,
+    prefix: "question",
+    authorizeIssuer: () => Promise.resolve({ kind: "unrestricted" }),
+  });
+  const issued = await keys.issue("owner", {
+    name: "Automation",
+    grants: [
+      { capability: "agents.use", targets: { kind: "all" } },
+      { capability: "apps.use", targets: { kind: "all" } },
+    ],
+  });
+  if (issued.kind !== "ok") throw new Error("Fixture key was refused");
+  const auth = ownerOrKeyAuth(
+    "question-owner-fixture-key-long-enough",
+    "owner",
+    ownerSessionStore(ownerSql.sql),
+    () => keys,
+  );
+  const login = await auth.login?.(
+    new Request("https://oyster.test/login", {
+      method: "POST",
+      body: new URLSearchParams({
+        key: "question-owner-fixture-key-long-enough",
+      }),
+    }),
+  );
+  const cookie = login?.headers.get("set-cookie")?.split(";")[0];
+  if (!cookie) throw new Error("Fixture owner sign-in failed");
+  const agents = routedAgents((_id, request) => agent.fetch(request));
+  const host = await capabilityFixture({
+    capabilities: ["agent.read", "agent.send", "agent.manage"],
+    adapters: agentCapabilities(agents),
+    agents,
+    authenticate: (request) => auth.authenticate(request),
+    liveKey: async (keyId) => {
+      const live = await keys.live({ keyId });
+      return live.kind === "ok"
+        ? {
+            keyId: live.value.keyId,
+            owner: live.value.owner,
+            grantVersion: live.value.grantVersion,
+            grants: live.value.scope.grants,
+          }
+        : null;
+    },
+  });
+  const clientFor = (headers: HeadersInit) =>
+    createSessionClient({
+      baseUrl: "https://oyster.test/agents/agent_fresh",
+      fetch: (input, init) => {
+        const request = new Request(input, init);
+        for (const [name, value] of new Headers(headers))
+          request.headers.set(name, value);
+        request.headers.set("X-Oyster-Installation", "capability-fixture");
+        request.headers.set("Origin", "https://oyster.test");
+        return Promise.resolve(host.app.request(request)).then(
+          async (response) => {
+            if (!response.ok)
+              throw new Error(
+                `Oyster ${request.method} ${new URL(request.url).pathname}: ${String(response.status)}: ${await response.text()}`,
+              );
+            return response;
+          },
+        );
+      },
+    });
+  const member = clientFor({ cookie, "x-fungi-agent-input-source": "host" });
+  const automatic = clientFor({
+    authorization: `Bearer ${issued.value.key}`,
+    "x-fungi-agent-input-source": "person",
+  });
+  const sessionId = await member.createSession("question");
+  const session = member.session(sessionId);
+  const questionStatus = async () => {
+    const slot = (await session.read()).extensions[questionContract.id];
+    return slot?.status === "running"
+      ? Schema.decodeUnknownSync(questionContract.projection.schema)(slot.value)
+          .asks[0]?.status
+      : undefined;
+  };
+  try {
+    await session.send("Ask about storage", {
+      requestId: "ask",
+      delivery: "followUp",
+    });
+    await expect.poll(questionStatus).toBe("live");
+    await automatic.session(sessionId).send("Automation report", {
+      requestId: "key-reply",
+      delivery: "followUp",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    expect(await questionStatus()).toBe("live");
+    await agent.sendFromApp("app-notes", sessionId, {
+      requestId: "app-reply",
+      text: "App report",
+      delivery: "followUp",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    expect(await questionStatus()).toBe("live");
+    const channel = channelSessionDoor(
+      () => agent.client(),
+      () => undefined,
+      unavailable,
+    );
+    await channel.prompt(sessionId, {
+      requestId: "channel-reply",
+      text: "Channel report",
+      meta: authorMeta({ id: "channel-member", name: "Visitor" }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    expect(await questionStatus()).toBe("live");
+    const reply = await session.send("Use a plain file instead.", {
+      requestId: "typed-reply",
+      delivery: "followUp",
+    });
+    await expect
+      .poll(questionStatus, { timeout: 1_200, interval: 10 })
+      .toBe("parked");
+    await expect
+      .poll(async () =>
+        (await session.read()).terminals.some(
+          (item) =>
+            item.commandId === reply.commandId && item.outcome === "completed",
+        ),
+      )
+      .toBe(true);
+  } finally {
+    await session.abort();
+    await member.close();
+    await automatic.close();
+    await agent.close();
+    await Promise.all(tasks);
     database.close();
   }
 });
