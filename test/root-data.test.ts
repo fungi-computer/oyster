@@ -5,13 +5,24 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
-import { appDeclarationSchema } from "@fungi.computer/puffball/app";
+import { parseArtifactRef, parseSha256Digest } from "@fungi.computer/puffball";
+import {
+  appDeclarationSchema,
+  createAppBuild,
+} from "@fungi.computer/puffball/app";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { instanceIds } from "@fungi.computer/oyster";
 import type { Installation } from "@fungi.computer/oyster/apps";
 import type { AppStorageAdmission } from "@fungi.computer/oyster/app-storage";
 import { createOysterRootData } from "../src/root-data.js";
+import {
+  ReleaseError,
+  sha256,
+  verifyRelease,
+  type ArtifactStore,
+} from "../src/release.js";
+import type { OysterRootDataOptions } from "../src/root-data.js";
 
 const release = Schema.decodeUnknownSync(releaseSchema)({
   appId: "app_notes",
@@ -41,6 +52,11 @@ async function fixture(
   hasUi = true,
   declared = declaration,
   homeInstallationId?: string,
+  resolveRelease?: OysterRootDataOptions["resolveRelease"],
+  artifacts: ArtifactStore = {
+    get: () => Promise.resolve(null),
+    put: () => Promise.resolve(),
+  },
 ) {
   const database = new DatabaseSync(":memory:");
   const sqlite = fromNodeSqlite(database);
@@ -53,18 +69,21 @@ async function fixture(
     }),
   ];
   const options = {
+    artifacts,
     installations: { list: () => Promise.resolve(installations) },
-    resolveRelease: () =>
-      Promise.resolve({
-        declaration: declared,
-        ui: hasUi
-          ? {
-              kind: "html" as const,
-              artifactRef: release.artifact.artifactRef,
-              digest: release.artifact.artifactDigest,
-            }
-          : null,
-      }),
+    resolveRelease:
+      resolveRelease ??
+      (() =>
+        Promise.resolve({
+          declaration: declared,
+          ui: hasUi
+            ? {
+                kind: "html" as const,
+                artifactRef: release.artifact.artifactRef,
+                digest: release.artifact.artifactDigest,
+              }
+            : null,
+        })),
     sql: sqlite.sql,
     commit: <A>(body: () => A) =>
       Effect.try({
@@ -90,6 +109,237 @@ async function fixture(
 }
 
 await describe("standalone Oyster workbench data", async () => {
+  for (const code of [
+    "invalid_release",
+    "artifact_missing",
+    "digest_mismatch",
+    "asset_missing",
+  ] as const) {
+    await it(`reports ${code} as a closed cause without exposing verifier details`, async () => {
+      const internal = `artifact:sha256-${"e".repeat(64)}`;
+      const f = await fixture(true, declaration, undefined, () =>
+        Promise.reject(new ReleaseError(code, `Internal failure ${internal}`)),
+      );
+      try {
+        const directory = await f.root.directory();
+        assert.deepEqual(directory.needsUpdate, [
+          {
+            installationId: "notes",
+            appId: "app_notes",
+            displayName: "notes",
+            cause: code,
+          },
+        ]);
+        assert.equal(JSON.stringify(directory).includes(internal), false);
+        assert.deepEqual(directory.apps, []);
+      } finally {
+        f.database.close();
+      }
+    });
+  }
+
+  for (const failure of [
+    new Error("Artifact store timed out"),
+    new TypeError("Host projection failed"),
+  ]) {
+    await it(`fails the read honestly for ${failure.message}`, async (t) => {
+      const log = t.mock.method(console, "error", () => undefined);
+      const f = await fixture(true, declaration, undefined, (selected) => {
+        if (failure instanceof TypeError) return Promise.reject(failure);
+        return verifyRelease(
+          { get: () => Promise.reject(failure), put: () => Promise.resolve() },
+          selected,
+        );
+      });
+      try {
+        await assert.rejects(f.root.directory(), (cause) => cause === failure);
+        assert.equal(log.mock.calls.length, 1);
+        assert.deepEqual(log.mock.calls[0]?.arguments, [
+          "App directory verification failed",
+          {
+            installationId: "notes",
+            causeClass: failure instanceof TypeError ? "TypeError" : "Error",
+            message: failure.message,
+          },
+        ]);
+      } finally {
+        f.database.close();
+      }
+    });
+  }
+
+  for (const [label, bytes] of [
+    ["invalid JSON", new TextEncoder().encode("{broken")],
+    ["invalid UTF-8", new Uint8Array([0xff])],
+  ] as const) {
+    await it(`uses the installation name for ${label} without admitting the root`, async () => {
+      const damaged = Schema.decodeUnknownSync(releaseSchema)({
+        ...release,
+        artifact: { ...release.artifact, artifactDigest: await sha256(bytes) },
+      });
+      const store: ArtifactStore = {
+        get: () => Promise.resolve(bytes),
+        put: () => Promise.resolve(),
+      };
+      const f = await fixture(
+        true,
+        declaration,
+        undefined,
+        (selected) => verifyRelease(store, selected),
+        store,
+      );
+      try {
+        f.replace(
+          f.installations().map((app) => ({ ...app, release: damaged })),
+        );
+        const directory = await f.root.directory();
+        assert.deepEqual(directory.needsUpdate, [
+          {
+            installationId: "notes",
+            appId: "app_notes",
+            displayName: "notes",
+            cause: "invalid_release",
+          },
+        ]);
+        assert.deepEqual(directory.apps, []);
+      } finally {
+        f.database.close();
+      }
+    });
+  }
+  await it("fails honestly when the stored-name read encounters a store outage", async (t) => {
+    const outage = new Error("Name read timed out");
+    const log = t.mock.method(console, "error", () => undefined);
+    const store: ArtifactStore = {
+      get: () => Promise.reject(outage),
+      put: () => Promise.resolve(),
+    };
+    const f = await fixture(
+      true,
+      declaration,
+      undefined,
+      () => Promise.reject(new ReleaseError("invalid_release", "Invalid root")),
+      store,
+    );
+    try {
+      await assert.rejects(f.root.directory(), (cause) => cause === outage);
+      assert.equal(log.mock.calls.length, 1);
+    } finally {
+      f.database.close();
+    }
+  });
+
+  await it("keeps healthy Apps and names the unreadable saved release until its selection is corrected", async () => {
+    const encoder = new TextEncoder();
+    const uiBytes = new TextEncoder().encode(
+      "<!doctype html><title>Notes</title>",
+    );
+    const build = createAppBuild(
+      {
+        artifactRef: parseArtifactRef("artifact:notes-ui"),
+        digest: parseSha256Digest(await sha256(uiBytes)),
+        byteLength: uiBytes.length,
+        version: "fixture",
+        mediaType: "text/html; charset=utf-8",
+      },
+      null,
+      declaration,
+    );
+    const rootBytes = encoder.encode(JSON.stringify(build));
+    const oldBytes = encoder.encode(
+      JSON.stringify({
+        ...build,
+        declaration: {
+          ...declaration,
+          displayName: "Old Notes",
+          roles: ["dashboard"],
+          capabilities: ["team.workbenchHost"],
+        },
+      }),
+    );
+    const oldRelease = Schema.decodeUnknownSync(releaseSchema)({
+      ...release,
+      releaseId: "rel_oldnotes",
+      artifact: {
+        ...release.artifact,
+        artifactRef: "artifact:old-notes",
+        artifactDigest: await sha256(oldBytes),
+      },
+    });
+    const currentRelease = Schema.decodeUnknownSync(releaseSchema)({
+      ...release,
+      artifact: {
+        ...release.artifact,
+        artifactDigest: await sha256(rootBytes),
+      },
+    });
+    const files = new Map<string, Uint8Array>([
+      [currentRelease.artifact.artifactRef, rootBytes],
+      [oldRelease.artifact.artifactRef, oldBytes],
+    ]);
+    const store = {
+      get: (ref: string) => Promise.resolve(files.get(ref) ?? null),
+      put: () => Promise.resolve(),
+    };
+    assert.equal(
+      (await verifyRelease(store, currentRelease, undefined, false)).declaration
+        ?.displayName,
+      "Notes",
+    );
+    const f = await fixture(
+      true,
+      declaration,
+      undefined,
+      (selected) => verifyRelease(store, selected, undefined, false),
+      store,
+    );
+    try {
+      const original = f.installations()[0];
+      if (original === undefined) throw new Error("Missing Notes fixture");
+      const good = { ...original, release: currentRelease };
+      const diary = {
+        ...good,
+        installationId: "diary",
+        instanceId: instanceIds.instance.generate(),
+      };
+      const bad = {
+        ...good,
+        installationId: "old-notes",
+        instanceId: instanceIds.instance.generate(),
+        release: oldRelease,
+      };
+      const saved = [good, diary, bad];
+      f.replace(saved);
+      const directory = await f.root.directory();
+      assert.deepEqual(
+        directory.apps.map((app) => app.installationId),
+        ["notes", "diary"],
+      );
+      assert.deepEqual(directory.needsUpdate, [
+        {
+          installationId: "old-notes",
+          appId: "app_notes",
+          displayName: "Old Notes",
+          cause: "invalid_release",
+        },
+      ]);
+      assert.deepEqual(
+        f.installations(),
+        saved,
+        "status reads do not change installations or approvals",
+      );
+      f.replace([good, diary, { ...bad, release: currentRelease }]);
+      const refreshed = await f.root.directory();
+      assert.equal(refreshed.needsUpdate?.length ?? 0, 0);
+      assert.deepEqual(
+        refreshed.apps.map((app) => app.installationId),
+        ["notes", "diary", "old-notes"],
+      );
+    } finally {
+      f.database.close();
+    }
+  });
+
   await it("prefers the approved home and falls back when shell consent is revoked", async () => {
     const shellDeclaration = Schema.decodeUnknownSync(appDeclarationSchema)({
       ...declaration,

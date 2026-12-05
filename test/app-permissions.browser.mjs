@@ -8,6 +8,7 @@ import { build } from "esbuild";
 import { chromium } from "playwright";
 import { launchIsolatedChromium } from "../../../tooling/proof-runner/isolated-chromium.mjs";
 import tourtoisManifest from "../../../apps/tourtois/package.json" with { type: "json" };
+import { skippedAppsFixture } from "./skipped-apps.fixture.mjs";
 import { homePageFixture } from "./home-page.fixture.mjs";
 
 // Minimal shell chrome; Settings itself is the actual Tourtois Release module.
@@ -540,3 +541,190 @@ test("the Settings claim proof fails when framed postMessage state cannot reach 
     message: "Tourtois must consume framed dirty-state messages",
   });
 });
+
+test(
+  "Tourtois Apps settings name a skipped App and clear it after corrected selection at both sizes and themes",
+  { timeout: 180_000 },
+  async (t) => {
+    const shellCode = await settingsShell();
+    const output =
+      process.env.SKIPPED_APPS_SCREENSHOT_DIR ??
+      new globalThis.URL(
+        "../../../.botanical/skipped-apps/screenshots/",
+        import.meta.url,
+      ).pathname;
+    await mkdir(output, { recursive: true });
+    const browser = await launchIsolatedChromium(chromium, [], {
+      headless: true,
+    });
+    t.after(() => browser.close());
+    for (const width of [1440, 390]) {
+      for (const theme of ["light", "dark"]) {
+        const fixture = await skippedAppsFixture(shellCode);
+        const page = await browser.newPage({
+          viewport: { width, height: 900 },
+          colorScheme: theme,
+          reducedMotion: "reduce",
+          deviceScaleFactor: 1,
+        });
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        await page.route("http://localhost/**", async (route) => {
+          const request = route.request();
+          const response = await fixture.app.request(request.url(), {
+            method: request.method(),
+            headers: request.headers(),
+            body: request.postDataBuffer() ?? undefined,
+          });
+          await route.fulfill({
+            status: response.status,
+            headers: Object.fromEntries(response.headers),
+            body: Buffer.from(await response.arrayBuffer()),
+          });
+        });
+        const openApps = async () => {
+          await page.goto("http://localhost/apps/desktop/");
+          await page
+            .getByRole("button", { name: "System Settings", exact: true })
+            .click();
+          // This bare opener belongs to the proof harness, not Tourtois chrome.
+          await page
+            .getByRole("button", { name: "System Settings", exact: true })
+            .evaluate((button) => {
+              button.style.visibility = "hidden";
+            });
+          if (width === 390)
+            await page
+              .getByRole("combobox", { name: "Settings category" })
+              .selectOption("app-permissions");
+          else
+            await page
+              .getByRole("button", { name: "App permissions", exact: true })
+              .first()
+              .click();
+        };
+        await openApps();
+        const rejected = page.locator('[data-skipped-app="old-notes"]');
+        await rejected.waitFor();
+        assert.equal(
+          await rejected
+            .getByText(
+              "Release cannot be read; reinstall with oyster install.",
+              { exact: true },
+            )
+            .count(),
+          1,
+        );
+        assert.match(await rejected.innerText(), /Old Notes/u);
+        assert.equal(
+          await page
+            .getByRole("heading", { name: "Needs update", exact: true })
+            .count(),
+          1,
+        );
+        const name = rejected.getByText("Old Notes", { exact: true });
+        const healthy = page
+          .getByRole("button", { name: "Notes", exact: true })
+          .last();
+        assert.equal(
+          await name.evaluate(
+            (node) => globalThis.getComputedStyle(node).fontSize,
+          ),
+          await healthy.evaluate(
+            (node) => globalThis.getComputedStyle(node).fontSize,
+          ),
+          "skipped App name matches its neighbours",
+        );
+        const gutter = await rejected
+          .locator('[aria-hidden="true"]')
+          .boundingBox();
+        assert.equal(
+          gutter?.width,
+          16,
+          "skipped App keeps its neighbours' icon gutter",
+        );
+        assert.equal(
+          await name.evaluate((node) => node.scrollWidth <= node.clientWidth),
+          true,
+          "the full App name fits at this viewport",
+        );
+        const notice = rejected.getByText(
+          "Release cannot be read; reinstall with oyster install.",
+          { exact: true },
+        );
+        const nameBox = await name.boundingBox();
+        const causeBox = await notice.boundingBox();
+        assert.ok(
+          nameBox && causeBox && nameBox.y + nameBox.height <= causeBox.y,
+          "the cause sits below the name without overlap",
+        );
+        const rowBox = await rejected.boundingBox();
+        assert.ok(
+          rowBox &&
+            nameBox &&
+            causeBox &&
+            nameBox.y >= rowBox.y &&
+            causeBox.y + causeBox.height <= rowBox.y + rowBox.height,
+          "both text lines fit inside the 32px row",
+        );
+        assert.ok(
+          nameBox && causeBox && Math.abs(nameBox.width - causeBox.width) < 1,
+          "the name gets the full text column without an early width cap",
+        );
+        assert.match(
+          await notice.getAttribute("title"),
+          /oyster install <release-directory> --installation-id old-notes/u,
+        );
+        assert.equal(
+          await notice.evaluate((node) => node.scrollWidth <= node.clientWidth),
+          true,
+          "the cause and next step fit at this viewport",
+        );
+        assert.equal(await rejected.locator("svg,[data-sigil]").count(), 0);
+        assert.equal((await rejected.innerText()).includes("!"), false);
+        const rows = page.locator(
+          '[aria-label="Apps to review"] > li, [aria-label="Apps needing update"] > li',
+        );
+        for (const row of await rows.all()) {
+          const box = await row.boundingBox();
+          assert.ok(
+            box && box.height <= 32,
+            `Settings row must fit 32px at ${width}/${theme}: ${await row.innerText()} (${box?.height}px)`,
+          );
+        }
+        assert.equal(
+          await page
+            .getByRole("button", { name: "Notes", exact: true })
+            .last()
+            .isEnabled(),
+          true,
+        );
+        assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
+        await page.evaluate(async () => {
+          await globalThis.fetch("/api/workbench/directory");
+          await globalThis.fetch("/api/workbench/directory");
+        });
+        assert.equal(await rejected.count(), 1);
+        assert.equal(await page.locator("[data-sonner-toast]").count(), 0);
+        await fixture.assertRetained();
+        await page.screenshot({
+          path: join(output, `skipped-apps-${theme}-${width}.png`),
+          fullPage: true,
+        });
+        await fixture.correctSelection();
+        await openApps();
+        await page
+          .getByRole("button", { name: "Old Notes", exact: true })
+          .last()
+          .waitFor();
+        assert.equal(
+          await page.locator('[data-skipped-app="old-notes"]').count(),
+          0,
+        );
+        await fixture.assertRetained();
+        assert.deepEqual(errors, []);
+        await page.close();
+      }
+    }
+  },
+);

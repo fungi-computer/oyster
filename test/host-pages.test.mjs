@@ -5,6 +5,7 @@ import { createOyster } from "../dist/host.js";
 import { ownerKeyAuth } from "../dist/auth.js";
 import { startSignInLink } from "../dist/standalone/sign-in-link.js";
 import { computerHost } from "./computer-host.fixture.mjs";
+import { skippedAppsFixture } from "./skipped-apps.fixture.mjs";
 import { homePageFixture } from "./home-page.fixture.mjs";
 import { routes } from "../dist/authorization.js";
 import { computerSlots } from "../dist/computer.js";
@@ -429,4 +430,56 @@ test("preview Computer names are shown only to the selected Computer's owner", a
       named ? name : undefined,
     );
   }
+});
+
+test("owner directory names skipped Apps, keeps healthy Apps usable and clears after ordinary Release selection", async () => {
+  const fixture = await skippedAppsFixture();
+  const response = await fixture.app.request("/api/workbench/directory");
+  assert.equal(response.status, 200);
+  const directory = await response.json();
+  assert.deepEqual(directory.needsUpdate, [
+    {
+      installationId: "old-notes",
+      appId: "app_oldnotes",
+      displayName: "Old Notes",
+      cause: "invalid_release",
+    },
+  ]);
+  assert.deepEqual(directory.apps.map((app) => app.displayName).sort(), [
+    "Diary",
+    "Notes",
+    "Tourtois",
+  ]);
+  assert.equal((await fixture.app.request("/apps/notes/")).status, 200);
+  for (const [who, status] of [
+    ["key", 403],
+    ["member", 403],
+    ["guest", 401],
+  ]) {
+    const refused = await fixture.app.request("/api/workbench/directory", {
+      headers: { "x-who": who },
+    });
+    assert.equal(refused.status, status);
+    assert.equal((await refused.text()).includes("old-notes"), false);
+  }
+  const catalog = await fixture.catalog();
+  assert.equal(catalog.grants["computer:workspace"], "write");
+  assert.equal(catalog.grants["oyster-app:notes"], "write");
+  assert.equal(catalog.grants["oyster-app:diary"], "write");
+  assert.equal(catalog.grants["oyster-app:old-notes"], undefined);
+  await fixture.assertRetained();
+  await fixture.correctSelection();
+  const refreshed = await (
+    await fixture.app.request("/api/workbench/directory")
+  ).json();
+  assert.equal(refreshed.needsUpdate?.length ?? 0, 0);
+  assert.equal(
+    refreshed.apps.some((app) => app.displayName === "Old Notes"),
+    true,
+  );
+  assert.equal(
+    (await fixture.catalog()).grants["oyster-app:old-notes"],
+    "write",
+  );
+  await fixture.assertRetained();
 });

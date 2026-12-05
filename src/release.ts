@@ -198,7 +198,9 @@ export async function verifyRelease(
       },
     );
   } catch (cause) {
-    throw new ReleaseError("invalid_release", "Invalid App root", { cause });
+    throw new ReleaseError("invalid_release", "Invalid App root", {
+      cause,
+    });
   }
   let ui: VerifiedRelease["ui"] = null;
   if ("ui" in build) {
@@ -265,6 +267,38 @@ async function readBackend(
   }
 }
 
+const storedDisplayNameSchema = Schema.fromJsonString(
+  Schema.Struct({
+    declaration: Schema.optionalKey(
+      Schema.Struct({
+        displayName: Schema.optionalKey(Schema.NonEmptyString),
+      }),
+    ),
+  }),
+);
+
+/** Read only a verified stored root's name, without admitting its declaration. */
+export async function storedRootDisplayName(
+  store: ArtifactStore,
+  release: Release,
+): Promise<string | undefined> {
+  const bytes = await readVerified(
+    store,
+    release.artifact.artifactRef,
+    release.artifact.artifactDigest,
+  );
+  try {
+    return Schema.decodeUnknownSync(storedDisplayNameSchema)(decodeText(bytes))
+      .declaration?.displayName;
+  } catch (cause) {
+    throw new ReleaseError(
+      "invalid_release",
+      `Invalid App root ${release.artifact.artifactRef}: cannot read its display name`,
+      { cause },
+    );
+  }
+}
+
 const storedBackendPresenceSchema = Schema.fromJsonString(
   Schema.Struct({
     format: Schema.Literal("fungi-app-v1"),
@@ -328,7 +362,9 @@ export async function resolveBackend(
       },
     );
   } catch (cause) {
-    throw new ReleaseError("invalid_release", "Invalid App root", { cause });
+    throw new ReleaseError("invalid_release", "Invalid App root", {
+      cause,
+    });
   }
   if (!("backend" in build)) return null;
   return {

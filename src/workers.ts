@@ -504,6 +504,7 @@ export class OysterRegistry<
       ctx.storage.sql,
     );
     const rootOptions: Parameters<typeof createOysterRootData>[0] = {
+      artifacts: r2ArtifactStore(this.env.RELEASES),
       sql: ctx.storage.sql,
       commit: (body) =>
         Effect.try({

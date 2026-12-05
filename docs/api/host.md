@@ -528,6 +528,7 @@ type OysterHost = Readonly<{
      directory: Promise<Readonly<{
         apps: readonly AppDirectoryEntry[];
         roles: OysterRootRoles;
+        needsUpdate?: WorkbenchDirectory["needsUpdate"];
         computer?: Readonly<{
            computerId: string;
            name: string;

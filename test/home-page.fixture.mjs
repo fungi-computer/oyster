@@ -33,6 +33,8 @@ hooks.deregister();
 
 export async function homePageFixture({
   appId = "app_desktop",
+  appDisplayName,
+  appIcon,
   declared = true,
   home = "desktop",
   rootData = true,
@@ -48,6 +50,7 @@ export async function homePageFixture({
   ownerRoutes,
   uiCache,
   onArtifactRead = () => undefined,
+  seedInstalledApps,
 } = {}) {
   const { createAppBuild } = await import("@fungi.computer/puffball/app");
   const { assetBuildMediaType } =
@@ -113,6 +116,8 @@ export async function homePageFixture({
     storage: [{ key: "desktop", scopes: ["member"], maxBytes: 16384 }],
   };
   if (calls !== undefined) appDeclaration.calls = calls;
+  if (appDisplayName !== undefined) appDeclaration.displayName = appDisplayName;
+  if (appIcon !== undefined) appDeclaration.icon = appIcon;
   const built = createAppBuild(ui, null, appDeclaration);
   const artifact = await put(
     new globalThis.TextEncoder().encode(JSON.stringify(built)),
@@ -321,6 +326,14 @@ export async function homePageFixture({
                 role: "owner",
               },
             });
+          case "member":
+            return Promise.resolve({
+              kind: "admitted",
+              principal: {
+                actor: { kind: "member", memberId: "another-member" },
+                role: "member",
+              },
+            });
           case "key":
             return Promise.resolve({
               kind: "admitted",
@@ -360,5 +373,13 @@ export async function homePageFixture({
         throw new Error("No storage operation expected");
       },
     };
+  await seedInstalledApps?.({
+    host,
+    env,
+    artifacts,
+    installations,
+    registry,
+    storage,
+  });
   return createOyster(host);
 }

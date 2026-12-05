@@ -1,3 +1,9 @@
+import {
+  ReleaseError,
+  storedRootDisplayName,
+  type ArtifactStore,
+} from "./release.js";
+import { failureDiagnostic } from "./cause-class.js";
 import { fillableRoles, grantsFor } from "./apps/gate.js";
 import { deriveDeclaredOperations } from "./apps/operations.js";
 import type { Release } from "@fungi.computer/puffball";
@@ -7,7 +13,10 @@ import {
 } from "@fungi.computer/puffball/app";
 import { createAppStorage } from "./app-storage.js";
 import type { InstallationStore, verifyRelease } from "./host.js";
-import type { InstallingApp } from "@fungi.computer/nacre/workbench-directory";
+import type {
+  InstallingApp,
+  WorkbenchDirectory,
+} from "@fungi.computer/nacre/workbench-directory";
 import {
   addressKey,
   appDirectoryEntrySchema,
@@ -31,6 +40,8 @@ export type OysterRootRoles = Readonly<
 export type OysterRootDirectory = Readonly<{
   apps: readonly AppDirectoryEntry[];
   roles: OysterRootRoles;
+  /** Failed Release identities and causes for owner Settings; never launch authority. */
+  needsUpdate?: WorkbenchDirectory["needsUpdate"];
   /** Fixed host-selected Computer context; metadata conveys no operation rights. */
   computer?: Readonly<{ computerId: string; name: string }>;
   /** Trial starter Apps still being set up; the registry adds them. */
@@ -41,6 +52,8 @@ export type OysterRootDirectory = Readonly<{
 export type OysterRootDataOptions = Parameters<typeof createAppStorage>[0] &
   Readonly<{
     installations: Pick<InstallationStore, "list">;
+    /** Verified stored bytes for display-only recovery of a rejected App's name. */
+    artifacts: ArtifactStore;
     homeInstallationId?: string;
     /** Reuse the root's verified Release resolver; metadata grants no access. */
     resolveRelease(
@@ -63,74 +76,122 @@ export function createOysterRootData(options: OysterRootDataOptions) {
         installations
           .filter((installation) => installation.status !== "deleted")
           .map(async (installation) => {
-            const resolved = await options.resolveRelease(installation.release);
-            const declaration = resolved.declaration;
-            const declaredOperations = await deriveDeclaredOperations(
-              installation.release,
-              declaration ?? { capabilities: [], roles: [], handlers: [] },
-              [],
-            );
-            const roles =
-              declaration == null
-                ? []
-                : fillableRoles(
-                    declaration,
-                    (capability) =>
-                      grantsFor(
-                        {
-                          ...installation,
-                          artifactDigest:
-                            installation.release.artifact.artifactDigest,
-                        },
-                        declaration,
-                        declaredOperations,
-                        capability,
-                      ) !== null,
-                  );
-            const address = {
-              kind: "installation" as const,
-              installationId: installation.installationId,
-            };
-            const surfaceId = addressKey(address);
-            const surfacePath = `/apps/${encodeURIComponent(installation.installationId)}/`;
-            const available =
-              installation.status === "enabled" && resolved.ui !== null;
-            const availability = available ? "available" : "unavailable";
-            const entry: AppDirectoryEntry = {
-              address,
-              installationId: installation.installationId,
-              surfaceId,
-              appId: installation.release.appId,
-              displayName: declaration?.displayName,
-              icon: declaration?.icon ?? null,
-              releaseId: installation.release.releaseId,
-              authorityVersion: installation.authority.authorityVersion,
-              enforcement: null,
-              handlers: [...(declaration?.handlers ?? [])],
-              roles: [...roles],
-              declaredCapabilities: [...(declaration?.capabilities ?? [])],
-              commands: [...(declaration?.commands ?? [])],
-              gills: [...(declaration?.gills ?? [])],
-              availability,
-              surface: available ? { stableRoute: surfacePath } : null,
-              surfacePath,
-            };
-            if (declaration?.calls !== undefined)
-              entry.calls = declaration.calls;
-            // Built from the declaration's own typed roles, not the
-            // directory entry's widened (string[]) projection of them.
-            const candidate: RoleCandidate = {
-              surfaceId,
-              availability,
-              roles,
-            };
-            return { entry: appDirectoryEntrySchema.parse(entry), candidate };
+            try {
+              const resolved = await options.resolveRelease(
+                installation.release,
+              );
+              const declaration = resolved.declaration;
+              const declaredOperations = await deriveDeclaredOperations(
+                installation.release,
+                declaration ?? { capabilities: [], roles: [], handlers: [] },
+                [],
+              );
+              const roles =
+                declaration == null
+                  ? []
+                  : fillableRoles(
+                      declaration,
+                      (capability) =>
+                        grantsFor(
+                          {
+                            ...installation,
+                            artifactDigest:
+                              installation.release.artifact.artifactDigest,
+                          },
+                          declaration,
+                          declaredOperations,
+                          capability,
+                        ) !== null,
+                    );
+              const address = {
+                kind: "installation" as const,
+                installationId: installation.installationId,
+              };
+              const surfaceId = addressKey(address);
+              const surfacePath = `/apps/${encodeURIComponent(installation.installationId)}/`;
+              const available =
+                installation.status === "enabled" && resolved.ui !== null;
+              const availability = available ? "available" : "unavailable";
+              const entry: AppDirectoryEntry = {
+                address,
+                installationId: installation.installationId,
+                surfaceId,
+                appId: installation.release.appId,
+                displayName: declaration?.displayName,
+                icon: declaration?.icon ?? null,
+                releaseId: installation.release.releaseId,
+                authorityVersion: installation.authority.authorityVersion,
+                enforcement: null,
+                handlers: [...(declaration?.handlers ?? [])],
+                roles: [...roles],
+                declaredCapabilities: [...(declaration?.capabilities ?? [])],
+                commands: [...(declaration?.commands ?? [])],
+                gills: [...(declaration?.gills ?? [])],
+                availability,
+                surface: available ? { stableRoute: surfacePath } : null,
+                surfacePath,
+              };
+              if (declaration?.calls !== undefined)
+                entry.calls = declaration.calls;
+              // Built from the declaration's own typed roles, not the
+              // directory entry's widened (string[]) projection of them.
+              const candidate: RoleCandidate = {
+                surfaceId,
+                availability,
+                roles,
+              };
+              return {
+                entry: appDirectoryEntrySchema.parse(entry),
+                candidate,
+                rejected: null,
+              };
+            } catch (cause) {
+              if (!(cause instanceof ReleaseError)) {
+                console.error("App directory verification failed", {
+                  installationId: installation.installationId,
+                  ...failureDiagnostic(cause),
+                });
+                throw cause;
+              }
+              let displayName: string;
+              try {
+                displayName =
+                  (await storedRootDisplayName(
+                    options.artifacts,
+                    installation.release,
+                  )) ?? installation.installationId;
+              } catch (nameFailure) {
+                if (!(nameFailure instanceof ReleaseError)) {
+                  console.error("App directory verification failed", {
+                    installationId: installation.installationId,
+                    ...failureDiagnostic(nameFailure),
+                  });
+                  throw nameFailure;
+                }
+                displayName = installation.installationId;
+              }
+              return {
+                entry: null,
+                candidate: null,
+                rejected: {
+                  installationId: installation.installationId,
+                  appId: installation.release.appId,
+                  displayName,
+                  cause: cause.code,
+                },
+              };
+            }
           }),
+      );
+      const needsUpdate = projected.flatMap((app) =>
+        app.rejected === null ? [] : [app.rejected],
       );
       // Prefer the configured home while it remains approved and available;
       // otherwise the ordinary resolver chooses another approved holder.
-      return {
-        apps: projected.map((app) => app.entry),
+      const directory = {
+        apps: projected.flatMap((app) =>
+          app.entry === null ? [] : [app.entry],
+        ),
         roles: resolveAppRoles(
           new Map(
             options.homeInstallationId === undefined
@@ -145,9 +206,13 @@ export function createOysterRootData(options: OysterRootDataOptions) {
                   ],
                 ],
           ),
-          projected.map((app) => app.candidate),
+          projected.flatMap((app) =>
+            app.candidate === null ? [] : [app.candidate],
+          ),
         ),
       };
+      if (needsUpdate.length > 0) return { ...directory, needsUpdate };
+      return directory;
     },
     /** No standalone platform navigation destination is implemented yet. */
     platformDestinations(): readonly PlatformDestination[] {

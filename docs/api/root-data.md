@@ -34,6 +34,7 @@ Role choices belong to the root owner, independently of Release declarations.
 type OysterRootDirectory = Readonly<{
   apps: readonly AppDirectoryEntry[];
   roles: OysterRootRoles;
+  needsUpdate?: WorkbenchDirectory["needsUpdate"];
   computer?: Readonly<{
     computerId: string;
     name: string;
@@ -52,6 +53,7 @@ Shared workbench metadata, without a hosted Team's administration or grants.
 type OysterRootDataOptions = Parameters<typeof createAppStorage>[0] &
   Readonly<{
     installations: Pick<InstallationStore, "list">;
+    artifacts: ArtifactStore;
     homeInstallationId?: string;
     resolveRelease: Promise<
       Pick<
@@ -102,12 +104,12 @@ Data adapters for a standalone workbench over the root's existing owners.
 
 #### Returns
 
-| Name                          | Type                                                                                                                                                                                                                                | Description                                                                                      |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `storage`                     | `object`                                                                                                                                                                                                                            | Each open(authorize) receives fresh host admission and Release-declared keys.                    |
-| `storage.purgeInstallation()` | (`address`) => `void`                                                                                                                                                                                                               | Remove an installation's values and write counters inside its delete transaction.                |
-| `storage.purgeMember()`       | (`memberId`, `throughVersion`) => `void`                                                                                                                                                                                            | Remove a member's private values and counters through the revoked membership version.            |
-| `openInstallation()`          | (`authorize`) => `object`                                                                                                                                                                                                           | Bind a lifecycle view to fresh installation admission; only declared team layers are accessible. |
-| `open()`                      | (`authorize`) => `object`                                                                                                                                                                                                           | Bind a member view to live admission, declared keys and the current membership version.          |
-| `directory()`                 | () => `Promise`\<`Readonly`\<\{ `apps`: readonly `object`[]; `roles`: [`OysterRootRoles`](#oysterrootroles); `computer?`: `Readonly`\<\{ `computerId`: `string`; `name`: `string`; \}\>; `installing?`: readonly `object`[]; \}\>\> | Project the current installations without minting permissions or role choices.                   |
-| `platformDestinations()`      | () => readonly `Readonly`\<\{ `id`: `string`; `label`: `string`; \}\>[]                                                                                                                                                             | No standalone platform navigation destination is implemented yet.                                |
+| Name                          | Type                                                                                                                                                                                                                                                            | Description                                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `storage`                     | `object`                                                                                                                                                                                                                                                        | Each open(authorize) receives fresh host admission and Release-declared keys.                    |
+| `storage.purgeInstallation()` | (`address`) => `void`                                                                                                                                                                                                                                           | Remove an installation's values and write counters inside its delete transaction.                |
+| `storage.purgeMember()`       | (`memberId`, `throughVersion`) => `void`                                                                                                                                                                                                                        | Remove a member's private values and counters through the revoked membership version.            |
+| `openInstallation()`          | (`authorize`) => `object`                                                                                                                                                                                                                                       | Bind a lifecycle view to fresh installation admission; only declared team layers are accessible. |
+| `open()`                      | (`authorize`) => `object`                                                                                                                                                                                                                                       | Bind a member view to live admission, declared keys and the current membership version.          |
+| `directory()`                 | () => `Promise`\<`Readonly`\<\{ `apps`: readonly `object`[]; `roles`: [`OysterRootRoles`](#oysterrootroles); `needsUpdate?`: `object`[]; `computer?`: `Readonly`\<\{ `computerId`: `string`; `name`: `string`; \}\>; `installing?`: readonly `object`[]; \}\>\> | Project the current installations without minting permissions or role choices.                   |
+| `platformDestinations()`      | () => readonly `Readonly`\<\{ `id`: `string`; `label`: `string`; \}\>[]                                                                                                                                                                                         | No standalone platform navigation destination is implemented yet.                                |
