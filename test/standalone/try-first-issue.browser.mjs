@@ -10,8 +10,9 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL, fileURLToPath } from "node:url";
 import { chromium, expect } from "playwright/test";
+import { installPackedTrial } from "./try-proof-bootstrap.mjs";
 
-// Stay outside the Oyster package so npx resolves the requested published binary.
+// Keep the trial outside the Oyster package so either mode uses its requested binary.
 const artifacts = fileURLToPath(
   new URL("../../../../.botanical/first-issue/", import.meta.url),
 );
@@ -22,6 +23,7 @@ execFileSync("git", ["init", "--quiet", work]);
 const published = process.env.OYSTER_TRY_PACKAGE;
 let spec = published;
 let overrides;
+let binary;
 if (!spec) {
   // npm would otherwise pair this build with the published siblings of the
   // same version, whose contents lag the tree between releases.
@@ -56,20 +58,16 @@ if (!spec) {
   assert.ok(spec, "packing produced an Oyster tarball");
   overrides = join(tarballs, "overrides.json");
   await writeFile(overrides, JSON.stringify(map));
+  binary = await installPackedTrial(work, map);
 }
 const probe = createServer();
 await new Promise((done) => probe.listen(0, "127.0.0.1", done));
 const port = probe.address().port;
 await new Promise((done) => probe.close(done));
 const child = spawn(
-  "npx",
+  published ? "npx" : binary,
   [
-    "--prefix",
-    work,
-    "-y",
-    "--package",
-    spec,
-    "oyster",
+    ...(published ? ["--prefix", work, "-y", "--package", spec, "oyster"] : []),
     "try",
     join(work, "project"),
     "--port",
