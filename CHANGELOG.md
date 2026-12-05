@@ -1,5 +1,24 @@
 # @fungi.computer/oyster
 
+## 0.70.3
+
+### Patch Changes
+
+- Changes since 0.70.2:
+
+  - Updated starter Apps for the Session-wire release.
+  - Updated starter Apps for the Shiitake release.
+  - Updated starter Apps for the Shiitake-extensions release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/session-wire@0.0.2
+  - @fungi.computer/shiitake-extensions@0.17.1
+  - @fungi.computer/shiitake@0.25.1
+  - @fungi.computer/parakeet@0.21.1
+  - @fungi.computer/zookeeper@0.1.1
+
 ## 0.70.2
 
 ### Patch Changes
