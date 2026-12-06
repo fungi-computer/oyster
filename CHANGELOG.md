@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.74.1
+
+### Patch Changes
+
+- Changes since 0.74.0:
+
+  - Updated starter Apps for the Tourtois release.
+
 ## 0.74.0
 
 ### Minor Changes
