@@ -1,5 +1,31 @@
 # @fungi.computer/oyster
 
+## 0.72.0
+
+### Minor Changes
+
+- Changes since 0.71.8:
+
+  - fix(shed): keep Computer prices readable on phones
+  - fix(shed): preserve recorded usage and native host facts
+  - feat(shed): read Computer facts and usage through both hosts
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.35.0
+  - @fungi.computer/computer@0.24.0
+  - @fungi.computer/braid@0.6.40
+  - @fungi.computer/darkroom@0.11.44
+  - @fungi.computer/nacre@0.13.3
+  - @fungi.computer/parakeet@0.21.7
+  - @fungi.computer/session-wire@0.0.6
+  - @fungi.computer/shiitake@0.25.6
+  - @fungi.computer/workflows-wire@0.7.41
+  - @fungi.computer/shiitake-extensions@0.17.6
+  - @fungi.computer/zookeeper@0.1.6
+
 ## 0.71.8
 
 ### Patch Changes

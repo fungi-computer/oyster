@@ -1,3 +1,4 @@
+import { readComputerFailure } from "@fungi.computer/agar/computer";
 import { RpcTarget } from "@fungi.computer/capnweb";
 import { compile, parse, pathToRegexp } from "path-to-regexp";
 import * as Schema from "effect/Schema";
@@ -314,8 +315,9 @@ function capabilityRequest(
   };
 }
 
-async function jsonReply(url: string, init: RequestInit) {
+async function jsonReply(url: string, init: RequestInit, computer = false) {
   const response = await fetch(url, init);
+  if (!response.ok && computer) throw await readComputerFailure(response);
   check(response);
   if (response.status === 204) return undefined;
   return parseJsonValue(await response.json());
@@ -346,7 +348,11 @@ export function capabilityJsonCaller(
       input,
       computerTarget,
     );
-    return jsonReply(url, { ...init, signal: options?.signal });
+    return jsonReply(
+      url,
+      { ...init, signal: options?.signal },
+      descriptor.id.startsWith("computer."),
+    );
   };
 }
 

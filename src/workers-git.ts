@@ -1626,6 +1626,7 @@ export type OysterGitWorkerOptions<Env extends OysterGitWorkerEnv> = Readonly<{
   capabilities?: (
     env: Env,
     workspace: OysterWorkspace,
+    scope: TenantScope,
   ) => readonly OysterCapability[];
   /** Admit a presented Workflow Git credential for one repository and scope;
    * omit when this host issues no Workflow Git credentials. */
@@ -2162,7 +2163,7 @@ export async function oysterGitWorkerHost<Env extends OysterGitWorkerEnv>(
   const capabilities = [
     ...(base.capabilities ?? []),
     ...(agents === undefined ? [] : agentCapabilities(agents)),
-    ...(options.capabilities?.(env, workspace) ?? []),
+    ...(options.capabilities?.(env, workspace, scope) ?? []),
   ];
   let gitOptions: OysterWorkerGitOptions<Env> = { scope, keysLive };
   if (options.workflowGitPass !== undefined)

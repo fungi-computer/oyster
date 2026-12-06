@@ -191,8 +191,8 @@ const standaloneRoot = (
         computerName,
       };
     },
-    capabilities: (env, workspace) => [
-      ...standaloneComputerCapabilities(env, workspace),
+    capabilities: (env, workspace, scope) => [
+      ...standaloneComputerCapabilities(env, workspace, scope),
       ...workersMedia(env, workspace),
     ],
     // A presented bearer names the library that issued it; only that

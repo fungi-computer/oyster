@@ -16,6 +16,8 @@ import {
 import { createCapabilityRegistry } from "@fungi.computer/agar";
 import { agentCapabilities } from "../dist/agents.js";
 import {
+  computerInstrumentRead,
+  computerInstrumentControl,
   computerList,
   computerPorts,
   computerProcesses,
@@ -1280,4 +1282,79 @@ test("the shell's methods handle reports a request that never arrived as a netwo
     Promise.reject(new Error("The route is gone")),
   );
   await assert.rejects(methods.call("layout.get", "{}"), /The route is gone/u);
+});
+
+test("the maintained page binds instrument Usage and Stop to the admitted Computer", async (context) => {
+  const requests = [];
+  context.mock.method(globalThis, "fetch", async (url, init) => {
+    requests.push([url, init.method]);
+    const path = new URL(url, "https://oyster.test").pathname;
+    if (path === "/computer/instrument/usage")
+      return globalThis.Response.json({ kind: "unmetered" });
+    if (path === "/computer/instrument/stop")
+      return globalThis.Response.json({ error: "busy" }, { status: 409 });
+    return globalThis.Response.json({
+      computerId: "workspace",
+      name: "Laptop",
+      size: null,
+      rates: [{ kind: "local", hourlyCoefficient: 0 }],
+      runtime: { state: "running" },
+      backends: [],
+      internet: null,
+    });
+  });
+  const controller = new globalThis.AbortController();
+  context.after(() => controller.abort());
+  const capabilities = await oysterAppCapabilities({
+    config: {
+      workbench: false,
+      shellModuleUrl: null,
+      storage: false,
+      appsOpen: false,
+      computerId: "workspace",
+      authorityVersion: 1,
+      commands: [],
+      icon: null,
+      roles: [],
+      installationId: "shed",
+      appId: "app_shed",
+      releaseId: "rel_shed",
+      uiUrl: "/ui/shed/",
+      backendUrl: "/backend/",
+      methodsUrl: "/methods/",
+      capabilities: [
+        computerSlots.instrumentRead,
+        computerSlots.instrumentControl,
+      ],
+    },
+    signal: controller.signal,
+    computerTarget: "workspace",
+  });
+  const handleOf = (contract) => {
+    const handle = capabilities.find(({ id }) => id === contract.id)?.handle;
+    assert.ok(handle);
+    return contract.schema.parse(new RpcStub(handle));
+  };
+  const read = handleOf(computerInstrumentRead);
+  assert.equal((await read.read()).size, null);
+  assert.deepEqual(await read.usage(), { kind: "unmetered" });
+  await assert.rejects(() => handleOf(computerInstrumentControl).stop(), {
+    code: "COMPUTER_BUSY",
+  });
+  assert.deepEqual(
+    requests.map(([url, method]) => [
+      new URL(url, "https://oyster.test").pathname,
+      method,
+    ]),
+    [
+      ["/computer/instrument", "GET"],
+      ["/computer/instrument/usage", "GET"],
+      ["/computer/instrument/stop", "POST"],
+    ],
+  );
+  for (const [url] of requests)
+    assert.equal(
+      new URL(url, "https://oyster.test").searchParams.get("computerId"),
+      "workspace",
+    );
 });

@@ -1,4 +1,6 @@
+import { defaultTenant, tenantScope } from "../../src/tenant.ts";
 import { memoryOwnerSessions } from "../memory-owner-sessions.mjs";
+import { createShedFactsVisual } from "./shed-facts-visual.fixture.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -51,12 +53,14 @@ const { standalonePortEntryRoutes } =
   await import("../../src/standalone/preview.ts");
 const { ComputerDO, standaloneComputerCapabilities } =
   await import("../../src/standalone/computer.ts");
-const { default: worker } = await import("../../src/standalone/worker.ts");
+const { default: worker, OysterRegistry } =
+  await import("../../src/standalone/worker.ts");
 const { StandaloneTenants, standaloneTenancy } =
   await import("../../src/standalone/tenancy.ts");
 
 const work = new URL("../../.botanical/preview-popup/", import.meta.url);
 await mkdir(work, { recursive: true });
+const factsVisual = await createShedFactsVisual();
 const key = new URL("local.key", work);
 const certificate = new URL("local.crt", work);
 execFileSync(
@@ -111,7 +115,7 @@ const ui = await put(
   ),
 );
 const build = createAppBuild({ ...ui, mediaType: assetBuildMediaType }, null, {
-  capabilities: ["computer.execute"],
+  capabilities: ["computer.execute", "computer.list"],
   handlers: [],
   roles: [],
 });
@@ -136,6 +140,8 @@ let previewOrigin;
 const previewDomain = "preview.example.net";
 const database = new DatabaseSync(":memory:");
 const tenantsDatabase = new DatabaseSync(":memory:");
+const fleetDatabase = new DatabaseSync(":memory:");
+const fleetValues = new Map();
 const tenantValues = new Map();
 const tenants = new StandaloneTenants({
   storage: {
@@ -153,6 +159,28 @@ let forwarded = 0;
 let issuedTickets = 0;
 let lastEntrySubmission;
 class BrowserComputer extends ComputerDO {
+  // The physical local daemon is the fixture boundary; fleet admission and
+  // instrument projection below run through their real SQLite owners.
+  initializeFleetBackings() {
+    return Promise.resolve();
+  }
+  readHostedComputerState() {
+    return Promise.resolve({ state: "running" });
+  }
+  readBackends() {
+    return Promise.resolve([
+      {
+        id: "local-abcdefghijklmnop",
+        kind: "local",
+        status: "online",
+        queuePosition: null,
+        hostId: null,
+        hostLabel: "Laptop",
+        folderLabel: "Code",
+        detachable: true,
+      },
+    ]);
+  }
   portPreviewAfterAcceptance(port, request, accept) {
     if (!exposed) return Promise.resolve(new Response(null, { status: 404 }));
     accept();
@@ -180,10 +208,13 @@ class BrowserComputer extends ComputerDO {
 const env = {
   OYSTER_OWNER_KEY: ownerKey,
   OYSTER_COMPUTER_ID: "workspace",
+  OYSTER_COMPUTER_BACKEND: "local",
   TENANTS: { getByName: () => tenants },
   REGISTRY: {
     getByName: () => ({
       ownsComputer: (id) => id === env.OYSTER_COMPUTER_ID,
+      computerFleet: (memberId, request) =>
+        fleetRegistry.computerFleet(memberId, request),
       get: async (id) =>
         id === installation.installationId ? installation : null,
     }),
@@ -203,6 +234,22 @@ const env = {
     },
   },
 };
+const fleetRegistry = new OysterRegistry(
+  {
+    id: { name: "registry" },
+    storage: {
+      ...fromNodeSqlite(fleetDatabase),
+      get: async (name) => fleetValues.get(name),
+      put: async (name, value) => {
+        fleetValues.set(name, value);
+      },
+      getAlarm: async () => null,
+      setAlarm: () => Promise.resolve(),
+    },
+    blockConcurrencyWhile: (work) => work(),
+  },
+  env,
+);
 const native = new BrowserComputer(
   {
     id: { name: "workspace" },
@@ -260,7 +307,9 @@ const server = createServer(
           headers.get("referer")?.startsWith(`${canonicalOrigin}/`) === true,
       });
       let response;
-      if (
+      const visual = factsVisual.response(url);
+      if (visual) response = visual;
+      else if (
         url.hostname === previewDomain ||
         url.hostname.endsWith(`.${previewDomain}`)
       )
@@ -293,9 +342,17 @@ env.OYSTER_ORIGIN = canonicalOrigin;
 env.OYSTER_PREVIEW_DOMAIN = previewDomain;
 const owner = await (await standaloneTenancy(env)).owner();
 assert.ok(owner);
-const capabilities = standaloneComputerCapabilities(env, {
-  computerId: "workspace",
-}).filter((capability) => capability.id === computerSlots.ports.id);
+const capabilities = standaloneComputerCapabilities(
+  env,
+  {
+    computerId: "workspace",
+  },
+  tenantScope(defaultTenant, env.OYSTER_ORIGIN),
+).filter(
+  (capability) =>
+    capability.id === computerSlots.ports.id ||
+    capability.id === computerSlots.instrumentRead.id,
+);
 const verified = await verifyRelease(
   { get: async (ref) => artifacts.get(ref) ?? null },
   release,
@@ -464,8 +521,8 @@ async function responseStatus(page, url) {
 
 try {
   for (const { width, height, colorScheme } of [
-    { width: 1440, height: 900, colorScheme: "light" },
-    { width: 1440, height: 900, colorScheme: "dark" },
+    { width: 1440, height: 1000, colorScheme: "light" },
+    { width: 1440, height: 1000, colorScheme: "dark" },
     { width: 390, height: 844, colorScheme: "light" },
     { width: 390, height: 844, colorScheme: "dark" },
   ]) {
@@ -498,6 +555,34 @@ try {
       documentResponse.headers()["content-security-policy"];
     assert.ok(documentPolicy.endsWith(`sandbox ${sandbox}`));
     const frame = page.frameLocator("#oyster-app");
+    await frame
+      .locator("[data-computer-facts]")
+      .filter({ hasText: "not billed by Fungi" })
+      .waitFor();
+    await capture(
+      page,
+      new URL(`instrument-${width}-${colorScheme}.png`, work).pathname,
+    );
+    assert.equal(
+      await frame
+        .locator("[data-computer-facts]")
+        .evaluate((facts) => facts.scrollWidth > facts.clientWidth),
+      false,
+      "The header's reported Computer facts must remain readable",
+    );
+    if (width === 390) {
+      await frame
+        .getByRole("button", { name: "More for workspace", exact: true })
+        .click();
+      await frame.getByRole("menuitem", { name: "Usage", exact: true }).click();
+    } else await frame.getByRole("tab", { name: /^Usage/ }).click();
+    await frame
+      .getByRole("heading", { name: "Not billed by Fungi", exact: true })
+      .waitFor();
+    await capture(
+      page,
+      new URL(`usage-${width}-${colorScheme}.png`, work).pathname,
+    );
     await frame.getByRole("tab", { name: /^Ports/ }).click();
     const button = frame.getByRole("button", {
       name: "Open port 3000 in a new tab",
@@ -930,6 +1015,10 @@ try {
       page,
       new URL(`after-${width}-${colorScheme}.png`, work).pathname,
     );
+    await factsVisual.capture(context, canonicalOrigin, work, {
+      width,
+      colorScheme,
+    });
     await context.close();
   }
   await writeFile(
@@ -937,6 +1026,8 @@ try {
     JSON.stringify(
       {
         calls,
+        meteredPresentation:
+          "Maintained Shed workbench readings; native Billing is proved by the Hub HTTP suite",
         popupGate: "pass",
         forwarded,
         portSessions: "persisted local SQLite",
@@ -957,5 +1048,6 @@ try {
   );
   database.close();
   tenantsDatabase.close();
+  fleetDatabase.close();
   hooks.deregister();
 }

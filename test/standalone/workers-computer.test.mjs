@@ -1625,7 +1625,7 @@ test("owner and key routes use the same fixed Computer as workspace files, ignor
       "native files",
     );
     const routes = serveCapability(
-      standaloneComputerCapabilities(env, workspace)[0].routes,
+      standaloneComputerCapabilities(env, workspace, scopeOf(env))[0].routes,
       { liveKey: keysLiveOf(env), appToolPolicy: () => null },
     );
     const response = await routes.request(
@@ -1663,6 +1663,7 @@ test("owner and key process starts preserve the client requestId and reject miss
       standaloneComputerCapabilities(
         env,
         standaloneWorkspace(env, keysLiveOf(env)),
+        scopeOf(env),
       )[0].routes,
       { liveKey: keysLiveOf(env), appToolPolicy: () => null },
     );
@@ -1735,6 +1736,7 @@ test("Shed's start -> list -> kill sequence round-trips over the standalone HTTP
     standaloneComputerCapabilities(
       env,
       standaloneWorkspace(env, keysLiveOf(env)),
+      scopeOf(env),
     )[0].routes,
     { liveKey: keysLiveOf(env), appToolPolicy: () => null },
   );
@@ -1816,10 +1818,15 @@ test("Expose, Unexpose and Stop accept exactly the page's wire bodies and refuse
     );
     const env = {
       OYSTER_COMPUTER_ID: "workspace",
+      OYSTER_ORIGIN: "https://oyster.test",
       COMPUTER: { getByName: () => computer },
     };
     const routes = serveCapability(
-      standaloneComputerCapabilities(env, standaloneWorkspace(env))[0].routes,
+      standaloneComputerCapabilities(
+        env,
+        standaloneWorkspace(env),
+        scopeOf(env),
+      )[0].routes,
       { liveKey: async () => null, appToolPolicy: () => null },
     );
     const post = (path, body) =>
@@ -1880,6 +1887,7 @@ test("a canonical owner principal can request the frozen installation port previ
     standaloneComputerCapabilities(
       env,
       standaloneWorkspace(env, keysLiveOf(env)),
+      scopeOf(env),
     )[0].routes,
     { liveKey: keysLiveOf(env), appToolPolicy: () => null },
   );
@@ -1917,6 +1925,7 @@ test("an admitted Agent cannot use Computer routes", async () => {
     standaloneComputerCapabilities(
       env,
       standaloneWorkspace(env, keysLiveOf(env)),
+      scopeOf(env),
     )[0].routes,
     { liveKey: keysLiveOf(env), appToolPolicy: () => null },
   );
@@ -1963,6 +1972,7 @@ test("native port conflicts become safe frame and HTTP conflict replies", async 
     standaloneComputerCapabilities(
       env,
       standaloneWorkspace(env, keysLiveOf(env)),
+      scopeOf(env),
     )[0].routes,
     { liveKey: keysLiveOf(env), appToolPolicy: () => null },
   );
@@ -2732,7 +2742,11 @@ test("the Computer owner issues port previews to the live canonical owner member
   // typed 403 (never an uncaught 500) for an owner-role principal that is not.
   env.COMPUTER = { getByName: () => computer };
   const routes = serveCapability(
-    standaloneComputerCapabilities(env, standaloneWorkspace(env))[0].routes,
+    standaloneComputerCapabilities(
+      env,
+      standaloneWorkspace(env),
+      scopeOf(env),
+    )[0].routes,
     { liveKey: async () => null, appToolPolicy: () => null },
   );
   const portsRoute = (memberId) =>

@@ -73,7 +73,7 @@ export type StandaloneFleetRequest = z.input<
   typeof standaloneFleetRequestSchema
 >;
 
-function fleetStatus(
+export function fleetStatus(
   result: Awaited<ReturnType<StandaloneRegistry["computerFleet"]>>,
 ): 200 | 400 | 403 | 404 | 409 | 503 {
   if (result === null) return 404;
@@ -99,7 +99,7 @@ function fleetStatus(
   return 200;
 }
 
-function fleetResponse(
+export function fleetResponse(
   result: Awaited<ReturnType<StandaloneRegistry["computerFleet"]>>,
 ): Response {
   return Response.json(result ?? { error: "not_found" }, {

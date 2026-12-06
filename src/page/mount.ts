@@ -44,6 +44,8 @@ import { oysterRegionHost } from "./region.js";
 import {
   computerList,
   computerPorts,
+  computerInstrumentRead,
+  computerInstrumentControl,
   computerProcesses,
   computerReadFile,
   computerTerminal,
@@ -77,6 +79,7 @@ import { parseJsonValue } from "@fungi.computer/whistle/wire";
 import { TerminalCapability } from "./terminal.js";
 import {
   ComputerPortsHandle,
+  ComputerInstrumentHandle,
   ComputerProcessesHandle,
 } from "./computer-handles.js";
 
@@ -562,6 +565,14 @@ export async function oysterAppCapabilities(
   const { config } = options;
   const contracts: readonly CapabilityRegistration[] = [
     { contract: computerList },
+    {
+      contract: computerInstrumentRead,
+      createHandle: (call) => new ComputerInstrumentHandle(call),
+    },
+    {
+      contract: computerInstrumentControl,
+      createHandle: (call) => new ComputerInstrumentHandle(call),
+    },
     {
       contract: computerPorts,
       createHandle: (call) => new ComputerPortsHandle(call),

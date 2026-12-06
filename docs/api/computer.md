@@ -156,52 +156,86 @@ Computer routes supplied by the host; execution stays in the Computer runtime.
 
 #### Type Declaration
 
-| Name                                        | Type                | Default value               |
-| ------------------------------------------- | ------------------- | --------------------------- |
-| <a id="property-ports"></a> `ports`         | `object`            | -                           |
-| `ports.id`                                  | `string`            | `computerPorts.id`          |
-| `ports.version`                             | `number`            | `computerPorts.version`     |
-| `ports.base`                                | `"/computer/"`      | `"/computer/"`              |
-| `ports.methods`                             | `object`            | -                           |
-| `ports.methods.list`                        | `object`            | -                           |
-| `ports.methods.list.kind`                   | `"json"`            | `"json"`                    |
-| `ports.methods.list.method`                 | `"GET"`             | `"GET"`                     |
-| `ports.methods.list.path`                   | `"ports"`           | `"ports"`                   |
-| `ports.methods.expose`                      | `object`            | -                           |
-| `ports.methods.expose.kind`                 | `"json"`            | `"json"`                    |
-| `ports.methods.expose.method`               | `"POST"`            | `"POST"`                    |
-| `ports.methods.expose.path`                 | `"ports/expose"`    | `"ports/expose"`            |
-| `ports.methods.unexpose`                    | `object`            | -                           |
-| `ports.methods.unexpose.kind`               | `"json"`            | `"json"`                    |
-| `ports.methods.unexpose.method`             | `"POST"`            | `"POST"`                    |
-| `ports.methods.unexpose.path`               | `"ports/unexpose"`  | `"ports/unexpose"`          |
-| <a id="property-processes"></a> `processes` | `object`            | -                           |
-| `processes.id`                              | `string`            | `computerProcesses.id`      |
-| `processes.version`                         | `number`            | `computerProcesses.version` |
-| `processes.base`                            | `"/computer/"`      | `"/computer/"`              |
-| `processes.methods`                         | `object`            | -                           |
-| `processes.methods.start`                   | `object`            | -                           |
-| `processes.methods.start.kind`              | `"json"`            | `"json"`                    |
-| `processes.methods.start.method`            | `"POST"`            | `"POST"`                    |
-| `processes.methods.start.path`              | `"processes/start"` | `"processes/start"`         |
-| `processes.methods.list`                    | `object`            | -                           |
-| `processes.methods.list.kind`               | `"json"`            | `"json"`                    |
-| `processes.methods.list.method`             | `"GET"`             | `"GET"`                     |
-| `processes.methods.list.path`               | `"processes"`       | `"processes"`               |
-| `processes.methods.kill`                    | `object`            | -                           |
-| `processes.methods.kill.kind`               | `"json"`            | `"json"`                    |
-| `processes.methods.kill.method`             | `"POST"`            | `"POST"`                    |
-| `processes.methods.kill.path`               | `"processes/kill"`  | `"processes/kill"`          |
-| `processes.methods.logs`                    | `object`            | -                           |
-| `processes.methods.logs.kind`               | `"json"`            | `"json"`                    |
-| `processes.methods.logs.method`             | `"GET"`             | `"GET"`                     |
-| `processes.methods.logs.path`               | `"processes/logs"`  | `"processes/logs"`          |
-| <a id="property-terminal"></a> `terminal`   | `object`            | -                           |
-| `terminal.id`                               | `string`            | `computerTerminal.id`       |
-| `terminal.version`                          | `number`            | `computerTerminal.version`  |
-| `terminal.base`                             | `"/computer/"`      | `"/computer/"`              |
-| `terminal.methods`                          | `object`            | -                           |
-| `terminal.methods.open`                     | `object`            | -                           |
-| `terminal.methods.open.kind`                | `"transport"`       | `"transport"`               |
-| `terminal.methods.open.method`              | `"GET"`             | `"GET"`                     |
-| `terminal.methods.open.path`                | `"terminal"`        | `"terminal"`                |
+| Name                                                        | Type                           | Default value                       |
+| ----------------------------------------------------------- | ------------------------------ | ----------------------------------- |
+| <a id="property-instrumentread"></a> `instrumentRead`       | `object`                       | -                                   |
+| `instrumentRead.id`                                         | `string`                       | `computerInstrumentRead.id`         |
+| `instrumentRead.version`                                    | `number`                       | `computerInstrumentRead.version`    |
+| `instrumentRead.base`                                       | `"/computer/"`                 | `"/computer/"`                      |
+| `instrumentRead.methods`                                    | `object`                       | -                                   |
+| `instrumentRead.methods.read`                               | `object`                       | -                                   |
+| `instrumentRead.methods.read.kind`                          | `"json"`                       | `"json"`                            |
+| `instrumentRead.methods.read.method`                        | `"GET"`                        | `"GET"`                             |
+| `instrumentRead.methods.read.path`                          | `"instrument"`                 | `"instrument"`                      |
+| `instrumentRead.methods.usage`                              | `object`                       | -                                   |
+| `instrumentRead.methods.usage.kind`                         | `"json"`                       | `"json"`                            |
+| `instrumentRead.methods.usage.method`                       | `"GET"`                        | `"GET"`                             |
+| `instrumentRead.methods.usage.path`                         | `"instrument/usage"`           | `"instrument/usage"`                |
+| <a id="property-instrumentcontrol"></a> `instrumentControl` | `object`                       | -                                   |
+| `instrumentControl.id`                                      | `string`                       | `computerInstrumentControl.id`      |
+| `instrumentControl.version`                                 | `number`                       | `computerInstrumentControl.version` |
+| `instrumentControl.base`                                    | `"/computer/"`                 | `"/computer/"`                      |
+| `instrumentControl.methods`                                 | `object`                       | -                                   |
+| `instrumentControl.methods.start`                           | `object`                       | -                                   |
+| `instrumentControl.methods.start.kind`                      | `"json"`                       | `"json"`                            |
+| `instrumentControl.methods.start.method`                    | `"POST"`                       | `"POST"`                            |
+| `instrumentControl.methods.start.path`                      | `"instrument/start"`           | `"instrument/start"`                |
+| `instrumentControl.methods.stop`                            | `object`                       | -                                   |
+| `instrumentControl.methods.stop.kind`                       | `"json"`                       | `"json"`                            |
+| `instrumentControl.methods.stop.method`                     | `"POST"`                       | `"POST"`                            |
+| `instrumentControl.methods.stop.path`                       | `"instrument/stop"`            | `"instrument/stop"`                 |
+| `instrumentControl.methods.setInternetAccess`               | `object`                       | -                                   |
+| `instrumentControl.methods.setInternetAccess.kind`          | `"json"`                       | `"json"`                            |
+| `instrumentControl.methods.setInternetAccess.method`        | `"PUT"`                        | `"PUT"`                             |
+| `instrumentControl.methods.setInternetAccess.path`          | `"instrument/internet-access"` | `"instrument/internet-access"`      |
+| `instrumentControl.methods.detachLocal`                     | `object`                       | -                                   |
+| `instrumentControl.methods.detachLocal.kind`                | `"json"`                       | `"json"`                            |
+| `instrumentControl.methods.detachLocal.method`              | `"POST"`                       | `"POST"`                            |
+| `instrumentControl.methods.detachLocal.path`                | `"instrument/detach-local"`    | `"instrument/detach-local"`         |
+| <a id="property-ports"></a> `ports`                         | `object`                       | -                                   |
+| `ports.id`                                                  | `string`                       | `computerPorts.id`                  |
+| `ports.version`                                             | `number`                       | `computerPorts.version`             |
+| `ports.base`                                                | `"/computer/"`                 | `"/computer/"`                      |
+| `ports.methods`                                             | `object`                       | -                                   |
+| `ports.methods.list`                                        | `object`                       | -                                   |
+| `ports.methods.list.kind`                                   | `"json"`                       | `"json"`                            |
+| `ports.methods.list.method`                                 | `"GET"`                        | `"GET"`                             |
+| `ports.methods.list.path`                                   | `"ports"`                      | `"ports"`                           |
+| `ports.methods.expose`                                      | `object`                       | -                                   |
+| `ports.methods.expose.kind`                                 | `"json"`                       | `"json"`                            |
+| `ports.methods.expose.method`                               | `"POST"`                       | `"POST"`                            |
+| `ports.methods.expose.path`                                 | `"ports/expose"`               | `"ports/expose"`                    |
+| `ports.methods.unexpose`                                    | `object`                       | -                                   |
+| `ports.methods.unexpose.kind`                               | `"json"`                       | `"json"`                            |
+| `ports.methods.unexpose.method`                             | `"POST"`                       | `"POST"`                            |
+| `ports.methods.unexpose.path`                               | `"ports/unexpose"`             | `"ports/unexpose"`                  |
+| <a id="property-processes"></a> `processes`                 | `object`                       | -                                   |
+| `processes.id`                                              | `string`                       | `computerProcesses.id`              |
+| `processes.version`                                         | `number`                       | `computerProcesses.version`         |
+| `processes.base`                                            | `"/computer/"`                 | `"/computer/"`                      |
+| `processes.methods`                                         | `object`                       | -                                   |
+| `processes.methods.start`                                   | `object`                       | -                                   |
+| `processes.methods.start.kind`                              | `"json"`                       | `"json"`                            |
+| `processes.methods.start.method`                            | `"POST"`                       | `"POST"`                            |
+| `processes.methods.start.path`                              | `"processes/start"`            | `"processes/start"`                 |
+| `processes.methods.list`                                    | `object`                       | -                                   |
+| `processes.methods.list.kind`                               | `"json"`                       | `"json"`                            |
+| `processes.methods.list.method`                             | `"GET"`                        | `"GET"`                             |
+| `processes.methods.list.path`                               | `"processes"`                  | `"processes"`                       |
+| `processes.methods.kill`                                    | `object`                       | -                                   |
+| `processes.methods.kill.kind`                               | `"json"`                       | `"json"`                            |
+| `processes.methods.kill.method`                             | `"POST"`                       | `"POST"`                            |
+| `processes.methods.kill.path`                               | `"processes/kill"`             | `"processes/kill"`                  |
+| `processes.methods.logs`                                    | `object`                       | -                                   |
+| `processes.methods.logs.kind`                               | `"json"`                       | `"json"`                            |
+| `processes.methods.logs.method`                             | `"GET"`                        | `"GET"`                             |
+| `processes.methods.logs.path`                               | `"processes/logs"`             | `"processes/logs"`                  |
+| <a id="property-terminal"></a> `terminal`                   | `object`                       | -                                   |
+| `terminal.id`                                               | `string`                       | `computerTerminal.id`               |
+| `terminal.version`                                          | `number`                       | `computerTerminal.version`          |
+| `terminal.base`                                             | `"/computer/"`                 | `"/computer/"`                      |
+| `terminal.methods`                                          | `object`                       | -                                   |
+| `terminal.methods.open`                                     | `object`                       | -                                   |
+| `terminal.methods.open.kind`                                | `"transport"`                  | `"transport"`                       |
+| `terminal.methods.open.method`                              | `"GET"`                        | `"GET"`                             |
+| `terminal.methods.open.path`                                | `"terminal"`                   | `"terminal"`                        |

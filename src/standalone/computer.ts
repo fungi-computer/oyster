@@ -1,3 +1,14 @@
+import { publicEgressEnabled } from "@fungi.computer/computer/egress";
+import {
+  computerStateSchema,
+  computerBackendViewSchema,
+  localBackendDetachSchema,
+} from "@fungi.computer/computer/fleet";
+import {
+  computerSizeResources,
+  platformContainerResources,
+} from "@fungi.computer/computer/backing";
+import { HTTPException } from "hono/http-exception";
 import { agentWorkspacePath } from "@fungi.computer/computer/files";
 import { PortAccessError } from "@fungi.computer/computer/port-access";
 import type { PortPreviewIssue } from "../port-preview-entry.js";
@@ -154,7 +165,12 @@ import {
   type OysterBuildBackend,
 } from "../app-builds.js";
 import type { StandaloneRegistry } from "./registry.js";
-import { ownerHoldsComputer } from "./computer-fleet.js";
+import {
+  ownerHoldsComputer,
+  fleetResponse,
+  fleetStatus,
+  type StandaloneFleetRequest,
+} from "./computer-fleet.js";
 import type { TenantPrincipal, TenantScope } from "../tenant.js";
 import {
   workflowGitStepGrant,
@@ -173,6 +189,7 @@ export type StandaloneComputerEnv = ComputerEnv &
     REGISTRY: DurableObjectNamespace<StandaloneRegistry>;
     /** This single-tenant standalone's own named keys, for the `computer.use` grant check. */
     KEYS: DurableObjectNamespace<OysterKeys>;
+    COMPUTER_PUBLIC_EGRESS?: string;
     OYSTER_ORIGIN?: string;
     OYSTER_PREVIEW_ORIGIN?: string;
     OYSTER_PREVIEW_DOMAIN?: string;
@@ -1493,12 +1510,161 @@ export function standaloneHomeInstructionsFile(
 export function standaloneComputerCapabilities(
   env: StandaloneComputerEnv,
   workspace: OysterWorkspace,
+  scope: TenantScope,
 ): readonly OysterCapability[] {
   const routes = routeTable<CapabilityEnv>();
   const reach = computerRoute();
   const authority = (principal: TenantPrincipal) =>
     grant(workspace.computerId, JSON.stringify(principal));
   const computer = () => env.COMPUTER.getByName(workspace.computerId);
+  const fleet = (principal: TenantPrincipal, request: StandaloneFleetRequest) =>
+    env.REGISTRY.getByName(scope.durableName("registry")).computerFleet(
+      oysterPrincipalId(principal),
+      request,
+    );
+  const value = <S extends z.ZodType>(
+    raw: Awaited<ReturnType<StandaloneRegistry["computerFleet"]>>,
+    schema: S,
+  ): z.output<S> => {
+    if (
+      raw === null ||
+      z.object({ error: z.string() }).safeParse(raw).success
+    ) {
+      const response = fleetResponse(raw);
+      throw new HTTPException(fleetStatus(raw), { res: response });
+    }
+    return schema.parse(raw);
+  };
+  const selected = (
+    operation:
+      "read" | "state" | "backends" | "read-internet-access" | "start" | "stop",
+  ) => ({ operation, computerId: workspace.computerId });
+  const inventory = z.object({
+    computerId: z.string(),
+    name: z.string(),
+    size: computerSizeSchema,
+  });
+  const switchValue = z.object({ enabled: z.boolean() });
+  const access = (enabled: boolean) => ({
+    enabled,
+    effective: enabled && publicEgressEnabled(env.COMPUTER_PUBLIC_EGRESS),
+    blockedBy:
+      enabled && !publicEgressEnabled(env.COMPUTER_PUBLIC_EGRESS)
+        ? ("global" as const)
+        : null,
+  });
+  routes.get(
+    "/instrument",
+    owner("direct-or-app"),
+    async (context, { principal }) => {
+      const record = value(await fleet(principal, selected("read")), inventory);
+      const runtime = value(
+        await fleet(principal, selected("state")),
+        computerStateSchema,
+      );
+      const backends = value(
+        await fleet(principal, selected("backends")),
+        z.object({ backends: z.array(computerBackendViewSchema) }),
+      ).backends;
+      const rawInternet = await fleet(
+        principal,
+        selected("read-internet-access"),
+      );
+      const internet = z
+        .object({ error: z.literal("unavailable") })
+        .safeParse(rawInternet).success
+        ? null
+        : access(value(rawInternet, switchValue).enabled);
+      const primary = backends.find((backend) => backend.kind !== "local");
+      const vm = primary?.kind === "on-box-vm";
+      const container = primary?.kind === "platform-container";
+      const resources = vm
+        ? computerSizeResources(record.size)
+        : container
+          ? {
+              vcpus: platformContainerResources.vcpus,
+              memMib: platformContainerResources.memoryMib,
+            }
+          : null;
+      return context.json({
+        computerId: record.computerId,
+        name: record.name,
+        runtime,
+        backends,
+        internet,
+        size: resources
+          ? {
+              id: vm ? record.size : "standard-4",
+              vcpus: resources.vcpus,
+              memoryGib: resources.memMib / 1024,
+            }
+          : null,
+        rates: [...new Set(backends.map((backend) => backend.kind))].map(
+          (kind) => ({ kind, hourlyCoefficient: 0 }),
+        ),
+      });
+    },
+  );
+  routes.get(
+    "/instrument/usage",
+    owner("direct-or-app"),
+    async (context, { principal }) => {
+      value(await fleet(principal, selected("read")), inventory);
+      return context.json({ kind: "unmetered" });
+    },
+  );
+  for (const operation of ["start", "stop"] as const)
+    routes.post(
+      `/instrument/${operation}`,
+      owner("direct-or-app"),
+      async (context, { principal }) =>
+        context.json(
+          value(
+            await fleet(principal, selected(operation)),
+            computerStateSchema,
+          ),
+        ),
+    );
+  routes.put(
+    "/instrument/internet-access",
+    owner("direct-or-app"),
+    async (context, { principal }) => {
+      const input = z
+        .strictObject({ enabled: z.boolean() })
+        .parse(await context.req.json());
+      return context.json(
+        access(
+          value(
+            await fleet(principal, {
+              operation: "set-internet-access",
+              computerId: workspace.computerId,
+              enabled: input.enabled,
+            }),
+            switchValue,
+          ).enabled,
+        ),
+      );
+    },
+  );
+  routes.post(
+    "/instrument/detach-local",
+    owner("direct-or-app"),
+    async (context, { principal }) => {
+      const input = z
+        .strictObject({ backendId: z.string() })
+        .parse(await context.req.json());
+      const request = localBackendDetachSchema.parse({
+        computerId: workspace.computerId,
+        backendId: input.backendId,
+      });
+      return context.json(
+        value(
+          await fleet(principal, { operation: "detach-local", request }),
+          z.object({ detached: z.boolean() }),
+        ),
+      );
+    },
+  );
   routes.get(
     "/ports",
     owner("direct-or-app"),

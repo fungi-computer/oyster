@@ -21,6 +21,9 @@ const hooks = registerHooks({
 const { StandaloneTenants, standaloneTenancy } =
   await import("../../src/standalone/tenancy.ts");
 const { OysterRegistry } = await import("../../src/standalone/worker.ts");
+const { tenantScope, defaultTenant } = await import("../../src/tenant.ts");
+const { standaloneComputerCapabilities } =
+  await import("../../src/standalone/computer.ts");
 const { standaloneComputerFleetRoutes } =
   await import("../../src/standalone/computer-fleet.ts");
 const { serveHost } = await import("../../src/authorization.ts");
@@ -60,7 +63,7 @@ function state(database) {
   };
 }
 
-async function trial(backend) {
+async function trial(backend, attachedBackends) {
   const tenants = new StandaloneTenants(state(new DatabaseSync(":memory:")));
   const registryDatabase = new DatabaseSync(":memory:");
   const env = {
@@ -72,17 +75,45 @@ async function trial(backend) {
     OYSTER_OWNER_NAME: "owner",
     TENANTS: { getByName: () => tenants },
     COMPUTER: {
-      getByName: () => ({ initializeFleetBackings: () => Promise.resolve() }),
+      getByName: () => ({
+        initializeFleetBackings: () => Promise.resolve(),
+        readHostedComputerState: () => Promise.resolve({ state: "running" }),
+        readBackends: () =>
+          Promise.resolve(
+            attachedBackends ?? [
+              {
+                id: "local-abcdefghijklmnop",
+                kind: "local",
+                status: "online",
+                queuePosition: null,
+                hostId: null,
+                hostLabel: "Laptop",
+                folderLabel: "Code",
+                detachable: true,
+              },
+            ],
+          ),
+      }),
     },
   };
   if (backend !== undefined) env.OYSTER_COMPUTER_BACKEND = backend;
   const owner = await (await standaloneTenancy(env)).owner();
   const registry = new OysterRegistry(state(registryDatabase), env);
+  env.REGISTRY = { getByName: () => registry };
   const fleet = (request) =>
     registry.computerFleet(owner.actor.memberId, request);
   return {
     fleet,
     registry,
+    instrument: serveHost(
+      standaloneComputerCapabilities(
+        env,
+        { computerId: "workspace" },
+        tenantScope(defaultTenant, env.OYSTER_ORIGIN),
+      )[0].routes,
+      () => Promise.resolve({ kind: "admitted", principal: owner }),
+      { liveKey: () => Promise.resolve(null), appToolPolicy: () => null },
+    ),
     /** The owner's own HTTP routes, as Settings reaches them. */
     routes: serveHost(
       standaloneComputerFleetRoutes(() => registry),
@@ -334,4 +365,47 @@ test("Agent Computer attachments refuse App-mediated owners before reaching the 
   );
   assert.equal(direct.status, 404);
   assert.equal(commands.length, 1, "the direct owner reaches the directory");
+});
+
+test("the App instrument reads native local facts and explicitly unmetered usage", async () => {
+  const { instrument } = await trial("local");
+  const read = await instrument.request("/instrument");
+  assert.equal(read.status, 200);
+  const snapshot = await read.json();
+  assert.equal(snapshot.computerId, "workspace");
+  assert.equal(snapshot.size, null);
+  assert.equal(snapshot.internet, null);
+  assert.deepEqual(snapshot.rates, [{ kind: "local", hourlyCoefficient: 0 }]);
+  const usage = await instrument.request("/instrument/usage");
+  assert.equal(usage.status, 200);
+  assert.deepEqual(await usage.json(), { kind: "unmetered" });
+});
+
+test("the App instrument follows the first hosted backend rather than a fallback VM", async () => {
+  const hosted = {
+    id: "primary",
+    kind: "platform-container",
+    status: "ready",
+    queuePosition: null,
+    hostId: "host_one",
+    hostLabel: "Own host",
+    folderLabel: null,
+    detachable: false,
+  };
+  const { instrument } = await trial("local", [
+    hosted,
+    { ...hosted, id: "fallback", kind: "on-box-vm" },
+  ]);
+  const response = await instrument.request("/instrument");
+  assert.equal(response.status, 200);
+  const snapshot = await response.json();
+  assert.deepEqual(snapshot.size, {
+    id: "standard-4",
+    vcpus: 4,
+    memoryGib: 12,
+  });
+  assert.deepEqual(snapshot.rates, [
+    { kind: "platform-container", hourlyCoefficient: 0 },
+    { kind: "on-box-vm", hourlyCoefficient: 0 },
+  ]);
 });

@@ -12,6 +12,14 @@ import {
   type ComputerProcessStart,
   type computerPorts,
   type computerProcesses,
+  type computerInstrumentRead,
+  type computerInstrumentControl,
+} from "@fungi.computer/agar/computer";
+import {
+  computerInstrumentSnapshotSchema,
+  computerRuntimeStateSchema,
+  computerUsageSchema,
+  computerInternetAccessSchema,
 } from "@fungi.computer/agar/computer";
 import type { CapabilityJsonCaller } from "./capabilities.js";
 
@@ -91,5 +99,49 @@ export class ComputerProcessesHandle
     return Schema.decodeUnknownSync(computerProcessLogsSchema)(
       await this.#call("logs", lines === undefined ? { id } : { id, lines }),
     );
+  }
+}
+
+/** The selected Computer's real fleet read and controls over Oyster's admitted routes. */
+export class ComputerInstrumentHandle
+  extends RpcTarget
+  implements
+    HandleOf<typeof computerInstrumentRead>,
+    HandleOf<typeof computerInstrumentControl>
+{
+  readonly #call: CapabilityJsonCaller;
+  constructor(call: CapabilityJsonCaller) {
+    super();
+    this.#call = call;
+  }
+  async read() {
+    return Schema.decodeUnknownSync(computerInstrumentSnapshotSchema)(
+      await this.#call("read"),
+    );
+  }
+  async usage() {
+    return Schema.decodeUnknownSync(computerUsageSchema)(
+      await this.#call("usage"),
+    );
+  }
+  async start() {
+    return Schema.decodeUnknownSync(computerRuntimeStateSchema)(
+      await this.#call("start"),
+    );
+  }
+  async stop() {
+    return Schema.decodeUnknownSync(computerRuntimeStateSchema)(
+      await this.#call("stop"),
+    );
+  }
+  async setInternetAccess(enabled: boolean) {
+    return Schema.decodeUnknownSync(computerInternetAccessSchema)(
+      await this.#call("setInternetAccess", { enabled }),
+    );
+  }
+  async detachLocal(backendId: string) {
+    return Schema.decodeUnknownSync(
+      Schema.Struct({ detached: Schema.Boolean }),
+    )(await this.#call("detachLocal", { backendId }));
   }
 }

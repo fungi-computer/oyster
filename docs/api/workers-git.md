@@ -1790,7 +1790,7 @@ type OysterGitWorkerOptions<Env> = Readonly<{
     scope,
     caller?,
   ) => OysterWorkspace | Promise<OysterWorkspace>;
-  capabilities?: (env, workspace) => readonly OysterCapability[];
+  capabilities?: (env, workspace, scope) => readonly OysterCapability[];
   workflowGitPass?: (
     env,
     scope,

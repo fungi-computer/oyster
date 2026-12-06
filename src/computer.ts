@@ -1,5 +1,7 @@
 import {
   computerPorts,
+  computerInstrumentRead,
+  computerInstrumentControl,
   computerProcesses,
   computerTerminal,
 } from "@fungi.computer/agar/computer";
@@ -15,6 +17,34 @@ export {
 
 /** Computer routes supplied by the host; execution stays in the Computer runtime. */
 export const computerSlots = {
+  instrumentRead: {
+    id: computerInstrumentRead.id,
+    version: computerInstrumentRead.version,
+    base: "/computer/",
+    methods: {
+      read: { kind: "json", method: "GET", path: "instrument" },
+      usage: { kind: "json", method: "GET", path: "instrument/usage" },
+    },
+  },
+  instrumentControl: {
+    id: computerInstrumentControl.id,
+    version: computerInstrumentControl.version,
+    base: "/computer/",
+    methods: {
+      start: { kind: "json", method: "POST", path: "instrument/start" },
+      stop: { kind: "json", method: "POST", path: "instrument/stop" },
+      setInternetAccess: {
+        kind: "json",
+        method: "PUT",
+        path: "instrument/internet-access",
+      },
+      detachLocal: {
+        kind: "json",
+        method: "POST",
+        path: "instrument/detach-local",
+      },
+    },
+  },
   ports: {
     id: computerPorts.id,
     version: computerPorts.version,
