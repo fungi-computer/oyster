@@ -349,7 +349,7 @@ async function assertFramesInWindows(page) {
 
 /** Launch an App from the desktop, or from the phone's App list. */
 async function launchApp(page, name) {
-  const openApps = page.getByRole("button", { name: "Open Apps", exact: true });
+  const openApps = page.getByRole("button", { name: "Apps", exact: true });
   if (await openApps.isVisible()) {
     await openApps.click();
     await page

@@ -136,7 +136,7 @@ try {
   );
   const open = async (name) => {
     const launcher = page.getByRole("button", {
-      name: "Open Apps",
+      name: "Apps",
       exact: true,
     });
     if ((await launcher.getAttribute("aria-expanded")) !== "true")

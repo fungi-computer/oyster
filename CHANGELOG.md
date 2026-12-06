@@ -1,5 +1,31 @@
 # @fungi.computer/oyster
 
+## 0.74.0
+
+### Minor Changes
+
+- Changes since 0.73.0:
+
+  - fix(oyster): answer 404 for the removed workbench Agent route
+  - feat(tourtois): open Grove at first launch and from one quick chat avatar
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.37.0
+  - @fungi.computer/nacre@0.15.0
+  - @fungi.computer/parakeet@0.21.14
+  - @fungi.computer/braid@0.6.42
+  - @fungi.computer/computer@0.24.2
+  - @fungi.computer/darkroom@0.11.46
+  - @fungi.computer/session-wire@0.0.8
+  - @fungi.computer/shiitake@0.25.10
+  - @fungi.computer/workflows-wire@0.7.43
+  - @fungi.computer/shiitake-extensions@0.17.10
+  - @fungi.computer/zookeeper@0.1.10
+
 ## 0.73.0
 
 ### Minor Changes

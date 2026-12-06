@@ -1896,7 +1896,7 @@ try {
       await uiPage.goto(origin);
       try {
         const openApps = uiPage.getByRole("button", {
-          name: "Open Apps",
+          name: "Apps",
           exact: true,
         });
         // The "other" installation is also named "Trellis" (no UI, so it

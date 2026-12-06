@@ -1,6 +1,6 @@
 // Real standalone Oyster over plain HTTP (HTTP/1.1, as `oyster try` serves it),
 // the installed Tourtois desktop and every starter App open at once, with a
-// conversation open in Grove beside the floating chat's. A browser opens at most
+// conversation open in Grove. A browser opens at most
 // six connections per host on HTTP/1.1, and each open conversation keeps an
 // inbox, a session and an Agent browser stream: before they were multiplexed, a
 // plain request hung once Prints opened. The long-lived streams of a busy
@@ -194,7 +194,7 @@ try {
     "Shed",
     "Bonsai",
   ]) {
-    await page.getByRole("button", { name: "Open Apps", exact: true }).click();
+    await page.getByRole("button", { name: "Apps", exact: true }).click();
     await page.getByRole("searchbox", { name: "Search Apps" }).waitFor();
     await page.keyboard.type(name);
     await page.keyboard.press("Enter");
@@ -292,10 +292,6 @@ try {
   // Closing the Apps releases their watches: once none is left the page drops
   // its shared connection, so the host stops serving a stream nobody reads.
   assert.ok(shared.length > 0, "the page has opened a shared connection");
-  // The open floating chat covers the windows' controls: collapse it.
-  await page
-    .getByRole("button", { name: "Collapse chat", exact: true })
-    .click();
   for (let guard = 0; guard < 12; guard += 1) {
     const close = page
       .locator("[data-window-id]")
@@ -315,8 +311,7 @@ try {
     "shared connections (watches, ended):",
     shared.map(({ watches, ended }) => `${String(watches)}${ended ? "x" : ""}`),
   );
-  // The floating chat is not an App window and keeps its own watches; closing
-  // every window must still have released the rest, and the host must serve
+  // Closing every window must have released the watches, and the host must serve
   // exactly one shared connection, never a dead one beside it.
   const peak = Math.max(...shared.map(({ watches }) => watches));
   const last = shared.at(-1);
