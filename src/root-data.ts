@@ -197,7 +197,7 @@ export function createOysterRootData(options: OysterRootDataOptions) {
               };
               if (starter === undefined)
                 rejected.reinstallHint =
-                  "Build the App again; use its release folder.";
+                  "Build again; put the folder path after install.";
               return { entry: null, candidate: null, rejected };
             }
           }),

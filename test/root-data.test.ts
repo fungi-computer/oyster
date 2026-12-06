@@ -130,7 +130,7 @@ await describe("standalone Oyster workbench data", async () => {
             icon: null,
             reinstallCommand:
               "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id notes",
-            reinstallHint: "Build the App again; use its release folder.",
+            reinstallHint: "Build again; put the folder path after install.",
             cause: code,
           },
         ]);
@@ -205,7 +205,7 @@ await describe("standalone Oyster workbench data", async () => {
             icon: null,
             reinstallCommand:
               "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id notes",
-            reinstallHint: "Build the App again; use its release folder.",
+            reinstallHint: "Build again; put the folder path after install.",
             cause: "invalid_release",
           },
         ]);
@@ -404,7 +404,7 @@ await describe("standalone Oyster workbench data", async () => {
           icon: "inkcap",
           reinstallCommand:
             "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id old-notes",
-          reinstallHint: "Build the App again; use its release folder.",
+          reinstallHint: "Build again; put the folder path after install.",
           cause: "invalid_release",
         },
       ]);

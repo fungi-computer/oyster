@@ -697,7 +697,7 @@ test(
           })
           .waitFor();
         const buildHint = page.getByText(
-          "Build the App again; use its release folder.",
+          "Build again; put the folder path after install.",
           { exact: true },
         );
         await buildHint.waitFor();
@@ -756,6 +756,62 @@ test(
           ),
           "help keeps the compact hint typography",
         );
+        if (width === 390) {
+          const help = page.locator(".tourtois-app-reinstall-help");
+          const [helpBox, firstRowBox] = await Promise.all([
+            help.boundingBox(),
+            rejected.boundingBox(),
+          ]);
+          assert.ok(
+            helpBox &&
+              firstRowBox &&
+              firstRowBox.y - (helpBox.y + helpBox.height) >= 8,
+            "phone help leaves a small gap before the first App row",
+          );
+          const splitTokenWidths = await help.evaluate((node) => {
+            const previous = node.style.maxWidth;
+            const split = [];
+            try {
+              for (const available of [250, 270, 290, 310]) {
+                node.style.maxWidth = `${String(available)}px`;
+                const walker = globalThis.document.createTreeWalker(
+                  node,
+                  globalThis.NodeFilter.SHOW_TEXT,
+                );
+                let found = false;
+                while (walker.nextNode()) {
+                  const text = walker.currentNode;
+                  const offset = (text.textContent ?? "").indexOf(
+                    ".oyster-owner",
+                  );
+                  if (offset < 0) continue;
+                  found = true;
+                  const range = globalThis.document.createRange();
+                  range.setStart(text, offset);
+                  range.setEnd(text, offset + ".oyster-owner".length);
+                  if (
+                    new Set(
+                      [...range.getClientRects()]
+                        .filter((rect) => rect.width > 0)
+                        .map((rect) => Math.round(rect.top)),
+                    ).size > 1
+                  )
+                    split.push(available);
+                }
+                if (!found)
+                  throw new Error("Owner key filename missing from help");
+              }
+            } finally {
+              node.style.maxWidth = previous;
+            }
+            return split;
+          });
+          assert.deepEqual(
+            splitTokenWidths,
+            [],
+            "the owner key filename never splits at its hyphen",
+          );
+        }
         for (const command of [generic, starter]) {
           const layout = await command.locator("code").evaluate((node) => {
             const walker = globalThis.document.createTreeWalker(

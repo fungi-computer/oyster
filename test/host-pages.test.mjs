@@ -445,7 +445,7 @@ test("owner directory names skipped Apps, keeps healthy Apps usable and clears a
       icon: "inkcap",
       reinstallCommand:
         "npx @fungi.computer/oyster install ./path-to-your-built-release --installation-id old-notes",
-      reinstallHint: "Build the App again; use its release folder.",
+      reinstallHint: "Build again; put the folder path after install.",
       cause: "invalid_release",
     },
   ]);

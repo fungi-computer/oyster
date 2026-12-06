@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.71.8
+
+### Patch Changes
+
+- Changes since 0.71.7:
+
+  - fix(tourtois): explain where the app build folder goes
+
 ## 0.71.7
 
 ### Patch Changes
