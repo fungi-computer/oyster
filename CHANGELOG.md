@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.74.2
+
+### Patch Changes
+
+- Changes since 0.74.1:
+
+  - Updated starter Apps for the Grove release.
+
 ## 0.74.1
 
 ### Patch Changes
