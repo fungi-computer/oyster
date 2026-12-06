@@ -46,6 +46,7 @@ import {
   computerPorts,
   computerInstrumentRead,
   computerInstrumentControl,
+  computerFleetCreate,
   computerProcesses,
   computerReadFile,
   computerTerminal,
@@ -78,6 +79,7 @@ import type { WhistleJsonValue } from "@fungi.computer/whistle";
 import { parseJsonValue } from "@fungi.computer/whistle/wire";
 import { TerminalCapability } from "./terminal.js";
 import {
+  ComputerFleetHandle,
   ComputerPortsHandle,
   ComputerInstrumentHandle,
   ComputerProcessesHandle,
@@ -389,6 +391,8 @@ export type OysterAppConnectionOptions = Readonly<{
   handlers: AppHostHandlers;
   /** Present only where a shell can route opens; used when the Release declares `apps.open`. */
   appOpen?: OysterAppOpenRouting;
+  /** Tell the shell a Computer this window created, so it opens there. */
+  computerCreated?: ((computerId: string) => Promise<void>) | undefined;
   openRequest?: AppHostLaunch["context"]["value"]["openRequest"];
   surfaceId?: string;
   /** Host setup facts the App sees from its first message; absent on hosts with none. */
@@ -559,7 +563,7 @@ export { appSandbox } from "../app-sandbox.js";
 export async function oysterAppCapabilities(
   options: Pick<
     OysterAppConnectionOptions,
-    "config" | "signal" | "appOpen" | "computerTarget"
+    "config" | "signal" | "appOpen" | "computerTarget" | "computerCreated"
   >,
 ): Promise<AppHostLaunch["capabilities"]> {
   const { config } = options;
@@ -572,6 +576,11 @@ export async function oysterAppCapabilities(
     {
       contract: computerInstrumentControl,
       createHandle: (call) => new ComputerInstrumentHandle(call),
+    },
+    {
+      contract: computerFleetCreate,
+      createHandle: (call) =>
+        new ComputerFleetHandle(call, options.computerCreated),
     },
     {
       contract: computerPorts,

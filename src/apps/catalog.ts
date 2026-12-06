@@ -159,8 +159,8 @@ export const permissionCatalog = {
   ),
   "computer.writeFile": entry(
     "computers",
-    "Change files",
-    "create and change files on your Computers.",
+    "Change and delete files",
+    "create, change and delete files on your Computers.",
     "write",
     "install",
     "computer",
@@ -172,6 +172,15 @@ export const permissionCatalog = {
     "run",
     "install",
     "computer",
+  ),
+  // Creating a Computer is a Team-level act with a recurring bill, so it is its
+  // own grant, asked for in words, never folded into "Run commands".
+  "computer.create": entry(
+    "computers",
+    "Create Computers",
+    "create Computers for this Team, billed while awake.",
+    "run",
+    "ask",
   ),
   "llm.generation": entry(
     "generation",

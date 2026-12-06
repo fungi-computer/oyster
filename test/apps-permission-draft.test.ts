@@ -1,9 +1,14 @@
 import { expect, it } from "vitest";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { appAuthoritySchema } from "../src/apps/installation.js";
+import {
+  appAuthoritySchema,
+  applyGrantCommand,
+} from "../src/apps/installation.js";
 import {
   draftOf,
   editPermissions,
+  pendingCapabilities,
   planGrantChange,
   rebaseDraft,
 } from "../src/apps/permissions.js";
@@ -374,4 +379,127 @@ it("empty selected resources revoke, while empty operations retain capability co
       resources: "tenant-scope",
     },
   ]);
+});
+
+it("a release declaring COMPUTER remove keeps every approved operation and asks once for computer.writeFile", async () => {
+  const principal = {
+    actor: { kind: "member" as const, memberId: "owner" },
+    role: "owner" as const,
+  };
+  const declare = (operations: string[]) =>
+    Schema.decodeUnknownSync(appDeclarationSchema)({
+      ...declaration,
+      backend: { bindings: [{ name: "COMPUTER", operations }] },
+    });
+  const before = declare(["read", "write", "move"]);
+  const beforeOperations = await deriveDeclaredOperations(
+    release,
+    before,
+    descriptors,
+  );
+  const installed = applyGrantCommand(
+    null,
+    { kind: "install" },
+    {
+      principal,
+      expectedVersion: null,
+      declaration: before,
+      declaredOperations: beforeOperations,
+      now: 1,
+    },
+  );
+  if (Result.isFailure(installed)) throw new Error(installed.failure.code);
+  const owner = applyGrantCommand(
+    installed.success,
+    {
+      kind: "change-grants",
+      changes: (["computer.readFile", "computer.writeFile"] as const).map(
+        (capability) => ({
+          capability,
+          grant: {
+            operations:
+              beforeOperations.capabilities.find(
+                (row) => row.capability === capability,
+              )?.operations ?? [],
+            resources: "tenant-scope" as const,
+          },
+        }),
+      ),
+    },
+    {
+      principal,
+      expectedVersion: 1,
+      declaration: before,
+      declaredOperations: beforeOperations,
+      now: 2,
+    },
+  );
+  if (Result.isFailure(owner)) throw new Error(owner.failure.code);
+  expect(pendingCapabilities(owner.success, before, beforeOperations)).toEqual(
+    [],
+  );
+  const after = declare(["read", "write", "move", "remove"]);
+  const afterOperations = await deriveDeclaredOperations(
+    release,
+    after,
+    descriptors,
+  );
+  const selected = applyGrantCommand(
+    owner.success,
+    { kind: "select-release" },
+    {
+      principal,
+      expectedVersion: 2,
+      declaration: after,
+      declaredOperations: afterOperations,
+      now: 3,
+    },
+  );
+  if (Result.isFailure(selected)) throw new Error(selected.failure.code);
+  // Nothing already approved is lost; only the new operation waits.
+  const carried = selected.success.approvedGrants.find(
+    (grant) => grant.capability === "computer.writeFile",
+  );
+  expect(carried?.operations).toEqual(
+    beforeOperations.capabilities.find(
+      (row) => row.capability === "computer.writeFile",
+    )?.operations,
+  );
+  expect(carried?.operations).not.toContain("binding:COMPUTER:remove");
+  expect(pendingCapabilities(selected.success, after, afterOperations)).toEqual(
+    ["computer.writeFile"],
+  );
+  expect(planGrantChange(selected.success, draftOf(selected.success))).toEqual(
+    [],
+  );
+  // One approval of the declared operations settles it.
+  const approved = applyGrantCommand(
+    selected.success,
+    {
+      kind: "change-grants",
+      changes: [
+        {
+          capability: "computer.writeFile",
+          grant: {
+            operations:
+              afterOperations.capabilities.find(
+                (row) => row.capability === "computer.writeFile",
+              )?.operations ?? [],
+            resources: "tenant-scope",
+          },
+        },
+      ],
+    },
+    {
+      principal,
+      expectedVersion: 3,
+      declaration: after,
+      declaredOperations: afterOperations,
+      now: 4,
+    },
+  );
+  if (Result.isFailure(approved)) throw new Error(approved.failure.code);
+  expect(pendingCapabilities(approved.success, after, afterOperations)).toEqual(
+    [],
+  );
 });

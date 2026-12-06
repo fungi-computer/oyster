@@ -14,6 +14,7 @@ import {
   type computerProcesses,
   type computerInstrumentRead,
   type computerInstrumentControl,
+  type computerFleetCreate,
 } from "@fungi.computer/agar/computer";
 import {
   computerInstrumentSnapshotSchema,
@@ -21,6 +22,11 @@ import {
   computerUsageSchema,
   computerInternetAccessSchema,
 } from "@fungi.computer/agar/computer";
+import {
+  computerCreateOutcomeSchema,
+  computerSizeOfferSchema,
+  type ComputerCreateInput,
+} from "@fungi.computer/agar/computer-contracts";
 import type { CapabilityJsonCaller } from "./capabilities.js";
 
 /** The App-facing handle a capability contract describes. */
@@ -143,5 +149,40 @@ export class ComputerInstrumentHandle
     return Schema.decodeUnknownSync(
       Schema.Struct({ detached: Schema.Boolean }),
     )(await this.#call("detachLocal", { backendId }));
+  }
+}
+
+/**
+ * Agar's `computer.fleet.create` handle over the host's wire. The owner's own
+ * host admits and creates; once a Computer exists the shell is told, so it
+ * opens in this window.
+ */
+export class ComputerFleetHandle
+  extends RpcTarget
+  implements HandleOf<typeof computerFleetCreate>
+{
+  readonly #call: CapabilityJsonCaller;
+  readonly #created: ((computerId: string) => Promise<void>) | undefined;
+
+  constructor(
+    call: CapabilityJsonCaller,
+    created: ((computerId: string) => Promise<void>) | undefined,
+  ) {
+    super();
+    this.#call = call;
+    this.#created = created;
+  }
+
+  async offers() {
+    return computerSizeOfferSchema.array().parse(await this.#call("offers"));
+  }
+
+  async create(input: ComputerCreateInput) {
+    const outcome = computerCreateOutcomeSchema.parse(
+      await this.#call("create", input),
+    );
+    if (outcome.kind === "created")
+      await this.#created?.(outcome.computer.computerId);
+    return outcome;
   }
 }

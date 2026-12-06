@@ -2,6 +2,7 @@ import {
   computerPorts,
   computerInstrumentRead,
   computerInstrumentControl,
+  computerFleetCreate,
   computerProcesses,
   computerTerminal,
 } from "@fungi.computer/agar/computer";
@@ -43,6 +44,15 @@ export const computerSlots = {
         method: "POST",
         path: "instrument/detach-local",
       },
+    },
+  },
+  fleetCreate: {
+    id: computerFleetCreate.id,
+    version: computerFleetCreate.version,
+    base: "/computer/",
+    methods: {
+      offers: { kind: "json", method: "GET", path: "fleet/offers" },
+      create: { kind: "json", method: "POST", path: "fleet/create" },
     },
   },
   ports: {

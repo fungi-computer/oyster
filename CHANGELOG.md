@@ -1,5 +1,45 @@
 # @fungi.computer/oyster
 
+## 0.73.0
+
+### Minor Changes
+
+- Changes since 0.72.5:
+
+  - fix(oyster): refuse .. in a remove path like the Hub
+  - fix(shed): wrap the phone facts line and update the metered price proof
+  - feat(oyster): name file deletion in the Change files permission
+  - feat(oyster): serve the COMPUTER remove operation to Apps on standalone
+  - fix(shed): gate New Computer as its own App permission
+  - feat(shed): compact Computer page and add New Computer
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.36.0
+  - @fungi.computer/computer@0.24.1
+  - @fungi.computer/forage@0.8.0
+  - @fungi.computer/nacre@0.14.0
+  - @fungi.computer/parakeet@0.21.13
+  - @fungi.computer/puffball@0.22.0
+  - @fungi.computer/shiitake-extensions@0.17.9
+  - @fungi.computer/braid@0.6.41
+  - @fungi.computer/darkroom@0.11.45
+  - @fungi.computer/session-wire@0.0.7
+  - @fungi.computer/shiitake@0.25.9
+  - @fungi.computer/workflows-wire@0.7.42
+  - @fungi.computer/knapsack@0.4.48
+  - @fungi.computer/mycelium@0.5.17
+  - @fungi.computer/veil@0.12.3
+  - @fungi.computer/zookeeper@0.1.9
+  - @fungi.computer/computer-contract@0.6.25
+
 ## 0.72.5
 
 ### Patch Changes

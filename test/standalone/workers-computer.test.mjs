@@ -466,6 +466,77 @@ test("a captured frame moves one file as files.move and the decoder keeps its re
   assert.throws(() => move.decodeResult({ error: "unavailable" }));
 });
 
+test("a captured frame removes one file as files.remove and the decoder keeps its refusals", async () => {
+  const calls = [];
+  const scope = scopeOf({ OYSTER_ORIGIN: "https://remove.test" });
+  const env = {
+    OYSTER_COMPUTER_ID: "remove-computer",
+    REGISTRY: {
+      getByName: () => ({ ownsComputer: () => true }),
+    },
+    COMPUTER: {
+      getByName: () => ({
+        value: async (authority, action, input) => {
+          calls.push({ actions: [...authority.actions], action, input });
+          return input.path === "/lib/gone.png"
+            ? { error: "not_found" }
+            : { path: input.path };
+        },
+      }),
+    },
+  };
+  const frame = {
+    signal: new globalThis.AbortController().signal,
+    facts: {
+      subject: {
+        kind: "call",
+        context: {
+          scope: { kind: "standalone", tenant: "default" },
+          computerId: "remove-computer",
+          actor: { kind: "member", memberId: "owner" },
+          idempotencyKey: "remove",
+        },
+      },
+      selection: { owner: { kind: "installation", id: "prints" } },
+      deadlineAt: Date.now() + 60_000,
+    },
+    host: { method: { name: "deleteFiles" } },
+  };
+  assert.deepEqual(
+    await computerInvocation(env, scope, frame, "remove", [
+      { path: "/lib/a.png" },
+    ]),
+    { path: "/lib/a.png" },
+  );
+  assert.deepEqual(
+    await computerInvocation(env, scope, frame, "remove", [
+      { path: "/lib/gone.png" },
+    ]),
+    { error: "not_found" },
+  );
+  assert.deepEqual(calls[0], {
+    actions: ["files.remove"],
+    action: "files.remove",
+    input: { path: "/lib/a.png" },
+  });
+  await assert.rejects(
+    computerInvocation(env, scope, frame, "remove", [
+      { path: "/lib/a.png", extra: true },
+    ]),
+  );
+  await assert.rejects(
+    computerInvocation(env, scope, frame, "remove", [
+      { path: "/lib/../a.png" },
+    ]),
+  );
+  const remove = computerFrameMethods.COMPUTER.remove;
+  assert.deepEqual(remove.requiredOperations(), ["remove"]);
+  for (const error of ["not_found", "invalid"])
+    assert.deepEqual(remove.decodeResult({ error }), { error });
+  assert.deepEqual(remove.decodeResult({ path: "/a" }), { path: "/a" });
+  assert.throws(() => remove.decodeResult({ error: "conflict" }));
+});
+
 for (const { name, env, expected } of [
   { name: "container", env: {}, expected: [{ kind: "platform-container" }] },
   {

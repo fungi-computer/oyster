@@ -381,6 +381,67 @@ test("the App instrument reads native local facts and explicitly unmetered usage
   assert.deepEqual(await usage.json(), { kind: "unmetered" });
 });
 
+test("New Computer is its own App permission, never a side effect of running commands", () => {
+  const slots = standaloneComputerCapabilities(
+    { OYSTER_COMPUTER_ID: "workspace" },
+    { computerId: "workspace" },
+    tenantScope(defaultTenant, "https://trial.test"),
+  );
+  const created = slots.filter((slot) => slot.id === "computer.fleet.create");
+  assert.equal(created.length, 1);
+  assert.equal(created[0].permission, "computer.create");
+  for (const slot of slots.filter(
+    (item) => item.id !== "computer.fleet.create",
+  ))
+    assert.equal(slot.permission, "computer.execute", slot.id);
+});
+
+test("the App's New Computer lists unbilled sizes and creates through the owner's fleet", async () => {
+  const { instrument, fleet } = await trial("local");
+  const offers = await instrument.request("/fleet/offers");
+  assert.equal(offers.status, 200);
+  assert.deepEqual(await offers.json(), [
+    { id: "small", hourlyUsd: null },
+    { id: "default", hourlyUsd: null },
+    { id: "large", hourlyUsd: null },
+  ]);
+  const created = await instrument.request("/fleet/create", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "field-notes",
+      size: "large",
+      internet: true,
+      requestId: "request-1",
+    }),
+  });
+  assert.equal(created.status, 200);
+  const outcome = await created.json();
+  assert.equal(outcome.kind, "created");
+  assert.equal(outcome.computer.name, "field-notes");
+  assert.equal(outcome.computer.size, "large");
+  const listed = await fleet({
+    operation: "read",
+    computerId: outcome.computer.computerId,
+  });
+  assert.equal(listed.name, "field-notes");
+  const taken = await instrument.request("/fleet/create", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "field-notes",
+      size: "small",
+      internet: true,
+      requestId: "request-2",
+    }),
+  });
+  assert.deepEqual(await taken.json(), {
+    kind: "refused",
+    cause: "name_taken",
+    message: "A Computer with that name already exists.",
+  });
+});
+
 test("the App instrument follows the first hosted backend rather than a fallback VM", async () => {
   const hosted = {
     id: "primary",

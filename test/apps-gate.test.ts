@@ -565,6 +565,18 @@ it("keeps route and backend approvals separate and preserves host resource selec
     ),
   ).toEqual({ kind: "refused", code: "not_approved" });
 });
+it("refuses the New Computer route to an App whose approved rights do not include computer.create", async () => {
+  const current = await approvedFacts();
+  expect(
+    admits(current, {
+      kind: "capability-route",
+      capability: "computer.create",
+      operation: "route:computer.fleet.create:create",
+      effect: "write",
+    }).kind,
+  ).toBe("refused");
+});
+
 it("maps unsupported declared input schemas to a typed refusal without compiler diagnostics", async () => {
   const current = await approvedFacts();
   const method = current.api?.methods["notes.read"];

@@ -401,6 +401,9 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
             config: childConfig,
             computerTarget: childConfig.computerTarget,
             ...(appOpen && { appOpen }),
+            ...(options.events.onComputerCreated && {
+              computerCreated: options.events.onComputerCreated,
+            }),
             frame,
             signal,
             surfaceId: launch.surfaceId,
@@ -530,6 +533,9 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
                 computerTarget: fresh.computerTarget,
                 signal,
                 ...(appOpen && { appOpen }),
+                ...(options.events.onComputerCreated && {
+                  computerCreated: options.events.onComputerCreated,
+                }),
               });
               await host.reconfigure({
                 capabilities,

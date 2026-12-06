@@ -38,9 +38,15 @@ import {
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import * as Schema from "effect/Schema";
 import {
+  computerFleetCreate,
   computerPortsSchema,
   type ComputerPorts,
 } from "@fungi.computer/agar/computer";
+import type { ComputerCreateRequest } from "@fungi.computer/computer/fleet/inventory-wire";
+import {
+  computerCreateInputSchema,
+  computerSizeOrder,
+} from "@fungi.computer/agar/computer-contracts";
 import { verifyRelease } from "../host.js";
 import { r2ArtifactStore } from "../workers.js";
 import { createBuildJobLog } from "../build/job-log.js";
@@ -100,6 +106,7 @@ import {
   mkdirOutputSchema,
   moveInputSchema,
   moveOutputSchema,
+  removeInputSchema,
   removeOutputSchema,
   computerPortsOutputSchema,
   computerPortOutputSchema,
@@ -263,6 +270,10 @@ const bindingWrite = writeInputSchema.extend({
   expectedContent: replaceInputSchema.shape.expectedContent.optional(),
 });
 const bindingMkdir = z.strictObject({ path: writeInputSchema.shape.path });
+const bindingRemove = removeInputSchema.refine(
+  (input) => !input.path.split("/").includes(".."),
+  "A path with .. is refused",
+);
 const allActions = new Set(computerActionSchema.options);
 const terminalGrantHeader = "X-Oyster-Computer-Grant";
 const terminalGrant = computerGrantSchema.extend({
@@ -1605,6 +1616,66 @@ export function standaloneComputerCapabilities(
       });
     },
   );
+  // The owner's own fleet. Both routes are owner-only and ride the dedicated
+  // computer.create permission, never computer.execute: an App must declare
+  // and be granted it before it can list sizes or add a Computer.
+  routes.get("/fleet/offers", owner("direct-or-app"), (context) =>
+    context.json(computerSizeOrder.map((id) => ({ id, hourlyUsd: null }))),
+  );
+  routes.post(
+    "/fleet/create",
+    owner("direct-or-app"),
+    async (context, { principal }) => {
+      const input = computerCreateInputSchema.parse(await context.req.json());
+      const request: ComputerCreateRequest = {
+        size: input.size,
+        requestId: input.requestId,
+      };
+      if (input.name) request.name = input.name;
+      const created = await fleet(principal, {
+        operation: "create",
+        request,
+      });
+      const failure = z.object({ error: z.string() }).safeParse(created);
+      if (created === null || failure.success) {
+        const error = failure.success ? failure.data.error : "owner_required";
+        return context.json({
+          kind: "refused",
+          cause:
+            error === "name_taken"
+              ? "name_taken"
+              : error === "invalid"
+                ? "invalid"
+                : error === "owner_required"
+                  ? "not_allowed"
+                  : "unavailable",
+          message:
+            error === "name_taken"
+              ? "A Computer with that name already exists."
+              : error === "invalid"
+                ? "That name or size isn't allowed for a Computer."
+                : error === "owner_required"
+                  ? "Only this machine's owner can create Computers."
+                  : "Computers can't be created right now. Try again shortly.",
+        });
+      }
+      const computer = inventory.parse(created);
+      if (!input.internet)
+        await fleet(principal, {
+          operation: "set-internet-access",
+          computerId: computer.computerId,
+          enabled: false,
+        });
+      return context.json({
+        kind: "created",
+        computer: {
+          computerId: computer.computerId,
+          name: computer.name,
+          size: computer.size,
+        },
+      });
+    },
+  );
   routes.get(
     "/instrument/usage",
     owner("direct-or-app"),
@@ -1776,7 +1847,11 @@ export function standaloneComputerCapabilities(
   });
   return Object.values(computerSlots).map((slot) => ({
     ...slot,
-    permission: "computer.execute",
+    // Creating a Computer is its own grant, never a side effect of running commands.
+    permission:
+      slot.id === computerFleetCreate.id
+        ? ("computer.create" as const)
+        : ("computer.execute" as const),
     routes,
   }));
 }
@@ -1833,6 +1908,17 @@ export const computerFrameMethods: ComputerFrameMethods = {
           ])
           .parse(value),
       requiredOperations: () => ["move"],
+    },
+    remove: {
+      decodeArgs: (args) => z.tuple([bindingRemove]).parse(args),
+      decodeResult: (value) =>
+        z
+          .union([
+            removeOutputSchema,
+            z.strictObject({ error: z.enum(["not_found", "invalid"]) }),
+          ])
+          .parse(value),
+      requiredOperations: () => ["remove"],
     },
     ports: {
       decodeArgs: (args) => z.tuple([empty]).parse(args),
@@ -2027,6 +2113,10 @@ export async function computerInvocation(
     case "move":
       action = "files.move";
       [input] = z.tuple([moveInputSchema]).parse(args);
+      break;
+    case "remove":
+      action = "files.remove";
+      [input] = z.tuple([bindingRemove]).parse(args);
       break;
     case "ports":
       action = "listPorts";

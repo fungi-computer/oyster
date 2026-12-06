@@ -77,7 +77,7 @@ export async function createShedFactsVisual() {
       try {
         await page.goto(`${origin}${prefix}?theme=${colorScheme}`);
         await page
-          .getByText(/Standard 4.*4 vCPU.*12 GiB.*\$0\.15525\/h/)
+          .getByText(/Standard 4.*4 vCPU.*12 GiB.*\$0\.16\/h/)
           .waitFor();
         await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
         if (width === 390)
@@ -107,7 +107,7 @@ export async function createShedFactsVisual() {
             .locator("[data-computer-facts]")
             .evaluate((facts) => facts.scrollWidth > facts.clientWidth),
           false,
-          "The size and price line must remain readable on a phone",
+          `The size and price line must remain readable (${String(width)} ${colorScheme})`,
         );
         if (width === 390) {
           await page

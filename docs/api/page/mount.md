@@ -130,6 +130,7 @@ type OysterAppConnectionOptions = Readonly<{
   signal: AbortSignal;
   handlers: AppHostHandlers;
   appOpen?: OysterAppOpenRouting;
+  computerCreated?: (computerId) => Promise<void>;
   openRequest?: AppHostLaunch["context"]["value"]["openRequest"];
   surfaceId?: string;
   setup?: AppSetup;
@@ -297,9 +298,9 @@ Resolve only the slots admitted for this installation by its current host.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                 |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `options` | `Pick`\<[`OysterAppConnectionOptions`](#oysterappconnectionoptions), `"config"` \| `"signal"` \| `"appOpen"` \| `"computerTarget"`\> |
+| Parameter | Type                                                                                                                                                        |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `options` | `Pick`\<[`OysterAppConnectionOptions`](#oysterappconnectionoptions), `"config"` \| `"signal"` \| `"appOpen"` \| `"computerTarget"` \| `"computerCreated"`\> |
 
 #### Returns
 

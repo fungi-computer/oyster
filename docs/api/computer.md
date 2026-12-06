@@ -192,6 +192,19 @@ Computer routes supplied by the host; execution stays in the Computer runtime.
 | `instrumentControl.methods.detachLocal.kind`                | `"json"`                       | `"json"`                            |
 | `instrumentControl.methods.detachLocal.method`              | `"POST"`                       | `"POST"`                            |
 | `instrumentControl.methods.detachLocal.path`                | `"instrument/detach-local"`    | `"instrument/detach-local"`         |
+| <a id="property-fleetcreate"></a> `fleetCreate`             | `object`                       | -                                   |
+| `fleetCreate.id`                                            | `string`                       | `computerFleetCreate.id`            |
+| `fleetCreate.version`                                       | `number`                       | `computerFleetCreate.version`       |
+| `fleetCreate.base`                                          | `"/computer/"`                 | `"/computer/"`                      |
+| `fleetCreate.methods`                                       | `object`                       | -                                   |
+| `fleetCreate.methods.offers`                                | `object`                       | -                                   |
+| `fleetCreate.methods.offers.kind`                           | `"json"`                       | `"json"`                            |
+| `fleetCreate.methods.offers.method`                         | `"GET"`                        | `"GET"`                             |
+| `fleetCreate.methods.offers.path`                           | `"fleet/offers"`               | `"fleet/offers"`                    |
+| `fleetCreate.methods.create`                                | `object`                       | -                                   |
+| `fleetCreate.methods.create.kind`                           | `"json"`                       | `"json"`                            |
+| `fleetCreate.methods.create.method`                         | `"POST"`                       | `"POST"`                            |
+| `fleetCreate.methods.create.path`                           | `"fleet/create"`               | `"fleet/create"`                    |
 | <a id="property-ports"></a> `ports`                         | `object`                       | -                                   |
 | `ports.id`                                                  | `string`                       | `computerPorts.id`                  |
 | `ports.version`                                             | `number`                       | `computerPorts.version`             |
