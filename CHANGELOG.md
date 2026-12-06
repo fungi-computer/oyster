@@ -1,5 +1,18 @@
 # @fungi.computer/oyster
 
+## 0.72.3
+
+### Patch Changes
+
+- Changes since 0.72.2:
+
+  - fix(caps): keep touch targets on tabs and quiet the state badges
+  - fix(tourtois): tighten the Settings modal and App permissions
+
+- Updated dependencies
+  - @fungi.computer/caps@0.17.1
+  - @fungi.computer/parakeet@0.21.10
+
 ## 0.72.2
 
 ### Patch Changes

@@ -121,7 +121,7 @@ it("Shell uses one compact row and inline confirmation, saving every pending per
   expect(container.textContent).toContain("Revoke Shell access?");
   expect(
     [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Allow all 1",
+      (button) => button.textContent === "Allow",
     )?.disabled,
   ).toBe(true);
   expect(submissions).toHaveLength(0);
@@ -343,9 +343,9 @@ it("lists each grant once under a sentence-case heading with a labelled switch a
     return Promise.resolve();
   });
   expect(
-    container.querySelector(".caps-permission-grid-title")?.textContent,
+    container.querySelector(".caps-permission-grid-section")?.textContent,
   ).toBe("Trellis permissions");
-  expect(container.querySelectorAll("tbody tr")).toHaveLength(7);
+  expect(container.querySelectorAll("tbody tr[data-state]")).toHaveLength(7);
   expect(container.querySelector("tbody")?.textContent).toContain("Off");
   const toggle = container.querySelector<HTMLInputElement>(
     'input[aria-label="All Agents: Send messages to Agents"]',
@@ -483,7 +483,7 @@ it.each([
       return Promise.resolve();
     });
     const allow = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Allow all 3",
+      (button) => button.textContent === "Allow all",
     );
     if (outcome === "viewer") {
       expect(allow).toBeUndefined();
@@ -513,7 +513,7 @@ it.each([
       ],
     ]);
     if (outcome === "accepted") {
-      expect(container.textContent).not.toContain("Allow all 3");
+      expect(container.textContent).not.toContain("Allow all");
       expect(
         container.querySelectorAll("input:checked:not(:disabled)"),
       ).toHaveLength(3);
@@ -560,4 +560,82 @@ it("names an App-call target from the directory and never shows an id while it i
     expect(unresolved).toBe(unresolvedAppCallTarget);
     expect(unresolved).not.toContain("app_");
   }
+});
+
+it("one pending request is a single Allow row over one one-line grid, with decided permissions folded under a plain label", async () => {
+  const digest = `sha256:${"a".repeat(64)}`;
+  const grant = (capability: string) => ({
+    capability,
+    capabilityApproved: true,
+    operations: [],
+    fingerprints: {},
+    resources: "tenant-scope",
+  });
+  const view = appPermissionPageSchema.parse({
+    storeGeneration: "generation",
+    installationId: "desktop",
+    appId: "app_bazaar",
+    appName: "Bazaar",
+    appCalls: [],
+    artifactDigest: digest,
+    canEdit: true,
+    resources: [],
+    permissions: {
+      authority: {
+        authorityVersion: 1,
+        declaredOperationsDigest: digest,
+        approvedGrants: [grant("apps.open"), grant("marketplace.browse")],
+        approval: null,
+      },
+      declaredOperations: {
+        artifactDigest: digest,
+        digest,
+        capabilities: ["git.repository", "apps.open", "marketplace.browse"].map(
+          (capability) => ({ capability, operations: [], fingerprints: {} }),
+        ),
+      },
+    },
+  });
+  const port: AppPermissionsPort = {
+    read: () => Promise.resolve(view),
+    submit: () => Promise.resolve("accepted"),
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  onTestFinished(async () => {
+    await act(() => {
+      root.unmount();
+      return Promise.resolve();
+    });
+    container.remove();
+  });
+  await act(() => {
+    root.render(createElement(AppPermissionsView, { port, appKey: "desktop" }));
+    return Promise.resolve();
+  });
+  const banner = container.querySelector(".caps-alert");
+  expect(banner?.textContent).toBe("1 permission needs your OKAllow");
+  expect(banner?.querySelector("button")?.textContent).toBe("Allow");
+  // One table: the request, then the decided permissions folded away.
+  expect(container.querySelectorAll("table")).toHaveLength(1);
+  expect(container.textContent).toContain("Bazaar asks for");
+  expect(container.textContent).not.toContain("Already decided");
+  expect(container.textContent).not.toContain("01");
+  expect(container.querySelectorAll("tbody tr[data-state]")).toHaveLength(1);
+  const folded = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent.startsWith("Other permissions"),
+  );
+  if (folded === undefined) throw new Error("Missing Other permissions");
+  expect(folded.getAttribute("aria-expanded")).toBe("false");
+  await act(() => {
+    folded.click();
+    return Promise.resolve();
+  });
+  expect(container.querySelectorAll("table")).toHaveLength(1);
+  const rows = [...container.querySelectorAll("tbody tr[data-state]")];
+  expect(rows).toHaveLength(3);
+  expect(
+    rows.find((row) => row.textContent.includes("Open Apps"))?.textContent,
+  ).toContain("Always on");
 });

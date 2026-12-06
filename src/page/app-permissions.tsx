@@ -1,6 +1,5 @@
 import { appCallMethodLabel } from "@fungi.computer/nacre/app-directory";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Disclosure } from "@fungi.computer/caps/components/disclosure";
 import { Alert } from "@fungi.computer/caps/components/alert";
 import { Button } from "@fungi.computer/caps/components/button";
 import { Card, CardContent } from "@fungi.computer/caps/components/card";
@@ -41,20 +40,6 @@ export type AppPermissionsViewProps = Readonly<{
   onStateChange?: (state: PermissionLeaveState) => void;
 }>;
 
-const groupLabels = {
-  computers: "Computers",
-  agents: "Agents",
-  generation: "Generation",
-  bazaar: "Bazaar",
-  data: "Data",
-  workflows: "Workflows",
-  git: "Git",
-  channels: "Channels",
-  apps: "Apps",
-  shell: "Shell",
-  other: "Other",
-} as const;
-
 const gridHeadings = {
   capability: "Permission",
   state: "State",
@@ -70,7 +55,7 @@ type GrantRowContext = Readonly<{
   appCalls: AppPermissionsViewData["appCalls"];
 }>;
 
-/** One grid row per grant: a label, its state in words and a labelled switch. */
+/** One one-line grid row per grant: a name, its state in words and a labelled switch. */
 function grantRow(
   context: GrantRowContext,
   input: {
@@ -78,7 +63,6 @@ function grantRow(
     capability: PermissionColumn["capability"];
     sigil: PermissionColumn["sigil"];
     label: string;
-    chip: string;
     scopeName: string;
     stateLabel?: string;
     pending: boolean;
@@ -92,7 +76,6 @@ function grantRow(
     mark: <Sigil name={input.sigil} />,
     label: input.label,
     state: input.on ? "allowed" : "denied",
-    group: input.chip,
     stateLabel: input.stateLabel ?? (input.on ? "On" : "Off"),
     scope: input.scopeName,
     control: (
@@ -130,7 +113,6 @@ function resourceRows(
         capability: cell.capability,
         sigil: column.sigil,
         label: column.label,
-        chip: groupLabels[group.id],
         scopeName: resource.label,
         stateLabel: cell.state === "via-all" ? "On for all" : undefined,
         pending: column.pending && cell.state === "off",
@@ -167,7 +149,6 @@ function appRows(
         capability: column.capability,
         sigil: column.sigil,
         label: column.label,
-        chip: groupLabels[group.id],
         scopeName: "This App",
         stateLabel: locked ? "Always on" : undefined,
         pending: column.pending && !column.on,
@@ -191,7 +172,6 @@ function appRows(
         capability: operation.capability,
         sigil: permissionCatalog["apps.call"].sigil,
         label: words.charAt(0).toUpperCase() + words.slice(1),
-        chip: groupLabels[group.id],
         scopeName: call?.targetName ?? unresolvedAppCallTarget,
         pending: false,
         on: operation.on,
@@ -500,6 +480,7 @@ function PermissionEditor({
       {pending.length > 0 && (
         <Alert
           tone="warning"
+          density="compact"
           title={`${String(pending.length)} ${pending.length === 1 ? "permission needs" : "permissions need"} your OK`}
           action={
             screen.canEdit ? (
@@ -538,14 +519,11 @@ function PermissionEditor({
                   void save(allowed, `${view.appName} can now ${abilities}.`);
                 }}
               >
-                Allow all {pending.length}
+                {pending.length === 1 ? "Allow" : "Allow all"}
               </Button>
             ) : undefined
           }
-        >
-          Allow all requested permissions, or choose individually below and
-          save.
-        </Alert>
+        />
       )}
       {shell !== undefined && (
         <ShellPermissionRow
@@ -572,27 +550,29 @@ function PermissionEditor({
       )}
       {first.length > 0 && (
         <PermissionGrid
-          caption={
-            later.length > 0
-              ? `${view.appName} asks for`
-              : `${view.appName} permissions`
-          }
+          caption={`${view.appName} permissions`}
           headings={gridHeadings}
-          rows={first}
+          sections={[
+            {
+              id: "first",
+              label:
+                later.length > 0
+                  ? `${view.appName} asks for`
+                  : `${view.appName} permissions`,
+              rows: first,
+            },
+            ...(later.length > 0
+              ? [
+                  {
+                    id: "later",
+                    label: `Other permissions · ${String(later.length)}`,
+                    rows: later,
+                    collapse: { open: otherOpen, onOpenChange: setOtherOpen },
+                  },
+                ]
+              : []),
+          ]}
         />
-      )}
-      {later.length > 0 && (
-        <Disclosure
-          open={otherOpen}
-          onOpenChange={setOtherOpen}
-          summary={`Other permissions · ${String(later.length)}`}
-        >
-          <PermissionGrid
-            caption="Already decided"
-            headings={gridHeadings}
-            rows={later}
-          />
-        </Disclosure>
       )}
       <div className="sr-only">
         {groups
