@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.72.4
+
+### Patch Changes
+
+- Changes since 0.72.3:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Parakeet release.
+
+- Updated dependencies
+  - @fungi.computer/parakeet@0.21.11
+
 ## 0.72.3
 
 ### Patch Changes
