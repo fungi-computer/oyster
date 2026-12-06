@@ -1,5 +1,19 @@
 # @fungi.computer/oyster
 
+## 0.72.1
+
+### Patch Changes
+
+- Changes since 0.72.0:
+
+  - Updated starter Apps for the Shiitake release.
+
+- Updated dependencies
+  - @fungi.computer/shiitake@0.25.7
+  - @fungi.computer/parakeet@0.21.8
+  - @fungi.computer/shiitake-extensions@0.17.7
+  - @fungi.computer/zookeeper@0.1.7
+
 ## 0.72.0
 
 ### Minor Changes
