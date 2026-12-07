@@ -1,5 +1,20 @@
 # @fungi.computer/oyster
 
+## 0.74.10
+
+### Patch Changes
+
+- Changes since 0.74.9:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Nacre release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/nacre@0.15.4
+  - @fungi.computer/parakeet@0.21.18
+
 ## 0.74.9
 
 ### Patch Changes
