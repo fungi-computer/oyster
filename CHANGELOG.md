@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.75.4
+
+### Patch Changes
+
+- Changes since 0.75.3:
+
+  - Updated starter Apps for the Prints release.
+
 ## 0.75.3
 
 ### Patch Changes
