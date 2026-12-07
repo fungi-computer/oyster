@@ -1,5 +1,38 @@
 # @fungi.computer/oyster
 
+## 0.74.9
+
+### Patch Changes
+
+- Changes since 0.74.8:
+
+  - Updated starter Apps for the Watchdog release.
+  - Updated starter Apps for the Carrier release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/carrier@0.2.11
+  - @fungi.computer/watchdog@0.1.9
+  - @fungi.computer/seam@0.2.12
+  - @fungi.computer/shiitake@0.25.12
+  - @fungi.computer/agar@0.37.1
+  - @fungi.computer/bird-dog@0.3.12
+  - @fungi.computer/braid@0.6.43
+  - @fungi.computer/computer@0.24.4
+  - @fungi.computer/puffball@0.22.1
+  - @fungi.computer/shiitake-extensions@0.17.12
+  - @fungi.computer/veil@0.12.4
+  - @fungi.computer/parakeet@0.21.17
+  - @fungi.computer/zookeeper@0.1.12
+  - @fungi.computer/workflows-wire@0.7.44
+  - @fungi.computer/forage@0.8.1
+  - @fungi.computer/mycelium@0.5.18
+  - @fungi.computer/nacre@0.15.3
+  - @fungi.computer/darkroom@0.11.47
+  - @fungi.computer/session-wire@0.0.9
+  - @fungi.computer/knapsack@0.4.49
+  - @fungi.computer/computer-contract@0.6.27
+
 ## 0.74.8
 
 ### Patch Changes
