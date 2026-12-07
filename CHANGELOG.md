@@ -1,5 +1,28 @@
 # @fungi.computer/oyster
 
+## 0.75.3
+
+### Patch Changes
+
+- Changes since 0.75.2:
+
+  - Updated starter Apps for the Agar release.
+  - Updated starter Apps for the Darkroom release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.38.1
+  - @fungi.computer/darkroom@0.11.50
+  - @fungi.computer/braid@0.6.45
+  - @fungi.computer/computer@0.24.6
+  - @fungi.computer/nacre@0.15.6
+  - @fungi.computer/parakeet@0.21.21
+  - @fungi.computer/session-wire@0.0.11
+  - @fungi.computer/shiitake@0.25.14
+  - @fungi.computer/workflows-wire@0.7.46
+  - @fungi.computer/shiitake-extensions@0.17.14
+  - @fungi.computer/zookeeper@0.1.14
+
 ## 0.75.2
 
 ### Patch Changes
