@@ -1,5 +1,18 @@
 # @fungi.computer/oyster
 
+## 0.75.2
+
+### Patch Changes
+
+- Changes since 0.75.1:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Shed release.
+  - Updated starter Apps for the Darkroom release.
+
+- Updated dependencies
+  - @fungi.computer/darkroom@0.11.49
+
 ## 0.75.1
 
 ### Patch Changes
