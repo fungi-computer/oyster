@@ -1,5 +1,26 @@
 # @fungi.computer/oyster
 
+## 0.74.6
+
+### Patch Changes
+
+- Changes since 0.74.5:
+
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Shiitake release.
+  - Updated starter Apps for the Computer-contract release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/computer-contract@0.6.26
+  - @fungi.computer/parakeet@0.21.15
+  - @fungi.computer/shiitake@0.25.11
+  - @fungi.computer/computer@0.24.3
+  - @fungi.computer/shiitake-extensions@0.17.11
+  - @fungi.computer/zookeeper@0.1.11
+
 ## 0.74.5
 
 ### Patch Changes
