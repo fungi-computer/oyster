@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.74.7
+
+### Patch Changes
+
+- Changes since 0.74.6:
+
+  - Updated starter Apps for the Bonsai release.
+
 ## 0.74.6
 
 ### Patch Changes
