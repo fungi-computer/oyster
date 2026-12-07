@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.75.1
+
+### Patch Changes
+
+- Changes since 0.75.0:
+
+  - Updated starter Apps for the Parakeet release.
+
+- Updated dependencies
+  - @fungi.computer/parakeet@0.21.20
+
 ## 0.75.0
 
 ### Minor Changes
