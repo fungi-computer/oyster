@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.74.5
+
+### Patch Changes
+
+- Changes since 0.74.4:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Nacre release.
+
+- Updated dependencies
+  - @fungi.computer/nacre@0.15.1
+
 ## 0.74.4
 
 ### Patch Changes
