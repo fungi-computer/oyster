@@ -58,8 +58,11 @@ if (proofOptions.access) {
       let target;
       try {
         target = new URL(entry);
-      } catch {
-        throw new Error("Access proof needs a valid owner-entry URL");
+      } catch (cause) {
+        throw closedFailure(
+          "Access proof needs a valid owner-entry URL",
+          cause,
+        );
       }
       if (
         target.protocol !== "https:" ||
@@ -150,10 +153,12 @@ if (proofOptions.access) {
         console.log(
           "PASS: real Access-fronted arrival and candidate isolation",
         );
-      } catch {
-        // A real candidate URL contains a bearer. Do not print Playwright's URL-bearing errors.
-        throw new Error(
+      } catch (cause) {
+        // A real candidate URL contains a bearer. Do not print Playwright's
+        // URL-bearing errors; the cause is its class name only.
+        throw closedFailure(
           "Real Access-fronted candidate proof failed; no qualification recorded",
+          cause,
         );
       } finally {
         await browser.close();
@@ -560,4 +565,11 @@ async function assertPreviewLayout(context, origin, shots) {
     await page.close();
   }
   return layouts;
+}
+
+/** An error whose cause is only the failure's class and code: the failure itself can carry a credential. */
+function closedFailure(message, failure) {
+  return new Error(message, {
+    cause: { name: failure?.name, code: failure?.code },
+  });
 }

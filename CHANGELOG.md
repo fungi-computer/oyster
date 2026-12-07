@@ -1,5 +1,57 @@
 # @fungi.computer/oyster
 
+## 0.75.0
+
+### Minor Changes
+
+- Changes since 0.74.10:
+
+  - fix(agar): connect at the highest ready offer in a batch
+  - fix(agar): move setup completion and a queued computer to protocol 4
+  - fix(hub): send the Computer's typed start state and type its host failures
+  - fix(agar): carry the cause a Computer states when it will not answer
+  - fix(repository): attach only a closed projection where a failure can carry a
+    credential
+  - fix(repository): count Effect.try catches and bare mapper calls, keep
+    secrets out of causes
+  - feat(repository): count errors rebuilt without their cause
+  - fix(computer): bound saves before enforcement stops
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.38.0
+  - @fungi.computer/burrow@0.3.0
+  - @fungi.computer/caps@0.18.0
+  - @fungi.computer/carrier@0.3.0
+  - @fungi.computer/computer@0.24.5
+  - @fungi.computer/darkroom@0.11.48
+  - @fungi.computer/mycelium@0.6.0
+  - @fungi.computer/puffball@0.22.2
+  - @fungi.computer/watchdog@0.2.0
+  - @fungi.computer/braid@0.6.44
+  - @fungi.computer/nacre@0.15.5
+  - @fungi.computer/parakeet@0.21.19
+  - @fungi.computer/session-wire@0.0.10
+  - @fungi.computer/shiitake@0.25.13
+  - @fungi.computer/workflows-wire@0.7.45
+  - @fungi.computer/seam@0.2.13
+  - @fungi.computer/knapsack@0.4.50
+  - @fungi.computer/shiitake-extensions@0.17.13
+  - @fungi.computer/veil@0.12.5
+  - @fungi.computer/forage@0.8.2
+  - @fungi.computer/bird-dog@0.3.13
+  - @fungi.computer/zookeeper@0.1.13
+  - @fungi.computer/computer-contract@0.6.28
+
 ## 0.74.10
 
 ### Patch Changes

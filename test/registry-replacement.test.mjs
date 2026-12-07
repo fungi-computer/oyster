@@ -1707,11 +1707,19 @@ test("install-apps immediately recovers all seven Apps after reset: Agents and S
     output.push(String(chunk));
     return true;
   });
-  const priorUrl = process.env.OYSTER_URL;
-  const priorKey = process.env.OYSTER_OWNER_KEY;
+  const environment = {
+    OYSTER_URL: f.env.OYSTER_ORIGIN,
+    OYSTER_OWNER_KEY: f.env.OYSTER_OWNER_KEY,
+    GIT_AUTHOR_NAME: "Oyster test fixture",
+    GIT_AUTHOR_EMAIL: "oyster-test@example.invalid",
+    GIT_COMMITTER_NAME: "Oyster test fixture",
+    GIT_COMMITTER_EMAIL: "oyster-test@example.invalid",
+  };
+  const previousEnvironment = Object.fromEntries(
+    Object.keys(environment).map((key) => [key, process.env[key]]),
+  );
   const priorExit = process.exitCode;
-  process.env.OYSTER_URL = f.env.OYSTER_ORIGIN;
-  process.env.OYSTER_OWNER_KEY = f.env.OYSTER_OWNER_KEY;
+  Object.assign(process.env, environment);
   try {
     // The CLI's actual parser/source lookup/orchestrator, not a hand-built
     // install or a replacement installer. Only its maintained publisher port
@@ -1741,10 +1749,10 @@ test("install-apps immediately recovers all seven Apps after reset: Agents and S
     );
   } finally {
     stdout.mock.restore();
-    if (priorUrl === undefined) delete process.env.OYSTER_URL;
-    else process.env.OYSTER_URL = priorUrl;
-    if (priorKey === undefined) delete process.env.OYSTER_OWNER_KEY;
-    else process.env.OYSTER_OWNER_KEY = priorKey;
+    for (const [key, value] of Object.entries(previousEnvironment)) {
+      if (value === undefined) Reflect.deleteProperty(process.env, key);
+      else process.env[key] = value;
+    }
   }
   assert.equal(process.exitCode, priorExit);
   assert.match(output.join(""), /Installed 7 Apps; failed 0/);

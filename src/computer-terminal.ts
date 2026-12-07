@@ -74,6 +74,41 @@ const terminalFailureSchema = Schema.toType(Schema.Defect()).pipe(
   ),
 );
 const decodeTerminalFailure = Schema.decodeUnknownSync(terminalFailureSchema);
+type TerminalFailureInput = (typeof terminalFailureSchema)["Encoded"];
+
+/**
+ * The typed failure for a terminal that could not be reached or kept. A typed
+ * App error says what it is and passes through. A fetch that never reached its
+ * server (a TypeError) is the Hub not answering, so asking again is right. A
+ * closed window is a disconnect. Anything else (a revoked permission, a reply
+ * that did not decode) is final: retrying would repeat it.
+ */
+function terminalFailure(
+  error: TerminalFailureInput,
+  closed: boolean,
+): AppError {
+  if (error instanceof AppError) return error;
+  const message = decodeTerminalFailure(error);
+  if (closed)
+    return new AppError(message, {
+      code: "DISCONNECTED",
+      retryable: false,
+      cause: error,
+    });
+  return new AppError(message, {
+    code: "HOST_FAILURE",
+    retryable: error instanceof TypeError,
+    cause: error,
+  });
+}
+/** The App window or its owner ended this terminal: a disconnect, not a refusal. */
+function terminalClosed(): AppError {
+  return new AppError("Computer terminal is closed", {
+    code: "DISCONNECTED",
+    retryable: false,
+  });
+}
+
 const terminalSizeSchema = Schema.Struct({
   cols: Schema.Number.pipe(
     Schema.check(Schema.isInt()),
@@ -240,8 +275,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   }
 
   information(): Promise<ComputerTerminalInformation> {
-    if (this.#closed)
-      return Promise.reject(new Error("Computer terminal is closed"));
+    if (this.#closed) return Promise.reject(terminalClosed());
     if (this.#information !== undefined)
       return Promise.resolve(this.#information);
     this.#informationWait ??= new Promise((resolve, reject) => {
@@ -252,14 +286,12 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   }
 
   output(): Promise<ReadableStream<Uint8Array>> {
-    if (this.#closed)
-      return Promise.reject(new Error("Computer terminal is closed"));
+    if (this.#closed) return Promise.reject(terminalClosed());
     return Promise.resolve(this.#output);
   }
 
   input(): Promise<WritableStream<Uint8Array>> {
-    if (this.#closed)
-      return Promise.reject(new Error("Computer terminal is closed"));
+    if (this.#closed) return Promise.reject(terminalClosed());
     return Promise.resolve(this.#input);
   }
 
@@ -292,12 +324,11 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
       if (this.#socket?.readyState === WebSocket.OPEN) return this.#socket;
       await (this.#connectPromise ?? this.#connect());
     }
-    throw new Error("Computer terminal is closed");
+    throw terminalClosed();
   }
 
   #connect(): Promise<void> {
-    if (this.#closed)
-      return Promise.reject(new Error("Computer terminal is closed"));
+    if (this.#closed) return Promise.reject(terminalClosed());
     if (this.#connectPromise !== undefined) return this.#connectPromise;
     const connecting = this.#openSocket().finally(() => {
       if (this.#connectPromise === connecting) this.#connectPromise = undefined;
@@ -345,7 +376,15 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
       const onClose = () => {
         socket.removeEventListener("open", onOpen);
         socket.removeEventListener("close", onClose);
-        reject(new Error("Computer terminal connection closed"));
+        // A refused upgrade (the Hub's 503, a booting Computer) closes the
+        // socket before it opens and the browser says nothing more: the
+        // Computer did not answer, and asking again later is right.
+        reject(
+          new AppError("Computer terminal connection closed", {
+            code: "HOST_FAILURE",
+            retryable: true,
+          }),
+        );
       };
       socket.addEventListener("open", onOpen, { once: true });
       socket.addEventListener("close", onClose, { once: true });
@@ -386,13 +425,13 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     this.#retryTimer = this.#hostWindow.setTimeout(() => {
       this.#retryTimer = undefined;
       void this.#connect().catch((error: unknown) => {
-        this.#fail(decodeTerminalFailure(error));
+        this.#shutdown(terminalFailure(error, this.#windowClosed()));
       });
     }, delay);
   }
 
   async #ensureLease(): Promise<void> {
-    if (this.#closed) throw new Error("Computer terminal is closed");
+    if (this.#closed) throw terminalClosed();
     const expiresAt = this.#leaseExpiresAt;
     if (
       expiresAt === undefined ||
@@ -403,8 +442,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   }
 
   #ensureCurrent(): Promise<ComputerTerminalSelection> {
-    if (this.#closed)
-      return Promise.reject(new Error("Computer terminal is closed"));
+    if (this.#closed) return Promise.reject(terminalClosed());
     this.#accessPromise ??= this.#checkCurrent()
       .then((selection) => {
         this.#scheduleLeaseCheck();
@@ -417,14 +455,14 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   }
 
   async #checkCurrent(): Promise<ComputerTerminalSelection> {
-    if (this.#closed) throw new Error("Computer terminal is closed");
+    if (this.#closed) throw terminalClosed();
     let configuration: ComputerTerminalSelection;
     try {
       configuration = await this.#ensureAccess(this.#controller.signal);
     } catch (error) {
-      const failure = decodeTerminalFailure(error);
-      this.#fail(failure);
-      throw new Error(failure, { cause: error });
+      const failure = terminalFailure(error, this.#windowClosed());
+      this.#shutdown(failure);
+      throw failure;
     }
     this.#controller.signal.throwIfAborted();
     if (
@@ -461,10 +499,17 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
       () => {
         this.#leaseTimer = undefined;
         void this.#ensureCurrent().catch((error: unknown) => {
-          this.#fail(decodeTerminalFailure(error));
+          this.#shutdown(terminalFailure(error, this.#windowClosed()));
         });
       },
       Math.max(0, expiresAt - Date.now()),
+    );
+  }
+
+  /** The App window ended this terminal, so a failure is a disconnect. */
+  #windowClosed(): boolean {
+    return (
+      this.#controller.signal.aborted || this.#mountSignal?.aborted === true
     );
   }
 
@@ -475,9 +520,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   #shutdown(error?: Error): void {
     if (this.#closed) return;
     this.#closed = true;
-    this.#rejectInformation?.(
-      error ?? new Error("Computer terminal is closed"),
-    );
+    this.#rejectInformation?.(error ?? terminalClosed());
     this.#rejectInformation = undefined;
     this.#resolveInformation = undefined;
     if (error !== undefined) {

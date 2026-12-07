@@ -24,7 +24,6 @@ import {
   type ComputerApiRequest,
 } from "../computer-api.js";
 import {
-  attachedBackendId,
   computerSizeSchema,
   defaultComputerSize,
   hostedBackingSchema,
@@ -563,12 +562,8 @@ export class ComputerDO
         hostedContainerHost: (backing) => this.hostedContainerHost(backing),
         readyWorkspace: () => this.readyWorkspace(),
         workspace: () => this.workspace(),
-        syncRecycledWorkspace: async (backing) => {
-          const workspace = await this.readyWorkspace();
-          const id = attachedBackendId(backing);
-          await workspace.push(id);
-          await workspace.pull(id);
-        },
+        syncRecycledWorkspace: (backing, runtimeId) =>
+          this.saveTerminalWorkspace(backing, runtimeId),
         attachedBackends: () => this.attachedBackends(),
         describeBackends: () => this.describeBackends(),
         requireHostedRoute: () => this.requireHostedRoute(),

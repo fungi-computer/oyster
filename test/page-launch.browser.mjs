@@ -7,6 +7,7 @@ import { chromium } from "playwright";
 import { launchIsolatedChromium } from "../../../tooling/proof-runner/isolated-chromium.mjs";
 import { agarV2AppSource } from "../../../tooling/proof-runner/agar-v2-app.fixture.mjs";
 import { agarV2HostSource } from "./agar-v2-host.fixture.mjs";
+import { agarV3HostSource } from "./agar-v3-host.fixture.mjs";
 import { Hono } from "hono";
 import {
   createAppBuild,
@@ -171,10 +172,15 @@ test("the emitted App page launches Agar with the admitted Computer ID and name 
 test("a published protocol-2 App mounts on Oyster without computerName", () =>
   assertContextLaunch(true));
 
-test("a current App negotiates protocol 2 with a frozen old host without computerName", async () => {
+test("a current App negotiates protocol 2 with a frozen old host without computerName", () =>
+  assertFrozenHost(agarV2HostSource, 2));
+test("a current App negotiates protocol 3 with a frozen v3 host and accepts its context", () =>
+  assertFrozenHost(agarV3HostSource, 3));
+
+async function assertFrozenHost(hostSource, version) {
   const bundles = await Promise.all(
     [
-      agarV2HostSource,
+      hostSource,
       `import { connectApp } from "@fungi.computer/agar-browser";
       try {
         const app = await connectApp({host:"parent"});
@@ -233,17 +239,19 @@ test("a current App negotiates protocol 2 with a frozen old host without compute
       app: globalThis.window.guestResult,
     }));
     assert.equal(result.host.status, "connected", result.host.error);
-    assert.deepEqual(result.host.readyVersions, [2]);
-    assert.deepEqual(result.host.connectVersions, [2]);
+    assert.deepEqual(result.host.readyVersions, [version]);
+    assert.deepEqual(result.host.connectVersions, [version]);
     assert.equal(result.app.status, "running", result.app.error);
     assert.equal(result.app.context.computerId, "old-host-computer");
-    assert.equal(result.app.hasName, false);
-    assert.equal(result.app.nameIsUndefined, true);
+    assert.equal(result.app.hasName, version !== 2);
+    assert.equal(result.app.nameIsUndefined, version === 2);
+    if (version === 3)
+      assert.equal(result.app.context.computerName, "Old host Workshop");
     assert.equal(result.host.toasts[0].message, "The App is running");
   } finally {
     await browser.close();
   }
-});
+}
 
 async function assertContextLaunch(previous) {
   const guest = await build({
