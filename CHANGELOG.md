@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.75.8
+
+### Patch Changes
+
+- Changes since 0.75.7:
+
+  - Updated starter Apps for the Shed release.
+
 ## 0.75.7
 
 ### Patch Changes
