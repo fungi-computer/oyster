@@ -1,5 +1,19 @@
 # @fungi.computer/oyster
 
+## 0.75.10
+
+### Patch Changes
+
+- Changes since 0.75.9:
+
+  - Updated starter Apps for the Shed release.
+  - Updated starter Apps for the Inkcap release.
+  - Updated starter Apps for the Caps release.
+
+- Updated dependencies
+  - @fungi.computer/caps@0.18.2
+  - @fungi.computer/parakeet@0.21.24
+
 ## 0.75.9
 
 ### Patch Changes
