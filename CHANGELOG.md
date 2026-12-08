@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.75.9
+
+### Patch Changes
+
+- Changes since 0.75.8:
+
+  - Updated starter Apps for the Inkcap release.
+  - Updated starter Apps for the Trellis release.
+
 ## 0.75.8
 
 ### Patch Changes
