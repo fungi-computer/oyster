@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.75.6
+
+### Patch Changes
+
+- Changes since 0.75.5:
+
+  - Updated starter Apps for the Caps release.
+
+- Updated dependencies
+  - @fungi.computer/caps@0.18.1
+  - @fungi.computer/parakeet@0.21.22
+
 ## 0.75.5
 
 ### Patch Changes
