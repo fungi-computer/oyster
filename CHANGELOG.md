@@ -1,5 +1,35 @@
 # @fungi.computer/oyster
 
+## 0.75.7
+
+### Patch Changes
+
+- Changes since 0.75.6:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Shed release.
+  - Updated starter Apps for the Inkcap release.
+  - Updated starter Apps for the Puffball release.
+
+- Updated dependencies
+  - @fungi.computer/puffball@0.22.3
+  - @fungi.computer/agar@0.38.2
+  - @fungi.computer/braid@0.6.46
+  - @fungi.computer/forage@0.8.3
+  - @fungi.computer/mycelium@0.6.1
+  - @fungi.computer/nacre@0.15.7
+  - @fungi.computer/workflows-wire@0.7.47
+  - @fungi.computer/computer@0.24.7
+  - @fungi.computer/darkroom@0.11.51
+  - @fungi.computer/parakeet@0.21.23
+  - @fungi.computer/session-wire@0.0.12
+  - @fungi.computer/shiitake@0.25.15
+  - @fungi.computer/knapsack@0.4.51
+  - @fungi.computer/veil@0.12.6
+  - @fungi.computer/shiitake-extensions@0.17.15
+  - @fungi.computer/zookeeper@0.1.15
+  - @fungi.computer/computer-contract@0.6.29
+
 ## 0.75.6
 
 ### Patch Changes
