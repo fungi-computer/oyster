@@ -104,11 +104,13 @@ const filler = (characters: number) =>
 // Eight scan windows: the ceiling cases cross it with the same ratios as the
 // 1 MiB production ceiling, on an eighth of the text.
 const ceiling = 128 * 1024;
+// Just over the 16 KiB scan window: enough to split a key body across one.
+const scanWindowPlus = 16 * 1024 + 1024;
 
 it("holds a private key whose body is split by more than a scan window", async () => {
   const body = keyBody(25);
-  const text = `${filler(4000)}${begin}\n${body.slice(0, 10).join("\n")}\n${filler(40_000)}${body.slice(10).join("\n")}\n${end}\n${filler(40_000)}`;
-  const { retained, oneShot } = await scanThrough(text, every(text, 61));
+  const text = `${filler(4000)}${begin}\n${body.slice(0, 10).join("\n")}\n${filler(scanWindowPlus)}${body.slice(10).join("\n")}\n${end}\n${filler(scanWindowPlus)}`;
+  const { retained, oneShot } = await scanThrough(text, every(text, 997));
   for (const line of body) expect(retained).not.toContain(line);
   expect(retained).toBe(oneShot());
 });
