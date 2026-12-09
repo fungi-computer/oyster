@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.75.18
+
+### Patch Changes
+
+- Changes since 0.75.17:
+
+  - Updated starter Apps for the Ear-tag release.
+
+- Updated dependencies
+  - @fungi.computer/ear-tag@0.3.2
+  - @fungi.computer/nacre@0.15.11
+
 ## 0.75.17
 
 ### Patch Changes
