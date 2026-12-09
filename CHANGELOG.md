@@ -1,5 +1,30 @@
 # @fungi.computer/oyster
 
+## 0.75.13
+
+### Patch Changes
+
+- Changes since 0.75.12:
+
+  - Updated starter Apps for the Grove release.
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Mule release.
+
+- Updated dependencies
+  - @fungi.computer/parakeet@0.21.26
+  - @fungi.computer/knapsack@0.4.52
+  - @fungi.computer/mycelium@0.6.2
+  - @fungi.computer/nacre@0.15.9
+  - @fungi.computer/session-wire@0.0.14
+  - @fungi.computer/shiitake@0.25.17
+  - @fungi.computer/shiitake-extensions@0.17.17
+  - @fungi.computer/computer@0.24.9
+  - @fungi.computer/computer-contract@0.6.30
+  - @fungi.computer/braid@0.6.48
+  - @fungi.computer/veil@0.12.7
+  - @fungi.computer/zookeeper@0.1.17
+  - @fungi.computer/workflows-wire@0.7.49
+
 ## 0.75.12
 
 ### Patch Changes
