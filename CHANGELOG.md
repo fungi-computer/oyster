@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.75.14
+
+### Patch Changes
+
+- Changes since 0.75.13:
+
+  - Updated starter Apps for the Shed release.
+  - Updated starter Apps for the Inkcap release.
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Grove release.
+
 ## 0.75.13
 
 ### Patch Changes
