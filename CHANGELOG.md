@@ -1,5 +1,32 @@
 # @fungi.computer/oyster
 
+## 0.76.0
+
+### Minor Changes
+
+- Changes since 0.75.18:
+
+  - fix(agar): bound failure notices and rate-limit App notices at the desktop
+  - feat(agar): add the notice center and protocol 5 notices
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.39.0
+  - @fungi.computer/caps@0.20.1
+  - @fungi.computer/nacre@0.16.0
+  - @fungi.computer/braid@0.6.50
+  - @fungi.computer/computer@0.24.11
+  - @fungi.computer/darkroom@0.11.54
+  - @fungi.computer/parakeet@0.21.30
+  - @fungi.computer/session-wire@0.0.16
+  - @fungi.computer/shiitake@0.25.19
+  - @fungi.computer/workflows-wire@0.7.51
+  - @fungi.computer/shiitake-extensions@0.17.19
+  - @fungi.computer/zookeeper@0.1.19
+
 ## 0.75.18
 
 ### Patch Changes

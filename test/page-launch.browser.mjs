@@ -184,7 +184,7 @@ async function assertFrozenHost(hostSource, version) {
       `import { connectApp } from "@fungi.computer/agar-browser";
       try {
         const app = await connectApp({host:"parent"});
-        await app.ui.showToast({message:"The App is running"});
+        await app.ui.notify({tone:"info", title:"The App is running", reach:"desktop"});
         const context = app.context.get();
         window.parent.postMessage({type:"fixture.result", value:{
           status:"running", context,

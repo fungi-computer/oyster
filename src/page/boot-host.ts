@@ -67,7 +67,8 @@ async function bootHost(): Promise<void> {
         }),
       reportFocus: () => Promise.resolve(),
       reportAgentSessionSelection: () => Promise.resolve(),
-      showToast: () => Promise.resolve(),
+      notify: () => Promise.resolve(),
+      clearNotice: () => Promise.resolve(),
     },
   });
   // Install the host connection listener before the candidate can announce ready.

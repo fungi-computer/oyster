@@ -5,6 +5,8 @@ import {
   type AppOpenInput,
   type AppRoleChoice,
 } from "@fungi.computer/agar/apps";
+import { legacyToastFor } from "@fungi.computer/agar/host-contract";
+import { createDesktopNotices } from "@fungi.computer/agar/notices";
 import { appApiMethodNameSchema } from "@fungi.computer/puffball/app";
 import { appIdSchema } from "@fungi.computer/puffball/effect";
 import { createBrowserActionHandler } from "@fungi.computer/nacre";
@@ -338,6 +340,11 @@ export async function mountOysterPage(): Promise<AppHost> {
   const agentBrowser = new OysterAgentBrowserHost(lifetime.signal);
   // One App fills this page, so its toasts get the page's own Caps Toaster,
   // mounted when the first one arrives.
+  const appNoticeDoor = createDesktopNotices().app({
+    id: config.installationId,
+    label: config.appId,
+    icon: config.icon ?? undefined,
+  });
   let notices: ReturnType<typeof createRoot> | undefined;
   let noticeRoot: HTMLElement | undefined;
   lifetime.own(() => {
@@ -359,16 +366,19 @@ export async function mountOysterPage(): Promise<AppHost> {
       openNavigation: denied,
       reportFocus: () => Promise.resolve(),
       reportAgentSessionSelection: () => Promise.resolve(),
-      showToast: (notice) => {
+      notify: (notice) => {
         if (notices === undefined) {
           noticeRoot = document.createElement("div");
           document.body.append(noticeRoot);
           notices = createRoot(noticeRoot);
           notices.render(createElement(Toaster, { id: appNotices }));
         }
-        showNotice(notice, appNotices);
+        const live = appNoticeDoor.report(notice);
+        if (live !== undefined)
+          showNotice(legacyToastFor(live, live.sourceLabel), appNotices);
         return Promise.resolve();
       },
+      clearNotice: () => Promise.resolve(),
       onDisconnect: () => {
         lifetime.dispose();
         return Promise.resolve();

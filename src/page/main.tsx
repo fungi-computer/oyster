@@ -449,8 +449,9 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
                 options.events.onStatusItems?.(items) ?? Promise.resolve(),
               reportAgentSessionSelection:
                 options.events.onAgentSessionSelection,
-              showToast: (toast) =>
-                options.events.onToast?.(toast) ?? Promise.resolve(),
+              notify: (notice) =>
+                options.events.onNotice?.(notice) ?? Promise.resolve(),
+              clearNotice: () => Promise.resolve(),
             },
           });
           // Settings or a permission answer may have changed what is ready.
