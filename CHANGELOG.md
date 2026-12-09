@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.75.12
+
+### Patch Changes
+
+- Changes since 0.75.11:
+
+  - fix(oyster): show the phone screenshot on the package page
+  - fix(oyster): open the README with what Oyster is and a current desktop
+
 ## 0.75.11
 
 ### Patch Changes

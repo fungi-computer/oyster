@@ -1,9 +1,24 @@
-# Oyster by Fungi (`@fungi.computer/oyster`)
+# Oyster by Fungi
 
-Oyster gives you a desktop of apps that you and your AI agents can use on your
-own computer or Cloudflare account.
+**A desktop of AI Apps you run yourself.** Oyster gives you and your AI agents a
+git platform, a terminal, an editor, workflows and image generation, on your own
+computer or your own Cloudflare account.
 
-![The light-theme desktop running in the local workbench](docs/media/readme-desktop-1280.png)
+![The Oyster desktop for a Team called Fernwood Garden Co.: Grove with a planting-plan conversation, a Prints wall of photographs, Inkcap editing garden.ts and Shed's terminal, tiled together](docs/media/readme-desktop-1280.png)
+
+## Why you'd want it
+
+- **One command to try it.** `npx @fungi.computer/oyster try` starts a desktop
+  on your laptop, no Cloudflare account needed.
+- **Your agents use your Apps.** Every installed App becomes something a coding
+  agent can call over MCP, and people open the same Apps in the browser.
+- **Safe by construction.** Every App is built from an exact git commit and runs
+  in its own sandbox with its own database; you choose which version is live.
+- **A starter set that works together.** Bonsai for git, Grove for agent
+  conversations, Shed for a terminal, Inkcap for editing, Trellis for workflows
+  and Prints for images.
+- **Yours to change.** Every App is a template you can fork and install beside
+  the original.
 
 ## Quick start
 
@@ -49,13 +64,9 @@ without the full desktop, Computer and git setup.
 <details>
 <summary>See the desktop at phone width</summary>
 
-![The same desktop workbench at 390 pixels wide](docs/media/readme-desktop-390.png)
+![The Oyster desktop on a phone in the light theme: Grove open as a full-screen sheet with a planting-plan conversation](docs/media/readme-desktop-390.png)
 
 </details>
-
-<!-- Capture: 2026-11-17, source 18c3145d6874aaf873cecb863c150da1b6e64ca0.
-Ladle desktop--hero, light theme, 1280x720 and 390x844. Local fixture data,
-real Tourtois UI. Captured with Playwright following scripts/capture-listing-art.mjs. -->
 
 ## Reference
 
@@ -72,10 +83,7 @@ browser, and agents call the same Apps over MCP. Every App is built from an
 exact git commit and runs in its own sandbox with its own database, and you
 choose which version is live.
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/desktop-light.png">
-  <img alt="The Tourtois desktop on Oyster with three Apps tiled: Trellis editing the Bonsai checks graph, Bonsai drawing a repository's network of agent forks, and Shed's terminal on the Computer" src="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/desktop-dark.png">
-</picture>
+![The Oyster desktop in the light theme with Grove, Prints, Inkcap and Shed tiled](https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/desktop-light.png)
 
 There are three ways in, from least to most code:
 
@@ -152,12 +160,12 @@ installed App is also a template your agents can fork and rebuild.
 
 <table>
   <tr>
-    <td width="50%"><img alt="Bonsai's koi-pond repository: a network graph with one lane per agent fork, its three open Changes and the live activity feed" src="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/bonsai-koi-pond.png"><br><b>Bonsai</b>: a repository three agents build together</td>
-    <td width="50%"><img alt="Grove: the conversation list beside a finished conversation in which the agent ran three scripts against Bonsai and listed the repositories with open changes" src="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/grove-conversation.png"><br><b>Grove</b>: an agent answers by calling Bonsai</td>
+    <td width="50%"><img alt="Bonsai: the koi-pond network graph with one lane per agent fork, who is working now and the recent activity feed" src="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/bonsai-koi-pond.png"><br><b>Bonsai</b>: a repository three agents build together</td>
+    <td width="50%"><img alt="Grove with the Gardener agent: a finished planting-plan conversation beside its conversation list" src="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/grove-conversation.png"><br><b>Grove</b>: talk to your agents</td>
   </tr>
   <tr>
-    <td width="50%"><img alt="Trellis editor with the Bonsai checks graph: Workflow input, a Change script node and a Bonsai Checks.report step, between the Palette and the Inspector" src="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/workflows-editor.png"><br><b>Trellis</b>: a graph of App methods</td>
-    <td width="50%"><img alt="Prints: a gallery of five generated images, two koi ponds, a knight dunking a basketball, an elf holding a basketball and a sunrise over water, above the prompt bar" src="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/prints-gallery.png"><br><b>Prints</b>: images from Workers AI</td>
+    <td width="50%"><img alt="Trellis: a Check each change workflow read left to right, from Workflow input through Bonsai and Shed steps back to a Bonsai report" src="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/workflows-editor.png"><br><b>Trellis</b>: a graph of App methods</td>
+    <td width="50%"><img alt="Prints: a wall of photographs with a folder tree and the prompt bar" src="https://raw.githubusercontent.com/fungi-computer/oyster/main/docs/media/prints-gallery.png"><br><b>Prints</b>: images and video from Workers AI</td>
   </tr>
 </table>
 

@@ -19,6 +19,7 @@ import { commitPage } from "@fungi.computer/agar/roles/files";
 import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
 import { seedDemo } from "../../../../apps/bonsai/scripts/seed-demo.mjs";
+import { bonsaiReadmeShots } from "./bonsai-readme-shots.mjs";
 import { approvedOwnerMerge } from "./approved-owner-merge.native.mjs";
 import { proveMcpFork } from "./mcp-fork.browser.mjs";
 import {
@@ -211,7 +212,15 @@ async function runProof() {
       installationId: "bonsai",
       headers: { Authorization: `Bearer ${key}` },
     });
-    const options = { origin, work: `${work}/seed`, ownerKeyFile: keyFile };
+    const options = {
+      origin,
+      work: `${work}/seed`,
+      ownerKeyFile: keyFile,
+      // README shots space the agents' pushes so the activity reads as a day's work.
+      pushIntervalMinutes: Number(
+        process.env.BONSAI_SEED_PUSH_INTERVAL_MINUTES ?? 0,
+      ),
+    };
     await seedDemo({ ...options, phase: "prepare" });
     if (!process.env.BONSAI_SEED_NO_BROWSER)
       browser = await launchIsolatedChromium(chromium, portsOf(origin), {
@@ -548,6 +557,17 @@ async function runProof() {
     });
     const receipt = await seedDemo(options);
     await capture("after", receipt.changes[0].number);
+    if (process.env.BONSAI_README_SHOTS)
+      await bonsaiReadmeShots({
+        browser:
+          browser ??
+          (await launchIsolatedChromium(chromium, portsOf(origin), {
+            headless: true,
+          })),
+        origin,
+        key,
+        directory: process.env.BONSAI_README_SHOTS,
+      });
     const repeated = await seedDemo(options);
     assert.deepEqual(
       repeated,
