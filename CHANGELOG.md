@@ -1,5 +1,27 @@
 # @fungi.computer/oyster
 
+## 0.75.16
+
+### Patch Changes
+
+- Changes since 0.75.15:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Agar release.
+
+- Updated dependencies
+  - @fungi.computer/agar@0.38.4
+  - @fungi.computer/braid@0.6.49
+  - @fungi.computer/computer@0.24.10
+  - @fungi.computer/darkroom@0.11.53
+  - @fungi.computer/nacre@0.15.10
+  - @fungi.computer/parakeet@0.21.28
+  - @fungi.computer/session-wire@0.0.15
+  - @fungi.computer/shiitake@0.25.18
+  - @fungi.computer/workflows-wire@0.7.50
+  - @fungi.computer/shiitake-extensions@0.17.18
+  - @fungi.computer/zookeeper@0.1.18
+
 ## 0.75.15
 
 ### Patch Changes
