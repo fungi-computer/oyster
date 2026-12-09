@@ -1,5 +1,41 @@
 # @fungi.computer/oyster
 
+## 0.75.11
+
+### Patch Changes
+
+- Changes since 0.75.10:
+
+  - Updated starter Apps for the Caps release.
+  - Updated starter Apps for the Maosaico release.
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Sigils release.
+  - Updated starter Apps for the Sprite release.
+  - Updated starter Apps for the Sprite-zdog release.
+  - Updated starter Apps for the Stipe release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.18.3
+  - @fungi.computer/parakeet@0.21.25
+  - @fungi.computer/sigils@0.3.3
+  - @fungi.computer/sprite-zdog@0.3.4
+  - @fungi.computer/sprite@0.2.4
+  - @fungi.computer/agar@0.38.3
+  - @fungi.computer/lantern@0.4.3
+  - @fungi.computer/braid@0.6.47
+  - @fungi.computer/computer@0.24.8
+  - @fungi.computer/darkroom@0.11.52
+  - @fungi.computer/nacre@0.15.8
+  - @fungi.computer/session-wire@0.0.13
+  - @fungi.computer/shiitake@0.25.16
+  - @fungi.computer/workflows-wire@0.7.48
+  - @fungi.computer/shiitake-extensions@0.17.16
+  - @fungi.computer/zookeeper@0.1.16
+
 ## 0.75.10
 
 ### Patch Changes
