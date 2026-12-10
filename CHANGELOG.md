@@ -1,5 +1,18 @@
 # @fungi.computer/oyster
 
+## 0.76.2
+
+### Patch Changes
+
+- Changes since 0.76.1:
+
+  - Updated starter Apps for the Inkcap release.
+  - Updated starter Apps for the Computer-contract release.
+
+- Updated dependencies
+  - @fungi.computer/computer-contract@0.6.31
+  - @fungi.computer/computer@0.24.12
+
 ## 0.76.1
 
 ### Patch Changes
