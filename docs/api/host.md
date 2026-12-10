@@ -2132,6 +2132,7 @@ function verifyRelease(
         hidden?: ... | ...;
         label?: ... | ...;
         precheck?: ... | ...;
+        firstRead?: ... | ...;
         present?: ... | ...;
      }>>>;
      toolFamily?: Readonly<{
@@ -2336,23 +2337,23 @@ readonly `Readonly`\<...\>[]; `guidance?`: `string`; `handlers`: readonly
 `Readonly`\<\{ `description`: `string`; `input`: \{ \[`key`: ...\]: ...; \};
 `output`: \{ \[`key`: ...\]: ...; \}; `effect`: ... \| ... \| ...; `requires`:
 readonly ...; `pending?`: ... \| ...; `hidden?`: ... \| ...; `label?`: ... \|
-...; `precheck?`: ... \| ...; `present?`: ... \| ...; \}\>\>\>; `toolFamily?`:
-`Readonly`\<\{ `name`: `string`; `list`: `string`; `call`: `string`; \}\>;
-`events?`: `Readonly`\<`Record`\<`string`, `Readonly`\<\{ `description`: ...;
-`payload`: ...; \}\>\>\>; \}\> \| `null`; `declaration`: \| `Readonly`\<\{
-`api?`: `Readonly`\<\{ `methods`: `Readonly`\<`Record`\<..., ...\>\>;
-`toolFamily?`: `Readonly`\<...\>; `events?`: `Readonly`\<...\>; \}\>;
-`displayName?`: `string`; `capabilities`: readonly ( \| `"computer.list"` \|
-`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
-\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+...; `precheck?`: ... \| ...; `firstRead?`: ... \| ...; `present?`: ... \| ...;
+\}\>\>\>; `toolFamily?`: `Readonly`\<\{ `name`: `string`; `list`: `string`;
+`call`: `string`; \}\>; `events?`: `Readonly`\<`Record`\<`string`,
+`Readonly`\<\{ `description`: ...; `payload`: ...; \}\>\>\>; \}\> \| `null`;
+`declaration`: \| `Readonly`\<\{ `api?`: `Readonly`\<\{ `methods`:
+`Readonly`\<`Record`\<..., ...\>\>; `toolFamily?`: `Readonly`\<...\>; `events?`:
+`Readonly`\<...\>; \}\>; `displayName?`: `string`; `capabilities`: readonly ( \|
+`"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \|
+`"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \|
+`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
+`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
+`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \|
+`"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`:
 readonly `Readonly`\<\{ `appId`: `string`; `methods`: readonly ...[]; \}\>[];
 `guidance?`: `string`; `handlers`: readonly `"file.open"`[]; `receives?`:
