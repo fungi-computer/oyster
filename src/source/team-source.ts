@@ -4,7 +4,7 @@ import type {
   TeamAppPublisherRegistry,
 } from "@fungi.computer/puffball/publisher";
 import { digestPinnedRecipe } from "../build-contract.js";
-import { templateRepositoryForApp } from "./template-repository.js";
+import type { TemplateNaming } from "./template-repository.js";
 import type { PublisherTemplateSeedReceipt } from "./seed-receipt.js";
 
 export class TeamAppSourceError extends Error {
@@ -32,11 +32,12 @@ export type TeamAppSeedProvenance = Readonly<{
 function seedKind(
   registration: TeamAppPublisherRegistration,
   templateSeed: NonNullable<TeamAppPublisherRegistration["templateSeed"]>,
+  naming: TemplateNaming,
 ): "template" | "fork" {
   return templateSeed.appId === registration.appId &&
     registration.source.provider !== "captured-output" &&
     registration.source.repository ===
-      templateRepositoryForApp(registration.appId)
+      naming.repositoryForApp(registration.appId)
     ? "template"
     : "fork";
 }
@@ -50,6 +51,8 @@ export async function readTeamAppSeedProvenance(options: {
   appId: string;
   teamId: string;
   registry: TeamAppPublisherRegistry;
+  /** How this host names a first-party App's template repository. */
+  naming: TemplateNaming;
   readSeedReceipt(
     appId: PublisherTemplateSeedReceipt["appId"],
     seedRevision: PublisherTemplateSeedReceipt["seedRevision"],
@@ -77,7 +80,7 @@ export async function readTeamAppSeedProvenance(options: {
   const templateSeed = {
     appId: pinned.appId,
     revision:
-      seedKind(registration, pinned) === "template"
+      seedKind(registration, pinned, options.naming) === "template"
         ? sourceRevision
         : pinned.revision,
   };
@@ -88,7 +91,8 @@ export async function readTeamAppSeedProvenance(options: {
   if (
     receipt?.appId !== templateSeed.appId ||
     receipt.seedRevision !== templateSeed.revision ||
-    receipt.repository !== templateRepositoryForApp(templateSeed.appId) ||
+    receipt.repository !==
+      options.naming.repositoryForApp(templateSeed.appId) ||
     digestPinnedRecipe(receipt.recipe) !== receipt.buildRecipeDigest
   )
     throw new TeamAppSourceError("unavailable");

@@ -3,7 +3,12 @@
  * admission transport. The operator's Node-only template push (it runs the
  * `git` executable) is deliberately not re-exported here, so Worker bundles
  * never import it: use `@fungi.computer/oyster/source/template-push`. */
-export { templateRepositoryForApp } from "./template-repository.js";
+export {
+  hostedTemplateNaming,
+  selfHostTemplateNaming,
+  templateRepositoryForApp,
+  type TemplateNaming,
+} from "./template-repository.js";
 export {
   seedReceiptInputSchema,
   sameReceipt,

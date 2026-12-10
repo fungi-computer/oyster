@@ -1,5 +1,15 @@
 # @fungi.computer/oyster
 
+## 0.76.10
+
+### Patch Changes
+
+- Changes since 0.76.9:
+
+  - fix(oyster): scope the template-v2 names to the hosted Publisher
+  - fix(deploy): move first-party templates to template-v2 names, drop orphan
+    recovery
+
 ## 0.76.9
 
 ### Patch Changes
