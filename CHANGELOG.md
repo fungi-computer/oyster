@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.76.20
+
+### Patch Changes
+
+- Changes since 0.76.19:
+
+  - Updated starter Apps for the Computer release.
+
+- Updated dependencies
+  - @fungi.computer/computer@0.24.19
+
 ## 0.76.19
 
 ### Patch Changes
