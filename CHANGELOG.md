@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.76.12
+
+### Patch Changes
+
+- Changes since 0.76.11:
+
+  - fix(deploy): re-land first-party seeding under template-v2 names
+
 ## 0.76.11
 
 ### Patch Changes

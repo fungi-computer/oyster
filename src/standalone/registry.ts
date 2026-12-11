@@ -15,7 +15,6 @@ import { artifactsOf, type OysterGitEnv } from "../workers-git.js";
 import {
   forkAppSource,
   recordTemplateSeed,
-  selfHostTemplateNaming,
   templateRepositoryForApp,
   type AppSourceForkResult,
   type TemplateSeedClaim,
@@ -529,7 +528,6 @@ export abstract class StandaloneRegistry
       this.#artifacts(),
       rawAppId,
       claim,
-      selfHostTemplateNaming,
     );
     if (result.kind === "recorded" || result.kind === "existing") {
       const appId = parseAppId(rawAppId);
@@ -589,7 +587,6 @@ export abstract class StandaloneRegistry
         registry: this.appRegistrations,
         artifacts: this.#artifacts(),
         receipts: this.appSourceReceipts,
-        naming: selfHostTemplateNaming,
       },
     );
     if (forked.kind !== "forked") return forked;

@@ -11,7 +11,7 @@ import {
   capturedPinnedRecipeSchema,
   digestPinnedRecipe,
 } from "../build-contract.js";
-import type { TemplateNaming } from "./template-repository.js";
+import { templateRepositoryForApp } from "./template-repository.js";
 import type { PublisherTemplateSeedReceipts } from "./seed-receipt.js";
 
 /** A seed claim is a few fields and one pinned recipe; the source itself
@@ -63,12 +63,11 @@ export async function recordTemplateSeed(
   artifacts: Pick<Artifacts, "readDefaultBranchHead">,
   rawAppId: string,
   claim: TemplateSeedClaim,
-  naming: TemplateNaming,
 ) {
   try {
     const appId = parseAppId(rawAppId);
     if (claim.appId !== appId) return { kind: "conflict" } as const;
-    const repository = naming.repositoryForApp(appId);
+    const repository = templateRepositoryForApp(appId);
     const head = await artifacts.readDefaultBranchHead(repository);
     if (head === null || `git:${head}` !== claim.seedRevision)
       return { kind: "conflict" } as const;
