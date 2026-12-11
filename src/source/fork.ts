@@ -1,7 +1,7 @@
 import { parseSourceRevision, type AppId } from "@fungi.computer/puffball";
 import type { TeamAppPublisherRegistry } from "@fungi.computer/puffball/publisher";
 import type { Artifacts } from "@fungi.computer/burrow";
-import { templateRepositoryForApp } from "./template-repository.js";
+import type { TemplateNaming } from "./template-repository.js";
 import type { PublisherTemplateSeedReceipts } from "./seed-receipt.js";
 
 export type AppSourceForkResult =
@@ -28,16 +28,18 @@ export async function forkAppSource(
       "recoverForkRepository" | "readDefaultBranchHead" | "forkRepository"
     >;
     receipts: Pick<PublisherTemplateSeedReceipts, "read">;
+    /** How this host names a first-party App's template repository. */
+    naming: TemplateNaming;
   }>,
 ): Promise<AppSourceForkResult> {
   const { teamId, platformAppId, appId, repository } = input;
-  const { registry, artifacts, receipts } = ports;
+  const { registry, artifacts, receipts, naming } = ports;
   const platform = await registry.read(platformAppId);
   if (
     platform.kind !== "found" ||
     platform.registration.source.provider !== "artifacts" ||
     platform.registration.source.repository !==
-      templateRepositoryForApp(platformAppId)
+      naming.repositoryForApp(platformAppId)
   )
     return { kind: "unauthorized" };
   const template = platform.registration.source.repository;

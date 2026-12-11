@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import {
   appForTemplateRepository,
+  hostedTemplateNaming,
+  selfHostTemplateNaming,
   templateRepositoryForApp,
 } from "../src/source/template-repository.js";
 
@@ -36,4 +38,26 @@ it("names the one App a template repository belongs to, or none", () => {
     `template-${"a".repeat(64)}`,
   ])
     expect(appForTemplateRepository(repository)).toBeNull();
+});
+
+it("keeps the self-host and hosted schemes apart", () => {
+  expect(selfHostTemplateNaming.repositoryForApp("app_shed")).toBe(
+    "template-shed",
+  );
+  expect(hostedTemplateNaming.repositoryForApp("app_shed")).toBe(
+    "template-v2-shed",
+  );
+  // Neither scheme reads the other's names as a template.
+  expect(hostedTemplateNaming.appForRepository("template-shed")).toBeNull();
+  expect(
+    selfHostTemplateNaming.appForRepository("template-v2-shed"),
+  ).toBeNull();
+  for (const naming of [selfHostTemplateNaming, hostedTemplateNaming])
+    expect(naming.appForRepository(naming.repositoryForApp("app_shed"))).toBe(
+      "app_shed",
+    );
+  const longest = `app_${"a".repeat(63)}`;
+  expect(
+    hostedTemplateNaming.repositoryForApp(longest).length,
+  ).toBeLessThanOrEqual(128);
 });

@@ -13,6 +13,9 @@ import {
   forkAppSource,
   parseTemplateSeedClaim,
   recordTemplateSeed,
+  readTeamAppSeedProvenance,
+  selfHostTemplateNaming,
+  hostedTemplateNaming,
   type TemplateSeedClaim,
   templateRepositoryForApp,
 } from "@fungi.computer/oyster/source";
@@ -85,7 +88,13 @@ function fixture() {
   const registry = createOysterAppRegistrations(sql);
   const artifacts = fakeArtifacts();
   artifacts.seed(templateRepositoryForApp(platformAppId), seedHead);
-  return { database, receipts, registry, artifacts };
+  return {
+    database,
+    receipts,
+    registry,
+    artifacts,
+    naming: selfHostTemplateNaming,
+  };
 }
 
 async function seedPlatform(fixtures: ReturnType<typeof fixture>) {
@@ -249,6 +258,7 @@ it("records a pushed seed only when the template's main is that commit", async (
       artifacts,
       platformAppId,
       seedClaim(),
+      selfHostTemplateNaming,
     );
     expect(recorded).toMatchObject({
       kind: "recorded",
@@ -267,7 +277,13 @@ it("records a pushed seed only when the template's main is that commit", async (
       recorded.kind === "recorded" ? recorded.receipt.buildRecipeDigest : null,
     );
     expect(
-      await recordTemplateSeed(receipts, artifacts, platformAppId, seedClaim()),
+      await recordTemplateSeed(
+        receipts,
+        artifacts,
+        platformAppId,
+        seedClaim(),
+        selfHostTemplateNaming,
+      ),
     ).toMatchObject({ kind: "existing" });
     // Another provenance for the same seed commit is a conflict, write-once.
     expect(
@@ -278,6 +294,7 @@ it("records a pushed seed only when the template's main is that commit", async (
         seedClaim({
           sourceRevision: parseSourceRevision(`git:${"9".repeat(40)}`),
         }),
+        selfHostTemplateNaming,
       ),
     ).toEqual({ kind: "conflict" });
     // A claim for any commit but the current head is refused.
@@ -289,11 +306,18 @@ it("records a pushed seed only when the template's main is that commit", async (
         seedClaim({
           seedRevision: parseSourceRevision(`git:${"b".repeat(40)}`),
         }),
+        selfHostTemplateNaming,
       ),
     ).toEqual({ kind: "conflict" });
     // The claim names the routed App, exactly.
     expect(
-      await recordTemplateSeed(receipts, artifacts, "app_other", seedClaim()),
+      await recordTemplateSeed(
+        receipts,
+        artifacts,
+        "app_other",
+        seedClaim(),
+        selfHostTemplateNaming,
+      ),
     ).toEqual({ kind: "conflict" });
   } finally {
     fixtures.database.close();
@@ -310,6 +334,7 @@ it("refuses a seed claim for a template with no main head", async () => {
         fixtures.artifacts,
         unseeded,
         seedClaim({ appId: unseeded }),
+        selfHostTemplateNaming,
       ),
     ).toEqual({ kind: "conflict" });
   } finally {
@@ -351,5 +376,91 @@ it("activates a pending repository record and keeps recovery facts on mismatch",
     expect(await store.read(metadata.name)).toEqual(metadata);
   } finally {
     database.close();
+  }
+});
+
+it("keeps a self-host store's existing template-<app> registrations working under the self-host scheme", async () => {
+  const fixtures = fixture();
+  try {
+    // A store upgraded from release/0.10: its template is `template-shedproof`,
+    // seeded and registered before the hosted scheme existed.
+    expect(templateRepositoryForApp(platformAppId)).toBe("template-shedproof");
+    const { recipe, buildRecipeDigest } = normalizeAppPublisherRecipe({
+      appId: platformAppId,
+      recipe: {
+        entry: "apps/shed/index.html",
+        backend: null,
+        maxOutputBytes: 100_000,
+      },
+    });
+    await fixtures.receipts.record({
+      appId: platformAppId,
+      sourceRevision: parseSourceRevision(`git:${"0".repeat(40)}`),
+      sourceTreeDigest: parseSha256Digest(`sha256:${"c".repeat(64)}`),
+      seedRevision: parseSourceRevision(`git:${seedHead}`),
+      recipe,
+      buildRecipeDigest,
+    });
+    const registration = {
+      appId: platformAppId,
+      teamId,
+      source: {
+        provider: "artifacts",
+        repository: "template-shedproof",
+        branch: "main",
+      },
+      templateSeed: {
+        appId: platformAppId,
+        revision: parseSourceRevision(`git:${seedHead}`),
+      },
+    } as const;
+    expect((await fixtures.registry.register(registration)).kind).toBe(
+      "created",
+    );
+    // The installer re-run registers the same App again: not a conflict.
+    expect((await fixtures.registry.register(registration)).kind).toBe(
+      "existing",
+    );
+    // Receipts resolve to the stored template name.
+    const receipt = await fixtures.receipts.read(
+      platformAppId,
+      parseSourceRevision(`git:${seedHead}`),
+    );
+    expect(receipt?.repository).toBe("template-shedproof");
+    // The App's own template is classified as a template, so its build uses
+    // the receipt of the exact commit it builds (the current main head).
+    const head = "d".repeat(40);
+    fixtures.artifacts.seed("template-shedproof", head);
+    await fixtures.receipts.record({
+      appId: platformAppId,
+      sourceRevision: parseSourceRevision(`git:${"0".repeat(40)}`),
+      sourceTreeDigest: parseSha256Digest(`sha256:${"c".repeat(64)}`),
+      seedRevision: parseSourceRevision(`git:${head}`),
+      recipe,
+      buildRecipeDigest,
+    });
+    const provenance = await readTeamAppSeedProvenance({
+      appId: platformAppId,
+      teamId,
+      registry: fixtures.registry,
+      naming: selfHostTemplateNaming,
+      readSeedReceipt: fixtures.receipts.read,
+      readDefaultBranchHead: fixtures.artifacts.readDefaultBranchHead,
+    });
+    expect(provenance.sourceRevision).toBe(`git:${head}`);
+    expect(provenance.source.templateSeed.revision).toBe(`git:${head}`);
+    // Under the hosted scheme the same registration reads as a fork pinned to
+    // its original seed: the schemes are separate, never mixed.
+    const hosted = await readTeamAppSeedProvenance({
+      appId: platformAppId,
+      teamId,
+      registry: fixtures.registry,
+      naming: hostedTemplateNaming,
+      readSeedReceipt: fixtures.receipts.read,
+      readDefaultBranchHead: fixtures.artifacts.readDefaultBranchHead,
+    }).catch((cause: unknown) => cause);
+    expect(hosted).toBeInstanceOf(Error);
+  } finally {
+    fixtures.database.close();
   }
 });
