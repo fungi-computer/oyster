@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.76.18
+
+### Patch Changes
+
+- Changes since 0.76.17:
+
+  - fix(shed): keep the unbilled fact in the strip and move its consumers to
+    Details
+
 ## 0.76.17
 
 ### Patch Changes

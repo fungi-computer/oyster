@@ -76,10 +76,27 @@ export async function createShedFactsVisual() {
       const page = await context.newPage();
       try {
         await page.goto(`${origin}${prefix}?theme=${colorScheme}`);
+        // Cost sits in the header on a wide page; size and capacity are under
+        // the menu's Details (a phone keeps cost there too).
+        const openDetails = async () => {
+          await page
+            .getByRole("button", { name: "More for field-notes", exact: true })
+            .click();
+          await page
+            .getByRole("menuitem", { name: "Details", exact: true })
+            .click();
+        };
         await page
-          .getByText(/Standard 4.*4 vCPU.*12 GiB.*\$0\.16\/h/)
+          .getByRole("switch", { name: "Running: turn off to stop" })
           .waitFor();
-        await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+        if (width !== 390)
+          await page.locator("[data-computer-price]").waitFor();
+        await openDetails();
+        const facts = page.locator("[data-computer-facts]");
+        await facts.filter({ hasText: "Standard 4" }).waitFor();
+        await facts.filter({ hasText: "4 vCPU · 12 GiB" }).waitFor();
+        if (width === 390) await facts.filter({ hasText: "$0.16/h" }).waitFor();
+        await page.keyboard.press("Escape");
         if (width === 390)
           await page.getByRole("tab", { name: /^Terminal/ }).click();
         await page
@@ -102,13 +119,14 @@ export async function createShedFactsVisual() {
             .pathname,
           animations: "disabled",
         });
-        assert.equal(
-          await page
-            .locator("[data-computer-facts]")
-            .evaluate((facts) => facts.scrollWidth > facts.clientWidth),
-          false,
-          `The size and price line must remain readable (${String(width)} ${colorScheme})`,
-        );
+        if (width !== 390)
+          assert.equal(
+            await page
+              .locator("[data-computer-price]")
+              .evaluate((price) => price.scrollWidth > price.clientWidth),
+            false,
+            `The cost must remain readable (${String(width)} ${colorScheme})`,
+          );
         if (width === 390) {
           await page
             .getByRole("button", { name: "More for field-notes", exact: true })

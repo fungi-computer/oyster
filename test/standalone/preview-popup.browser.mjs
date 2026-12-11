@@ -555,21 +555,40 @@ try {
       documentResponse.headers()["content-security-policy"];
     assert.ok(documentPolicy.endsWith(`sandbox ${sandbox}`));
     const frame = page.frameLocator("#oyster-app");
-    await frame
-      .locator("[data-computer-facts]")
-      .filter({ hasText: "not billed by Fungi" })
-      .waitFor();
+    // A Computer Fungi does not bill says so: in the header's cost on a wide
+    // page, and under the menu's Details on a phone, where cost moves there.
+    const openDetails = async () => {
+      await frame
+        .getByRole("button", { name: "More for workspace", exact: true })
+        .click();
+      await frame
+        .getByRole("menuitem", { name: "Details", exact: true })
+        .click();
+    };
+    if (width === 390) {
+      await openDetails();
+      await frame
+        .locator("[data-computer-facts]")
+        .filter({ hasText: "not billed by Fungi" })
+        .waitFor();
+    } else
+      await frame
+        .locator("[data-computer-price]")
+        .filter({ hasText: "not billed by Fungi" })
+        .waitFor();
     await capture(
       page,
       new URL(`instrument-${width}-${colorScheme}.png`, work).pathname,
     );
-    assert.equal(
-      await frame
-        .locator("[data-computer-facts]")
-        .evaluate((facts) => facts.scrollWidth > facts.clientWidth),
-      false,
-      "The header's reported Computer facts must remain readable",
-    );
+    if (width === 390) await page.keyboard.press("Escape");
+    else
+      assert.equal(
+        await frame
+          .locator("[data-computer-price]")
+          .evaluate((price) => price.scrollWidth > price.clientWidth),
+        false,
+        "The header's reported cost must remain readable",
+      );
     if (width === 390) {
       await frame
         .getByRole("button", { name: "More for workspace", exact: true })
