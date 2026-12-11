@@ -1,5 +1,19 @@
 # @fungi.computer/oyster
 
+## 0.76.15
+
+### Patch Changes
+
+- Changes since 0.76.14:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Grove release.
+  - Updated starter Apps for the Parakeet release.
+
+- Updated dependencies
+  - @fungi.computer/parakeet@0.21.36
+
 ## 0.76.14
 
 ### Patch Changes
