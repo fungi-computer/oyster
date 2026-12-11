@@ -1,5 +1,27 @@
 # @fungi.computer/oyster
 
+## 0.76.24
+
+### Patch Changes
+
+- Changes since 0.76.23:
+
+  - Updated starter Apps for the Mycelium release.
+
+- Updated dependencies
+  - @fungi.computer/mycelium@0.6.6
+  - @fungi.computer/braid@0.6.57
+  - @fungi.computer/knapsack@0.4.56
+  - @fungi.computer/session-wire@0.0.23
+  - @fungi.computer/shiitake@0.25.26
+  - @fungi.computer/shiitake-extensions@0.17.26
+  - @fungi.computer/veil@0.12.11
+  - @fungi.computer/workflows-wire@0.7.58
+  - @fungi.computer/computer@0.24.21
+  - @fungi.computer/computer-contract@0.6.35
+  - @fungi.computer/parakeet@0.21.40
+  - @fungi.computer/zookeeper@0.1.26
+
 ## 0.76.23
 
 ### Patch Changes
