@@ -1,5 +1,27 @@
 # @fungi.computer/oyster
 
+## 0.76.17
+
+### Patch Changes
+
+- Changes since 0.76.16:
+
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Agar release.
+
+- Updated dependencies
+  - @fungi.computer/agar@0.40.5
+  - @fungi.computer/braid@0.6.56
+  - @fungi.computer/computer@0.24.18
+  - @fungi.computer/darkroom@0.11.60
+  - @fungi.computer/nacre@0.16.6
+  - @fungi.computer/parakeet@0.21.38
+  - @fungi.computer/session-wire@0.0.22
+  - @fungi.computer/shiitake@0.25.25
+  - @fungi.computer/workflows-wire@0.7.57
+  - @fungi.computer/shiitake-extensions@0.17.25
+  - @fungi.computer/zookeeper@0.1.25
+
 ## 0.76.16
 
 ### Patch Changes
