@@ -1,5 +1,15 @@
 # @fungi.computer/oyster
 
+## 0.76.25
+
+### Patch Changes
+
+- Changes since 0.76.24:
+
+  - fix(oyster): keep the failure-line helper private
+  - fix(oyster): a failed build reports the builder's failure line, not its
+    first warning
+
 ## 0.76.24
 
 ### Patch Changes

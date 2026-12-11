@@ -76,6 +76,25 @@ export type TeamBuildComputer = Readonly<{
   deliverTeamGitEvents: () => Promise<number>;
 }>;
 
+const candidateFailurePrefix = "Team App source/build failed:";
+
+/**
+ * The line of a build's stderr that names why it failed. A build prints its
+ * warnings first and its failure last, so the builder's own failure line, else
+ * the final non-blank line, is kept rather than the opening of the output.
+ */
+function buildFailureLine(stderr: string): string {
+  const lines = stderr
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return (
+    lines.findLast((line) => line.startsWith(candidateFailurePrefix)) ??
+    lines.at(-1) ??
+    ""
+  );
+}
+
 /** Publisher executes builds; Team retains job authority, Computer runs them. */
 export function createTeamBuildPublisher(
   options: Readonly<{
@@ -180,8 +199,9 @@ export function createTeamBuildPublisher(
               : "failed",
             exitCode === 0
               ? "Build exited without reporting status"
-              : (boundedDiagnostic(result.output?.stderr ?? "") ??
-                  `Build exited with ${String(exitCode)}`),
+              : (boundedDiagnostic(
+                  buildFailureLine(result.output?.stderr ?? ""),
+                ) ?? `Build exited with ${String(exitCode)}`),
           ),
         );
         await build.deliverProjection();

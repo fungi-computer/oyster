@@ -176,6 +176,23 @@ it("records the builder's bounded failure detail instead of its exit kind alone"
   expect(result.detail?.length).toBeLessThanOrEqual(200);
 });
 
+it("keeps the failure line after a build's long warning output", async () => {
+  const f = fixture();
+  f.computer.execute.mockResolvedValue({
+    output: {
+      exitCode: 1,
+      stderr: `WARN inlineDynamicImports option is deprecated\n${"noise\n".repeat(100)}Team App source/build failed: vite build exited with 1\n{"source":"oyster-candidate-builder"}\n`,
+    },
+  });
+  const result = await f.publisher.run({
+    jobId: "job-1",
+    command: "build",
+    timeoutMs: 4_000,
+  });
+  expect(result.detail).toContain("vite build exited with 1");
+  expect(result.detail).not.toContain("inlineDynamicImports");
+});
+
 it("does not overwrite a job already settled by the Computer's own report", async () => {
   const f = fixture();
   f.computer.deliverTeamGitEvents.mockImplementation(() => {
