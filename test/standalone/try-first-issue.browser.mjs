@@ -163,10 +163,18 @@ try {
     .getByRole("button", { name: "Approve Git access", exact: true })
     .click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  bonsai = await appFrame("Bonsai", "Start your first repository");
-  // A suggested name creates its repository in one click.
-  await bonsai.getByRole("button", { name: "notes", exact: true }).click();
-  await bonsai.getByRole("link", { name: "Issues", exact: true }).click();
+  bonsai = await appFrame("Bonsai", "Keep code with your agents");
+  // Bonsai's home asks for a repository name in its New repository dialog.
+  await bonsai
+    .getByRole("button", { name: "New repository", exact: true })
+    .click();
+  await bonsai
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("notes");
+  await bonsai
+    .getByRole("button", { name: "Create repository", exact: true })
+    .click();
+  await bonsai.getByRole("tab", { name: "Issues", exact: true }).click();
   await bonsai
     .getByRole("button", { name: "Write the first issue", exact: true })
     .click();
@@ -226,13 +234,15 @@ try {
     .click();
   await page.reload();
   await open("Bonsai");
-  bonsai = await appFrame("Bonsai", "notes");
+  // Bonsai reopens on Changes; the repository sits under Repositories.
+  bonsai = await appFrame("Bonsai", "Repositories");
+  await bonsai.getByRole("tab", { name: "Repositories", exact: true }).click();
   // Reopen the repository after a full reload, then read its committed issues.
-  const repository = bonsai
+  await bonsai
     .getByRole("link", { name: "notes", exact: true })
-    .first();
-  if (await repository.isVisible()) await repository.click();
-  await bonsai.getByRole("link", { name: "Issues", exact: true }).click();
+    .first()
+    .click();
+  await bonsai.getByRole("tab", { name: "Issues", exact: true }).click();
   await expect(bonsai.getByText("No issues yet", { exact: true })).toHaveCount(
     0,
   );
