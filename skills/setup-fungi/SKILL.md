@@ -348,8 +348,10 @@ offer is pending.
      `await env.TOURTOIS.widgets.available({})` and pick at most 2 matching
      widgets from what you did: Grove Inbox, Inkcap Recent Files, Prints Recent
      Outputs. If no widget clearly matches what you did, offer the most
-     generally useful one: Inbox first, then Recent Files. Skip the offer only
-     when `widgets.available` returns nothing but the launcher. Never say there
+     generally useful one: Inbox first, then Recent Files. Skip a widget whose
+     `placed` is true, since it is already on the dashboard; never offer a
+     duplicate. Skip the offer only when `widgets.available` returns nothing but
+     the launcher, or every matching widget is already placed. Never say there
      is no dashboard offer before you have called
      `await env.TOURTOIS.widgets.available({})`. For each widget, call
      `await env.TOURTOIS.layout.get({})` and prepare its exact `layout.place`

@@ -394,6 +394,9 @@ describe("the built-in skill bundle", () => {
       /Skip the offer only when `widgets.available` returns nothing but the launcher/u,
     );
     expect(dashboard).not.toMatch(/If none match, skip the offer/u);
+    // A widget already on the dashboard is never offered again.
+    expect(dashboard).toMatch(/Skip a widget whose `placed` is true/u);
+    expect(dashboard).toMatch(/every matching widget is already placed/u);
     // A Computer parameter is filled in, not a reason to skip, when the choice is clear.
     expect(dashboard).toMatch(
       /parameter is a Computer and the Team has exactly one, use the id/u,

@@ -325,7 +325,8 @@ await test("retirement commits before push; UNCONFIRMED custody survives physica
     const due = fences.family.nextDue();
     assert.notEqual(due, null);
     assert.ok(due !== null);
-    await delay(Math.max(0, due - Date.now()));
+    // Timers can fire up to 1ms before Date.now() reaches the stored due time.
+    while (Date.now() < due) await delay(Math.max(1, due - Date.now()));
     await fences.family.deliver();
     assert.equal(fences.family.nextDue(), null);
     await assert.rejects(

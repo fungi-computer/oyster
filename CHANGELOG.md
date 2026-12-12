@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.76.32
+
+### Patch Changes
+
+- Changes since 0.76.31:
+
+  - fix(tourtois): refuse adding a widget already on the dashboard
+
+- Updated dependencies
+  - @fungi.computer/caps@0.20.6
+  - @fungi.computer/parakeet@0.21.44
+
 ## 0.76.31
 
 ### Patch Changes
