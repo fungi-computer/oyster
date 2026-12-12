@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { BootGateError, bootFailureSchema } from "../boot-gate.js";
 import * as Schema from "effect/Schema";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
 import { readFile } from "node:fs/promises";
@@ -101,7 +103,28 @@ try {
     },
     body: manifestBytes,
   });
-  if (!candidate.ok) throw new TeamCandidateBuildError("report_failed");
+  if (!candidate.ok) {
+    const body = await candidate.text();
+    const reportFailed = new TeamCandidateBuildError("report_failed", {
+      cause: new Error(
+        `the Hub refused the build report (HTTP ${candidate.status.toString()})`,
+      ),
+    });
+    if (body === "") throw reportFailed;
+    const refusal = z
+      .object({
+        kind: z.literal("unavailable"),
+        bootFailure: bootFailureSchema,
+      })
+      .safeParse(
+        Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(body),
+      );
+    if (refusal.success)
+      throw new Error(
+        `the App built but didn't start: ${new BootGateError(refusal.data.bootFailure).message}`,
+      );
+    throw reportFailed;
+  }
   const receipt = Schema.decodeUnknownSync(
     Schema.Struct({
       kind: Schema.Literal("submitted"),

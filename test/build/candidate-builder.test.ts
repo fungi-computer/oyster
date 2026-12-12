@@ -156,6 +156,19 @@ it("builds exact committed edits with the recorded builder, independent of the l
         return;
       }
       if (request.url === "/candidate") {
+        if (refusalStatus !== null) {
+          reports.push(request.url);
+          response.writeHead(refusalStatus).end(refusalBody);
+          return;
+        }
+        if (bootFailure !== null) {
+          reports.push(request.url);
+          response
+            .writeHead(503, { "Content-Type": "application/json" })
+            .end(JSON.stringify({ kind: "unavailable", bootFailure }));
+          return;
+        }
+
         const uploaded = Schema.decodeUnknownSync(
           Schema.fromJsonString(teamAppCandidateManifestSchema),
         )(body.toString("utf8"));
@@ -194,6 +207,9 @@ it("builds exact committed edits with the recorded builder, independent of the l
       reports.push(request.url ?? "");
       response.writeHead(204).end();
     };
+    let bootFailure: string | null = null;
+    let refusalStatus: number | null = null;
+    let refusalBody = "";
     const reportServer = createServer((request, response) => {
       void receiveReport(request, response).catch((cause: unknown) => {
         reportFailures.push(cause);
@@ -217,22 +233,24 @@ it("builds exact committed edits with the recorded builder, independent of the l
           uploadGrant: "fixture-upload-grant",
         }),
       ).toString("base64");
-      const executed = await exec(
-        process.execPath,
-        [
-          new URL("../../dist/build/candidate-cli.mjs", import.meta.url)
-            .pathname,
-          configuration,
-          repository,
-          join(root, "cli-candidate"),
-        ],
-        {
-          env: {
-            PATH: process.env.PATH,
-            TEAM_BUILD_REPORT: `http://127.0.0.1:${address.port.toString()}`,
+      const runCandidate = (directory: string) =>
+        exec(
+          process.execPath,
+          [
+            new URL("../../dist/build/candidate-cli.mjs", import.meta.url)
+              .pathname,
+            configuration,
+            repository,
+            join(root, directory),
+          ],
+          {
+            env: {
+              PATH: process.env.PATH,
+              TEAM_BUILD_REPORT: `http://127.0.0.1:${address.port.toString()}`,
+            },
           },
-        },
-      );
+        );
+      const executed = await runCandidate("cli-candidate");
       expect(executed.stderr).toBe("");
       const recorded = Schema.decodeUnknownSync(
         Schema.fromJsonString(
@@ -256,6 +274,27 @@ it("builds exact committed edits with the recorded builder, independent of the l
         "/artifact",
         "/status",
       ]);
+      reports.length = 0;
+      bootFailure = "backend_construction_failed";
+      await expect(runCandidate("cli-refused-candidate")).rejects.toThrow(
+        "the App built but didn't start: Candidate backend could not construct on App storage",
+      );
+      expect(reports).toEqual(["/objects", "/candidate"]);
+      bootFailure = null;
+      for (const status of [403, 503]) {
+        refusalStatus = status;
+        reports.length = 0;
+        await expect(
+          runCandidate(`cli-bodyless-${status.toString()}`),
+        ).rejects.toThrow(
+          `Team candidate report_failed; Caused by: the Hub refused the build report (HTTP ${status.toString()})`,
+        );
+        expect(reports).toEqual(["/objects", "/candidate"]);
+      }
+      refusalBody = "{invalid JSON";
+      await expect(runCandidate("cli-malformed-refusal")).rejects.toThrow(
+        "Expected a valid JSON string",
+      );
     } catch (cause) {
       throw new AggregateError(
         [...reportFailures, cause],

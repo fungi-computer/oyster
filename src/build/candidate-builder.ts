@@ -26,8 +26,9 @@ import {
 export class TeamCandidateBuildError extends Error {
   constructor(
     readonly code: "invalid_recipe" | "output_limit" | "report_failed",
+    options?: ErrorOptions,
   ) {
-    super(`Team candidate ${code}`);
+    super(`Team candidate ${code}`, options);
     this.name = "TeamCandidateBuildError";
   }
 }

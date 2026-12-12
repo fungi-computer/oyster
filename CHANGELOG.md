@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.76.35
+
+### Patch Changes
+
+- Changes since 0.76.34:
+
+  - fix(oyster): retain status for empty build report refusals
+  - fix(apps): check team app boots before build success
+
 ## 0.76.34
 
 ### Patch Changes

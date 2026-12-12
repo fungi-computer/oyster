@@ -165,15 +165,55 @@ it("records the builder's bounded failure detail instead of its exit kind alone"
         "Team App source/build failed: compile failed; Caused by: install failed bearer secret-123456789012345678901234\n",
     },
   });
+  await f.publisher.run({
+    jobId: "job-1",
+    command: "build",
+    timeoutMs: 4_000,
+  });
+  const stored = await f.publisher.read("job-1");
+  expect(stored?.status).toBe("failed");
+  expect(stored?.detail).toContain("compile failed; Caused by: install failed");
+  expect(stored?.detail).not.toContain("secret-123456789012345678901234");
+  expect(stored?.detail?.length).toBeLessThanOrEqual(200);
+});
+
+it("stores report_failed with the HTTP status for a bodyless Hub refusal", async () => {
+  const f = fixture();
+  f.computer.execute.mockResolvedValue({
+    output: {
+      exitCode: 1,
+      stderr:
+        "Team App source/build failed: Team candidate report_failed; Caused by: the Hub refused the build report (HTTP 403)\n",
+    },
+  });
+  await f.publisher.run({ jobId: "job-1", command: "build", timeoutMs: 4_000 });
+  const stored = await f.publisher.read("job-1");
+  expect(stored?.status).toBe("failed");
+  expect(stored?.detail).toContain("Team candidate report_failed");
+  expect(stored?.detail).toContain(
+    "the Hub refused the build report (HTTP 403)",
+  );
+  expect(stored?.detail).not.toContain("SyntaxError");
+});
+
+it("stores a failed boot's named cause on the build job", async () => {
+  const f = fixture();
+  const reason =
+    "the App built but didn't start: Candidate backend could not construct on App storage";
+  f.computer.execute.mockResolvedValue({
+    output: {
+      exitCode: 1,
+      stderr: `Team App source/build failed: ${reason}\n`,
+    },
+  });
   const result = await f.publisher.run({
     jobId: "job-1",
     command: "build",
     timeoutMs: 4_000,
   });
   expect(result.status).toBe("failed");
-  expect(result.detail).toContain("compile failed; Caused by: install failed");
-  expect(result.detail).not.toContain("secret-123456789012345678901234");
-  expect(result.detail?.length).toBeLessThanOrEqual(200);
+  expect(result.detail).toContain(reason);
+  expect((await f.publisher.read("job-1"))?.detail).toBe(result.detail);
 });
 
 it("keeps the failure line after a build's long warning output", async () => {
