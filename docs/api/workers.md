@@ -284,8 +284,8 @@ Read a bounded page for the current member of the pinned native home.
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pin`           | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                               |
 | `actor`         | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                       |
-| `input`         | \{ `state?`: \| `"pending"` \| `"expired"` \| `"denied"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
-| `input.state?`  | \| `"pending"` \| `"expired"` \| `"denied"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"outcome_unknown"`                                                           |
+| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
+| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"outcome_unknown"`                                                           |
 | `input.cursor?` | `string`                                                                                                                                                                                    |
 | `input.limit?`  | `number`                                                                                                                                                                                    |
 
@@ -326,9 +326,9 @@ approvalGet(
      evidence?: readonly object[];
      authorityFence: string;
      reversibility: "reversible" | "irreversible-external";
-     state:   | "pending"
+     state:   | "denied"
+        | "pending"
         | "expired"
-        | "denied"
         | "applied"
         | "requested"
         | "approved"
@@ -390,7 +390,7 @@ Read one member-scoped view; the native home resolves membership again.
 `app?`: \{ `displayName`: `string`; `operationLabel`: `string`; \};
 `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`: readonly
 `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"` \|
-`"irreversible-external"`; `state`: \| `"pending"` \| `"expired"` \| `"denied"`
+`"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \| `"expired"`
 \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
 `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
 \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|
@@ -456,9 +456,9 @@ approvalAnswer(
         evidence?: readonly object[];
         authorityFence: string;
         reversibility: "reversible" | "irreversible-external";
-        state:   | "pending"
+        state:   | "denied"
+           | "pending"
            | "expired"
-           | "denied"
            | "applied"
            | "requested"
            | "approved"
@@ -530,7 +530,7 @@ Persist an eligible answer and attempt its native decision work once.
 `app?`: \{ `displayName`: `string`; `operationLabel`: `string`; \};
 `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`: readonly
 `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"` \|
-`"irreversible-external"`; `state`: \| `"pending"` \| `"expired"` \| `"denied"`
+`"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \| `"expired"`
 \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
 `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
 \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|

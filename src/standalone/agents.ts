@@ -1,3 +1,5 @@
+import type { OysterMediaEnv } from "./media.js";
+import { standaloneAgentImageSource } from "./agent-images.js";
 import { isDeepStrictEqual } from "node:util";
 import { loadPatternRedactor } from "@fungi.computer/veil/redaction";
 import { redactionWithheld } from "../build/job-log.js";
@@ -704,7 +706,8 @@ export type StandaloneAgentsEnv = Readonly<{
 }>;
 
 /** An agent host's whole env: its own bindings and the Oyster's. */
-export type StandaloneAgentEnv = StandaloneAgentsEnv &
+export type StandaloneAgentEnv = Pick<OysterMediaEnv, "IMAGES"> &
+  StandaloneAgentsEnv &
   OysterWorkerEnv &
   StandaloneComputerEnv &
   StandaloneMachineLinkBindings;
@@ -2369,6 +2372,15 @@ export abstract class StandaloneAgentBase<
               return computerSource.acquire(context);
             },
           },
+          standaloneAgentImageSource({
+            images: this.env.IMAGES,
+            read: () => this.preparedComputerSnapshot(),
+            subscribe: (invalidate) => {
+              this.computerInvalidations.add(invalidate);
+              return () => this.computerInvalidations.delete(invalidate);
+            },
+            access: this.computerAccess(),
+          }),
           Knapsack.mcpServers(
             agentMcpSourceOptions({
               // Like attached Computers: an Agent not yet pinned to its

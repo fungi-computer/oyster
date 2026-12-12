@@ -209,3 +209,23 @@ it("gives an Oyster Agent skills without the hosted Team completion tool", async
     },
   );
 });
+
+it("offers a denied image-view surface when IMAGES is absent", async () => {
+  await withProbe(
+    () => 0,
+    async ({ tools }) => {
+      const sources =
+        tools !== undefined && "sandbox" in tools ? (tools.sources ?? []) : [];
+      const source = sources.find(
+        (source) => source.id === "agent-images-surface",
+      );
+      if (source === undefined) throw new Error("images source missing");
+      const lease = await source.acquire({
+        signal: new AbortController().signal,
+        invalidate: () => undefined,
+      });
+      expect(lease.snapshot.modules).toHaveLength(1);
+      await lease.release();
+    },
+  );
+});

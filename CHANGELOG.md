@@ -1,5 +1,33 @@
 # @fungi.computer/oyster
 
+## 0.76.31
+
+### Patch Changes
+
+- Changes since 0.76.30:
+
+  - fix(oyster): use the native image transport signature
+  - fix(oyster): let self-hosted agents view computer images
+
+- Updated dependencies
+  - @fungi.computer/puffball@0.22.6
+  - @fungi.computer/agar@0.41.1
+  - @fungi.computer/braid@0.6.59
+  - @fungi.computer/forage@0.8.6
+  - @fungi.computer/mycelium@0.6.7
+  - @fungi.computer/nacre@0.16.8
+  - @fungi.computer/workflows-wire@0.7.60
+  - @fungi.computer/computer@0.24.23
+  - @fungi.computer/darkroom@0.12.1
+  - @fungi.computer/parakeet@0.21.43
+  - @fungi.computer/session-wire@0.0.25
+  - @fungi.computer/shiitake@0.25.28
+  - @fungi.computer/knapsack@0.4.57
+  - @fungi.computer/veil@0.12.12
+  - @fungi.computer/shiitake-extensions@0.17.28
+  - @fungi.computer/zookeeper@0.1.28
+  - @fungi.computer/computer-contract@0.6.36
+
 ## 0.76.30
 
 ### Patch Changes
