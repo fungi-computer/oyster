@@ -1188,11 +1188,9 @@ export function createStandaloneWorkflowHost(
         }
       }
       // The engine's closed refusal vocabulary names host decisions; an App's
-      // own domain refusal fails the node with its code and caller-facing reason.
+      // own domain refusal already supplies the caller-facing cause.
       if (result.value.kind === "refused")
-        throw new Error(
-          `App method refused (${result.value.code}): ${result.value.message}`,
-        );
+        throw new Error(result.value.message);
       const value = result.value.value;
       const pending =
         pinned.pending === true ? pendingSchema.safeParse(value) : null;

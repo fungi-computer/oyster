@@ -1575,7 +1575,7 @@ it("preserves the App's domain refusal reason in the failed Workflow node", asyn
         input: {},
         idempotencyKey: "opaque-key",
       }),
-    ).rejects.toThrow("App method refused (unavailable): " + message);
+    ).rejects.toMatchObject({ message });
   } finally {
     f.close();
   }
