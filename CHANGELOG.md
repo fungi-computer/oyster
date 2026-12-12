@@ -1,5 +1,28 @@
 # @fungi.computer/oyster
 
+## 0.76.34
+
+### Patch Changes
+
+- Changes since 0.76.33:
+
+  - Updated starter Apps for the Inkcap release.
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Agar release.
+
+- Updated dependencies
+  - @fungi.computer/agar@0.41.2
+  - @fungi.computer/braid@0.6.60
+  - @fungi.computer/computer@0.24.24
+  - @fungi.computer/darkroom@0.12.2
+  - @fungi.computer/nacre@0.16.9
+  - @fungi.computer/parakeet@0.21.46
+  - @fungi.computer/session-wire@0.0.26
+  - @fungi.computer/shiitake@0.25.29
+  - @fungi.computer/workflows-wire@0.7.61
+  - @fungi.computer/shiitake-extensions@0.17.29
+  - @fungi.computer/zookeeper@0.1.29
+
 ## 0.76.33
 
 ### Patch Changes
