@@ -1,5 +1,18 @@
 # @fungi.computer/oyster
 
+## 0.76.39
+
+### Patch Changes
+
+- Changes since 0.76.38:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Caps release.
+
+- Updated dependencies
+  - @fungi.computer/caps@0.20.8
+  - @fungi.computer/parakeet@0.21.49
+
 ## 0.76.38
 
 ### Patch Changes
