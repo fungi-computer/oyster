@@ -1,5 +1,20 @@
 # @fungi.computer/oyster
 
+## 0.76.38
+
+### Patch Changes
+
+- Changes since 0.76.37:
+
+  - Updated starter Apps for the Caps release.
+  - Updated starter Apps for the Computer release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.20.7
+  - @fungi.computer/computer@0.24.26
+  - @fungi.computer/parakeet@0.21.48
+
 ## 0.76.37
 
 ### Patch Changes
