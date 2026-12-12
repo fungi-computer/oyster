@@ -1,5 +1,21 @@
 # @fungi.computer/oyster
 
+## 0.76.29
+
+### Patch Changes
+
+- Changes since 0.76.28:
+
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Caps release.
+  - Updated starter Apps for the Parakeet release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.20.5
+  - @fungi.computer/parakeet@0.21.41
+
 ## 0.76.28
 
 ### Patch Changes
