@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.76.41
+
+### Patch Changes
+
+- Changes since 0.76.40:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Grove release.
+
 ## 0.76.40
 
 ### Patch Changes
