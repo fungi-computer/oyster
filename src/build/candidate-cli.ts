@@ -8,6 +8,7 @@ import {
 } from "../build-contract.js";
 import {
   buildTeamCandidate,
+  candidateBuildLog,
   teamCandidateConfigurationSchema,
   teamCandidateLayout,
   TeamCandidateBuildError,
@@ -50,9 +51,9 @@ try {
     outputPath,
     // Computer scratch survives captured snapshot cleanup, without a global or durable Workspace store.
     packageStoreDirectory: "/var/tmp/fungi-app-package-store",
-    onOutput: (stream, bytes) => {
-      process[stream].write(bytes);
-    },
+    onOutput: candidateBuildLog((bytes) => {
+      process.stderr.write(bytes);
+    }),
   });
   const reportUrl = process.env.TEAM_BUILD_REPORT;
   if (!reportUrl) throw new TeamCandidateBuildError("report_failed");

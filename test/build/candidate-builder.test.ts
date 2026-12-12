@@ -20,6 +20,7 @@ import {
 import { privateTeamBuildSource } from "@fungi.computer/oyster/source";
 import {
   buildTeamCandidate,
+  candidateBuildLog,
   teamCandidateLayout,
 } from "../../src/build/candidate-builder.js";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
@@ -395,3 +396,27 @@ it("refuses a request whose build policy is not this builder's", async () => {
     })),
   ).toMatchObject({ exitCode: 1, built: false });
 }, 60_000);
+
+it("keeps every build subprocess stream off the builder's result stdout", () => {
+  const written: string[] = [];
+  const log = candidateBuildLog((bytes) => {
+    written.push(new TextDecoder().decode(bytes));
+  });
+  log("stdout", new TextEncoder().encode("11.24.0\n"));
+  log("stderr", new TextEncoder().encode("warn\n"));
+  expect(written).toEqual(["11.24.0\n", "warn\n"]);
+});
+
+it("cuts a long build log so the builder's own failure line still fits", () => {
+  const written: Uint8Array[] = [];
+  const log = candidateBuildLog((bytes) => {
+    written.push(bytes);
+  });
+  const chunk = new Uint8Array(20 * 1_024).fill(65);
+  log("stdout", chunk);
+  log("stderr", chunk);
+  log("stdout", chunk);
+  const total = written.reduce((sum, bytes) => sum + bytes.byteLength, 0);
+  expect(total).toBeLessThan(33 * 1_024);
+  expect(new TextDecoder().decode(written.at(-1))).toContain("cut here");
+});

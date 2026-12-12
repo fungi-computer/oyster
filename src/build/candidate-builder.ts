@@ -42,6 +42,34 @@ export const teamCandidateConfigurationSchema = Schema.Struct({
   buildRecipeDigest: sha256DigestSchema,
 });
 
+/** Build log bytes forwarded; the Computer keeps only the first 64 KiB of a stream. */
+const buildLogLimitBytes = 32 * 1_024;
+
+/**
+ * The builder's standard output is its one result document, which the host
+ * decodes whole; a subprocess's stdout (even `pnpm --version`) would corrupt
+ * it, and the Computer cuts any stream past 64 KiB. Both subprocess streams
+ * are build log and go to the log writer, which the CLI points at standard
+ * error. The log stops after a bounded prefix so the builder's own failure
+ * line, written last, is never cut off.
+ */
+export function candidateBuildLog(
+  write: (bytes: Uint8Array) => void,
+): (stream: "stdout" | "stderr", bytes: Uint8Array) => void {
+  let written = 0;
+  return (_stream, bytes) => {
+    if (written >= buildLogLimitBytes) return;
+    const room = buildLogLimitBytes - written;
+    written += bytes.byteLength;
+    if (bytes.byteLength <= room) {
+      write(bytes);
+      return;
+    }
+    write(bytes.slice(0, room));
+    write(new TextEncoder().encode("\n[build log cut here]\n"));
+  };
+}
+
 /** Where a built candidate's manifest and its objects are written. */
 export function teamCandidateLayout(outputPath: string) {
   return {

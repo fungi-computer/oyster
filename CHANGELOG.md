@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.76.33
+
+### Patch Changes
+
+- Changes since 0.76.32:
+
+  - fix(apps): keep build log off the builder result and name Team Git failures
+
+- Updated dependencies
+  - @fungi.computer/parakeet@0.21.45
+
 ## 0.76.32
 
 ### Patch Changes
