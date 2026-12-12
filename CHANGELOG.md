@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.76.26
+
+### Patch Changes
+
+- Changes since 0.76.25:
+
+  - fix(hub): send candidate objects to the Publisher as bytes, not a stream
+
 ## 0.76.25
 
 ### Patch Changes

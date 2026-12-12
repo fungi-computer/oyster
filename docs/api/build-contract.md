@@ -1083,7 +1083,7 @@ existing object refuses the upload.
 | `object`            | \{ `digest`: `Sha256Digest`; `byteLength`: `number`; \}                                                       |
 | `object.digest`     | `Sha256Digest`                                                                                                |
 | `object.byteLength` | `number`                                                                                                      |
-| `body`              | `ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\> \| `null`                                               |
+| `body`              | \| `Uint8Array`\<`ArrayBufferLike`\> \| `ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\> \| `null`       |
 | `mediaType`         | \| `"text/html; charset=utf-8"` \| `"application/vnd.fungi.app-backend+json"` \| `"application/octet-stream"` |
 
 #### Returns

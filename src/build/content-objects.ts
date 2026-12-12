@@ -118,7 +118,7 @@ export async function putContentObject(
   bucket: ContentObjectBucket,
   owner: ContentObjectOwner,
   object: CandidateObject,
-  body: ReadableStream<Uint8Array> | null,
+  body: ReadableStream<Uint8Array> | Uint8Array | null,
   mediaType: CandidateObjectMediaType,
 ): Promise<"stored" | "refused"> {
   const artifactRef = contentObjectRef(owner, object.digest, mediaType);
@@ -129,7 +129,8 @@ export async function putContentObject(
   if (existing !== null) {
     // Read the body through (discarding it) rather than cancel it: a
     // cancelled request body resets the uploader's connection mid-send.
-    await body?.pipeTo(new WritableStream());
+    if (body !== null && !(body instanceof Uint8Array))
+      await body.pipeTo(new WritableStream());
     return kept(existing) ? "stored" : "refused";
   }
   let written: object | null;
