@@ -1,5 +1,32 @@
 # @fungi.computer/oyster
 
+## 0.76.42
+
+### Patch Changes
+
+- Changes since 0.76.41:
+
+  - Updated starter Apps for the Puffball release.
+
+- Updated dependencies
+  - @fungi.computer/puffball@0.23.0
+  - @fungi.computer/agar@0.42.1
+  - @fungi.computer/braid@0.6.63
+  - @fungi.computer/forage@0.8.8
+  - @fungi.computer/mycelium@0.6.9
+  - @fungi.computer/nacre@0.16.12
+  - @fungi.computer/workflows-wire@0.7.64
+  - @fungi.computer/computer@0.24.28
+  - @fungi.computer/darkroom@0.12.5
+  - @fungi.computer/parakeet@0.21.51
+  - @fungi.computer/session-wire@0.0.29
+  - @fungi.computer/shiitake@0.25.32
+  - @fungi.computer/knapsack@0.4.59
+  - @fungi.computer/veil@0.12.14
+  - @fungi.computer/shiitake-extensions@0.17.32
+  - @fungi.computer/zookeeper@0.1.32
+  - @fungi.computer/computer-contract@0.6.38
+
 ## 0.76.41
 
 ### Patch Changes
