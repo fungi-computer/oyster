@@ -9,6 +9,7 @@ import {
   type OwnerState,
 } from "../src/index.js";
 import { release } from "./apps-fixture.js";
+import { parseAppId, parseReleaseId } from "@fungi.computer/puffball";
 
 function lifecycle(priorStateSchema?: Instance["stateSchema"]) {
   const state: OwnerState = {
@@ -29,6 +30,7 @@ function lifecycle(priorStateSchema?: Instance["stateSchema"]) {
       code: "export class Notes {}",
     },
   };
+  let selectedBackend = backend;
   let record: Instance | null =
     priorStateSchema === undefined
       ? null
@@ -53,7 +55,7 @@ function lifecycle(priorStateSchema?: Instance["stateSchema"]) {
         effects.writes += 1;
         record = next;
       }),
-    resolve: () => Effect.succeed(backend),
+    resolve: () => Effect.succeed(selectedBackend),
     boot: (
       artifact: Backend,
       priorStateSchema: Instance["stateSchema"],
@@ -81,6 +83,9 @@ function lifecycle(priorStateSchema?: Instance["stateSchema"]) {
     effects,
     boots,
     uiChecks,
+    selectBackend: (next: Backend) => {
+      selectedBackend = next;
+    },
   };
 }
 
@@ -169,4 +174,95 @@ it("keeps a persisted zero schema initialized instead of treating it as fresh st
   );
   expect(f.boots).toEqual([]);
   expect(f.effects).toEqual({ reads: 2, writes: 0, aborts: 0, purges: 0 });
+});
+
+it("applies an owner-selected fork to the same Instance and can reset its source", async () => {
+  const f = lifecycle();
+  await Effect.runPromise(f.instance.apply(f.state));
+  const fork = {
+    ...f.backend,
+    release: {
+      ...f.backend.release,
+      appId: parseAppId("app_fork"),
+      releaseId: parseReleaseId("rel_fork"),
+    },
+  };
+  const incompatible = {
+    ...fork,
+    backend: {
+      ...fork.backend,
+      runtime: { ...fork.backend.runtime, stateSchema: 2 },
+    },
+  };
+  f.selectBackend(incompatible);
+  await expect(
+    Effect.runPromise(
+      f.instance.apply({
+        ...f.state,
+        appId: fork.release.appId,
+        releaseId: fork.release.releaseId,
+        authorityVersion: 2,
+      }),
+    ),
+  ).rejects.toMatchObject({ code: "state_schema_migration_unsupported" });
+  f.selectBackend(fork);
+  const next = {
+    ...f.state,
+    appId: fork.release.appId,
+    releaseId: fork.release.releaseId,
+    authorityVersion: 2,
+  };
+  await Effect.runPromise(f.instance.prepare(next));
+  const selected = await Effect.runPromise(f.instance.apply(next));
+  expect(selected).toMatchObject({
+    instanceId: f.state.instanceId,
+    owner: f.state.owner,
+    appId: fork.release.appId,
+    authorityVersion: 2,
+    stateSchema: 1,
+    status: "active",
+  });
+  await expect(
+    Effect.runPromise(
+      f.instance.apply({
+        ...next,
+        owner: { kind: "installation", id: "foreign-owner" },
+        authorityVersion: 3,
+      }),
+    ),
+  ).rejects.toMatchObject({ code: "instance_owner_mismatch" });
+  f.selectBackend(f.backend);
+  await expect(
+    Effect.runPromise(f.instance.apply({ ...f.state, authorityVersion: 2 })),
+  ).rejects.toMatchObject({ code: "conflicting_owner_state" });
+  const reset = await Effect.runPromise(
+    f.instance.apply({ ...f.state, authorityVersion: 3 }),
+  );
+  expect(reset).toMatchObject({
+    instanceId: f.state.instanceId,
+    appId: f.state.appId,
+    authorityVersion: 3,
+    stateSchema: 1,
+    status: "active",
+  });
+  expect(f.effects.purges).toBe(0);
+});
+
+it("does not retarget a Deployment owner to a different App", async () => {
+  const f = lifecycle();
+  const deployed = {
+    ...f.state,
+    owner: { kind: "deployment" as const, id: "preview" },
+  };
+  await Effect.runPromise(f.instance.apply(deployed));
+  await expect(
+    Effect.runPromise(
+      f.instance.apply({
+        ...deployed,
+        appId: parseAppId("app_fork"),
+        releaseId: parseReleaseId("rel_fork"),
+        authorityVersion: 2,
+      }),
+    ),
+  ).rejects.toMatchObject({ code: "instance_owner_mismatch" });
 });

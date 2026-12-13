@@ -389,14 +389,26 @@ export function createAppInstance<Host>(
       if (desired.instanceId !== ports.instanceId)
         return yield* failure("instance_identity_mismatch");
       const current = yield* readCurrent;
-      if (current && !sameOwner(current, desired))
+      // An Installation may select its owner's fork or reset its source.
+      // Its address stays fixed; invocation admission still matches App identity.
+      if (
+        current &&
+        !sameOwner(current, desired) &&
+        !(
+          current.instanceId === desired.instanceId &&
+          current.owner.kind === "installation" &&
+          desired.owner.kind === "installation" &&
+          current.owner.id === desired.owner.id
+        )
+      )
         return yield* failure("instance_owner_mismatch");
       const retry =
         current !== null &&
         current.authorityVersion === desired.authorityVersion;
       if (
         retry &&
-        (current.releaseId !== desired.releaseId ||
+        (current.appId !== desired.appId ||
+          current.releaseId !== desired.releaseId ||
           current.desiredStatus !== desired.status)
       )
         return yield* failure("conflicting_owner_state");

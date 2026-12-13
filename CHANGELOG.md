@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.76.46
+
+### Patch Changes
+
+- Changes since 0.76.45:
+
+  - fix(apps): admit native fork pushes and activate selected forks
+
+- Updated dependencies
+  - @fungi.computer/computer@0.24.30
+
 ## 0.76.45
 
 ### Patch Changes
