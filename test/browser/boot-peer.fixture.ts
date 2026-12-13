@@ -23,6 +23,8 @@ export type Scenario = Readonly<{
   mounted?: boolean;
   /** Events the page emits while it loads. */
   onLoad?: (emit: (method: string, params: Json) => void) => void;
+  /** A browser-level auto-attached popup, paused before navigation. */
+  popup?: { contextId?: string; opener?: boolean };
   release?: "closed" | "closing";
   confirm?: "confirmed" | "unconfirmed";
   navigateError?: string;
@@ -125,6 +127,24 @@ export function bootPeer(scenario: Scenario = {}) {
         if (scenario.navigateError !== undefined)
           return { frameId: "main", errorText: scenario.navigateError };
         scenario.onLoad?.(pageEvent);
+        if (scenario.popup !== undefined) {
+          const targetInfo: PageTargetInfo & { openerId?: string } = {
+            targetId: "popup-paused",
+            type: "page",
+            url: "about:blank",
+          };
+          if (scenario.popup.contextId !== undefined)
+            targetInfo.browserContextId = scenario.popup.contextId;
+          if (scenario.popup.opener === true) targetInfo.openerId = "page-1";
+          emit({
+            method: "Target.attachedToTarget",
+            params: {
+              sessionId: "popup-session",
+              targetInfo,
+              waitingForDebugger: true,
+            },
+          });
+        }
         if (scenario.child !== undefined)
           pageEvent("Target.attachedToTarget", {
             sessionId: "child-session",

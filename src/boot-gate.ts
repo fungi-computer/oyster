@@ -153,7 +153,7 @@ const reasons = {
   boot_runner_unavailable:
     "Host boot runner is unavailable; the old version remains selected",
   boot_browser_binding_missing:
-    "Cloudflare Browser Rendering binding BROWSER is missing; configure the browser binding before installing an App with a UI",
+    "No browser is configured to check this App's screen, so it can't be published yet.",
   boot_clone_unavailable:
     "Host facet clone is unavailable; copy-seeded construction refused",
   boot_timeout: "Candidate boot exceeded the host time limit",

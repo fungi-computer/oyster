@@ -1,5 +1,35 @@
 # @fungi.computer/oyster
 
+## 0.76.43
+
+### Patch Changes
+
+- Changes since 0.76.42:
+
+  - fix(browser): block host addresses and pause popup targets
+  - fix(browser): preserve target verdict policy while closing rejected targets
+  - fix(browser): confine staging egress and close unexpected targets
+  - fix(staging): configure isolated browser for app publication
+  - fix(approvals): carry complete inputs through Oyster owner RPC
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.43.0
+  - @fungi.computer/parakeet@0.22.0
+  - @fungi.computer/whistle@0.4.1
+  - @fungi.computer/braid@0.6.64
+  - @fungi.computer/computer@0.24.29
+  - @fungi.computer/darkroom@0.12.6
+  - @fungi.computer/nacre@0.16.13
+  - @fungi.computer/session-wire@0.0.30
+  - @fungi.computer/shiitake@0.25.33
+  - @fungi.computer/workflows-wire@0.7.65
+  - @fungi.computer/knapsack@0.4.60
+  - @fungi.computer/shiitake-extensions@0.17.33
+  - @fungi.computer/zookeeper@0.1.33
+  - @fungi.computer/computer-contract@0.6.39
+
 ## 0.76.42
 
 ### Patch Changes

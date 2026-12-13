@@ -187,7 +187,13 @@ const createdSchema = z.object({
 });
 const attachedSchema = z.object({
   sessionId: z.string(),
-  targetInfo: z.object({ type: z.string(), url: z.string() }),
+  waitingForDebugger: z.boolean(),
+  targetInfo: z.object({
+    targetId: z.string(),
+    type: z.string(),
+    url: z.string(),
+    browserContextId: z.string().optional(),
+  }),
 });
 type FrameNode = Readonly<{
   frame: Readonly<{ id: string; url: string }>;
@@ -406,6 +412,14 @@ function observe(
   children: Set<string>,
   pages: PageTargets,
 ): () => void {
+  const closeUnexpected = (targetId: string) => {
+    recorder.unexpected();
+    // These targets are outside the page's request gate. Stop them now,
+    // including noopener pages, rather than waiting for context cleanup.
+    client.call("Target.closeTarget", { targetId }).catch((cause: unknown) => {
+      recorder.transportFailed(cause);
+    });
+  };
   const gate = (params: Json, sessionId: string | undefined) => {
     const paused = requestSchema.safeParse(params);
     if (!paused.success) return;
@@ -439,20 +453,44 @@ function observe(
     });
   };
   const child = (params: Json, parentSessionId: string | undefined) => {
-    // Auto-attached targets are reported on their parent's session; the
-    // browser-level event is this check's own explicit attach of the page.
-    if (parentSessionId === undefined) return;
     const attached = attachedSchema.safeParse(params);
     if (!attached.success) return;
     const { sessionId, targetInfo } = attached.data;
-    // Only an in-scope frame is admitted; anything else stays paused until
-    // the session closes, and is reported.
+    if (parentSessionId === undefined) {
+      // Browser auto-attach pauses new pages before their first request. The
+      // check's own page is already instrumented when this is enabled.
+      if (targetInfo.type !== "page" || !pages.sealed) return;
+      if (
+        client.browserContextId !== undefined &&
+        targetInfo.browserContextId !== client.browserContextId
+      ) {
+        // Browser auto-attach also sees other leases' pages. Release those
+        // debugger waits and detach without judging or closing their targets.
+        (async () => {
+          if (attached.data.waitingForDebugger)
+            await client.call(
+              "Runtime.runIfWaitingForDebugger",
+              {},
+              { sessionId },
+            );
+          await client.call("Target.detachFromTarget", { sessionId });
+        })().catch((cause: unknown) => {
+          recorder.transportFailed(cause);
+        });
+        return;
+      }
+      if (!pages.known.has(targetInfo.targetId))
+        closeUnexpected(targetInfo.targetId);
+      return;
+    }
+    // Only an in-scope frame is admitted. Other attached targets are closed
+    // without resuming their debugger.
     const blank = targetInfo.url === "" || targetInfo.url === "about:blank";
     if (
       targetInfo.type !== "iframe" ||
       (!blank && !recorder.inScope(targetInfo.url))
     ) {
-      recorder.unexpected();
+      closeUnexpected(targetInfo.targetId);
       return;
     }
     // An admitted frame starts paused; it runs only once its origin gate is
@@ -486,9 +524,9 @@ function observe(
     client.on("Fetch.requestPaused", gate),
     client.on("Target.attachedToTarget", child),
     client.on("Target.targetCreated", (params) => {
-      // Any page other than the ones that existed and the check's own is a
-      // page the candidate opened (window.open, with or without an opener),
-      // outside every gate.
+      // Newly opened pages (including window.open without an opener) are
+      // outside the gate. Frames and workers are judged by the paused
+      // auto-attach handler; keep the existing boot verdict policy.
       const created = createdSchema.safeParse(params);
       if (!created.success || created.data.targetInfo.type !== "page") return;
       if (
@@ -498,7 +536,7 @@ function observe(
         return;
       const { targetId } = created.data.targetInfo;
       if (!pages.sealed) pages.known.add(targetId);
-      else if (!pages.known.has(targetId)) recorder.unexpected();
+      else if (!pages.known.has(targetId)) closeUnexpected(targetId);
     }),
   ];
   return () => {
@@ -527,6 +565,12 @@ async function inspect(
     pages.known.add(page.targetId);
     pages.sealed = true;
     await instrument(client, page.cdpSessionId);
+    await client.call("Target.setAutoAttach", {
+      autoAttach: true,
+      waitForDebuggerOnStart: true,
+      flatten: true,
+      filter: [{ type: "page" }],
+    });
     const load = await loads(
       page,
       pinned.parent,

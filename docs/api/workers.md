@@ -316,10 +316,13 @@ approvalGet(
      access: "write" | "external";
      description: {
         title: string;
-        app?: {
+        subject?: {
            displayName: string;
            operationLabel: string;
         };
+        fields?: readonly object[];
+        omittedFields?: number;
+        summary?: string;
         inputBytes: number;
         inputSha256: string;
      };
@@ -365,6 +368,7 @@ approvalGet(
      updatedAt: number;
      revision: number;
   };
+  inputJson: string | null;
   canAnswer: boolean;
   canSetAutoApprove: boolean;
 }
@@ -387,11 +391,12 @@ Read one member-scoped view; the native home resolves membership again.
 `principalId`: `string`; `agentId`: `string` \| `null`; `sessionId`: `string` \|
 `null`; `displayName`: `string`; \}; `module`: `string`; `operation`: `string`;
 `access`: `"write"` \| `"external"`; `description`: \{ `title`: `string`;
-`app?`: \{ `displayName`: `string`; `operationLabel`: `string`; \};
-`inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`: readonly
-`object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"` \|
-`"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \| `"expired"`
-\| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
+`subject?`: \{ `displayName`: `string`; `operationLabel`: `string`; \};
+`fields?`: readonly `object`[]; `omittedFields?`: `number`; `summary?`:
+`string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
+readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
+\| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|
+`"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
 `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
 \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|
 `"not-found"` \| `"not-eligible"` \| `"already-answered"` \| `"stale-revision"`
@@ -399,8 +404,9 @@ Read one member-scoped view; the native home resolves membership again.
 `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
 `"identity-conflict"` \| `null`; `refusalDetail?`: `string`; `refusalCode?`:
 `"too_large"`; `denialNote?`: `string`; `requestedAt`: `number`; `expiresAt`:
-`number`; `updatedAt`: `number`; `revision`: `number`; \}; `canAnswer`:
-`boolean`; `canSetAutoApprove`: `boolean`; \} \| `null`\>
+`number`; `updatedAt`: `number`; `revision`: `number`; \}; `inputJson`: `string`
+\| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \} \|
+`null`\>
 
 ##### approvalAnswer()
 
@@ -446,10 +452,13 @@ approvalAnswer(
         access: "write" | "external";
         description: {
            title: string;
-           app?: {
+           subject?: {
               displayName: string;
               operationLabel: string;
            };
+           fields?: readonly object[];
+           omittedFields?: number;
+           summary?: string;
            inputBytes: number;
            inputSha256: string;
         };
@@ -495,6 +504,7 @@ approvalAnswer(
         updatedAt: number;
         revision: number;
      };
+     inputJson: string | null;
      canAnswer: boolean;
      canSetAutoApprove: boolean;
   };
@@ -527,11 +537,12 @@ Persist an eligible answer and attempt its native decision work once.
 `string`; `agentId`: `string` \| `null`; `sessionId`: `string` \| `null`;
 `displayName`: `string`; \}; `module`: `string`; `operation`: `string`;
 `access`: `"write"` \| `"external"`; `description`: \{ `title`: `string`;
-`app?`: \{ `displayName`: `string`; `operationLabel`: `string`; \};
-`inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`: readonly
-`object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"` \|
-`"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \| `"expired"`
-\| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
+`subject?`: \{ `displayName`: `string`; `operationLabel`: `string`; \};
+`fields?`: readonly `object`[]; `omittedFields?`: `number`; `summary?`:
+`string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
+readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
+\| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|
+`"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
 `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
 \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|
 `"not-found"` \| `"not-eligible"` \| `"already-answered"` \| `"stale-revision"`
@@ -539,8 +550,8 @@ Persist an eligible answer and attempt its native decision work once.
 `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
 `"identity-conflict"` \| `null`; `refusalDetail?`: `string`; `refusalCode?`:
 `"too_large"`; `denialNote?`: `string`; `requestedAt`: `number`; `expiresAt`:
-`number`; `updatedAt`: `number`; `revision`: `number`; \}; `canAnswer`:
-`boolean`; `canSetAutoApprove`: `boolean`; \}; \}\>\>
+`number`; `updatedAt`: `number`; `revision`: `number`; \}; `inputJson`: `string`
+\| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \}; \}\>\>
 
 ##### approvalSetAutoApprove()
 

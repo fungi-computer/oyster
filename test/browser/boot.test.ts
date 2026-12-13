@@ -59,6 +59,7 @@ describe("the boot check opens only its own pinned candidate page", () => {
     await expect(checkBootPage(peer.sessions, target())).resolves.toEqual({
       kind: "mounted",
     });
+    expect(peer.calls("Target.closeTarget")).toEqual([]);
     expect(peer.calls("Target.attachToTarget")[0]?.params).toEqual({
       targetId: "page-1",
       flatten: true,
@@ -148,7 +149,70 @@ describe("the boot check opens only its own pinned candidate page", () => {
     ]);
   });
 
-  it("records a popup page the candidate opens as unexpected", async () => {
+  it.each([true, false])(
+    "closes a browser-auto-attached popup unresumed (opener=%s)",
+    async (opener) => {
+      const peer = bootPeer({
+        contextId: "staging-boot",
+        popup: { contextId: "staging-boot", opener },
+      });
+      await expect(
+        checkBootPage(peer.sessions, target()),
+      ).resolves.toMatchObject({
+        kind: "refused",
+        code: "ui_mount_failed",
+        diagnostics: { failedPredicate: "unexpected_candidate_request" },
+      });
+      expect(
+        peer
+          .calls("Target.setAutoAttach")
+          .filter((frame) => frame.sessionId === undefined),
+      ).toEqual([
+        expect.objectContaining({
+          params: {
+            autoAttach: true,
+            waitForDebuggerOnStart: true,
+            flatten: true,
+            filter: [{ type: "page" }],
+          },
+        }),
+      ]);
+      expect(
+        peer.sent.findIndex(
+          (frame) =>
+            frame.method === "Target.setAutoAttach" &&
+            frame.sessionId === undefined,
+        ),
+      ).toBeLessThan(
+        peer.sent.findIndex((frame) => frame.method === "Page.navigate"),
+      );
+      expect(
+        peer.calls("Target.closeTarget").map((frame) => frame.params),
+      ).toEqual([{ targetId: "popup-paused" }]);
+      expect(peer.order("popup-session")).not.toContain(
+        "Runtime.runIfWaitingForDebugger",
+      );
+    },
+  );
+
+  it("releases a foreign context's auto-attached popup without judging or closing it", async () => {
+    const peer = bootPeer({
+      contextId: "staging-boot",
+      popup: { contextId: "other" },
+    });
+    await expect(checkBootPage(peer.sessions, target())).resolves.toEqual({
+      kind: "mounted",
+    });
+    expect(peer.calls("Target.closeTarget")).toEqual([]);
+    expect(peer.order("popup-session")).toContain(
+      "Runtime.runIfWaitingForDebugger",
+    );
+    expect(
+      peer.calls("Target.detachFromTarget").map((frame) => frame.params),
+    ).toEqual([{ sessionId: "popup-session" }]);
+  });
+
+  it("closes a popup page immediately and refuses the candidate", async () => {
     const peer = bootPeer({
       onLoad: (emit) => {
         emit("Target.targetCreated", {
@@ -168,12 +232,15 @@ describe("the boot check opens only its own pinned candidate page", () => {
         diagnostics: { failedPredicate: "unexpected_candidate_request" },
       },
     );
+    expect(
+      peer.calls("Target.closeTarget").map((frame) => frame.params),
+    ).toEqual([{ targetId: "popup-1" }]);
     expect(peer.calls("Target.setDiscoverTargets")).toEqual([
       expect.objectContaining({ params: { discover: true } }),
     ]);
   });
 
-  it("records a noopener popup, which carries no opener id, as unexpected", async () => {
+  it("closes a noopener popup immediately and refuses the candidate", async () => {
     const peer = bootPeer({
       onLoad: (emit) => {
         emit("Target.targetCreated", {
@@ -192,6 +259,35 @@ describe("the boot check opens only its own pinned candidate page", () => {
         diagnostics: { failedPredicate: "unexpected_candidate_request" },
       },
     );
+    expect(
+      peer.calls("Target.closeTarget").map((frame) => frame.params),
+    ).toEqual([{ targetId: "popup-2" }]);
+  });
+
+  it("closes an unexpected auto-attached worker without resuming it", async () => {
+    const peer = bootPeer({
+      onLoad: (emit) => {
+        emit("Target.attachedToTarget", {
+          sessionId: "worker-session",
+          targetInfo: {
+            targetId: "worker-1",
+            type: "service_worker",
+            url: "about:blank",
+          },
+          waitingForDebugger: true,
+        });
+      },
+    });
+    await expect(checkBootPage(peer.sessions, target())).resolves.toMatchObject(
+      {
+        kind: "refused",
+        code: "ui_mount_failed",
+        diagnostics: { failedPredicate: "unexpected_candidate_request" },
+      },
+    );
+    expect(
+      peer.calls("Target.closeTarget").map((frame) => frame.params),
+    ).toEqual([{ targetId: "worker-1" }]);
   });
 
   it("bypasses service workers on the boot session", async () => {
@@ -506,6 +602,9 @@ describe("the boot check bounds and gates every phase", () => {
         diagnostics: { failedPredicate: "unexpected_candidate_request" },
       },
     );
+    expect(
+      peer.calls("Target.closeTarget").map((frame) => frame.params),
+    ).toEqual([{ targetId: "frame-2" }]);
     expect(peer.order("child-session")).not.toContain(
       "Runtime.runIfWaitingForDebugger",
     );

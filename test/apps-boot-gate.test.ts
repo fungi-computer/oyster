@@ -533,3 +533,9 @@ it("accepts only the mount verdicts the boot page check can reach about the cand
     }),
   ).toThrow();
 });
+
+it("explains a missing publication browser without assuming a provider or binding", () => {
+  expect(new BootGateError("boot_browser_binding_missing").message).toBe(
+    "No browser is configured to check this App's screen, so it can't be published yet.",
+  );
+});
