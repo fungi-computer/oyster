@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.77.8
+
+### Patch Changes
+
+- Changes since 0.77.7:
+
+  - fix(spore): handle terminal plumbing and maintain the ftux gauntlet
+
 ## 0.77.7
 
 ### Patch Changes

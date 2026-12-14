@@ -1463,9 +1463,7 @@ describe("trial model-key custody", () => {
       expect(bindings().OYSTER_CREDENTIAL_KEY).toBeUndefined();
       const messages = warning.mock.calls
         .map(([text]) => String(text))
-        .filter((text) =>
-          text.includes("Linux Secret Service is not available"),
-        );
+        .filter((text) => text.includes("No OS keychain"));
       expect(messages).toHaveLength(1);
       const files = await readdir(
         join(home, ".config", "fungi", "oyster-trials"),
@@ -1505,11 +1503,13 @@ describe("trial model-key custody", () => {
         expect(await prepareTryModelKeyCustody(root)).toEqual(first);
         const notice = warning.mock.calls
           .map(([text]) => String(text))
-          .find((text) =>
-            text.includes("Linux Secret Service is not available"),
-          );
-        expect(notice).toContain("UNENCRYPTED in the 0600 file");
+          .find((text) => text.includes("No OS keychain"));
+        expect(notice).toContain("stored unencrypted in");
         expect(notice).toContain("credential-keyring.json");
+        expect(notice).toContain("(0600)");
+        expect(notice).not.toContain("WARNING");
+        expect(notice).not.toContain("UNENCRYPTED");
+        expect(notice?.trim().split("\n")).toHaveLength(2);
         expect(notice).toContain("install and start a Secret Service provider");
       } finally {
         warning.mockRestore();

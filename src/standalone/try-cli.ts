@@ -882,14 +882,8 @@ export async function prepareTryModelKeyCustody(
       if (!warnedCredentialFiles.has(path)) {
         warnedCredentialFiles.add(path);
         process.stderr.write(
-          [
-            "",
-            "oyster: WARNING: Linux Secret Service is not available on this machine.",
-            `oyster: This Oyster's model-key wrapping key is stored UNENCRYPTED in the 0600 file ${JSON.stringify(path)}.`,
-            "oyster: Anyone who can read that file as you can decrypt the model keys this Oyster saves.",
-            "oyster: To keep it in the OS keychain instead, install and start a Secret Service provider (for example gnome-keyring, or KeePassXC with Secret Service integration enabled) in your login session, then restart the Oyster.",
-            "",
-          ].join("\n"),
+          `oyster: No OS keychain; the wrapping key is stored unencrypted in ${JSON.stringify(path)} (0600).\n` +
+            "oyster: To use the OS keychain, install and start a Secret Service provider, then restart Oyster.\n",
         );
       }
     } else {
