@@ -33,10 +33,9 @@ import {
   deferredResponse,
   discordDisplayName,
   ephemeralResponse,
-  interactionSchema,
+  admitDiscordInteraction,
   pongResponse,
   replyModalResponse,
-  verifyDiscordRequest,
   type DiscordAsk,
 } from "../channels/discord-interactions.js";
 import type { WebsiteTranscript } from "@fungi.computer/nacre/website-channels";
@@ -359,13 +358,6 @@ type StandaloneDiscordEnv = Pick<
   "AGENTS" | "AGENT_DIRECTORY" | "OYSTER_ORIGIN"
 >;
 
-/** A request body larger than this is not a Discord interaction. */
-const INTERACTION_BODY_LIMIT = 100_000;
-
-const decodeJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Json),
-);
-
 /**
  * The public Discord door: one URL per bound application, which the owner
  * pastes into the Discord developer portal as its Interactions Endpoint URL.
@@ -385,44 +377,27 @@ export function standaloneDiscordApp() {
       if (found === null || !isDiscordBinding(found))
         return context.json({ error: "not_found" }, 404);
       const binding = found;
-      const body = await context.req.text();
-      if (body.length > INTERACTION_BODY_LIMIT)
-        return context.json({ error: "too_large" }, 413);
-      const verdict = await verifyDiscordRequest({
+      const admission = await admitDiscordInteraction({
         publicKey: binding.selector.publicKey,
-        signature: context.req.header("x-signature-ed25519"),
-        timestamp: context.req.header("x-signature-timestamp"),
-        body,
+        applicationId: binding.selector.applicationId,
+        headers: context.req.raw.headers,
+        body: await context.req.text(),
         nowSeconds: Date.now() / 1_000,
+        place: (guildId, channelId) =>
+          binding.lifecycle !== "active" ||
+          discordPlaceAllowed(binding.selector, { guildId, channelId }),
       });
-      if (verdict !== "verified")
-        return context.text("invalid request signature", 401);
-      const json = decodeJson(body);
-      const decoded = interactionSchema.safeParse(Option.getOrUndefined(json));
-      if (!decoded.success)
-        return context.json({ error: "invalid_interaction" }, 400);
-      const interaction = decoded.data;
-      if (interaction.type === 1) return context.json(pongResponse);
-      if (interaction.application_id !== binding.selector.applicationId)
-        return context.json({ error: "wrong_application" }, 400);
+      if (admission.kind === "refused") {
+        if (admission.status === 401)
+          return context.text("invalid request signature", 401);
+        return context.json({ error: admission.reason }, admission.status);
+      }
+      if (admission.kind === "pong") return context.json(pongResponse);
       if (binding.lifecycle !== "active")
         return context.json(ephemeralResponse("This Agent is paused."));
-      const userId = interaction.member?.user.id ?? interaction.user?.id;
-      const { guild_id: guildId, channel_id: channelId } = interaction;
-      if (
-        guildId === undefined ||
-        channelId === undefined ||
-        userId === undefined
-      )
-        return context.json(
-          ephemeralResponse(
-            "Ask in a server channel, not in a direct message.",
-          ),
-        );
-      if (!discordPlaceAllowed(binding.selector, { guildId, channelId }))
-        return context.json(
-          ephemeralResponse("This channel is not set up for this Agent."),
-        );
+      if (admission.kind === "ephemeral")
+        return context.json(ephemeralResponse(admission.text));
+      const { interaction, userId, guildId, channelId } = admission;
       const ask = (text: string, echo?: string): Response => {
         const trimmed = text.trim();
         if (trimmed.length === 0 || trimmed.length > DISCORD_ASK_LIMIT)

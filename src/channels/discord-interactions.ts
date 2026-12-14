@@ -1,5 +1,7 @@
 import { Hex } from "effect/encoding";
 import * as Result from "effect/Result";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { z } from "zod";
 
 import { discordSnowflakeSchema } from "./binding.js";
@@ -187,6 +189,161 @@ export async function verifyDiscordRequest(
   return valid ? "verified" : "invalid";
 }
 
+/** The decoded, signed interaction types supported by this edge. */
+export type DiscordInteraction = z.infer<typeof interactionSchema>;
+
+/** Admission completes before any command or component can run. */
+export type DiscordAdmission =
+  | Readonly<{ kind: "pong" }>
+  | Readonly<{
+      kind: "refused";
+      status: 400 | 401 | 413;
+      reason:
+        | "too_large"
+        | "invalid_interaction"
+        | "wrong_application"
+        | SignatureRefusal;
+    }>
+  | Readonly<{ kind: "ephemeral"; text: string }>
+  | Readonly<{
+      kind: "admitted";
+      interaction: Exclude<DiscordInteraction, { type: 1 }>;
+      userId: string;
+      guildId: string;
+      channelId: string;
+    }>;
+
+const decodeInteractionJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Json),
+);
+
+/** Verify the raw body before decoding, then admit only the configured place. */
+export async function admitDiscordInteraction(
+  input: Readonly<{
+    publicKey: string;
+    applicationId: string;
+    headers: Headers;
+    body: string;
+    nowSeconds: number;
+    place: (guildId: string, channelId: string) => boolean | Promise<boolean>;
+  }>,
+): Promise<DiscordAdmission> {
+  if (input.body.length > 100_000)
+    return { kind: "refused", status: 413, reason: "too_large" };
+  const signature = await verifyDiscordRequest({
+    publicKey: input.publicKey,
+    signature: input.headers.get("x-signature-ed25519") ?? undefined,
+    timestamp: input.headers.get("x-signature-timestamp") ?? undefined,
+    body: input.body,
+    nowSeconds: input.nowSeconds,
+  });
+  if (signature !== "verified")
+    return { kind: "refused", status: 401, reason: signature };
+  const decoded = interactionSchema.safeParse(
+    Option.getOrUndefined(decodeInteractionJson(input.body)),
+  );
+  if (!decoded.success)
+    return { kind: "refused", status: 400, reason: "invalid_interaction" };
+  const interaction = decoded.data;
+  if (interaction.type === 1) return { kind: "pong" };
+  if (interaction.application_id !== input.applicationId)
+    return { kind: "refused", status: 400, reason: "wrong_application" };
+  const userId = interaction.member?.user.id ?? interaction.user?.id;
+  const { guild_id: guildId, channel_id: channelId } = interaction;
+  if (guildId === undefined || channelId === undefined || userId === undefined)
+    return {
+      kind: "ephemeral",
+      text: "Ask in a server channel, not in a direct message.",
+    };
+  if (!(await input.place(guildId, channelId)))
+    return {
+      kind: "ephemeral",
+      text: "This channel is not set up for this Agent.",
+    };
+  return { kind: "admitted", interaction, userId, guildId, channelId };
+}
+
+/** A revision-pinned approval decision; identity always comes from the signature. */
+export type DiscordApprovalAction = Readonly<{
+  decision: "approve" | "deny";
+  recordId: string;
+  revision: number;
+}>;
+
+const approvalActionSchema = z.object({
+  decision: z.enum(["approve", "deny"]),
+  recordId: z.string().regex(/^[a-f0-9]{64}$/u),
+  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+const approvalIdSchema = z
+  .string()
+  .max(100)
+  .regex(/^appr:[ad]:[a-f0-9]{64}:[1-9][0-9]*$/u)
+  .transform((value) => {
+    const [, decision, recordId, revision] = value.split(":");
+    return {
+      decision: decision === "a" ? "approve" : "deny",
+      recordId,
+      revision: Number(revision),
+    };
+  })
+  .pipe(approvalActionSchema);
+
+/** Discord custom ids contain routing data, never authority or user identity. */
+export const approvalCustomId = {
+  format(action: DiscordApprovalAction): string {
+    const { decision, recordId, revision } = approvalActionSchema.parse(action);
+    return `appr:${decision === "approve" ? "a" : "d"}:${recordId}:${String(revision)}`;
+  },
+  parse(value: string): DiscordApprovalAction | null {
+    const parsed = approvalIdSchema.safeParse(value);
+    return parsed.success ? parsed.data : null;
+  },
+};
+
+/** The public approval card's two revision-pinned buttons. */
+export function approvalButtons(recordId: string, revision: number) {
+  return [
+    {
+      type: 1,
+      components: [
+        {
+          type: 2,
+          style: 3,
+          label: "Approve",
+          custom_id: approvalCustomId.format({
+            decision: "approve",
+            recordId,
+            revision,
+          }),
+        },
+        {
+          type: 2,
+          style: 4,
+          label: "Deny",
+          custom_id: approvalCustomId.format({
+            decision: "deny",
+            recordId,
+            revision,
+          }),
+        },
+      ],
+    },
+  ] as const;
+}
+
+/** Replace a clicked card and remove its now-spent buttons. */
+export function updateMessageResponse(content: string) {
+  return {
+    type: 7,
+    data: {
+      content: content.slice(0, DISCORD_MESSAGE_LIMIT),
+      components: [],
+      allowed_mentions: { parse: [] },
+    },
+  } as const;
+}
+
 /** Interaction callback types we send. */
 const CALLBACK = { pong: 1, message: 4, deferred: 5, modal: 9 } as const;
 /** Message flag: only the member who triggered the interaction sees it. */
@@ -370,6 +527,10 @@ export async function postChannelMessage(
     botToken: string;
     content: string;
     withReply: boolean;
+    /** Explicit card components replace the ordinary Reply button. */
+    components?: ReturnType<typeof approvalButtons>;
+    /** Discord deduplicates messages carrying this nonce. */
+    nonce?: string;
     /** Mention this member, and only them. */
     mentionUserId: string | null;
   }>,
@@ -384,6 +545,9 @@ export async function postChannelMessage(
       },
       body: JSON.stringify({
         ...followUpBody(input.content, input.withReply),
+        components: input.components ?? (input.withReply ? replyRow : []),
+        nonce: input.nonce,
+        enforce_nonce: input.nonce === undefined ? undefined : true,
         allowed_mentions: {
           parse: [],
           users: input.mentionUserId === null ? [] : [input.mentionUserId],

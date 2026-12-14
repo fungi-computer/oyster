@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/oyster",
-  "version": "0.76.46",
+  "version": "0.77.0",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Oyster by Fungi: open-source Apps for people and AI agents. Try with one command or run on your own Cloudflare account.",
   "homepage": "https://docs.fungi.computer/oyster",
@@ -165,6 +165,14 @@
     "./channels/ids": {
       "types": "./dist/channels/ids.d.ts",
       "import": "./dist/channels/ids.js"
+    },
+    "./channels/discord-interactions": {
+      "types": "./dist/channels/discord-interactions.d.ts",
+      "import": "./dist/channels/discord-interactions.js"
+    },
+    "./channels/discord-replies": {
+      "types": "./dist/channels/discord-replies.d.ts",
+      "import": "./dist/channels/discord-replies.js"
     },
     "./channels/binding": {
       "types": "./dist/channels/binding.d.ts",

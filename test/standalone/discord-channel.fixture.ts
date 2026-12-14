@@ -191,7 +191,7 @@ const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 const encode = (text: string) => new TextEncoder().encode(text);
 
 /** A test Ed25519 key, the way a Discord application holds one. */
-async function applicationKey() {
+export async function applicationKey() {
   const pair = await crypto.subtle.generateKey("Ed25519", true, [
     "sign",
     "verify",

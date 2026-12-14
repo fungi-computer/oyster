@@ -9,12 +9,19 @@ import {
 } from "../../src/channels/discord-binding.js";
 import { agentDurableObjectState } from "./agent-do-state.fixture.js";
 import {
+  admitDiscordInteraction,
+  approvalButtons,
+  approvalCustomId,
+  postChannelMessage,
+  REPLY_ID,
+  updateMessageResponse,
   discordFailureText,
   splitDiscordMessage,
 } from "../../src/channels/discord-interactions.js";
 import { standaloneDiscordControl } from "../../src/standalone/discord-channels.js";
 import { cloudflareStorageFixture } from "./cloudflare-storage.fixture.js";
 import {
+  applicationKey,
   applicationId,
   botToken,
   channelId,
@@ -938,5 +945,254 @@ describe("the Agent a Discord channel runs on", () => {
     if ("error" in paused) throw new Error(paused.error);
     expect(await blanked("discord-session")).not.toContain(false);
     expect(await blanked("owner-session")).not.toContain(true);
+  });
+});
+
+describe("the shared Discord protocol", () => {
+  const nowSeconds = 1_800_000_000;
+  const recordId = "a".repeat(64);
+
+  async function signed(body: string, signedAt = nowSeconds) {
+    const key = await applicationKey();
+    const timestamp = String(signedAt);
+    return {
+      publicKey: key.publicKey,
+      applicationId,
+      headers: new Headers({
+        "x-signature-ed25519": await key.sign(timestamp, body),
+        "x-signature-timestamp": timestamp,
+      }),
+      body,
+      nowSeconds,
+      place: vi.fn(() => true),
+    };
+  }
+
+  it("bounds the body, verifies its signature, then decodes JSON", async () => {
+    const oversized = await signed("x".repeat(100_001));
+    oversized.headers.delete("x-signature-ed25519");
+    expect(await admitDiscordInteraction(oversized)).toEqual({
+      kind: "refused",
+      status: 413,
+      reason: "too_large",
+    });
+    const malformed = await signed("not JSON");
+    const unsigned = { ...malformed, headers: new Headers() };
+    expect(await admitDiscordInteraction(unsigned)).toEqual({
+      kind: "refused",
+      status: 401,
+      reason: "missing",
+    });
+    malformed.headers.set("x-signature-ed25519", "00".repeat(64));
+    expect(await admitDiscordInteraction(malformed)).toEqual({
+      kind: "refused",
+      status: 401,
+      reason: "invalid",
+    });
+    expect(await admitDiscordInteraction(await signed("not JSON"))).toEqual({
+      kind: "refused",
+      status: 400,
+      reason: "invalid_interaction",
+    });
+    expect(malformed.place).not.toHaveBeenCalled();
+  });
+
+  it("admits the signed 300 second boundary and refuses 301 seconds in either direction", async () => {
+    const body = JSON.stringify(ask("1234567890123456780", "hi"));
+    for (const skew of [-300, 300]) {
+      const input = await signed(body, nowSeconds + skew);
+      expect(await admitDiscordInteraction(input)).toMatchObject({
+        kind: "admitted",
+        guildId,
+        channelId,
+        userId: "4567890123456789012",
+      });
+    }
+    for (const skew of [-301, 301]) {
+      const input = await signed(body, nowSeconds + skew);
+      expect(await admitDiscordInteraction(input)).toEqual({
+        kind: "refused",
+        status: 401,
+        reason: "stale",
+      });
+      expect(input.place).not.toHaveBeenCalled();
+    }
+  });
+
+  it("answers PING before checking the application and checks application before place", async () => {
+    const ping = await signed(
+      JSON.stringify({
+        type: 1,
+        id: applicationId,
+        application_id: applicationId,
+      }),
+    );
+    expect(
+      await admitDiscordInteraction({
+        ...ping,
+        applicationId: "9999999999999999999",
+      }),
+    ).toEqual({ kind: "pong" });
+    expect(ping.place).not.toHaveBeenCalled();
+    const input = await signed(
+      JSON.stringify(ask("1234567890123456780", "hi")),
+    );
+    expect(
+      await admitDiscordInteraction({
+        ...input,
+        applicationId: "9999999999999999999",
+      }),
+    ).toEqual({
+      kind: "refused",
+      status: 400,
+      reason: "wrong_application",
+    });
+    expect(input.place).not.toHaveBeenCalled();
+    const place = vi.fn(() => Promise.resolve(false));
+    expect(await admitDiscordInteraction({ ...input, place })).toEqual({
+      kind: "ephemeral",
+      text: "This channel is not set up for this Agent.",
+    });
+    expect(place).toHaveBeenCalledExactlyOnceWith(guildId, channelId);
+  });
+
+  it("requires a signed server place and user before consulting its allowlist", async () => {
+    const payload = ask("1234567890123456780", "hi");
+    for (const body of [
+      { ...payload, guild_id: undefined },
+      { ...payload, channel_id: undefined },
+      { ...payload, member: undefined },
+    ]) {
+      const input = await signed(JSON.stringify(body));
+      expect(await admitDiscordInteraction(input)).toEqual({
+        kind: "ephemeral",
+        text: "Ask in a server channel, not in a direct message.",
+      });
+      expect(input.place).not.toHaveBeenCalled();
+    }
+  });
+
+  it("uses the resolved application's key and signed identity for either app model", async () => {
+    for (const app of [applicationId, "9999999999999999999"]) {
+      const payload = interaction({
+        id: "1234567890123456780",
+        application: app,
+        type: 3,
+        data: { custom_id: REPLY_ID },
+      });
+      const input = await signed(
+        JSON.stringify({ ...payload, user: { id: "8888888888888888888" } }),
+      );
+      const result = await admitDiscordInteraction({
+        ...input,
+        applicationId: app,
+      });
+      expect(result).toMatchObject({
+        kind: "admitted",
+        userId: "4567890123456789012",
+        interaction: { data: { custom_id: REPLY_ID } },
+      });
+      const other = await applicationKey();
+      expect(
+        await admitDiscordInteraction({
+          ...input,
+          publicKey: other.publicKey,
+          applicationId: app,
+        }),
+      ).toEqual({ kind: "refused", status: 401, reason: "invalid" });
+    }
+  });
+
+  it("round-trips only bounded, revision-pinned approval actions", () => {
+    for (const decision of ["approve", "deny"] as const) {
+      const action = { decision, recordId, revision: 42 };
+      const id = approvalCustomId.format(action);
+      expect(id).toBe(
+        `appr:${decision === "approve" ? "a" : "d"}:${recordId}:42`,
+      );
+      expect(approvalCustomId.parse(id)).toEqual(action);
+    }
+    for (const id of [
+      `appr:a:${recordId}:0`,
+      `appr:a:${"g".repeat(64)}:1`,
+      `unknown:a:${recordId}:1`,
+      `appr:a:${recordId}:1${"0".repeat(100)}`,
+      `appr:a:${recordId}:9007199254740992`,
+      `appr:a:${recordId}:01`,
+      REPLY_ID,
+    ])
+      expect(approvalCustomId.parse(id)).toBeNull();
+    expect(() =>
+      approvalCustomId.format({ decision: "approve", recordId, revision: 0 }),
+    ).toThrow();
+    expect(approvalButtons(recordId, 42)).toEqual([
+      {
+        type: 1,
+        components: [
+          {
+            type: 2,
+            style: 3,
+            label: "Approve",
+            custom_id: `appr:a:${recordId}:42`,
+          },
+          {
+            type: 2,
+            style: 4,
+            label: "Deny",
+            custom_id: `appr:d:${recordId}:42`,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("updates a card without buttons or mention expansion", () => {
+    expect(
+      updateMessageResponse("Approved by <@123>. Publishing now."),
+    ).toEqual({
+      type: 7,
+      data: {
+        content: "Approved by <@123>. Publishing now.",
+        components: [],
+        allowed_mentions: { parse: [] },
+      },
+    });
+    expect(updateMessageResponse("a".repeat(2_001)).data.content).toHaveLength(
+      2_000,
+    );
+  });
+
+  it("posts approval components and a deduplication nonce with bot authorization", async () => {
+    const sent: Request[] = [];
+    const send: typeof fetch = (url, init) => {
+      sent.push(new Request(url, init));
+      return Promise.resolve(new Response(null, { status: 200 }));
+    };
+    const components = approvalButtons(recordId, 1);
+    expect(
+      await postChannelMessage(send, {
+        channelId,
+        botToken,
+        content: "Approval requested",
+        withReply: false,
+        mentionUserId: null,
+        components,
+        nonce: recordId.slice(0, 25),
+      }),
+    ).toBe("delivered");
+    const request = sent[0];
+    expect(request?.url).toBe(
+      `https://discord.com/api/v10/channels/${channelId}/messages`,
+    );
+    expect(request?.headers.get("authorization") === `Bot ${botToken}`).toBe(
+      true,
+    );
+    expect(await request?.json()).toEqual({
+      content: "Approval requested",
+      components,
+      allowed_mentions: { parse: [], users: [] },
+      nonce: recordId.slice(0, 25),
+      enforce_nonce: true,
+    });
   });
 });

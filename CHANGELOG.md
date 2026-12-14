@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.77.0
+
+### Minor Changes
+
+- Changes since 0.76.46:
+
+  - fix(oyster): satisfy shared discord protocol lint rules
+  - feat(oyster): share discord interaction admission and approval helpers
+
 ## 0.76.46
 
 ### Patch Changes
