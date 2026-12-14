@@ -83,10 +83,12 @@ import { parseJsonValue } from "@fungi.computer/whistle/wire";
 import { TerminalCapability } from "./terminal.js";
 import {
   ComputerFleetHandle,
+  ComputerListHandle,
+  ComputerWriteFileHandle,
   ComputerPortsHandle,
   ComputerInstrumentHandle,
   ComputerProcessesHandle,
-} from "./computer-handles.js";
+} from "../computer-handles.js";
 
 // Embedded maintained Caps styles, plus the shell's own styles in a host build.
 declare const OYSTER_SHELL_STYLES: string;
@@ -579,34 +581,46 @@ export async function oysterAppCapabilities(
 ): Promise<AppHostLaunch["capabilities"]> {
   const { config } = options;
   const contracts: readonly CapabilityRegistration[] = [
-    { contract: computerList },
+    {
+      contract: computerList,
+      createHandle: (_call, _transport, _read, request) =>
+        new ComputerListHandle(request),
+    },
     {
       contract: computerInstrumentRead,
-      createHandle: (call) => new ComputerInstrumentHandle(call),
+      createHandle: (_call, _transport, _read, request) =>
+        new ComputerInstrumentHandle(request),
     },
     {
       contract: computerInstrumentControl,
-      createHandle: (call) => new ComputerInstrumentHandle(call),
+      createHandle: (_call, _transport, _read, request) =>
+        new ComputerInstrumentHandle(request),
     },
     {
       contract: computerFleetCreate,
-      createHandle: (call) =>
-        new ComputerFleetHandle(call, options.computerCreated),
+      createHandle: (_call, _transport, _read, request) =>
+        new ComputerFleetHandle(request, options.computerCreated),
     },
     {
       contract: computerPorts,
-      createHandle: (call) => new ComputerPortsHandle(call),
+      createHandle: (_call, _transport, _read, request) =>
+        new ComputerPortsHandle(request),
     },
     {
       contract: computerProcesses,
-      createHandle: (call) => new ComputerProcessesHandle(call),
+      createHandle: (_call, _transport, _read, request) =>
+        new ComputerProcessesHandle(request),
     },
     {
       contract: computerReadFile,
       createHandle: (_call, _transport, read) =>
         new ComputerReadFileHost(read, options.signal),
     },
-    { contract: computerWriteFile },
+    {
+      contract: computerWriteFile,
+      createHandle: (_call, _transport, _read, request) =>
+        new ComputerWriteFileHandle(request, options.signal),
+    },
     {
       contract: computerTerminal,
       createHandle: (_call, transport) => {

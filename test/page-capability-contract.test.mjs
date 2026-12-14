@@ -80,3 +80,37 @@ for (const name of [
     await assert.rejects(law.run(await harness(context, law, true)));
   });
 }
+
+import { computerSlots } from "../src/computer.ts";
+import {
+  assertComputerContractHandles,
+  computerContractCases,
+  computerContractReply,
+} from "../src/testing/page-capability-contract.ts";
+for (const law of computerContractCases) {
+  test(law.name, async (context) => {
+    const requests = [];
+    context.mock.method(globalThis, "fetch", async (input, init = {}) => {
+      const url = new globalThis.URL(input, "https://oyster.test");
+      requests.push({ url, init });
+      if (
+        url.pathname.endsWith("/processes/start") &&
+        init.body === '{"command":"conflict"}'
+      )
+        return globalThis.Response.json({ error: "conflict" }, { status: 409 });
+      return computerContractReply(url);
+    });
+    const descriptors = Object.values(computerSlots).filter(
+      (d) => d.id !== "computer.terminal" && d.id !== "computer.readFile",
+    );
+    const handles = await oysterAppCapabilities({
+      config: {
+        installationId: "proof",
+        computerId: "computer-one",
+        capabilities: descriptors,
+      },
+    });
+    assertComputerContractHandles(handles);
+    await law.run({ handles, requests, logs: true });
+  });
+}

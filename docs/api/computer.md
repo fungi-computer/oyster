@@ -8,7 +8,1147 @@
 
 # computer
 
+## Classes
+
+### ComputerPortsHandle
+
+Agar's `computer.ports` handle over the host's wire. The App passes a bare port;
+Hub's routes and the Computer owner take `{ port }` as the body, so this handle
+is the one place that maps between the two.
+
+#### Extends
+
+- `RpcTarget`
+
+#### Implements
+
+- [`HandleOf`](#handleof)\<_typeof_ `computerPorts`\>
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new ComputerPortsHandle(request): ComputerPortsHandle;
+```
+
+###### Parameters
+
+| Parameter | Type                                  |
+| --------- | ------------------------------------- |
+| `request` | [`ComputerRequest`](#computerrequest) |
+
+###### Returns
+
+[`ComputerPortsHandle`](#computerportshandle)
+
+###### Overrides
+
+```ts
+RpcTarget.constructor;
+```
+
+#### Properties
+
+##### \_\_RPC\_TARGET\_BRAND
+
+```ts
+__RPC_TARGET_BRAND: never;
+```
+
+###### Inherited from
+
+```ts
+RpcTarget.__RPC_TARGET_BRAND;
+```
+
+#### Methods
+
+##### list()
+
+```ts
+list(): Promise<
+  | {
+  ports: readonly object[];
+}
+  | {
+  error: "port_previews_not_configured";
+}>;
+```
+
+Read the selected Computer inventory.
+
+###### Returns
+
+`Promise`\< \| \{ `ports`: readonly `object`[]; \} \| \{ `error`:
+`"port_previews_not_configured"`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.list;
+```
+
+##### expose()
+
+```ts
+expose(port): Promise<{
+  port: number;
+  exposed: boolean;
+}>;
+```
+
+Expose a port for preview on the selected Computer.
+
+###### Parameters
+
+| Parameter | Type     |
+| --------- | -------- |
+| `port`    | `number` |
+
+###### Returns
+
+`Promise`\<\{ `port`: `number`; `exposed`: `boolean`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.expose;
+```
+
+##### unexpose()
+
+```ts
+unexpose(port): Promise<{
+  port: number;
+  removed: boolean;
+}>;
+```
+
+Remove an exposed preview port.
+
+###### Parameters
+
+| Parameter | Type     |
+| --------- | -------- |
+| `port`    | `number` |
+
+###### Returns
+
+`Promise`\<\{ `port`: `number`; `removed`: `boolean`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.unexpose;
+```
+
+---
+
+### ComputerProcessesHandle
+
+Agar's `computer.processes` handle over the host's wire. The App passes a bare
+process ID to `kill`; the host route takes `{ id }` as the body.
+
+#### Extends
+
+- `RpcTarget`
+
+#### Implements
+
+- [`HandleOf`](#handleof)\<_typeof_ `computerProcesses`\>
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new ComputerProcessesHandle(request): ComputerProcessesHandle;
+```
+
+###### Parameters
+
+| Parameter | Type                                  |
+| --------- | ------------------------------------- |
+| `request` | [`ComputerRequest`](#computerrequest) |
+
+###### Returns
+
+[`ComputerProcessesHandle`](#computerprocesseshandle)
+
+###### Overrides
+
+```ts
+RpcTarget.constructor;
+```
+
+#### Properties
+
+##### \_\_RPC\_TARGET\_BRAND
+
+```ts
+__RPC_TARGET_BRAND: never;
+```
+
+###### Inherited from
+
+```ts
+RpcTarget.__RPC_TARGET_BRAND;
+```
+
+#### Methods
+
+##### start()
+
+```ts
+start(input): Promise<{
+  port: number | null;
+  id: string;
+  command: string;
+  cwd: string | null;
+  startedAt: number;
+  state: "running" | "uncertain" | "exited";
+  exitCode: number | null;
+  sync: "unknown" | "pending" | "synced";
+  endedAt: number | null;
+  endedReason: "idle-sleep" | null;
+}>;
+```
+
+Send requestId only as Idempotency-Key; reject fields outside the App contract.
+
+###### Parameters
+
+| Parameter         | Type                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------- |
+| `input`           | \{ `requestId`: `string`; `command`: `string`; `cwd?`: `string`; `port?`: `number`; \} |
+| `input.requestId` | `string`                                                                               |
+| `input.command`   | `string`                                                                               |
+| `input.cwd?`      | `string`                                                                               |
+| `input.port?`     | `number`                                                                               |
+
+###### Returns
+
+`Promise`\<\{ `port`: `number` \| `null`; `id`: `string`; `command`: `string`;
+`cwd`: `string` \| `null`; `startedAt`: `number`; `state`: `"running"` \|
+`"uncertain"` \| `"exited"`; `exitCode`: `number` \| `null`; `sync`: `"unknown"`
+\| `"pending"` \| `"synced"`; `endedAt`: `number` \| `null`; `endedReason`:
+`"idle-sleep"` \| `null`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.start;
+```
+
+##### list()
+
+```ts
+list(): Promise<{
+  processes: readonly object[];
+}>;
+```
+
+Read the selected Computer inventory.
+
+###### Returns
+
+`Promise`\<\{ `processes`: readonly `object`[]; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.list;
+```
+
+##### kill()
+
+```ts
+kill(id): Promise<{
+  process: {
+     port: number | null;
+     id: string;
+     command: string;
+     cwd: string | null;
+     startedAt: number;
+     state: "running" | "uncertain" | "exited";
+     exitCode: number | null;
+     sync: "unknown" | "pending" | "synced";
+     endedAt: number | null;
+     endedReason: "idle-sleep" | null;
+  };
+  signalled: boolean;
+}>;
+```
+
+Signal the named process on the selected Computer.
+
+###### Parameters
+
+| Parameter | Type     |
+| --------- | -------- |
+| `id`      | `string` |
+
+###### Returns
+
+`Promise`\<\{ `process`: \{ `port`: `number` \| `null`; `id`: `string`;
+`command`: `string`; `cwd`: `string` \| `null`; `startedAt`: `number`; `state`:
+`"running"` \| `"uncertain"` \| `"exited"`; `exitCode`: `number` \| `null`;
+`sync`: `"unknown"` \| `"pending"` \| `"synced"`; `endedAt`: `number` \| `null`;
+`endedReason`: `"idle-sleep"` \| `null`; \}; `signalled`: `boolean`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.kill;
+```
+
+##### logs()
+
+```ts
+logs(id, lines?): Promise<{
+  process: {
+     port: number | null;
+     id: string;
+     command: string;
+     cwd: string | null;
+     startedAt: number;
+     state: "running" | "uncertain" | "exited";
+     exitCode: number | null;
+     sync: "unknown" | "pending" | "synced";
+     endedAt: number | null;
+     endedReason: "idle-sleep" | null;
+  };
+  lines: readonly string[];
+  truncated: boolean;
+}>;
+```
+
+Read the retained output of the named process.
+
+###### Parameters
+
+| Parameter | Type     |
+| --------- | -------- |
+| `id`      | `string` |
+| `lines?`  | `number` |
+
+###### Returns
+
+`Promise`\<\{ `process`: \{ `port`: `number` \| `null`; `id`: `string`;
+`command`: `string`; `cwd`: `string` \| `null`; `startedAt`: `number`; `state`:
+`"running"` \| `"uncertain"` \| `"exited"`; `exitCode`: `number` \| `null`;
+`sync`: `"unknown"` \| `"pending"` \| `"synced"`; `endedAt`: `number` \| `null`;
+`endedReason`: `"idle-sleep"` \| `null`; \}; `lines`: readonly `string`[];
+`truncated`: `boolean`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.logs;
+```
+
+---
+
+### ComputerInstrumentHandle
+
+The selected Computer's real fleet read and controls over Oyster's admitted
+routes.
+
+#### Extends
+
+- `RpcTarget`
+
+#### Implements
+
+- [`HandleOf`](#handleof)\<_typeof_ `computerInstrumentRead`\>
+- [`HandleOf`](#handleof)\<_typeof_ `computerInstrumentControl`\>
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new ComputerInstrumentHandle(request): ComputerInstrumentHandle;
+```
+
+###### Parameters
+
+| Parameter | Type                                  |
+| --------- | ------------------------------------- |
+| `request` | [`ComputerRequest`](#computerrequest) |
+
+###### Returns
+
+[`ComputerInstrumentHandle`](#computerinstrumenthandle)
+
+###### Overrides
+
+```ts
+RpcTarget.constructor;
+```
+
+#### Properties
+
+##### \_\_RPC\_TARGET\_BRAND
+
+```ts
+__RPC_TARGET_BRAND: never;
+```
+
+###### Inherited from
+
+```ts
+RpcTarget.__RPC_TARGET_BRAND;
+```
+
+#### Methods
+
+##### read()
+
+```ts
+read(): Promise<{
+  computerId: string;
+  name: string;
+  size:   | {
+     id: "default" | "small" | "standard-4" | "large";
+     vcpus: number;
+     memoryGib: number;
+   }
+     | null;
+  rates: readonly object[];
+  runtime:   | {
+     state: "running" | "starting";
+   }
+     | {
+     state: "sleeping";
+     reason?: string;
+   }
+     | {
+     state: "start_failed";
+     reason?: string;
+   }
+     | {
+     state: "queued";
+     position: number;
+   };
+  backends: readonly object[];
+  internet:   | {
+     enabled: boolean;
+     effective: boolean;
+     blockedBy: "team" | "global" | null;
+   }
+     | null;
+}>;
+```
+
+Read the selected Computer instrument snapshot.
+
+###### Returns
+
+`Promise`\<\{ `computerId`: `string`; `name`: `string`; `size`: \| \{ `id`:
+`"default"` \| `"small"` \| `"standard-4"` \| `"large"`; `vcpus`: `number`;
+`memoryGib`: `number`; \} \| `null`; `rates`: readonly `object`[]; `runtime`: \|
+\{ `state`: `"running"` \| `"starting"`; \} \| \{ `state`: `"sleeping"`;
+`reason?`: `string`; \} \| \{ `state`: `"start_failed"`; `reason?`: `string`; \}
+\| \{ `state`: `"queued"`; `position`: `number`; \}; `backends`: readonly
+`object`[]; `internet`: \| \{ `enabled`: `boolean`; `effective`: `boolean`;
+`blockedBy`: `"team"` \| `"global"` \| `null`; \} \| `null`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.read;
+```
+
+##### usage()
+
+```ts
+usage(): Promise<
+  | {
+  kind: "recorded";
+  today: {
+     since: number;
+     until: number;
+     awakeMs: number;
+     amountCoefficient: number;
+     recordedThrough: number | null;
+  };
+  month: {
+     since: number;
+     until: number;
+     awakeMs: number;
+     amountCoefficient: number;
+     recordedThrough: number | null;
+  };
+}
+  | {
+  kind: "unmetered";
+}>;
+```
+
+Read recorded usage or the explicit unmetered outcome.
+
+###### Returns
+
+`Promise`\< \| \{ `kind`: `"recorded"`; `today`: \{ `since`: `number`; `until`:
+`number`; `awakeMs`: `number`; `amountCoefficient`: `number`; `recordedThrough`:
+`number` \| `null`; \}; `month`: \{ `since`: `number`; `until`: `number`;
+`awakeMs`: `number`; `amountCoefficient`: `number`; `recordedThrough`: `number`
+\| `null`; \}; \} \| \{ `kind`: `"unmetered"`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.usage;
+```
+
+##### start()
+
+```ts
+start(): Promise<
+  | {
+  state: "running" | "starting";
+}
+  | {
+  state: "sleeping";
+  reason?: string;
+}
+  | {
+  state: "start_failed";
+  reason?: string;
+}
+  | {
+  state: "queued";
+  position: number;
+}>;
+```
+
+Start the selected Computer operation under its admitted authority.
+
+###### Returns
+
+`Promise`\< \| \{ `state`: `"running"` \| `"starting"`; \} \| \{ `state`:
+`"sleeping"`; `reason?`: `string`; \} \| \{ `state`: `"start_failed"`;
+`reason?`: `string`; \} \| \{ `state`: `"queued"`; `position`: `number`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.start;
+```
+
+##### stop()
+
+```ts
+stop(): Promise<
+  | {
+  state: "running" | "starting";
+}
+  | {
+  state: "sleeping";
+  reason?: string;
+}
+  | {
+  state: "start_failed";
+  reason?: string;
+}
+  | {
+  state: "queued";
+  position: number;
+}>;
+```
+
+Stop the selected Computer runtime.
+
+###### Returns
+
+`Promise`\< \| \{ `state`: `"running"` \| `"starting"`; \} \| \{ `state`:
+`"sleeping"`; `reason?`: `string`; \} \| \{ `state`: `"start_failed"`;
+`reason?`: `string`; \} \| \{ `state`: `"queued"`; `position`: `number`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.stop;
+```
+
+##### setInternetAccess()
+
+```ts
+setInternetAccess(enabled): Promise<{
+  enabled: boolean;
+  effective: boolean;
+  blockedBy: "team" | "global" | null;
+}>;
+```
+
+Change the selected Computer internet setting.
+
+###### Parameters
+
+| Parameter | Type      |
+| --------- | --------- |
+| `enabled` | `boolean` |
+
+###### Returns
+
+`Promise`\<\{ `enabled`: `boolean`; `effective`: `boolean`; `blockedBy`:
+`"team"` \| `"global"` \| `null`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.setInternetAccess;
+```
+
+##### detachLocal()
+
+```ts
+detachLocal(backendId): Promise<{
+  detached: boolean;
+}>;
+```
+
+Detach the named local execution backend.
+
+###### Parameters
+
+| Parameter   | Type     |
+| ----------- | -------- |
+| `backendId` | `string` |
+
+###### Returns
+
+`Promise`\<\{ `detached`: `boolean`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.detachLocal;
+```
+
+---
+
+### ComputerFleetHandle
+
+Agar's `computer.fleet.create` handle over the host's wire. The owner's own host
+admits and creates; once a Computer exists the shell is told, so it opens in
+this window.
+
+#### Extends
+
+- `RpcTarget`
+
+#### Implements
+
+- [`HandleOf`](#handleof)\<_typeof_ `computerFleetCreate`\>
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new ComputerFleetHandle(request, created): ComputerFleetHandle;
+```
+
+###### Parameters
+
+| Parameter | Type                                                   |
+| --------- | ------------------------------------------------------ |
+| `request` | [`ComputerRequest`](#computerrequest)                  |
+| `created` | ((`computerId`) => `Promise`\<`void`\>) \| `undefined` |
+
+###### Returns
+
+[`ComputerFleetHandle`](#computerfleethandle)
+
+###### Overrides
+
+```ts
+RpcTarget.constructor;
+```
+
+#### Properties
+
+##### \_\_RPC\_TARGET\_BRAND
+
+```ts
+__RPC_TARGET_BRAND: never;
+```
+
+###### Inherited from
+
+```ts
+RpcTarget.__RPC_TARGET_BRAND;
+```
+
+#### Methods
+
+##### offers()
+
+```ts
+offers(): Promise<object[]>;
+```
+
+List the sizes this host offers for new Computers.
+
+###### Returns
+
+`Promise`\<`object`[]\>
+
+###### Implementation of
+
+```ts
+HandleOf.offers;
+```
+
+##### create()
+
+```ts
+create(input): Promise<
+  | {
+  kind: "created";
+  computer: {
+     computerId: string;
+     name: string;
+     size: "default" | "small" | "large";
+  };
+}
+  | {
+  kind: "refused";
+  cause:   | "invalid"
+     | "unavailable"
+     | "name_taken"
+     | "funding_required"
+     | "limit_reached"
+     | "not_allowed";
+  message: string;
+}>;
+```
+
+Create a Computer and notify the embedding shell after success.
+
+###### Parameters
+
+| Parameter         | Type                                                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `input`           | \{ `name?`: `string`; `size`: `"default"` \| `"small"` \| `"large"`; `internet`: `boolean`; `requestId`: `string`; \} |
+| `input.name?`     | `string`                                                                                                              |
+| `input.size`      | `"default"` \| `"small"` \| `"large"`                                                                                 |
+| `input.internet`  | `boolean`                                                                                                             |
+| `input.requestId` | `string`                                                                                                              |
+
+###### Returns
+
+`Promise`\< \| \{ `kind`: `"created"`; `computer`: \{ `computerId`: `string`;
+`name`: `string`; `size`: `"default"` \| `"small"` \| `"large"`; \}; \} \| \{
+`kind`: `"refused"`; `cause`: \| `"invalid"` \| `"unavailable"` \|
+`"name_taken"` \| `"funding_required"` \| `"limit_reached"` \| `"not_allowed"`;
+`message`: `string`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.create;
+```
+
+---
+
+### ComputerListHandle
+
+Validate App pagination before passing its flat query to either host.
+
+#### Extends
+
+- `RpcTarget`
+
+#### Implements
+
+- [`HandleOf`](#handleof)\<_typeof_ `computerList`\>
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new ComputerListHandle(request): ComputerListHandle;
+```
+
+###### Parameters
+
+| Parameter | Type                                  |
+| --------- | ------------------------------------- |
+| `request` | [`ComputerRequest`](#computerrequest) |
+
+###### Returns
+
+[`ComputerListHandle`](#computerlisthandle)
+
+###### Overrides
+
+```ts
+RpcTarget.constructor;
+```
+
+#### Properties
+
+##### \_\_RPC\_TARGET\_BRAND
+
+```ts
+__RPC_TARGET_BRAND: never;
+```
+
+###### Inherited from
+
+```ts
+RpcTarget.__RPC_TARGET_BRAND;
+```
+
+#### Methods
+
+##### list()
+
+```ts
+list(input): Promise<{
+  path: string;
+  entries: readonly object[];
+  nextOffset: number | null;
+}>;
+```
+
+Read the selected Computer inventory.
+
+###### Parameters
+
+| Parameter      | Type                                                           |
+| -------------- | -------------------------------------------------------------- |
+| `input`        | \{ `path`: `string`; `limit`: `number`; `offset`: `number`; \} |
+| `input.path`   | `string`                                                       |
+| `input.limit`  | `number`                                                       |
+| `input.offset` | `number`                                                       |
+
+###### Returns
+
+`Promise`\<\{ `path`: `string`; `entries`: readonly `object`[]; `nextOffset`:
+`number` \| `null`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.list;
+```
+
+---
+
+### ComputerWriteFileHandle
+
+One owner for upload lifetime, bounded buffering, mkdir and conditional replace.
+
+#### Extends
+
+- `RpcTarget`
+
+#### Implements
+
+- [`HandleOf`](#handleof)\<_typeof_ `computerWriteFile`\>
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new ComputerWriteFileHandle(
+   request,
+   signal?,
+   reportFailure?
+): ComputerWriteFileHandle;
+```
+
+###### Parameters
+
+| Parameter        | Type                                  | Default value         |
+| ---------------- | ------------------------------------- | --------------------- |
+| `request`        | [`ComputerRequest`](#computerrequest) | `undefined`           |
+| `signal?`        | `AbortSignal`                         | `undefined`           |
+| `reportFailure?` | (`cause`) => `void`                   | `reportUploadFailure` |
+
+###### Returns
+
+[`ComputerWriteFileHandle`](#computerwritefilehandle)
+
+###### Overrides
+
+```ts
+RpcTarget.constructor;
+```
+
+#### Properties
+
+##### \_\_RPC\_TARGET\_BRAND
+
+```ts
+__RPC_TARGET_BRAND: never;
+```
+
+###### Inherited from
+
+```ts
+RpcTarget.__RPC_TARGET_BRAND;
+```
+
+#### Methods
+
+##### mkdir()
+
+```ts
+mkdir(input): Promise<void>;
+```
+
+Create a folder under the admitted write authority.
+
+###### Parameters
+
+| Parameter    | Type                    |
+| ------------ | ----------------------- |
+| `input`      | \{ `path`: `string`; \} |
+| `input.path` | `string`                |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Implementation of
+
+```ts
+HandleOf.mkdir;
+```
+
+##### replace()
+
+```ts
+replace(input): Promise<
+  | {
+  kind: "replaced";
+  path: string;
+  bytes: number;
+}
+  | {
+  kind: "conflict";
+}>;
+```
+
+Replace text conditionally; the native 409 conflict is a typed App outcome.
+
+###### Parameters
+
+| Parameter | Type                           |
+| --------- | ------------------------------ |
+| `input`   | `ComputerFileReplacementInput` |
+
+###### Returns
+
+`Promise`\< \| \{ `kind`: `"replaced"`; `path`: `string`; `bytes`: `number`; \}
+\| \{ `kind`: `"conflict"`; \}\>
+
+###### Implementation of
+
+```ts
+HandleOf.replace;
+```
+
+##### open()
+
+```ts
+open(input): Promise<AppFileWrite>;
+```
+
+Reserve one of two active upload slots; close or completed write releases it.
+
+###### Parameters
+
+| Parameter    | Type                    |
+| ------------ | ----------------------- |
+| `input`      | \{ `path`: `string`; \} |
+| `input.path` | `string`                |
+
+###### Returns
+
+`Promise`\<`AppFileWrite`\>
+
+###### Implementation of
+
+```ts
+HandleOf.open;
+```
+
+---
+
+### ComputerFileWrite
+
+An upload may commit once; closing aborts and releases its parent's slot.
+
+#### Extends
+
+- `RpcTarget`
+
+#### Implements
+
+- `AppFileWrite`
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new ComputerFileWrite(
+   request,
+   path,
+   mountSignal,
+   release,
+   reportFailure?
+): ComputerFileWrite;
+```
+
+###### Parameters
+
+| Parameter       | Type                                  | Default value         |
+| --------------- | ------------------------------------- | --------------------- |
+| `request`       | [`ComputerRequest`](#computerrequest) | `undefined`           |
+| `path`          | `string`                              | `undefined`           |
+| `mountSignal`   | `AbortSignal` \| `undefined`          | `undefined`           |
+| `release`       | () => `void`                          | `undefined`           |
+| `reportFailure` | (`cause`) => `void`                   | `reportUploadFailure` |
+
+###### Returns
+
+[`ComputerFileWrite`](#computerfilewrite)
+
+###### Overrides
+
+```ts
+RpcTarget.constructor;
+```
+
+#### Properties
+
+##### \_\_RPC\_TARGET\_BRAND
+
+```ts
+__RPC_TARGET_BRAND: never;
+```
+
+###### Inherited from
+
+```ts
+RpcTarget.__RPC_TARGET_BRAND;
+```
+
+#### Methods
+
+##### write()
+
+```ts
+write(content): Promise<void>;
+```
+
+Commit one stream of at most 32 MiB; reject repeated writes on this handle.
+
+###### Parameters
+
+| Parameter | Type                                                  |
+| --------- | ----------------------------------------------------- |
+| `content` | `ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\> |
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Implementation of
+
+```ts
+AppFileWrite.write;
+```
+
+##### close()
+
+```ts
+close(): Promise<void>;
+```
+
+Abort this upload and release any unused slot.
+
+###### Returns
+
+`Promise`\<`void`\>
+
+###### Implementation of
+
+```ts
+AppFileWrite.close;
+```
+
+##### \[dispose\]()
+
+```ts
+dispose: void;
+```
+
+Abort the upload and release an unused slot during disposal.
+
+###### Returns
+
+`void`
+
+###### Implementation of
+
+```ts
+AppFileWrite.[dispose]
+```
+
 ## Type Aliases
+
+### ComputerRequest
+
+```ts
+type ComputerRequest = (method, input?, options?) => Promise<Response>;
+```
+
+Host-local native request. Authority and route selection stay in the host.
+
+#### Parameters
+
+| Parameter          | Type                                                                        |
+| ------------------ | --------------------------------------------------------------------------- |
+| `method`           | `string`                                                                    |
+| `input?`           | `Schema.Json`                                                               |
+| `options?`         | \{ `signal?`: `AbortSignal`; `headers?`: `HeadersInit`; `body?`: `Blob`; \} |
+| `options.signal?`  | `AbortSignal`                                                               |
+| `options.headers?` | `HeadersInit`                                                               |
+| `options.body?`    | `Blob`                                                                      |
+
+#### Returns
+
+`Promise`\<`Response`\>
+
+---
+
+### HandleOf
+
+```ts
+type HandleOf<Contract> =
+  Contract extends CapabilityContract<infer Handle> ? Handle : never;
+```
+
+The App-facing handle a capability contract describes.
+
+#### Type Parameters
+
+| Type Parameter |
+| -------------- |
+| `Contract`     |
+
+---
 
 ### ComputerTerminalSelection
 
@@ -146,6 +1286,21 @@ Construct the shared terminal owner with host policy and transport edges.
 
 ---
 
+### appComputerPolicy
+
+```ts
+const appComputerPolicy: Readonly<{
+  maximumFileBytes: number;
+  maximumOpenWrites: 2;
+}>;
+```
+
+Trusted App image delivery policy, not a limit on the general Computer API. A 32
+MiB encoded image permits large photos while bounding Blob materialization.
+Parent targets separately cap simultaneously opened writes.
+
+---
+
 ### computerSlots
 
 ```ts
@@ -158,6 +1313,41 @@ Computer routes supplied by the host; execution stays in the Computer runtime.
 
 | Name                                                        | Type                           | Default value                       |
 | ----------------------------------------------------------- | ------------------------------ | ----------------------------------- |
+| <a id="property-list"></a> `list`                           | `object`                       | -                                   |
+| `list.id`                                                   | `string`                       | `computerList.id`                   |
+| `list.version`                                              | `number`                       | `computerList.version`              |
+| `list.base`                                                 | `"/files/"`                    | `"/files/"`                         |
+| `list.methods`                                              | `object`                       | -                                   |
+| `list.methods.list`                                         | `object`                       | -                                   |
+| `list.methods.list.kind`                                    | `"json"`                       | `"json"`                            |
+| `list.methods.list.method`                                  | `"GET"`                        | `"GET"`                             |
+| `list.methods.list.path`                                    | `"list"`                       | `"list"`                            |
+| <a id="property-readfile"></a> `readFile`                   | `object`                       | -                                   |
+| `readFile.id`                                               | `string`                       | `computerReadFile.id`               |
+| `readFile.version`                                          | `number`                       | `computerReadFile.version`          |
+| `readFile.base`                                             | `"/files/"`                    | `"/files/"`                         |
+| `readFile.methods`                                          | `object`                       | -                                   |
+| `readFile.methods.open`                                     | `object`                       | -                                   |
+| `readFile.methods.open.kind`                                | `"read"`                       | `"read"`                            |
+| `readFile.methods.open.method`                              | `"GET"`                        | `"GET"`                             |
+| `readFile.methods.open.path`                                | `"content"`                    | `"content"`                         |
+| <a id="property-writefile"></a> `writeFile`                 | `object`                       | -                                   |
+| `writeFile.id`                                              | `string`                       | `computerWriteFile.id`              |
+| `writeFile.version`                                         | `number`                       | `computerWriteFile.version`         |
+| `writeFile.base`                                            | `"/files/"`                    | `"/files/"`                         |
+| `writeFile.methods`                                         | `object`                       | -                                   |
+| `writeFile.methods.open`                                    | `object`                       | -                                   |
+| `writeFile.methods.open.kind`                               | `"write"`                      | `"write"`                           |
+| `writeFile.methods.open.method`                             | `"PUT"`                        | `"PUT"`                             |
+| `writeFile.methods.open.path`                               | `"content"`                    | `"content"`                         |
+| `writeFile.methods.mkdir`                                   | `object`                       | -                                   |
+| `writeFile.methods.mkdir.kind`                              | `"json"`                       | `"json"`                            |
+| `writeFile.methods.mkdir.method`                            | `"POST"`                       | `"POST"`                            |
+| `writeFile.methods.mkdir.path`                              | `"mkdir"`                      | `"mkdir"`                           |
+| `writeFile.methods.replace`                                 | `object`                       | -                                   |
+| `writeFile.methods.replace.kind`                            | `"json"`                       | `"json"`                            |
+| `writeFile.methods.replace.method`                          | `"POST"`                       | `"POST"`                            |
+| `writeFile.methods.replace.path`                            | `"replace"`                    | `"replace"`                         |
 | <a id="property-instrumentread"></a> `instrumentRead`       | `object`                       | -                                   |
 | `instrumentRead.id`                                         | `string`                       | `computerInstrumentRead.id`         |
 | `instrumentRead.version`                                    | `number`                       | `computerInstrumentRead.version`    |
@@ -252,3 +1442,28 @@ Computer routes supplied by the host; execution stays in the Computer runtime.
 | `terminal.methods.open.kind`                                | `"transport"`                  | `"transport"`                       |
 | `terminal.methods.open.method`                              | `"GET"`                        | `"GET"`                             |
 | `terminal.methods.open.path`                                | `"terminal"`                   | `"terminal"`                        |
+
+## Functions
+
+### boundAppComputerBytes()
+
+```ts
+function boundAppComputerBytes(
+  source,
+  signal?,
+): ReadableStream<Uint8Array<ArrayBufferLike>>;
+```
+
+Count native chunks; stream failure propagates before Workspace clean-EOF
+commit.
+
+#### Parameters
+
+| Parameter | Type                          |
+| --------- | ----------------------------- |
+| `source`  | `ReadableStream`\<`unknown`\> |
+| `signal?` | `AbortSignal`                 |
+
+#### Returns
+
+`ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\>

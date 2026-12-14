@@ -337,7 +337,7 @@ Project the same runtime request schema into the existing OpenAPI registry.
 
 | Parameter   | Type                                                                                                              |
 | ----------- | ----------------------------------------------------------------------------------------------------------------- |
-| `operation` | \| `"exec"` \| `"read"` \| `"write"` \| `"remove"` \| `"list"` \| `"start"` \| `"logs"` \| `"kill"` \| `"expose"` |
+| `operation` | \| `"exec"` \| `"read"` \| `"write"` \| `"remove"` \| `"list"` \| `"start"` \| `"expose"` \| `"kill"` \| `"logs"` |
 
 #### Returns
 

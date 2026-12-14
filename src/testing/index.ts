@@ -26,3 +26,11 @@ export {
   type ReadFileContractHarness,
   type ReadFileContractCase,
 } from "./page-capability-contract.js";
+
+export {
+  assertComputerContractHandles,
+  computerContractCases,
+  computerContractReply,
+  type ComputerContractHarness,
+  type ComputerContractCase,
+} from "./page-capability-contract.js";

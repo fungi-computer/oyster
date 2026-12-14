@@ -210,7 +210,10 @@ const ownerFetch = (path, init = {}) => {
   if (path.startsWith("/computer/")) {
     headers["X-Oyster-Installation"] = "probe";
   }
-  return fetch(`${direct}${path}`, { ...init, headers });
+  return fetch(`${direct}${path}`, {
+    ...init,
+    headers: { ...headers, ...init.headers },
+  });
 };
 
 /** One owner MCP execute call; the returned value is the code's JSON result. */
@@ -392,10 +395,8 @@ try {
 
   const noRuntime = await ownerFetch(`/computer/processes/start`, {
     method: "POST",
-    body: JSON.stringify({
-      command: "echo hello",
-      requestId: "missing-runtime-proof",
-    }),
+    headers: { "Idempotency-Key": "missing-runtime-proof" },
+    body: JSON.stringify({ command: "echo hello" }),
   });
   assert.equal(noRuntime.status, 503);
   assert.deepEqual(await noRuntime.json(), { error: "no_runtime" });
@@ -523,7 +524,8 @@ try {
   const startProcess = async (command, requestId) => {
     const response = await ownerFetch(`/computer/processes/start`, {
       method: "POST",
-      body: JSON.stringify({ command, requestId }),
+      headers: { "Idempotency-Key": requestId },
+      body: JSON.stringify({ command }),
     });
     assert.equal(response.status, 200, await response.clone().text());
     const receipt = await response.json();

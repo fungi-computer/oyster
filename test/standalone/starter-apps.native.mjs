@@ -339,7 +339,8 @@ try {
         '})); }).listen(3000, "0.0.0.0")',
       ].join(" ");
       const command = `node -e ${JSON.stringify(server)}`;
-      const input = post({ command, port: 3000, requestId: "fleet-process" });
+      const input = post({ command, port: 3000 });
+      input.headers = { ...input.headers, "Idempotency-Key": "fleet-process" };
       const started = await capability(
         computer.computerId,
         "/computer/processes/start",

@@ -1,5 +1,9 @@
+import * as Schema from "effect/Schema";
 import assert from "node:assert/strict";
-import type { CapabilityDirectory } from "@fungi.computer/agar";
+import {
+  createCapabilityRegistry,
+  type CapabilityDirectory,
+} from "@fungi.computer/agar";
 import { readComputerFile } from "@fungi.computer/agar/computer";
 import {
   ComputerReadFileHost,
@@ -184,4 +188,357 @@ export function readFileContractFetch(
       cached.set(url, response.clone());
     return response;
   };
+}
+
+import {
+  listComputerFiles,
+  writeComputerFile,
+  computerList,
+  computerWriteFile,
+  computerPorts,
+  computerProcesses,
+  computerInstrumentRead,
+  computerInstrumentControl,
+  computerFleetCreate,
+} from "@fungi.computer/agar/computer";
+
+/** Page handles under test and the native HTTP requests they produced. */
+export type ComputerContractHarness = {
+  handles: AppHostLaunch["capabilities"];
+  requests: { url: URL; init: RequestInit }[];
+  logs: boolean;
+};
+/** A law applied unchanged to both hosts' real page factories. */
+export type ComputerContractCase = {
+  name: string;
+  run(h: ComputerContractHarness): Promise<void>;
+};
+const computerContractProcess = {
+  id: "process-one",
+  command: "echo proof",
+  cwd: null,
+  port: null,
+  startedAt: 1,
+  endedAt: null,
+  endedReason: null,
+  exitCode: null,
+  state: "running",
+  sync: "unknown",
+};
+/** Native route fixture for page-to-wire laws; file route laws also use real servers. */
+export function computerContractReply(url: URL): Response {
+  const path = url.pathname;
+  if (path.endsWith("/list"))
+    return Response.json({ path: "/", entries: [], nextOffset: null });
+  if (
+    path.endsWith("/mkdir") ||
+    path.endsWith("/content") ||
+    path.endsWith("/writeBytes")
+  )
+    return new Response(null, { status: 204 });
+  if (path.endsWith("/replace") || path.endsWith("/replaceFile"))
+    return Response.json({ error: "conflict" }, { status: 409 });
+  if (path.endsWith("/expose"))
+    return Response.json({ port: 3000, exposed: true });
+  if (path.endsWith("/unexpose"))
+    return Response.json({ port: 3000, removed: true });
+  if (path.endsWith("/ports")) return Response.json({ ports: [] });
+  if (path.endsWith("/processes/start"))
+    return Response.json(computerContractProcess);
+  if (path.endsWith("/processes/kill"))
+    return Response.json({ process: computerContractProcess, signalled: true });
+  if (path.endsWith("/processes/logs"))
+    return Response.json({
+      process: computerContractProcess,
+      lines: ["proof"],
+      truncated: false,
+    });
+  if (path.endsWith("/processes")) return Response.json({ processes: [] });
+  if (path.endsWith("/usage")) return Response.json({ kind: "unmetered" });
+  if (path.endsWith("/instrument"))
+    return Response.json({
+      computerId: "computer-one",
+      name: "Proof",
+      size: null,
+      rates: [],
+      runtime: { state: "running" },
+      backends: [],
+      internet: null,
+    });
+  if (path.endsWith("/instrument/start") || path.endsWith("/instrument/stop"))
+    return Response.json({ state: "running" });
+  if (path.endsWith("/internet-access"))
+    return Response.json({ enabled: true, effective: true, blockedBy: null });
+  if (path.endsWith("/detach") || path.endsWith("/detach-local"))
+    return Response.json({ detached: true });
+  if (path.endsWith("/offers"))
+    return Response.json([{ id: "default", hourlyUsd: null }]);
+  if (path.endsWith("/create") || path === "/computers")
+    return Response.json(
+      path === "/computers"
+        ? { computer: { computerId: "new", name: "Proof", size: "default" } }
+        : {
+            kind: "created",
+            computer: { computerId: "new", name: "Proof", size: "default" },
+          },
+    );
+  throw new Error(`Unexpected contract route: ${path}`);
+}
+function handle(h: ComputerContractHarness, id: string) {
+  const offered = h.handles.find((entry) => entry.id === id);
+  assert.ok(offered, `missing ${id}`);
+  return offered.handle;
+}
+function requestBody(
+  request: ComputerContractHarness["requests"][number] | undefined,
+): Schema.Json {
+  assert.ok(request);
+  return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+    request.init.body,
+  );
+}
+
+/** Computer laws retain the App contract while checking each host's native wire. */
+export const computerContractCases: readonly ComputerContractCase[] = [
+  {
+    name: "list validates pagination before dispatch",
+    async run(h) {
+      const list = computerList.schema.parse(handle(h, computerList.id));
+      const directory = createCapabilityRegistry();
+      directory.provide(computerList, list);
+      assert.deepEqual(
+        await listComputerFiles(directory, { path: "/", limit: 1, offset: 0 }),
+        {
+          path: "/",
+          entries: [],
+          nextOffset: null,
+        },
+      );
+      const before = h.requests.length;
+      for (const [limit, offset] of [
+        [0, 0],
+        [257, 0],
+        [1, -1],
+        [1.5, 0],
+      ] as const)
+        await assert.rejects(async () =>
+          list.list({ path: "/", limit, offset }),
+        );
+      assert.equal(h.requests.length, before);
+    },
+  },
+  {
+    name: "write opens at most two uploads and releases closed handles",
+    async run(h) {
+      const writer = computerWriteFile.schema.parse(
+        handle(h, computerWriteFile.id),
+      );
+      const one = await writer.open({ path: "/one" });
+      const two = await writer.open({ path: "/two" });
+      try {
+        await assert.rejects(async () => writer.open({ path: "/three" }));
+      } finally {
+        await one.close();
+        await two.close();
+      }
+      const directory = createCapabilityRegistry();
+      directory.provide(computerWriteFile, writer);
+      await writeComputerFile(
+        directory,
+        { path: "/three", content: new Blob(["proof"]) },
+        {},
+      );
+      assert.equal(h.requests.at(-1)?.url.searchParams.get("path"), "/three");
+    },
+  },
+  {
+    name: "write rejects oversized bytes before dispatch and releases the slot",
+    async run(h) {
+      const writer = computerWriteFile.schema.parse(
+        handle(h, computerWriteFile.id),
+      );
+      const write = await writer.open({ path: "/oversized" });
+      const before = h.requests.length;
+      try {
+        await assert.rejects(
+          write.write(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new Uint8Array(32 * 1024 * 1024 + 1));
+                controller.close();
+              },
+            }),
+          ),
+          /32 MiB/,
+        );
+      } finally {
+        await write.close();
+      }
+      assert.equal(h.requests.length, before);
+      const next = await writer.open({ path: "/next" });
+      await next.close();
+    },
+  },
+  {
+    name: "write mkdir and replace preserve the conflict outcome",
+    async run(h) {
+      const writer = computerWriteFile.schema.parse(
+        handle(h, computerWriteFile.id),
+      );
+      await writer.mkdir({ path: "/folder" });
+      assert.deepEqual(
+        await writer.replace({
+          path: "/file",
+          expectedContent: "old",
+          content: "new",
+        }),
+        { kind: "conflict" },
+      );
+    },
+  },
+  {
+    name: "ports map bare ports into native bodies",
+    async run(h) {
+      const ports = computerPorts.schema.parse(handle(h, computerPorts.id));
+      assert.deepEqual(await ports.list(), { ports: [] });
+      assert.deepEqual(await ports.expose(3000), { port: 3000, exposed: true });
+      assert.deepEqual(requestBody(h.requests.at(-1)), {
+        port: 3000,
+      });
+      assert.deepEqual(await ports.unexpose(3000), {
+        port: 3000,
+        removed: true,
+      });
+    },
+  },
+  {
+    name: "process start uses an idempotency header and kill maps the id",
+    async run(h) {
+      const processes = computerProcesses.schema.parse(
+        handle(h, computerProcesses.id),
+      );
+      await processes.start({
+        command: "echo proof",
+        requestId: "proof-request",
+      });
+      const start = h.requests.at(-1);
+      assert.ok(start);
+      assert.equal(
+        new Headers(start.init.headers).get("Idempotency-Key"),
+        "proof-request",
+      );
+      assert.deepEqual(requestBody(start), {
+        command: "echo proof",
+      });
+      assert.deepEqual(await processes.list(), { processes: [] });
+      await processes.kill("process-one");
+      assert.deepEqual(requestBody(h.requests.at(-1)), {
+        id: "process-one",
+      });
+    },
+  },
+  {
+    name: "process start preserves the conflict error",
+    async run(h) {
+      const processes = computerProcesses.schema.parse(
+        handle(h, computerProcesses.id),
+      );
+      await assert.rejects(
+        processes.start({ command: "conflict", requestId: "conflict-proof" }),
+        { code: "CONFLICT" },
+      );
+    },
+  },
+  {
+    name: "logs return retained output or explicitly deny unavailable output",
+    async run(h) {
+      const processes = computerProcesses.schema.parse(
+        handle(h, computerProcesses.id),
+      );
+      if (!h.logs) {
+        await assert.rejects(processes.logs("process-one"), {
+          code: "CAPABILITY_DENIED",
+        });
+        return;
+      }
+      assert.deepEqual((await processes.logs("process-one", 10)).lines, [
+        "proof",
+      ]);
+      assert.equal(h.requests.at(-1)?.url.searchParams.get("lines"), "10");
+    },
+  },
+  {
+    name: "instrument read and controls retain their typed outcomes",
+    async run(h) {
+      const read = computerInstrumentRead.schema.parse(
+        handle(h, computerInstrumentRead.id),
+      );
+      const control = computerInstrumentControl.schema.parse(
+        handle(h, computerInstrumentControl.id),
+      );
+      assert.equal((await read.read()).computerId, "computer-one");
+      assert.deepEqual(await read.usage(), { kind: "unmetered" });
+      assert.deepEqual(await control.start(), { state: "running" });
+      assert.deepEqual(await control.stop(), { state: "running" });
+      assert.deepEqual(await control.setInternetAccess(true), {
+        enabled: true,
+        effective: true,
+        blockedBy: null,
+      });
+      assert.deepEqual(await control.detachLocal("local-aaaaaaaaaaaaaaaa"), {
+        detached: true,
+      });
+    },
+  },
+  {
+    name: "fleet offers and create retain the App outcome",
+    async run(h) {
+      const fleet = computerFleetCreate.schema.parse(
+        handle(h, computerFleetCreate.id),
+      );
+      assert.deepEqual(await fleet.offers(), [
+        { id: "default", hourlyUsd: null },
+      ]);
+      assert.deepEqual(
+        await fleet.create({
+          name: "Proof",
+          size: "default",
+          internet: true,
+          requestId: "create-proof",
+        }),
+        {
+          kind: "created",
+          computer: { computerId: "new", name: "Proof", size: "default" },
+        },
+      );
+    },
+  },
+];
+
+import {
+  ComputerListHandle,
+  ComputerWriteFileHandle,
+  ComputerPortsHandle,
+  ComputerProcessesHandle,
+  ComputerInstrumentHandle,
+  ComputerFleetHandle,
+} from "@fungi.computer/oyster/computer";
+/** Fail when either page registers a second owner for a moved Computer contract. */
+export function assertComputerContractHandles(
+  handles: AppHostLaunch["capabilities"],
+): void {
+  const owners = [
+    [computerList.id, ComputerListHandle],
+    [computerWriteFile.id, ComputerWriteFileHandle],
+    [computerPorts.id, ComputerPortsHandle],
+    [computerProcesses.id, ComputerProcessesHandle],
+    [computerInstrumentRead.id, ComputerInstrumentHandle],
+    [computerInstrumentControl.id, ComputerInstrumentHandle],
+    [computerFleetCreate.id, ComputerFleetHandle],
+  ] as const;
+  for (const [id, owner] of owners)
+    assert.ok(
+      handle({ handles, requests: [], logs: false }, id) instanceof owner,
+      `page must register Oyster's shared ${id} handle`,
+    );
 }

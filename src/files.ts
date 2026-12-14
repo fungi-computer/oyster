@@ -1,3 +1,4 @@
+import { computerSlots } from "./computer.js";
 /**
  * Files for Apps on a standalone Oyster: one file-source contract, routes the App
  * page calls. Apps reach files through Agar's
@@ -11,12 +12,7 @@ import { z } from "zod";
 import { bodyAtMost } from "./body-limit.js";
 import { computer, routes, type Routes } from "./authorization.js";
 import * as Schema from "effect/Schema";
-import {
-  computerImageResizeSchema,
-  computerList,
-  computerReadFile,
-  computerWriteFile,
-} from "@fungi.computer/agar/computer";
+import { computerImageResizeSchema } from "@fungi.computer/agar/computer";
 import type { CapabilityEnv, OysterCapability } from "./host.js";
 
 /** One entry of a directory listing, in Agar's `computer.list` contract. */
@@ -116,33 +112,10 @@ export function fileCapabilities(
   imagePreview?: FileImagePreview,
 ): readonly OysterCapability[] {
   const routes = createFileRoutes(source, imagePreview);
-  const shared = { base: "/files/", routes };
   return [
-    {
-      ...shared,
-      id: "computer.list",
-      permission: "computer.list",
-      version: computerList.version,
-      methods: { list: { kind: "json", method: "GET", path: "list" } },
-    },
-    {
-      ...shared,
-      id: "computer.readFile",
-      permission: "computer.readFile",
-      version: computerReadFile.version,
-      methods: { open: { kind: "read", method: "GET", path: "content" } },
-    },
-    {
-      ...shared,
-      id: "computer.writeFile",
-      permission: "computer.writeFile",
-      version: computerWriteFile.version,
-      methods: {
-        open: { kind: "write", method: "PUT", path: "content" },
-        mkdir: { kind: "json", method: "POST", path: "mkdir" },
-        replace: { kind: "json", method: "POST", path: "replace" },
-      },
-    },
+    { ...computerSlots.list, permission: "computer.list", routes },
+    { ...computerSlots.readFile, permission: "computer.readFile", routes },
+    { ...computerSlots.writeFile, permission: "computer.writeFile", routes },
   ];
 }
 
@@ -250,13 +223,14 @@ function createFileRoutes(
         body._tag === "Some" ? normalizeFilePath(body.value.path) : null;
       if (body._tag === "None" || path === null)
         return refusal(400, "Invalid request");
-      return Response.json(
-        await source.replace(
-          path,
-          body.value.expectedContent,
-          body.value.content,
-        ),
+      const outcome = await source.replace(
+        path,
+        body.value.expectedContent,
+        body.value.content,
       );
+      return outcome.kind === "conflict"
+        ? Response.json({ error: "conflict" }, { status: 409 })
+        : Response.json({ path: outcome.path, bytes: outcome.bytes });
     },
     bodyAtMost(MAX_REPLACE_REQUEST_BYTES),
   );

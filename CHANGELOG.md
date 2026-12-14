@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.77.7
+
+### Patch Changes
+
+- Changes since 0.77.6:
+
+  - fix(oyster): document shared capability wire guarantees
+
 ## 0.77.6
 
 ### Patch Changes

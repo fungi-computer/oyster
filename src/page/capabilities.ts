@@ -1,3 +1,4 @@
+import type { ComputerRequest } from "../computer-handles.js";
 import { readComputerFailure } from "@fungi.computer/agar/computer";
 import { RpcTarget } from "@fungi.computer/capnweb";
 import { compile, parse, pathToRegexp } from "path-to-regexp";
@@ -92,55 +93,6 @@ async function fetchResponse(
     return new Response(null, response);
   }
   return response;
-}
-
-class ReadHandle extends RpcTarget {
-  readonly #abort = new AbortController();
-  readonly #url: string;
-  readonly #init: RequestInit;
-  constructor(url: string, init: RequestInit) {
-    super();
-    this.#url = url;
-    this.#init = init;
-  }
-  async response(): Promise<Response> {
-    const response = await fetchResponse(this.#url, {
-      ...this.#init,
-      signal: this.#abort.signal,
-    });
-    check(response);
-    return response;
-  }
-  close(): Promise<void> {
-    this.#abort.abort();
-    return Promise.resolve();
-  }
-}
-
-class WriteHandle extends RpcTarget {
-  readonly #abort = new AbortController();
-  readonly #url: string;
-  readonly #init: RequestInit;
-  constructor(url: string, init: RequestInit) {
-    super();
-    this.#url = url;
-    this.#init = init;
-  }
-  async write(content: ReadableStream<Uint8Array>): Promise<void> {
-    // R2 requires a known length, as on the existing file upload route.
-    const body = await new Response(content).arrayBuffer();
-    check(
-      await fetch(this.#url, {
-        ...this.#init,
-        body,
-        signal: this.#abort.signal,
-      }),
-    );
-  }
-  close(): Promise<void> {
-    this.#abort.abort();
-    return Promise.resolve();
-  }
 }
 
 /**
@@ -422,6 +374,36 @@ function capabilityReadOpener(
   };
 }
 
+/** Bind native Computer requests to the admitted descriptor and pinned target. */
+function capabilityComputerRequest(
+  descriptor: CapabilityDescriptor,
+  installationId: string,
+  computerTarget?: string,
+): ComputerRequest {
+  return async (method, input, options) => {
+    const route = descriptor.methods[method];
+    if (route === undefined || route.kind === "transport")
+      throw new AppError("Computer method is unavailable", {
+        code: "CAPABILITY_DENIED",
+        retryable: false,
+      });
+    const { url, init } = capabilityRequest(
+      descriptor,
+      installationId,
+      route,
+      input,
+      computerTarget,
+    );
+    const headers = new Headers(init.headers);
+    new Headers(options?.headers).forEach((value, name) => {
+      headers.set(name, value);
+    });
+    const request: RequestInit = { ...init, headers, signal: options?.signal };
+    if (options?.body !== undefined) request.body = options.body;
+    return fetchResponse(url, request);
+  };
+}
+
 /** Build the App's RPC handle from its admitted descriptor and installation. */
 export function capabilityHandle(
   descriptor: CapabilityDescriptor,
@@ -445,8 +427,11 @@ export function capabilityHandle(
             input,
             computerTarget,
           );
-          if (route.kind === "read") return new ReadHandle(url, init);
-          if (route.kind === "write") return new WriteHandle(url, init);
+          if (route.kind === "read" || route.kind === "write")
+            throw new AppError(
+              "File capabilities require their shared Computer handle",
+              { code: "PROTOCOL", retryable: false },
+            );
           if (route.kind === "transport") return new TransportHandle(url, init);
           return jsonReply(url, init);
         },
@@ -463,6 +448,7 @@ export type CapabilityRegistration = Readonly<{
     call: CapabilityJsonCaller,
     transport: CapabilityTransportOpener,
     read: ComputerReadFilePort,
+    request: ComputerRequest,
   ) => HostCapabilityHandle | Promise<HostCapabilityHandle>;
 }>;
 
@@ -479,5 +465,6 @@ export async function registeredCapabilityHandle(
     capabilityJsonCaller(descriptor, installationId, computerTarget),
     capabilityTransportOpener(descriptor, installationId, computerTarget),
     capabilityReadOpener(descriptor, installationId, computerTarget),
+    capabilityComputerRequest(descriptor, installationId, computerTarget),
   );
 }

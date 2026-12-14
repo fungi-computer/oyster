@@ -130,7 +130,19 @@ const replaced = await call("/files/replace", {
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ path: "/n.md", expectedContent: "no", content: "x" }),
 });
-assert.deepEqual(await replaced.json(), { kind: "conflict" });
+assert.equal(replaced.status, 409);
+assert.deepEqual(await replaced.json(), { error: "conflict" });
+const committed = await call("/files/replace", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    path: "/n.md",
+    expectedContent: "hi",
+    content: "saved",
+  }),
+});
+assert.equal(committed.status, 200);
+assert.deepEqual(await committed.json(), { path: "/n.md", bytes: 5 });
 
 // The native Computer's bounded read is an ordinary 413, not a host failure.
 for (const path of ["/over-limit.mp4", "/remote-over-limit.mp4"]) {

@@ -252,12 +252,10 @@ const processStart = processStartInputSchema
     requestScope: true,
   })
   .extend({ requestId: processStartInputSchema.shape.requestId.optional() });
-// The Oyster capability HTTP route has no per-field header mapping (the
-// generic page capability handle in packages/oyster/src/page/capabilities.ts
-// just JSON-encodes the whole input), so requestId travels in the body here;
-// requestScope still stays host-minted, never client-supplied.
+// Request identity travels only in Idempotency-Key; requestScope is host-minted.
 const processStartHttpBody = processStartInputSchema.omit({
   requestScope: true,
+  requestId: true,
 });
 const processStartReply = z.lazy(() =>
   z.union([
@@ -1785,7 +1783,17 @@ export function standaloneComputerCapabilities(
     ),
   );
   routes.post("/processes/start", reach, async (context, { principal }) => {
-    const input = processStartHttpBody.safeParse(await context.req.json());
+    const command = processStartHttpBody.safeParse(await context.req.json());
+    const input = processStartInputSchema
+      .omit({ requestScope: true })
+      .safeParse(
+        command.success
+          ? {
+              ...command.data,
+              requestId: context.req.header("Idempotency-Key"),
+            }
+          : null,
+      );
     if (!input.success) return context.json({ error: "invalid_input" }, 400);
     const result = processStartReply.parse(
       await computer().value(
@@ -1840,7 +1848,14 @@ export function standaloneComputerCapabilities(
       }),
     );
   });
-  return Object.values(computerSlots).map((slot) => ({
+  return [
+    computerSlots.instrumentRead,
+    computerSlots.instrumentControl,
+    computerSlots.fleetCreate,
+    computerSlots.ports,
+    computerSlots.processes,
+    computerSlots.terminal,
+  ].map((slot) => ({
     ...slot,
     // Creating a Computer is its own grant, never a side effect of running commands.
     permission:

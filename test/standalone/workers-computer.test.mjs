@@ -1738,17 +1738,30 @@ test("owner and key process starts preserve the client requestId and reject miss
       )[0].routes,
       { liveKey: keysLiveOf(env), appToolPolicy: () => null },
     );
-    const start = (input) =>
-      routes.request(
+    const start = ({ requestId, ...input }) => {
+      const headers = { "Content-Type": "application/json" };
+      if (requestId !== undefined) headers["Idempotency-Key"] = requestId;
+      return routes.request(
+        "/processes/start",
+        { method: "POST", headers, body: JSON.stringify(input) },
+        admitted(principal),
+      );
+    };
+    assert.equal((await start({ command: "serve" })).status, 400);
+    for (const header of [undefined, "header-proof"]) {
+      const headers = { "Content-Type": "application/json" };
+      if (header !== undefined) headers["Idempotency-Key"] = header;
+      const oldBody = await routes.request(
         "/processes/start",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(input),
+          headers,
+          body: JSON.stringify({ command: "serve", requestId: "body-proof" }),
         },
         admitted(principal),
       );
-    assert.equal((await start({ command: "serve" })).status, 400);
+      assert.equal(oldBody.status, 400);
+    }
     assert.equal(
       (
         await start({
@@ -1815,10 +1828,12 @@ test("Shed's start -> list -> kill sequence round-trips over the standalone HTTP
     "/processes/start",
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": "shed-start",
+      },
       body: JSON.stringify({
         command: "node server.mjs",
-        requestId: "shed-start",
       }),
     },
     admitted(principal),
@@ -1914,7 +1929,7 @@ test("Expose, Unexpose and Stop accept exactly the page's wire bodies and refuse
         }),
       );
     const id = "computer_process_es2qzb7hbuxyxn8etwrg2";
-    // packages/oyster/src/page/computer-handles.ts sends these bodies.
+    // packages/oyster/src/computer-handles.ts sends these bodies.
     const expose = await post("/ports/expose", { port: 8099 });
     assert.equal(expose.status, 200);
     assert.deepEqual(await expose.json(), { port: 8099, exposed: true });
@@ -2051,11 +2066,13 @@ test("native port conflicts become safe frame and HTTP conflict replies", async 
     "/processes/start",
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": "port-conflict-proof",
+      },
       body: JSON.stringify({
         command: "serve",
         port: 3000,
-        requestId: "port-conflict-proof",
       }),
     },
     admitted({

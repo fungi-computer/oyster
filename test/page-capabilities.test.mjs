@@ -1,3 +1,4 @@
+import { ComputerWriteFileHandle } from "../dist/computer.js";
 import { ComputerReadFileHost } from "@fungi.computer/agar/host";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -42,7 +43,7 @@ import {
 } from "../dist/page/mount.js";
 import { launchIsolatedChromium } from "../../../tooling/proof-runner/isolated-chromium.mjs";
 
-test("capability handles pin their Computer across JSON, file and transport requests", async (context) => {
+test("capability handles pin their Computer across JSON and transport requests", async (context) => {
   const requests = [];
   context.mock.method(globalThis, "fetch", async (url) => {
     requests.push(url);
@@ -55,8 +56,6 @@ test("capability handles pin their Computer across JSON, file and transport requ
     methods: {
       list: { kind: "json", method: "GET", path: "list" },
       start: { kind: "json", method: "POST", path: "processes/start" },
-      read: { kind: "read", method: "GET", path: "content" },
-      write: { kind: "write", method: "PUT", path: "content" },
       open: { kind: "transport", method: "ANY", path: "terminal" },
     },
   };
@@ -66,10 +65,6 @@ test("capability handles pin their Computer across JSON, file and transport requ
     );
     await handle.list({ path: "/workspace", computerId: "forged" });
     await handle.start({ command: "echo proof" });
-    const reader = await handle.read({ path: "/workspace/proof.txt" });
-    await reader.response();
-    const writer = await handle.write({ path: "/workspace/proof.txt" });
-    await writer.write(new globalThis.Response("proof").body);
     const transport = await handle.open({});
     await transport.fetch(
       new globalThis.Request("https://guest.invalid/session"),
@@ -84,14 +79,12 @@ test("capability handles pin their Computer across JSON, file and transport requ
       { code: "INVALID_ARGUMENT" },
     );
     await transport.close();
-    await writer.close();
-    await reader.close();
   }
   assert.deepEqual(
     requests.map((path) =>
       new URL(path, "https://oyster.test").searchParams.get("computerId"),
     ),
-    [...Array(5).fill("A"), ...Array(5).fill("B"), ...Array(5).fill("A")],
+    [...Array(3).fill("A"), ...Array(3).fill("B"), ...Array(3).fill("A")],
   );
 });
 
@@ -229,7 +222,11 @@ test("Computer port and process mutations send the host wire body, not the bare 
   assert.deepEqual(await ports.expose(8099), { port: 8099, exposed: true });
   assert.deepEqual(await ports.unexpose(8099), { port: 8099, removed: true });
   assert.deepEqual(await processes.list(), { processes: [] });
-  await processes.start({ command: "node server.mjs", port: 8099 });
+  await processes.start({
+    command: "node server.mjs",
+    port: 8099,
+    requestId: "page-process-proof",
+  });
   assert.equal(
     (await processes.kill("computer_process_proof")).signalled,
     true,
@@ -826,7 +823,12 @@ test("read handles preserve streamed responses and cancel on close", async (cont
   });
   const handle = computerReadFile.schema.parse(
     new RpcStub(
-      capabilityHandle(
+      await registeredCapabilityHandle(
+        {
+          contract: computerReadFile,
+          createHandle: (_call, _transport, read) =>
+            new ComputerReadFileHost(read),
+        },
         {
           id: computerReadFile.id,
           version: computerReadFile.version,
@@ -885,13 +887,21 @@ test("write handles send byte-exact PUT content and close aborts their transport
       new globalThis.Headers(init.headers).get("X-Oyster-Installation"),
       "notes",
     );
-    assert.deepEqual(new Uint8Array(init.body), bytes);
+    assert.deepEqual(
+      new Uint8Array(await new globalThis.Response(init.body).arrayBuffer()),
+      bytes,
+    );
     signal = init.signal;
     return new globalThis.Response(null, { status: 204 });
   });
   const handle = computerWriteFile.schema.parse(
     new RpcStub(
-      capabilityHandle(
+      await registeredCapabilityHandle(
+        {
+          contract: computerWriteFile,
+          createHandle: (_call, _transport, _read, request) =>
+            new ComputerWriteFileHandle(request),
+        },
         {
           id: computerWriteFile.id,
           version: computerWriteFile.version,

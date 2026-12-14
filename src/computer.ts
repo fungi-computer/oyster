@@ -1,4 +1,7 @@
 import {
+  computerList,
+  computerReadFile,
+  computerWriteFile,
   computerPorts,
   computerInstrumentRead,
   computerInstrumentControl,
@@ -18,6 +21,28 @@ export {
 
 /** Computer routes supplied by the host; execution stays in the Computer runtime. */
 export const computerSlots = {
+  list: {
+    id: computerList.id,
+    version: computerList.version,
+    base: "/files/",
+    methods: { list: { kind: "json", method: "GET", path: "list" } },
+  },
+  readFile: {
+    id: computerReadFile.id,
+    version: computerReadFile.version,
+    base: "/files/",
+    methods: { open: { kind: "read", method: "GET", path: "content" } },
+  },
+  writeFile: {
+    id: computerWriteFile.id,
+    version: computerWriteFile.version,
+    base: "/files/",
+    methods: {
+      open: { kind: "write", method: "PUT", path: "content" },
+      mkdir: { kind: "json", method: "POST", path: "mkdir" },
+      replace: { kind: "json", method: "POST", path: "replace" },
+    },
+  },
   instrumentRead: {
     id: computerInstrumentRead.id,
     version: computerInstrumentRead.version,
@@ -85,3 +110,19 @@ export const computerSlots = {
     },
   },
 } as const satisfies Readonly<Record<string, CapabilityDescriptor>>;
+
+export {
+  ComputerListHandle,
+  ComputerWriteFileHandle,
+  ComputerFileWrite,
+  ComputerPortsHandle,
+  ComputerProcessesHandle,
+  ComputerInstrumentHandle,
+  ComputerFleetHandle,
+  type ComputerRequest,
+  type HandleOf,
+} from "./computer-handles.js";
+export {
+  appComputerPolicy,
+  boundAppComputerBytes,
+} from "./computer-transfer.js";
