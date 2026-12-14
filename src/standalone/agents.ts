@@ -46,6 +46,7 @@ import { FungiMessageMetaSchema } from "@fungi.computer/agar/agents";
 import { agentMail } from "./agent-mail.js";
 import {
   createChannelConversations,
+  type ChannelPrecheckDenial,
   type ChannelConversation,
   type ChannelConversations,
 } from "../channels/conversations.js";
@@ -910,13 +911,30 @@ export abstract class StandaloneAgentBase<
    * is recorded as owed before anything else, then paid off by the Agent's
    * durable host work: an Agent evicted mid-run still answers when it wakes.
    */
-  async askDiscord(bindingId: string, ask: DiscordAsk): Promise<void> {
-    await this.discordReplies().record(bindingId, ask);
+  async askDiscord(
+    bindingId: string,
+    ask: DiscordAsk,
+  ): Promise<ChannelPrecheckDenial | "unmapped" | "suspended" | null> {
+    const binding = await this.loadChannelBinding(bindingId);
+    if (binding === null || !isDiscordBinding(binding)) return "unmapped";
+    if (binding.lifecycle !== "active") return "suspended";
+    const denied = await this.discordReplies().record(
+      bindingId,
+      ask,
+      (pending) =>
+        this.channelConversations().precheck(
+          bindingId,
+          `${ask.guildId}:${ask.channelId}:${ask.userId}`,
+          pending,
+        ),
+    );
+    if (denied !== null) return denied;
     this.ctx.waitUntil(
       this.wakeRuntime().catch((cause: unknown) => {
         logRedactedFailure("discord reply wake failed", cause);
       }),
     );
+    return null;
   }
   private discordReplyOwner: DiscordReplies | undefined;
   private discordReplies(): DiscordReplies {

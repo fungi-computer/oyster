@@ -436,21 +436,25 @@ it("migration 002 seals a seeded open Discord interaction token; the reply still
   expect(replies.closed("binding")).toEqual([
     {
       interactionId: "closed",
-      label: "Discord member",
+      label: "Discord: member (user)",
       state: "expired",
       closedAt: now,
     },
   ]);
   const recorded = `aW50ZXJhY3Rpb246${randomSecret()}`;
-  await replies.record("binding", {
-    interactionId: "second",
-    applicationId: "app",
-    interactionToken: recorded,
-    guildId: "guild",
-    channelId: "channel",
-    userId: "user",
-    text: "And the moss?",
-  });
+  await replies.record(
+    "binding",
+    {
+      interactionId: "second",
+      applicationId: "app",
+      interactionToken: recorded,
+      guildId: "guild",
+      channelId: "channel",
+      userId: "user",
+      text: "And the moss?",
+    },
+    () => null,
+  );
   database.close();
   const bytes = await storeBytes(path);
   for (const value of [token, recorded])

@@ -190,6 +190,15 @@ const takeoverRow = z.strictObject({
   taken_at: z.number().int(),
 });
 
+/** Work acknowledged by a provider but not yet handed to conversation intake. */
+export type PendingChannelIntake = Readonly<{
+  eventId: string;
+  conversation: string;
+  receivedAt: number;
+}>;
+export type ChannelPrecheckDenial =
+  "banned" | "rate_limited" | "party_daily_limit";
+
 /** Payload-free event metadata for a Team member's channel log. */
 export type ChannelEventReceipt = Readonly<{
   eventId: string;
@@ -623,6 +632,89 @@ export function createChannelConversations(
       binding.bindingId,
       now - MINUTE_MS,
     ) >= binding.selector.eventsPerMinute;
+
+  /** Read-only admission hint; receive still decides atomically when work arrives. */
+  const precheck = (
+    bindingId: string,
+    conversation: string,
+    pending: readonly PendingChannelIntake[] = [],
+  ): ChannelPrecheckDenial | null => {
+    const binding = options.binding(bindingId);
+    if (binding === null) return null;
+    const hasTables =
+      sql
+        .exec(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hub_channel_bans','hub_channel_intake','hub_channel_conversations')",
+        )
+        .toArray().length === 3;
+    const exists = (statement: string, ...args: (string | number)[]) =>
+      hasTables && sql.exec(statement, ...args).toArray().length > 0;
+    const recordedCount = (statement: string, ...args: (string | number)[]) =>
+      hasTables ? count(statement, ...args) : 0;
+    if (
+      exists(
+        "SELECT 1 FROM hub_channel_bans WHERE binding_id=? AND conversation=?",
+        bindingId,
+        conversation,
+      )
+    )
+      return "banned";
+    // A delivery may have reached intake before its reply row was attached.
+    // Count that event once, including while its Session door is yielding.
+    const waiting = pending.filter(
+      (item) =>
+        !exists(
+          "SELECT 1 FROM hub_channel_intake WHERE binding_id=? AND event_id=?",
+          bindingId,
+          item.eventId,
+        ),
+    );
+    const now = options.now();
+    if (hasTables && rateLimited(binding, now)) return "rate_limited";
+    const limits = limitsOf(binding);
+    if (
+      recordedCount(
+        "SELECT COUNT(*) AS count FROM hub_channel_intake WHERE binding_id=? AND conversation=? AND received_at>?",
+        bindingId,
+        conversation,
+        now - DAY_MS,
+      ) +
+        waiting.filter(
+          (item) =>
+            item.conversation === conversation &&
+            item.receivedAt > now - DAY_MS,
+        ).length >=
+      limits.messagesPerPartyPerDay
+    )
+      return "party_daily_limit";
+    const partyExists = (party: string) =>
+      exists(
+        "SELECT 1 FROM hub_channel_conversations WHERE binding_id=? AND conversation=?",
+        bindingId,
+        party,
+      );
+    const pendingParties = new Set(
+      waiting
+        .filter(
+          (item) =>
+            item.receivedAt > now - HOUR_MS && !partyExists(item.conversation),
+        )
+        .map((item) => item.conversation),
+    );
+    if (
+      !partyExists(conversation) &&
+      !pendingParties.has(conversation) &&
+      recordedCount(
+        "SELECT COUNT(*) AS count FROM hub_channel_conversations WHERE binding_id=? AND created_at>?",
+        bindingId,
+        now - HOUR_MS,
+      ) +
+        pendingParties.size >=
+        limits.newPartiesPerHour
+    )
+      return "rate_limited";
+    return null;
+  };
 
   /** Accept one inbound event as ordinary Agent work, exactly once. */
   const admit = async (
@@ -1210,6 +1302,7 @@ export function createChannelConversations(
     ensure,
     open,
     receive,
+    precheck,
     /** A visitor bearer may never resolve another conversation's intake key. */
     visitorEventConflict: (
       bindingId: string,

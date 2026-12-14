@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import { z } from "zod";
 
 import { discordSnowflakeSchema } from "./binding.js";
+import { createDiscordInputSchema } from "./discord-binding.js";
 
 /**
  * Discord's HTTP interactions, as one Agent channel needs them: verify the
@@ -642,4 +643,41 @@ export async function registerAskCommand(
   );
   await response.body?.cancel();
   return response.ok;
+}
+
+/** Prove that a bot credential and signing key belong to the named Discord app. */
+export async function verifyDiscordApplication(
+  send: typeof fetch,
+  input: Readonly<{
+    applicationId: string;
+    publicKey: string;
+    botToken: string;
+  }>,
+): Promise<"verified" | "invalid_input" | "provider_unavailable"> {
+  try {
+    const response = await send(`${DISCORD_API}/applications/@me`, {
+      method: "GET",
+      headers: { authorization: `Bot ${input.botToken}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return response.status === 429 || response.status >= 500
+        ? "provider_unavailable"
+        : "invalid_input";
+    }
+    const app = z
+      .object({
+        id: discordSnowflakeSchema,
+        verify_key: createDiscordInputSchema.shape.publicKey,
+      })
+      .safeParse(await response.json());
+    if (!app.success) return "provider_unavailable";
+    return app.data.id === input.applicationId &&
+      app.data.verify_key.toLowerCase() === input.publicKey.toLowerCase()
+      ? "verified"
+      : "invalid_input";
+  } catch {
+    return "provider_unavailable";
+  }
 }

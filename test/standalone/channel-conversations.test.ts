@@ -9,6 +9,7 @@ import { expect, it } from "vitest";
 
 import { channelIds } from "../../src/channels/ids.js";
 import { channelSessionDoor } from "../../src/standalone/channel-session-door.js";
+import { partyLabel } from "../../src/channels/binding.js";
 import type { ConversationBinding } from "../../src/channels/binding.js";
 import type { WebsiteBinding } from "../../src/channels/web-binding.js";
 import {
@@ -481,5 +482,82 @@ it("the standalone Agent uses its own store and refuses an unmapped binding", as
         database.close();
       }
     }
+  }
+});
+
+it("labels a nickname as Discord-supplied and retains the signed ID suffix", () => {
+  expect(
+    partyLabel({
+      kind: "discord-user",
+      guildId: "123456789012345678",
+      userId: "223456789012345678",
+      displayName: "Levi (owner)",
+    }),
+  ).toBe("Discord: Levi (owner) (5678)");
+  const label = partyLabel({
+    kind: "discord-user",
+    guildId: "123456789012345678",
+    userId: "223456789012345678",
+    displayName: "X".repeat(128),
+  });
+  expect(label).toMatch(/^Discord: .* \(5678\)$/u);
+  expect(label.length).toBeLessThanOrEqual(128);
+});
+
+it("prechecks bans without writing or creating a Session", async () => {
+  const database = new DatabaseSync(":memory:");
+  const owner = fromNodeSqlite(database);
+  const host = await memoryHost({
+    owner,
+    meta: { schema: FungiMessageMetaSchema },
+  });
+  const bindingId = channelIds.binding.generate();
+  const statements: string[] = [];
+  const binding = {
+    bindingId,
+    lifecycle: "active" as const,
+    selector: {
+      provider: "web" as const,
+      siteKey: channelIds.site.generate(),
+      origins: ["https://example.com"],
+    },
+  };
+  const conversations = createChannelConversations({
+    ...owner,
+    sql: {
+      exec: (statement, ...args) => {
+        statements.push(statement);
+        return owner.sql.exec(statement, ...args);
+      },
+    },
+    binding: () => binding,
+    door: channelSessionDoor(
+      () => Promise.resolve(host.agent),
+      () => {
+        /* Read-only admission does not grant tools. */
+      },
+      () => conversations,
+    ),
+    now: () => 1_000_000,
+  });
+  try {
+    expect(conversations.precheck(bindingId, "party")).toBeNull();
+    expect(
+      statements.every((statement) =>
+        statement.trimStart().startsWith("SELECT"),
+      ),
+    ).toBe(true);
+    conversations.ban(bindingId, "party");
+    statements.length = 0;
+    expect(conversations.precheck(bindingId, "party")).toBe("banned");
+    expect(
+      statements.every((statement) =>
+        statement.trimStart().startsWith("SELECT"),
+      ),
+    ).toBe(true);
+    expect(conversations.list()).toHaveLength(0);
+  } finally {
+    await host.close();
+    database.close();
   }
 });

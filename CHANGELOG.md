@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.78.0
+
+### Minor Changes
+
+- Changes since 0.77.8:
+
+  - fix(channels): close discord intake failure gaps
+  - fix(hub): explain Discord intake and verification failures
+  - fix(hub): close discord security review findings
+  - feat(hub): add discord ingress and durable replies
+
 ## 0.77.8
 
 ### Patch Changes

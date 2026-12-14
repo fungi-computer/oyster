@@ -128,7 +128,7 @@ export function partyLabel(party: ChannelParty): string {
     case "visitor":
       return `Visitor ${party.visitorId.slice(-4)}`;
     case "discord-user":
-      return party.displayName ?? "Discord member";
+      return `Discord: ${party.displayName?.slice(0, 96) ?? "member"} (${party.userId.slice(-4)})`;
     case "email-sender":
       return party.dmarc === "pass"
         ? party.address

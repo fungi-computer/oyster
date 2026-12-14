@@ -753,3 +753,6 @@ export function createAppInstance<Host>(
 }
 
 export { appFacetRequest, appFacetResponse } from "./backend-request.js";
+
+/** Shared Discord setup grammar; credentials are sealed by the hosting owner. */
+export { createDiscordInputSchema } from "./channels/discord-binding.js";

@@ -31,6 +31,7 @@ import {
   REPLY_ID,
   REPLY_TEXT_ID,
   deferredResponse,
+  discordDenial,
   discordDisplayName,
   ephemeralResponse,
   admitDiscordInteraction,
@@ -398,7 +399,7 @@ export function standaloneDiscordApp() {
       if (admission.kind === "ephemeral")
         return context.json(ephemeralResponse(admission.text));
       const { interaction, userId, guildId, channelId } = admission;
-      const ask = (text: string, echo?: string): Response => {
+      const ask = async (text: string, echo?: string): Promise<Response> => {
         const trimmed = text.trim();
         if (trimmed.length === 0 || trimmed.length > DISCORD_ASK_LIMIT)
           return context.json(
@@ -415,16 +416,16 @@ export function standaloneDiscordApp() {
           displayName: discordDisplayName(interaction),
           echo,
         };
-        // The answer outlives Discord's three seconds; it follows by webhook.
-        context.executionCtx.waitUntil(
-          Promise.resolve(
-            env.AGENTS.getByName(binding.agentId).askDiscord(
-              binding.bindingId,
-              question,
-            ),
-          ),
+        // Acknowledge only after the durable intake check. The answer follows by webhook.
+        const denied = await env.AGENTS.getByName(binding.agentId).askDiscord(
+          binding.bindingId,
+          question,
         );
-        return context.json(deferredResponse);
+        return context.json(
+          denied === null
+            ? deferredResponse
+            : ephemeralResponse(discordDenial[denied]),
+        );
       };
       if (interaction.type === 2) {
         if (interaction.data.name !== ASK_COMMAND)

@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/oyster",
-  "version": "0.77.8",
+  "version": "0.78.0",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Oyster by Fungi: open-source Apps for people and AI agents. Try with one command or run on your own Cloudflare account.",
   "homepage": "https://docs.fungi.computer/oyster",
@@ -61,6 +61,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./credential-migration-002": {
+      "types": "./dist/credential-migration-002.d.ts",
+      "import": "./dist/credential-migration-002.js"
     },
     "./cloudflare": {
       "types": "./dist/cloudflare.d.ts",

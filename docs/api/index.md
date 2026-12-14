@@ -516,6 +516,27 @@ A UI check recorded on an installation operation, never installation authority.
 
 ---
 
+### createDiscordInputSchema
+
+```ts
+const createDiscordInputSchema: ZodObject<
+  {
+    agentId: ZodString;
+    applicationId: ZodString;
+    publicKey: ZodPipe<ZodString, ZodTransform<string, string>>;
+    guildIds: ZodArray<ZodString>;
+    channelIds: ZodDefault<ZodArray<ZodString>>;
+    persona: ZodDefault<ZodString>;
+    botToken: ZodString;
+  },
+  $strict
+>;
+```
+
+Owner input for a new Discord binding, the bot token included.
+
+---
+
 ### ownerSchema
 
 ```ts

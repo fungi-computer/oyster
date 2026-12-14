@@ -1,8 +1,13 @@
+import { partyLabel } from "./binding.js";
 import { z } from "zod";
 import { CredentialError } from "@fungi.computer/veil/credential-store";
 
 import type { DiscordAsk } from "./discord-interactions.js";
-import type { ConversationSql } from "./conversations.js";
+import type {
+  ChannelPrecheckDenial,
+  PendingChannelIntake,
+  ConversationSql,
+} from "./conversations.js";
 import type {
   SealedTable002,
   SecretSealer,
@@ -55,6 +60,8 @@ export type DiscordPendingReply = Readonly<{
   /** Known once intake accepted the question; recovery skips intake then. */
   accepted: Readonly<{ sessionId: string; commandId: string }> | null;
   attempts: number;
+  /** This failed attempt closes the row rather than scheduling another retry. */
+  finalAttempt: boolean;
   /** Messages of the answer Discord already has; a retry resumes after them. */
   deliveredParts: number;
   /** Whether the interaction token still works; past it, only the channel does. */
@@ -66,7 +73,7 @@ export type DiscordPendingReply = Readonly<{
 /** One reply that never reached Discord, as the owner's list shows it. */
 export type DiscordClosedReply = Readonly<{
   interactionId: string;
-  /** What the member goes by; never their id. */
+  /** Discord-supplied name and the signed ID suffix; never the full ID. */
   label: string;
   state: "expired" | "failed";
   closedAt: number;
@@ -91,8 +98,15 @@ const pendingRow = z.strictObject({
   created_at: z.number().int(),
   expires_at: z.number().int(),
 });
+const pendingIntakeRow = z.strictObject({
+  eventId: z.string(),
+  conversation: z.string(),
+  receivedAt: z.number().int(),
+});
 const closedRow = z.strictObject({
   interaction_id: z.string(),
+  guild_id: z.string(),
+  user_id: z.string(),
   display_name: z.string().nullable(),
   state: z.enum(["expired", "failed"]),
   closed_at: z.number().int(),
@@ -168,6 +182,8 @@ export function createDiscordReplies(
       reply: DiscordPendingReply & Readonly<{ interactionId: string }>,
     ) => Promise<DiscordDelivery>;
     onExpired: (interactionId: string) => void;
+    /** A corrupt credential closed a row; contains no credential or provider prose. */
+    onFailed?: (stage: "unseal") => void;
   }>,
 ) {
   const { sql } = options;
@@ -229,6 +245,7 @@ export function createDiscordReplies(
         if (cause instanceof CredentialError && cause.code === "unavailable")
           throw cause;
         close(row.interaction_id, "failed");
+        options.onFailed?.("unseal");
         continue;
       }
       const tokenLive = at < row.expires_at;
@@ -251,6 +268,7 @@ export function createDiscordReplies(
             ? { sessionId: row.session_id, commandId: row.command_id }
             : null,
         attempts: row.attempts,
+        finalAttempt: row.attempts + 1 >= MAX_DELIVERY_ATTEMPTS,
         deliveredParts: row.delivered_parts,
         tokenLive,
         stillWorkingDue:
@@ -291,13 +309,40 @@ export function createDiscordReplies(
   };
   return {
     /** Owe one reply. A second record of the same interaction is the first. */
-    record: async (bindingId: string, ask: DiscordAsk): Promise<void> => {
+    record: async (
+      bindingId: string,
+      ask: DiscordAsk,
+      precheck: (
+        pending: readonly PendingChannelIntake[],
+      ) => ChannelPrecheckDenial | null,
+    ): Promise<ChannelPrecheckDenial | null> => {
       await options.ready();
       ensure();
       const sealedToken = await sealer().seal(
         tokenContext(ask.interactionId),
         ask.interactionToken,
       );
+      // Sealing yielded: read capacity and insert without another await, so
+      // concurrent asks cannot all spend the same remaining allowance.
+      if (
+        sql
+          .exec(
+            "SELECT 1 FROM oyster_discord_replies WHERE interaction_id=?",
+            ask.interactionId,
+          )
+          .toArray().length > 0
+      )
+        return null;
+      const denied = precheck(
+        sql
+          .exec(
+            "SELECT interaction_id AS eventId, guild_id || ':' || channel_id || ':' || user_id AS conversation, created_at AS receivedAt FROM oyster_discord_replies WHERE binding_id=? AND state='waiting' AND session_id IS NULL",
+            bindingId,
+          )
+          .toArray()
+          .map((row) => pendingIntakeRow.parse(row)),
+      );
+      if (denied !== null) return denied;
       const now = options.now();
       sql.exec(
         "INSERT OR IGNORE INTO oyster_discord_replies (interaction_id,binding_id,application_id,sealed_token,guild_id,channel_id,user_id,text,echo,display_name,state,attempts,created_at,expires_at,next_at) VALUES (?,?,?,?,?,?,?,?,?,?,'waiting',0,?,?,?)",
@@ -315,6 +360,7 @@ export function createDiscordReplies(
         now + DISCORD_REPLY_WINDOW_MS,
         now,
       );
+      return null;
     },
     /** The member has been told the run is still going. */
     markStillWorking: (interactionId: string): void => {
@@ -344,7 +390,7 @@ export function createDiscordReplies(
       ensure();
       return sql
         .exec(
-          "SELECT interaction_id,display_name,state,closed_at FROM oyster_discord_replies WHERE binding_id=? AND state!='waiting' ORDER BY closed_at DESC LIMIT 50",
+          "SELECT interaction_id,guild_id,user_id,display_name,state,closed_at FROM oyster_discord_replies WHERE binding_id=? AND state!='waiting' ORDER BY closed_at DESC LIMIT 50",
           bindingId,
         )
         .toArray()
@@ -352,7 +398,12 @@ export function createDiscordReplies(
           const row = closedRow.parse(raw);
           return {
             interactionId: row.interaction_id,
-            label: row.display_name ?? "Discord member",
+            label: partyLabel({
+              kind: "discord-user",
+              guildId: row.guild_id,
+              userId: row.user_id,
+              displayName: row.display_name ?? undefined,
+            }),
             state: row.state,
             closedAt: row.closed_at,
           };

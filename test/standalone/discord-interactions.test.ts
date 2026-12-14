@@ -10,6 +10,7 @@ import {
 import { agentDurableObjectState } from "./agent-do-state.fixture.js";
 import {
   admitDiscordInteraction,
+  verifyDiscordApplication,
   approvalButtons,
   approvalCustomId,
   postChannelMessage,
@@ -55,6 +56,37 @@ const ask = (id: string, question: string, userId?: string) =>
   });
 
 describe("the Discord interactions door", () => {
+  it("refuses a member's burst privately at intake on the standalone edge", async () => {
+    const w = await world();
+    try {
+      const responses = await Promise.all(
+        Array.from({ length: 31 }, (_, index) =>
+          w.interact(
+            ask(
+              String(1234567890123456800n + BigInt(index)),
+              "A burst question",
+            ),
+          ),
+        ),
+      );
+      const messages = z
+        .array(z.looseObject({ type: z.number() }))
+        .parse(await Promise.all(responses.map((response) => response.json())));
+      expect(messages.filter((message) => message.type === 5)).toHaveLength(30);
+      expect(messages.filter((message) => message.type !== 5)).toEqual([
+        {
+          type: 4,
+          data: {
+            flags: 64,
+            content: "You have reached today's limit. Try again tomorrow.",
+            allowed_mentions: { parse: [] },
+          },
+        },
+      ]);
+    } finally {
+      await w.settle();
+    }
+  });
   it("answers Discord's endpoint check with a PONG", async () => {
     const w = await world();
     const response = await w.interact({
@@ -346,7 +378,7 @@ describe("a reply an Agent still owes", () => {
       "The fern is fine",
     ]);
     // The recovered reply still knows what the member goes by.
-    expect(conversation?.label).toBe("Ava");
+    expect(conversation?.label).toBe("Discord: Ava (9012)");
   });
 
   it("is closed as expired, with its token and question wiped, when no answer reaches anyone within two hours", async () => {
@@ -435,7 +467,7 @@ describe("the owner's Discord conversations", () => {
       w.binding.bindingId,
     );
     expect(conversation).toMatchObject({
-      label: "Ava",
+      label: "Discord: Ava (9012)",
     });
     const transcript = await control.transcript(
       owner,
@@ -485,22 +517,22 @@ describe("what a member is called", () => {
     return conversation?.label;
   };
 
-  it("prefers the server nickname, then the display name, then @username, never the id", async () => {
+  it("prefers the server nickname, then the display name, then @username, with Discord provenance and the signed ID suffix", async () => {
     expect(
       await nameOf(
         { nick: "Ava B", global: "Ava", username: "ava" },
         "7234567890123456781",
       ),
-    ).toBe("Ava B");
+    ).toBe("Discord: Ava B (9012)");
     expect(
       await nameOf({ global: "Ava", username: "ava" }, "7234567890123456782"),
-    ).toBe("Ava");
+    ).toBe("Discord: Ava (9012)");
     expect(
       await nameOf({ global: null, username: "ava" }, "7234567890123456783"),
-    ).toBe("@ava");
+    ).toBe("Discord: @ava (9012)");
     expect(
       await nameOf({ global: null, username: "" }, "7234567890123456784"),
-    ).toBe("Discord member");
+    ).toBe("Discord: member (9012)");
   });
 
   it("follows a member who renames themselves, in the same conversation", async () => {
@@ -522,7 +554,7 @@ describe("what a member is called", () => {
       .agentFor()
       .bindingConversations(w.binding.bindingId);
     expect(conversations.map(({ label }) => label)).toEqual([
-      "Ava the Gardener",
+      "Discord: Ava the Gardener (9012)",
     ]);
   });
 });
@@ -700,7 +732,7 @@ describe("a failed answer in Discord", () => {
       const control = standaloneDiscordControl(w.env, w.door);
       expect(
         await control.undelivered(owner, w.binding.bindingId),
-      ).toMatchObject([{ label: "Ava", state: "failed" }]);
+      ).toMatchObject([{ label: "Discord: Ava (9012)", state: "failed" }]);
       expect(w.everything()).not.toContain("4567890123456789012");
       expect(await control.undelivered(stranger, w.binding.bindingId)).toEqual(
         [],
@@ -810,7 +842,7 @@ describe("a run that outlives the interaction token", () => {
     ]);
     const control = standaloneDiscordControl(w.env, w.door);
     expect(await control.undelivered(owner, w.binding.bindingId)).toMatchObject(
-      [{ label: "Ava", state: "expired" }],
+      [{ label: "Discord: Ava (9012)", state: "expired" }],
     );
     w.finishRun();
   });
@@ -1195,4 +1227,51 @@ describe("the shared Discord protocol", () => {
       enforce_nonce: true,
     });
   });
+});
+
+it.each([429, 503, "timeout"] as const)(
+  "classifies Discord verification outage %s as retryable",
+  async (failure) => {
+    const send = vi.fn<typeof fetch>(() =>
+      failure === "timeout"
+        ? Promise.reject(
+            new DOMException("The request timed out", "TimeoutError"),
+          )
+        : Promise.resolve(new Response(null, { status: failure })),
+    );
+    expect(
+      await verifyDiscordApplication(send, {
+        applicationId,
+        publicKey: "ab".repeat(32),
+        botToken: "fixture-token",
+      }),
+    ).toBe("provider_unavailable");
+  },
+);
+
+it("proves a BYO token's app ID and signing key against Discord", async () => {
+  const key = "ab".repeat(32);
+  const send = vi.fn<typeof fetch>((_url, init) => {
+    expect(new Headers(init?.headers).get("authorization")).toBe(
+      "Bot fixture-token",
+    );
+    return Promise.resolve(
+      Response.json({ id: applicationId, verify_key: key.toUpperCase() }),
+    );
+  });
+  const input = { applicationId, publicKey: key, botToken: "fixture-token" };
+  expect(await verifyDiscordApplication(send, input)).toBe("verified");
+  expect(send.mock.calls[0]?.[0]).toBe(
+    "https://discord.com/api/v10/applications/@me",
+  );
+  send.mockResolvedValueOnce(
+    Response.json({ id: applicationId, verify_key: "cd".repeat(32) }),
+  );
+  expect(await verifyDiscordApplication(send, input)).toBe("invalid_input");
+  send.mockResolvedValueOnce(
+    Response.json({ id: "923456789012345678", verify_key: key }),
+  );
+  expect(await verifyDiscordApplication(send, input)).toBe("invalid_input");
+  send.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  expect(await verifyDiscordApplication(send, input)).toBe("invalid_input");
 });
