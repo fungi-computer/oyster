@@ -315,6 +315,13 @@ approvalGet(
      operation: string;
      access: "write" | "external";
      description: {
+        source?:   | {
+           kind: "session";
+         }
+           | {
+           kind: "channel";
+           provider: string;
+         };
         title: string;
         subject?: {
            displayName: string;
@@ -390,9 +397,10 @@ Read one member-scoped view; the native home resolves membership again.
 `Promise`\< \| \{ `record`: \{ `recordId`: `string`; `requester`: \{
 `principalId`: `string`; `agentId`: `string` \| `null`; `sessionId`: `string` \|
 `null`; `displayName`: `string`; \}; `module`: `string`; `operation`: `string`;
-`access`: `"write"` \| `"external"`; `description`: \{ `title`: `string`;
-`subject?`: \{ `displayName`: `string`; `operationLabel`: `string`; \};
-`fields?`: readonly `object`[]; `omittedFields?`: `number`; `summary?`:
+`access`: `"write"` \| `"external"`; `description`: \{ `source?`: \| \{ `kind`:
+`"session"`; \} \| \{ `kind`: `"channel"`; `provider`: `string`; \}; `title`:
+`string`; `subject?`: \{ `displayName`: `string`; `operationLabel`: `string`;
+\}; `fields?`: readonly `object`[]; `omittedFields?`: `number`; `summary?`:
 `string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
 readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
 \| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|
@@ -451,6 +459,13 @@ approvalAnswer(
         operation: string;
         access: "write" | "external";
         description: {
+           source?:   | {
+              kind: "session";
+            }
+              | {
+              kind: "channel";
+              provider: string;
+            };
            title: string;
            subject?: {
               displayName: string;
@@ -536,9 +551,10 @@ Persist an eligible answer and attempt its native decision work once.
 `view`: \{ `record`: \{ `recordId`: `string`; `requester`: \{ `principalId`:
 `string`; `agentId`: `string` \| `null`; `sessionId`: `string` \| `null`;
 `displayName`: `string`; \}; `module`: `string`; `operation`: `string`;
-`access`: `"write"` \| `"external"`; `description`: \{ `title`: `string`;
-`subject?`: \{ `displayName`: `string`; `operationLabel`: `string`; \};
-`fields?`: readonly `object`[]; `omittedFields?`: `number`; `summary?`:
+`access`: `"write"` \| `"external"`; `description`: \{ `source?`: \| \{ `kind`:
+`"session"`; \} \| \{ `kind`: `"channel"`; `provider`: `string`; \}; `title`:
+`string`; `subject?`: \{ `displayName`: `string`; `operationLabel`: `string`;
+\}; `fields?`: readonly `object`[]; `omittedFields?`: `number`; `summary?`:
 `string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
 readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
 \| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|

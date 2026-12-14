@@ -1,5 +1,25 @@
 # @fungi.computer/oyster
 
+## 0.77.4
+
+### Patch Changes
+
+- Changes since 0.77.3:
+
+  - fix(oyster): expose attested approval source in api docs
+
+- @fungi.computer/agar@0.43.3
+  - @fungi.computer/braid@0.6.67
+  - @fungi.computer/computer@0.24.33
+  - @fungi.computer/darkroom@0.12.9
+  - @fungi.computer/nacre@0.16.17
+  - @fungi.computer/parakeet@0.22.3
+  - @fungi.computer/session-wire@0.0.33
+  - @fungi.computer/shiitake@0.25.36
+  - @fungi.computer/workflows-wire@0.7.68
+  - @fungi.computer/shiitake-extensions@0.17.36
+  - @fungi.computer/zookeeper@0.1.36
+
 ## 0.77.3
 
 ### Patch Changes
