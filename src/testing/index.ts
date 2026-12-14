@@ -19,3 +19,10 @@ export {
   type NativeWorker,
   type NativeWorkerOptions,
 } from "./native-worker.js";
+export {
+  assertReadFileContractHandle,
+  readFileContractCases,
+  readFileContractFetch,
+  type ReadFileContractHarness,
+  type ReadFileContractCase,
+} from "./page-capability-contract.js";

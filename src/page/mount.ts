@@ -72,6 +72,7 @@ import {
 } from "./capabilities.js";
 import { oysterAppConfigSchema, type OysterAppConfig } from "../page-config.js";
 import {
+  ComputerReadFileHost,
   connectAppHost,
   type AppHost,
   type AppHostLaunch,
@@ -600,7 +601,11 @@ export async function oysterAppCapabilities(
       contract: computerProcesses,
       createHandle: (call) => new ComputerProcessesHandle(call),
     },
-    { contract: computerReadFile },
+    {
+      contract: computerReadFile,
+      createHandle: (_call, _transport, read) =>
+        new ComputerReadFileHost(read, options.signal),
+    },
     { contract: computerWriteFile },
     {
       contract: computerTerminal,

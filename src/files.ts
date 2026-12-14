@@ -16,7 +16,6 @@ import {
   computerList,
   computerReadFile,
   computerWriteFile,
-  type ComputerImageResize,
 } from "@fungi.computer/agar/computer";
 import type { CapabilityEnv, OysterCapability } from "./host.js";
 
@@ -99,13 +98,16 @@ const fileReadTooLarge = z.object({
 });
 
 function refusal(status: number, error: string): Response {
-  return Response.json({ error }, { status });
+  return Response.json(
+    { error },
+    { status, headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 
 /** A host's raster preview, with the encoded media type in its HTTP response. */
 export type FileImagePreview = (
-  bytes: Uint8Array,
-  settings: ComputerImageResize,
+  request: Request,
+  readBytes: (limit: number) => Promise<Response>,
 ) => Promise<Response>;
 
 /** File capabilities sharing the existing `/files/` wire and one file source. */
@@ -181,36 +183,35 @@ function createFileRoutes(
       .pipe(computerImageResizeSchema)
       .safeParse(query);
     if (!settings.success) return refusal(400, "invalid");
-    let bytes: Uint8Array | null;
-    try {
-      bytes = await source.read(path);
-    } catch (cause) {
-      if (fileReadTooLarge.safeParse(cause).success)
-        return refusal(413, "too_large");
-      throw cause;
+    const read = async (limit: number): Promise<Response> => {
+      let bytes: Uint8Array | null;
+      try {
+        bytes = await source.read(path);
+      } catch (cause) {
+        if (fileReadTooLarge.safeParse(cause).success)
+          return refusal(413, "too_large");
+        throw cause;
+      }
+      if (bytes === null) return refusal(404, "No such file");
+      if (bytes.byteLength > limit) return refusal(413, "too_large");
+      return new Response(bytes, {
+        headers: { "Content-Length": String(bytes.byteLength) },
+      });
+    };
+    if (resized) {
+      if (imagePreview === undefined) return refusal(503, "unavailable");
+      return imagePreview(context.req.raw, read);
     }
-    if (bytes === null) return refusal(404, "No such file");
-    if (bytes.byteLength > MAX_FILE_BYTES) return refusal(413, "too_large");
-    const contentType = mime.getType(path) ?? "application/octet-stream";
-    if (
-      resized &&
-      imagePreview !== undefined &&
-      [
-        "image/jpeg",
-        "image/png",
-        "image/webp",
-        "image/gif",
-        "image/avif",
-      ].includes(contentType)
-    ) {
-      return imagePreview(bytes, settings.data);
-    }
-    return new Response(bytes, {
-      headers: {
-        "Content-Type": contentType,
-        "Content-Length": String(bytes.byteLength),
-      },
-    });
+    const original = await read(MAX_FILE_BYTES);
+    if (!original.ok) return original;
+    original.headers.set("Cache-Control", "private, no-store");
+    original.headers.set(
+      "Content-Type",
+      mime.getType(path) ?? "application/octet-stream",
+    );
+    original.headers.set("X-Content-Type-Options", "nosniff");
+    original.headers.set("Content-Security-Policy", "sandbox");
+    return original;
   });
   table.put(
     "/content",

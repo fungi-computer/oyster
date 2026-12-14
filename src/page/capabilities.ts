@@ -1,14 +1,12 @@
-import {
-  computerImageResizeSchema,
-  computerReadFile,
-  readComputerFailure,
-} from "@fungi.computer/agar/computer";
-import { z } from "zod";
+import { readComputerFailure } from "@fungi.computer/agar/computer";
 import { RpcTarget } from "@fungi.computer/capnweb";
 import { compile, parse, pathToRegexp } from "path-to-regexp";
 import * as Schema from "effect/Schema";
 import { AppError, type CapabilityContract } from "@fungi.computer/agar";
-import type { AppHostLaunch } from "@fungi.computer/agar/host";
+import type {
+  ComputerReadFilePort,
+  AppHostLaunch,
+} from "@fungi.computer/agar/host";
 import { parseJsonValue } from "@fungi.computer/whistle/wire";
 import type { CapabilityDescriptor } from "../capability-descriptor.js";
 import { computerTargetUrl } from "../computer-target.js";
@@ -400,44 +398,28 @@ export type CapabilityTransportOpener = (
   input?: Schema.Json,
 ) => WebSocket;
 
-/** Adapt Agar's nested preview request to Oyster's flat file query. */
-class ComputerReadFileHandle extends RpcTarget {
-  constructor(
-    readonly descriptor: CapabilityDescriptor,
-    readonly installationId: string,
-    readonly computerTarget?: string,
-  ) {
-    super();
-  }
-  open(raw: unknown) {
-    const input = z
-      .object({
-        path: z.string(),
-        resize: computerImageResizeSchema.optional(),
-      })
-      .parse(raw);
-    const route = this.descriptor.methods.open;
+/** Bind the admitted file route while retaining the shared handle's cache policy. */
+function capabilityReadOpener(
+  descriptor: CapabilityDescriptor,
+  installationId: string,
+  computerTarget?: string,
+): ComputerReadFilePort {
+  return (query, options) => {
+    const route = descriptor.methods.open;
     if (route?.kind !== "read")
       throw new AppError("Computer file read is unavailable", {
         code: "CAPABILITY_DENIED",
         retryable: false,
       });
     const { url, init } = capabilityRequest(
-      this.descriptor,
-      this.installationId,
+      descriptor,
+      installationId,
       route,
-      input.resize === undefined
-        ? { path: input.path }
-        : {
-            path: input.path,
-            width: input.resize.width ?? 1024,
-            quality: input.resize.quality ?? 82,
-            format: input.resize.format ?? "jpeg",
-          },
-      this.computerTarget,
+      Object.fromEntries(query),
+      computerTarget,
     );
-    return new ReadHandle(url, init);
-  }
+    return fetchResponse(url, { ...init, ...options });
+  };
 }
 
 /** Build the App's RPC handle from its admitted descriptor and installation. */
@@ -446,12 +428,6 @@ export function capabilityHandle(
   installationId: string,
   computerTarget?: string,
 ): HostCapabilityHandle {
-  if (descriptor.id === computerReadFile.id)
-    return new ComputerReadFileHandle(
-      descriptor,
-      installationId,
-      computerTarget,
-    );
   // Cap'n Web exposes prototype methods, never an instance's own properties.
   // Only input crosses RPC; AbortSignal options belong to the local caller.
   class CapabilityHandle extends RpcTarget {}
@@ -486,6 +462,7 @@ export type CapabilityRegistration = Readonly<{
   createHandle?: (
     call: CapabilityJsonCaller,
     transport: CapabilityTransportOpener,
+    read: ComputerReadFilePort,
   ) => HostCapabilityHandle | Promise<HostCapabilityHandle>;
 }>;
 
@@ -501,5 +478,6 @@ export async function registeredCapabilityHandle(
   return await registration.createHandle(
     capabilityJsonCaller(descriptor, installationId, computerTarget),
     capabilityTransportOpener(descriptor, installationId, computerTarget),
+    capabilityReadOpener(descriptor, installationId, computerTarget),
   );
 }

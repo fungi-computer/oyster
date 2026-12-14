@@ -1,7 +1,4 @@
-import {
-  MAX_IMAGE_PREVIEW_BYTES,
-  MediaSettingsError,
-} from "@fungi.computer/darkroom";
+import { createFilePreview } from "@fungi.computer/darkroom";
 import { z } from "zod";
 import type { MediaReference } from "@fungi.computer/darkroom";
 import { AppInstanceError } from "../index.js";
@@ -80,29 +77,20 @@ export type OysterMediaEnv = Readonly<{
   AI_GATEWAY_ID?: string;
 }>;
 
+// Workspace selection runs per request; the Images binding owns one live pipeline.
+const imagePreviews = new WeakMap<MediaImagePort, FileImagePreview>();
+
 /** Compose the Images decoder at the standalone host's media boundary. */
 export function standaloneImagePreview(
   env: Pick<OysterMediaEnv, "IMAGES">,
 ): FileImagePreview | undefined {
   if (env.IMAGES === undefined) return undefined;
-  const resize = createImagesResizer(env.IMAGES);
-  return async (bytes, settings) => {
-    if (bytes.byteLength > MAX_IMAGE_PREVIEW_BYTES)
-      return Response.json({ error: "too_large" }, { status: 413 });
-    try {
-      const output = await resize(bytes, settings);
-      return new Response(output.bytes, {
-        headers: {
-          "Content-Type": `image/${output.format}`,
-          "Content-Length": String(output.bytes.byteLength),
-        },
-      });
-    } catch (cause) {
-      if (cause instanceof MediaSettingsError)
-        return Response.json({ error: "invalid" }, { status: 400 });
-      throw cause;
-    }
-  };
+  let preview = imagePreviews.get(env.IMAGES);
+  if (preview === undefined) {
+    preview = createFilePreview(createImagesResizer(env.IMAGES));
+    imagePreviews.set(env.IMAGES, preview);
+  }
+  return preview;
 }
 
 /** One Durable Object holds the whole Oyster's UTC-day media total. */

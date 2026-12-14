@@ -153,8 +153,8 @@ for (const [path, contentType, content] of [
 const fallback = await call(
   "/files/content?path=/photo.png&width=512&format=webp",
 );
-assert.equal(fallback.headers.get("Content-Type"), "image/png");
-assert.equal(await fallback.text(), "original image");
+assert.equal(fallback.status, 503);
+assert.deepEqual(await fallback.json(), { error: "unavailable" });
 assert.equal(
   (await call("/files/content?path=/photo.png&width=nope")).status,
   400,
@@ -166,9 +166,12 @@ assert.equal(
 
 // A preview reports its actual encoding and never overwrites the workspace image.
 const previewBytes = encode("encoded webp");
-const resizeImage = async (bytes, settings) => {
+const resizeImage = async (request, readBytes) => {
+  const bytes = await (await readBytes(12 * 1024 * 1024)).arrayBuffer();
   assert.equal(new TextDecoder().decode(bytes), "original image");
-  assert.deepEqual(settings, { width: 512, format: "webp" });
+  const params = new globalThis.URL(request.url).searchParams;
+  assert.equal(params.get("width"), "512");
+  assert.equal(params.get("format"), "webp");
   return new globalThis.Response(previewBytes, {
     headers: {
       "Content-Type": "image/webp",

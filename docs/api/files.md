@@ -82,17 +82,17 @@ normalized by the routes; a source never sees `..`.
 ### FileImagePreview
 
 ```ts
-type FileImagePreview = (bytes, settings) => Promise<Response>;
+type FileImagePreview = (request, readBytes) => Promise<Response>;
 ```
 
 A host's raster preview, with the encoded media type in its HTTP response.
 
 #### Parameters
 
-| Parameter  | Type                  |
-| ---------- | --------------------- |
-| `bytes`    | `Uint8Array`          |
-| `settings` | `ComputerImageResize` |
+| Parameter   | Type                                 |
+| ----------- | ------------------------------------ |
+| `request`   | `Request`                            |
+| `readBytes` | (`limit`) => `Promise`\<`Response`\> |
 
 #### Returns
 

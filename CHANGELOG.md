@@ -1,5 +1,28 @@
 # @fungi.computer/oyster
 
+## 0.77.3
+
+### Patch Changes
+
+- Changes since 0.77.2:
+
+  - fix(files): apply readfile review corrections
+  - fix(files): keep originals and preview refusals uncached
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.43.2
+  - @fungi.computer/darkroom@0.12.8
+  - @fungi.computer/braid@0.6.66
+  - @fungi.computer/computer@0.24.32
+  - @fungi.computer/nacre@0.16.16
+  - @fungi.computer/parakeet@0.22.2
+  - @fungi.computer/session-wire@0.0.32
+  - @fungi.computer/shiitake@0.25.35
+  - @fungi.computer/workflows-wire@0.7.67
+  - @fungi.computer/shiitake-extensions@0.17.35
+  - @fungi.computer/zookeeper@0.1.35
+
 ## 0.77.2
 
 ### Patch Changes

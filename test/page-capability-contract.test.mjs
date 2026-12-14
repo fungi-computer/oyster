@@ -1,0 +1,82 @@
+import { createFilePreview } from "@fungi.computer/darkroom";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { RpcStub } from "@fungi.computer/capnweb";
+import { createCapabilityRegistry } from "@fungi.computer/agar";
+import { computerReadFile } from "@fungi.computer/agar/computer";
+import { fileCapabilities } from "../dist/files.js";
+import { capabilityFixture } from "../dist/testing/index.js";
+import {
+  assertReadFileContractHandle,
+  readFileContractCases,
+  readFileContractFetch,
+} from "../src/testing/page-capability-contract.ts";
+import { oysterAppCapabilities } from "../dist/page/mount.js";
+
+async function harness(context, law, drift = false) {
+  const preview = createFilePreview(async () => ({
+    bytes: new globalThis.TextEncoder().encode("preview"),
+    format: "webp",
+    width: 512,
+    height: 512,
+  }));
+  const source = {
+    read: async (path) =>
+      path === "/large.png"
+        ? new Uint8Array(12 * 1024 * 1024 + 1)
+        : new Uint8Array([1, 2, 3]),
+    list: async () => null,
+    write: () => Promise.reject(new Error("Read-only fixture")),
+    delete: () => Promise.reject(new Error("Read-only fixture")),
+    mkdir: () => Promise.reject(new Error("Read-only fixture")),
+    replace: async () => ({ kind: "conflict" }),
+  };
+  const fixture = await capabilityFixture({
+    computerId: "workspace",
+    capabilities: [computerReadFile.id],
+    adapters: fileCapabilities(source, law.preview ? preview : undefined),
+  });
+  const config = await (
+    await fixture.app.request("https://oyster.test/apps/capability-fixture/", {
+      headers: { Accept: "application/json" },
+    })
+  ).json();
+  const requests = [];
+  const fetch = readFileContractFetch(async (url, init) => {
+    const target = new globalThis.URL(url, "https://oyster.test");
+    if (target.pathname.startsWith("/apps/"))
+      return globalThis.Response.json(config);
+    if (drift)
+      for (const key of ["width", "quality", "format"])
+        target.searchParams.delete(key);
+    if (law.denied) init.headers.set("X-Oyster-Installation", "unadmitted");
+    return fixture.app.request(target.href, init);
+  }, requests);
+  context.mock.method(globalThis, "fetch", fetch);
+  const controller = new globalThis.AbortController();
+  context.after(() => controller.abort());
+  const offered = await oysterAppCapabilities({
+    config,
+    signal: controller.signal,
+  });
+  const handle = offered.find(({ id }) => id === computerReadFile.id)?.handle;
+  assertReadFileContractHandle(handle);
+  const capabilities = createCapabilityRegistry();
+  capabilities.provide(
+    computerReadFile,
+    computerReadFile.schema.parse(new RpcStub(handle)),
+  );
+  return { capabilities, requests };
+}
+for (const law of readFileContractCases) {
+  test(law.name, async (context) => law.run(await harness(context, law)));
+}
+for (const name of [
+  "resize uses a flat query and preview caching",
+  "missing preview service returns 503 then original",
+]) {
+  test(`detects host drift: ${name}`, async (context) => {
+    const law = readFileContractCases.find((law) => law.name === name);
+    await assert.rejects(law.run(await harness(context, law, true)));
+  });
+}

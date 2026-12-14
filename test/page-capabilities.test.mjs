@@ -1,3 +1,4 @@
+import { ComputerReadFileHost } from "@fungi.computer/agar/host";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { URL } from "node:url";
@@ -103,7 +104,12 @@ test("Computer file previews flatten resize options and retain the admitted Comp
     });
   });
   const handle = new RpcStub(
-    capabilityHandle(
+    await registeredCapabilityHandle(
+      {
+        contract: computerReadFile,
+        createHandle: (_call, _transport, read) =>
+          new ComputerReadFileHost(read),
+      },
       {
         id: computerReadFile.id,
         version: computerReadFile.version,
@@ -134,7 +140,6 @@ test("Computer file previews flatten resize options and retain the admitted Comp
   assert.deepEqual(Object.fromEntries(requests[0].url.searchParams), {
     path: "/photo.png",
     width: "512",
-    quality: "82",
     format: "webp",
     computerId: "A",
   });
@@ -976,9 +981,7 @@ test("registered factories adapt local JSON calls into App RPC handles", async (
   const call = capabilityJsonCaller(
     {
       ...descriptor,
-      methods: {
-        read: { kind: "read", method: "GET", path: "content" },
-      },
+      methods: {},
     },
     "notes",
   );
