@@ -1,5 +1,32 @@
 # @fungi.computer/oyster
 
+## 0.77.1
+
+### Patch Changes
+
+- Changes since 0.77.0:
+
+  - Updated starter Apps for the Agar release.
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Carrier release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.43.1
+  - @fungi.computer/carrier@0.3.2
+  - @fungi.computer/parakeet@0.22.1
+  - @fungi.computer/braid@0.6.65
+  - @fungi.computer/computer@0.24.31
+  - @fungi.computer/darkroom@0.12.7
+  - @fungi.computer/nacre@0.16.15
+  - @fungi.computer/session-wire@0.0.31
+  - @fungi.computer/shiitake@0.25.34
+  - @fungi.computer/workflows-wire@0.7.66
+  - @fungi.computer/seam@0.2.15
+  - @fungi.computer/shiitake-extensions@0.17.34
+  - @fungi.computer/zookeeper@0.1.34
+
 ## 0.77.0
 
 ### Minor Changes
