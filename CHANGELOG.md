@@ -1,5 +1,25 @@
 # @fungi.computer/oyster
 
+## 0.77.6
+
+### Patch Changes
+
+- Changes since 0.77.5:
+
+  - Updated starter Apps for the Approvals release.
+
+- @fungi.computer/agar@0.43.4
+  - @fungi.computer/braid@0.6.68
+  - @fungi.computer/computer@0.24.34
+  - @fungi.computer/darkroom@0.12.10
+  - @fungi.computer/nacre@0.16.18
+  - @fungi.computer/parakeet@0.22.5
+  - @fungi.computer/session-wire@0.0.34
+  - @fungi.computer/shiitake@0.25.37
+  - @fungi.computer/workflows-wire@0.7.69
+  - @fungi.computer/shiitake-extensions@0.17.37
+  - @fungi.computer/zookeeper@0.1.37
+
 ## 0.77.5
 
 ### Patch Changes
