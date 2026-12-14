@@ -113,7 +113,11 @@ export {
 import { guestLimits, type GuestLimits } from "./guest-policy.js";
 import { r2FileSource } from "./r2-files.js";
 
-import { fileCapabilities, type FileSource } from "./files.js";
+import {
+  fileCapabilities,
+  type FileSource,
+  type FileImagePreview,
+} from "./files.js";
 import { DurableObject, type WorkerEntrypoint } from "cloudflare:workers";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -2383,6 +2387,8 @@ export type OysterWorkspace = Readonly<{
   computerId: string;
   computerName?: string | null;
   files: FileSource;
+  /** Optional host-composed raster previews; omission reads original files. */
+  imagePreview?: FileImagePreview;
   /** Caller-scoped Computer calls; file-only workspaces omit it. */
   computer?: OysterHost["computer"];
 }>;
@@ -2546,6 +2552,7 @@ export function oysterWorkerHost(
       ...fileCapabilities(
         options.workspace?.files ??
           r2FileSource(env.RELEASES, scope.workspacePrefix),
+        options.workspace?.imagePreview,
       ),
       approvalCapability(approvalControl),
     ],

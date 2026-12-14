@@ -6,13 +6,17 @@
  * the Oyster's workspace unchanged. Other sources (a git repository) implement
  * the same `FileSource`.
  */
+import mime from "mime";
+import { z } from "zod";
 import { bodyAtMost } from "./body-limit.js";
 import { computer, routes, type Routes } from "./authorization.js";
 import * as Schema from "effect/Schema";
 import {
+  computerImageResizeSchema,
   computerList,
   computerReadFile,
   computerWriteFile,
+  type ComputerImageResize,
 } from "@fungi.computer/agar/computer";
 import type { CapabilityEnv, OysterCapability } from "./host.js";
 
@@ -89,16 +93,27 @@ const replaceSchema = Schema.Struct({
   content: Schema.String,
 });
 const mkdirSchema = Schema.Struct({ path: Schema.String });
+// Workers RPC preserves the error name, not the Computer's custom prototype.
+const fileReadTooLarge = z.object({
+  name: z.literal("ComputerFileTooLargeError"),
+});
 
 function refusal(status: number, error: string): Response {
   return Response.json({ error }, { status });
 }
 
+/** A host's raster preview, with the encoded media type in its HTTP response. */
+export type FileImagePreview = (
+  bytes: Uint8Array,
+  settings: ComputerImageResize,
+) => Promise<Response>;
+
 /** File capabilities sharing the existing `/files/` wire and one file source. */
 export function fileCapabilities(
   source: FileSource,
+  imagePreview?: FileImagePreview,
 ): readonly OysterCapability[] {
-  const routes = createFileRoutes(source);
+  const routes = createFileRoutes(source, imagePreview);
   const shared = { base: "/files/", routes };
   return [
     {
@@ -130,7 +145,10 @@ export function fileCapabilities(
 }
 
 /** The workspace is the Computer's: a key needs `computer.use` (see `authorization.ts`). */
-function createFileRoutes(source: FileSource): Routes<CapabilityEnv> {
+function createFileRoutes(
+  source: FileSource,
+  imagePreview?: FileImagePreview,
+): Routes<CapabilityEnv> {
   const table = routes<CapabilityEnv>();
   const pathOf = (raw: string | undefined) => normalizeFilePath(raw ?? "");
   table.get("/list", computer(), async (context) => {
@@ -149,12 +167,50 @@ function createFileRoutes(source: FileSource): Routes<CapabilityEnv> {
   table.get("/content", computer(), async (context) => {
     const path = pathOf(context.req.query("path"));
     if (path === null) return refusal(400, "Invalid path");
-    const bytes = await source.read(path);
-    return bytes === null
-      ? refusal(404, "No such file")
-      : new Response(bytes, {
-          headers: { "Content-Type": "application/octet-stream" },
-        });
+    const query = context.req.query();
+    const resized =
+      query.width !== undefined ||
+      query.quality !== undefined ||
+      query.format !== undefined;
+    const settings = z
+      .object({
+        width: z.coerce.number().optional(),
+        quality: z.coerce.number().optional(),
+        format: z.string().optional(),
+      })
+      .pipe(computerImageResizeSchema)
+      .safeParse(query);
+    if (!settings.success) return refusal(400, "invalid");
+    let bytes: Uint8Array | null;
+    try {
+      bytes = await source.read(path);
+    } catch (cause) {
+      if (fileReadTooLarge.safeParse(cause).success)
+        return refusal(413, "too_large");
+      throw cause;
+    }
+    if (bytes === null) return refusal(404, "No such file");
+    if (bytes.byteLength > MAX_FILE_BYTES) return refusal(413, "too_large");
+    const contentType = mime.getType(path) ?? "application/octet-stream";
+    if (
+      resized &&
+      imagePreview !== undefined &&
+      [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "image/avif",
+      ].includes(contentType)
+    ) {
+      return imagePreview(bytes, settings.data);
+    }
+    return new Response(bytes, {
+      headers: {
+        "Content-Type": contentType,
+        "Content-Length": String(bytes.byteLength),
+      },
+    });
   });
   table.put(
     "/content",

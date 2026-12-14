@@ -1,4 +1,9 @@
-import { readComputerFailure } from "@fungi.computer/agar/computer";
+import {
+  computerImageResizeSchema,
+  computerReadFile,
+  readComputerFailure,
+} from "@fungi.computer/agar/computer";
+import { z } from "zod";
 import { RpcTarget } from "@fungi.computer/capnweb";
 import { compile, parse, pathToRegexp } from "path-to-regexp";
 import * as Schema from "effect/Schema";
@@ -395,12 +400,58 @@ export type CapabilityTransportOpener = (
   input?: Schema.Json,
 ) => WebSocket;
 
+/** Adapt Agar's nested preview request to Oyster's flat file query. */
+class ComputerReadFileHandle extends RpcTarget {
+  constructor(
+    readonly descriptor: CapabilityDescriptor,
+    readonly installationId: string,
+    readonly computerTarget?: string,
+  ) {
+    super();
+  }
+  open(raw: unknown) {
+    const input = z
+      .object({
+        path: z.string(),
+        resize: computerImageResizeSchema.optional(),
+      })
+      .parse(raw);
+    const route = this.descriptor.methods.open;
+    if (route?.kind !== "read")
+      throw new AppError("Computer file read is unavailable", {
+        code: "CAPABILITY_DENIED",
+        retryable: false,
+      });
+    const { url, init } = capabilityRequest(
+      this.descriptor,
+      this.installationId,
+      route,
+      input.resize === undefined
+        ? { path: input.path }
+        : {
+            path: input.path,
+            width: input.resize.width ?? 1024,
+            quality: input.resize.quality ?? 82,
+            format: input.resize.format ?? "jpeg",
+          },
+      this.computerTarget,
+    );
+    return new ReadHandle(url, init);
+  }
+}
+
 /** Build the App's RPC handle from its admitted descriptor and installation. */
 export function capabilityHandle(
   descriptor: CapabilityDescriptor,
   installationId: string,
   computerTarget?: string,
 ): HostCapabilityHandle {
+  if (descriptor.id === computerReadFile.id)
+    return new ComputerReadFileHandle(
+      descriptor,
+      installationId,
+      computerTarget,
+    );
   // Cap'n Web exposes prototype methods, never an instance's own properties.
   // Only input crosses RPC; AbortSignal options belong to the local caller.
   class CapabilityHandle extends RpcTarget {}

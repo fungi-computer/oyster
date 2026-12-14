@@ -1,3 +1,7 @@
+import {
+  MAX_IMAGE_PREVIEW_BYTES,
+  MediaSettingsError,
+} from "@fungi.computer/darkroom";
 import { z } from "zod";
 import type { MediaReference } from "@fungi.computer/darkroom";
 import { AppInstanceError } from "../index.js";
@@ -39,6 +43,7 @@ import {
   createWorkersAiMediaProvider,
   type MediaAiPort,
   createImagesReferenceFitter,
+  createImagesResizer,
   type MediaImagePort,
 } from "@fungi.computer/darkroom/cloudflare";
 import {
@@ -49,7 +54,7 @@ import {
 import type { TenantPrincipal } from "../tenant.js";
 import { normalizeFilePath } from "../files.js";
 import { cloudflareAccountReady } from "./cloudflare-account.js";
-import type { FileSource } from "../files.js";
+import type { FileSource, FileImagePreview } from "../files.js";
 
 /** Bindings for Media generation into the standalone Oyster workspace. */
 export type OysterMediaEnv = Readonly<{
@@ -74,6 +79,31 @@ export type OysterMediaEnv = Readonly<{
    * name for its own provider, so one var wires both doors. */
   AI_GATEWAY_ID?: string;
 }>;
+
+/** Compose the Images decoder at the standalone host's media boundary. */
+export function standaloneImagePreview(
+  env: Pick<OysterMediaEnv, "IMAGES">,
+): FileImagePreview | undefined {
+  if (env.IMAGES === undefined) return undefined;
+  const resize = createImagesResizer(env.IMAGES);
+  return async (bytes, settings) => {
+    if (bytes.byteLength > MAX_IMAGE_PREVIEW_BYTES)
+      return Response.json({ error: "too_large" }, { status: 413 });
+    try {
+      const output = await resize(bytes, settings);
+      return new Response(output.bytes, {
+        headers: {
+          "Content-Type": `image/${output.format}`,
+          "Content-Length": String(output.bytes.byteLength),
+        },
+      });
+    } catch (cause) {
+      if (cause instanceof MediaSettingsError)
+        return Response.json({ error: "invalid" }, { status: 400 });
+      throw cause;
+    }
+  };
+}
 
 /** One Durable Object holds the whole Oyster's UTC-day media total. */
 const DAILY_METER_NAME = "oyster-daily-media-meter";

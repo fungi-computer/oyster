@@ -34,7 +34,11 @@ import {
   standaloneAgents,
   type StandaloneAgentsEnv,
 } from "./agents.js";
-import { workersMedia, type OysterMediaEnv } from "./media.js";
+import {
+  workersMedia,
+  standaloneImagePreview,
+  type OysterMediaEnv,
+} from "./media.js";
 import { StandaloneInstance as ComputerInstance } from "./instance.js";
 // Every guest binding in every frame is this one entrypoint, routed by props.
 export { OysterBinding } from "./instance.js";
@@ -189,6 +193,7 @@ const standaloneRoot = (
       return {
         ...standaloneWorkspace(env, keysLive, computerId),
         computerName,
+        imagePreview: standaloneImagePreview(env),
       };
     },
     capabilities: (env, workspace, scope) => [

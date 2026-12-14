@@ -1,6 +1,7 @@
 /* global Request, ReadableStream, TextEncoder, TextDecoder, console */
 import assert from "node:assert/strict";
-import { normalizeFilePath } from "../dist/files.js";
+import { ComputerFileTooLargeError } from "@fungi.computer/computer-contract";
+import { fileCapabilities, normalizeFilePath } from "../dist/files.js";
 import { capabilityFixture } from "../dist/testing/index.js";
 import { r2FileSource } from "../dist/r2-files.js";
 
@@ -87,7 +88,19 @@ assert.deepEqual(await source.replace("/notes/a.md", "# A", "# B"), {
 
 // Routes: visitors are refused; the owner reaches files; paths cannot escape.
 const { app: routes } = await capabilityFixture({
-  fileSource: source,
+  fileSource: {
+    ...source,
+    async read(path) {
+      if (path === "/over-limit.mp4") throw new ComputerFileTooLargeError();
+      if (path === "/remote-over-limit.mp4") {
+        // A Workers RPC error has the same name but a new Error prototype.
+        const error = new Error("File exceeds the Computer read bound");
+        error.name = "ComputerFileTooLargeError";
+        throw error;
+      }
+      return source.read(path);
+    },
+  },
   capabilities: ["computer.list", "computer.readFile", "computer.writeFile"],
 });
 const call = (path, init = {}, who = "owner") =>
@@ -118,6 +131,77 @@ const replaced = await call("/files/replace", {
   body: JSON.stringify({ path: "/n.md", expectedContent: "no", content: "x" }),
 });
 assert.deepEqual(await replaced.json(), { kind: "conflict" });
+
+// The native Computer's bounded read is an ordinary 413, not a host failure.
+for (const path of ["/over-limit.mp4", "/remote-over-limit.mp4"]) {
+  const readTooLarge = await call(`/files/content?path=${path}`);
+  assert.equal(readTooLarge.status, 413);
+  assert.deepEqual(await readTooLarge.json(), { error: "too_large" });
+}
+await source.write("/photo.png", encode("original image"));
+await source.write("/video.mp4", encode("original video"));
+for (const [path, contentType, content] of [
+  ["/photo.png", "image/png", "original image"],
+  ["/video.mp4", "video/mp4", "original video"],
+  ["/unknown.bin", "application/octet-stream", "unknown"],
+]) {
+  await source.write(path, encode(content));
+  const original = await call(`/files/content?path=${path}`);
+  assert.equal(original.headers.get("Content-Type"), contentType);
+  assert.equal(await original.text(), content);
+}
+const fallback = await call(
+  "/files/content?path=/photo.png&width=512&format=webp",
+);
+assert.equal(fallback.headers.get("Content-Type"), "image/png");
+assert.equal(await fallback.text(), "original image");
+assert.equal(
+  (await call("/files/content?path=/photo.png&width=nope")).status,
+  400,
+);
+assert.equal(
+  (await call("/files/content?path=/photo.png&format=exe")).status,
+  400,
+);
+
+// A preview reports its actual encoding and never overwrites the workspace image.
+const previewBytes = encode("encoded webp");
+const resizeImage = async (bytes, settings) => {
+  assert.equal(new TextDecoder().decode(bytes), "original image");
+  assert.deepEqual(settings, { width: 512, format: "webp" });
+  return new globalThis.Response(previewBytes, {
+    headers: {
+      "Content-Type": "image/webp",
+      "Content-Length": String(previewBytes.length),
+    },
+  });
+};
+const previewFixture = await capabilityFixture({
+  capabilities: ["computer.readFile"],
+  adapters: fileCapabilities(source, resizeImage),
+});
+const preview = await previewFixture.app.fetch(
+  new Request(
+    "https://oyster.test/files/content?path=/photo.png&width=512&format=webp",
+    {
+      headers: {
+        "x-who": "owner",
+        "X-Oyster-Installation": "capability-fixture",
+      },
+    },
+  ),
+);
+assert.equal(preview.status, 200);
+assert.equal(preview.headers.get("Content-Type"), "image/webp");
+assert.equal(
+  Number(preview.headers.get("Content-Length")),
+  previewBytes.length,
+);
+assert.equal(await preview.text(), "encoded webp");
+assert.equal(
+  new TextDecoder().decode(await source.read("/photo.png")),
+  "original image",
+);
 
 // A chunked body has no Content-Length to trust: the route stops reading as
 // soon as it passes the limit, instead of buffering all of it first.

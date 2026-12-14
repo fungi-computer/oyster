@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.77.2
+
+### Patch Changes
+
+- Changes since 0.77.1:
+
+  - fix(oyster): compose previews at the standalone media boundary
+  - fix(oyster): load Prints photo previews on self-hosted Oyster
+
 ## 0.77.1
 
 ### Patch Changes

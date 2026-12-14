@@ -23,7 +23,7 @@ const hooks = registerHooks({
   },
 });
 const { r2FileSource } = await import("@fungi.computer/oyster/workers");
-const { workersMedia, dispatchMediaBinding } =
+const { workersMedia, dispatchMediaBinding, standaloneImagePreview } =
   await import("../../src/standalone/media.ts");
 const { createWorkersAiMediaProvider } =
   await import("@fungi.computer/darkroom/cloudflare");
@@ -42,6 +42,49 @@ const { captureFrameBindingReply } =
 const { createFrameBindingWire } =
   await import("@fungi.computer/oyster/testing");
 hooks.deregister();
+
+test("standalone image previews use the Images binding and preserve the original file", async () => {
+  const source = new TextEncoder().encode("source image");
+  const encoded = new TextEncoder().encode("webp preview");
+  let infoCalls = 0;
+  const preview = standaloneImagePreview({
+    IMAGES: {
+      async info() {
+        infoCalls += 1;
+        return {
+          format: infoCalls === 1 ? "image/png" : "image/webp",
+          width: 512,
+          height: 256,
+        };
+      },
+      input() {
+        return {
+          transform(settings) {
+            assert.equal(settings.width, 512);
+            return {
+              async output(settings) {
+                assert.equal(settings.format, "image/webp");
+                return { response: () => new globalThis.Response(encoded) };
+              },
+            };
+          },
+        };
+      },
+    },
+  });
+  const response = await preview(source, { width: 512, format: "webp" });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Type"), "image/webp");
+  assert.equal(Number(response.headers.get("Content-Length")), encoded.length);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), encoded);
+  assert.equal(new globalThis.TextDecoder().decode(source), "source image");
+  assert.equal(standaloneImagePreview({}), undefined);
+  const oversized = await preview(new Uint8Array(12 * 1024 * 1024 + 1), {
+    width: 512,
+  });
+  assert.equal(oversized.status, 413);
+  assert.deepEqual(await oversized.json(), { error: "too_large" });
+});
 
 // A deployed Oyster; a loopback origin has no Cloudflare account behind its AI binding.
 const OYSTER_ORIGIN = "https://oyster.example";

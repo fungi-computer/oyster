@@ -398,7 +398,12 @@ relative declared `routes` (a `routes()` table from
 reads and writes return Agar's stream handles. For example, a directory listing
 is `{ kind: "json", method: "GET", path: "list" }`, and
 `fileCapabilities(source)` from `@fungi.computer/oyster/files` supplies the
-three file contracts.
+three file contracts. The optional second argument is a `FileImagePreview`
+callback that returns the encoded image response. The standalone host composes
+Darkroom with its `IMAGES` binding, so Prints can show photo thumbnails on
+self-hosted Oyster. Without the binding, reads return the original file. File
+reads report their media type and refuse reads over 25 MiB with HTTP 413
+(`too_large`). Preview reads keep the source unchanged.
 
 Method paths may contain named parameters such as `:agentId/sessions`; Oyster
 compiles input fields into them with `path-to-regexp`, and remaining scalar

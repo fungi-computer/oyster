@@ -22,6 +22,7 @@ import {
   computerPorts,
   computerProcesses,
   computerReadFile,
+  readComputerFile,
   computerTerminal,
   computerWriteFile,
 } from "@fungi.computer/agar/computer";
@@ -91,6 +92,62 @@ test("capability handles pin their Computer across JSON, file and transport requ
     ),
     [...Array(5).fill("A"), ...Array(5).fill("B"), ...Array(5).fill("A")],
   );
+});
+
+test("Computer file previews flatten resize options and retain the admitted Computer", async (context) => {
+  const requests = [];
+  context.mock.method(globalThis, "fetch", async (url, init) => {
+    requests.push({ url: new URL(url, "https://oyster.test"), init });
+    return new globalThis.Response("preview", {
+      headers: { "Content-Type": "image/webp" },
+    });
+  });
+  const handle = new RpcStub(
+    capabilityHandle(
+      {
+        id: computerReadFile.id,
+        version: computerReadFile.version,
+        base: "/files/",
+        methods: { open: { kind: "read", method: "GET", path: "content" } },
+      },
+      "prints",
+      "A",
+    ),
+  );
+  const capabilities = createCapabilityRegistry();
+  capabilities.provide(computerReadFile, computerReadFile.schema.parse(handle));
+  const file = await readComputerFile(
+    capabilities,
+    { path: "/photo.png" },
+    {
+      resize: { width: 512, format: "webp" },
+    },
+  );
+  assert.equal(await file.text(), "preview");
+  assert.equal(file.type, "image/webp");
+  const original = await readComputerFile(
+    capabilities,
+    { path: "/video.mp4" },
+    {},
+  );
+  await original.text();
+  assert.deepEqual(Object.fromEntries(requests[0].url.searchParams), {
+    path: "/photo.png",
+    width: "512",
+    quality: "82",
+    format: "webp",
+    computerId: "A",
+  });
+  assert.equal(requests[0].init.headers.get("X-Oyster-Installation"), "prints");
+  assert.deepEqual(Object.fromEntries(requests[1].url.searchParams), {
+    path: "/video.mp4",
+    computerId: "A",
+  });
+  await assert.rejects(
+    async () =>
+      await handle.open({ path: "/photo.png", resize: { format: "exe" } }),
+  );
+  assert.equal(requests.length, 2);
 });
 
 test("Computer port and process mutations send the host wire body, not the bare argument", async (context) => {
