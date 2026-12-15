@@ -882,8 +882,7 @@ export async function prepareTryModelKeyCustody(
       if (!warnedCredentialFiles.has(path)) {
         warnedCredentialFiles.add(path);
         process.stderr.write(
-          `oyster: No OS keychain; the wrapping key is stored unencrypted in ${JSON.stringify(path)} (0600).\n` +
-            "oyster: To use the OS keychain, install and start a Secret Service provider, then restart Oyster.\n",
+          "oyster: No OS keychain; local wrapping key is unencrypted (0600).\n",
         );
       }
     } else {

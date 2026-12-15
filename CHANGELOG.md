@@ -1,5 +1,20 @@
 # @fungi.computer/oyster
 
+## 0.78.8
+
+### Patch Changes
+
+- Changes since 0.78.7:
+
+  - fix(spore): preserve saved work and newer builds
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/parakeet@0.22.8
+  - @fungi.computer/shiitake@0.25.39
+  - @fungi.computer/shiitake-extensions@0.17.39
+  - @fungi.computer/zookeeper@0.1.39
+
 ## 0.78.7
 
 ### Patch Changes

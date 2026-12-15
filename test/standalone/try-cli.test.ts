@@ -1504,13 +1504,12 @@ describe("trial model-key custody", () => {
         const notice = warning.mock.calls
           .map(([text]) => String(text))
           .find((text) => text.includes("No OS keychain"));
-        expect(notice).toContain("stored unencrypted in");
-        expect(notice).toContain("credential-keyring.json");
+        expect(notice).toContain("local wrapping key is unencrypted");
         expect(notice).toContain("(0600)");
         expect(notice).not.toContain("WARNING");
         expect(notice).not.toContain("UNENCRYPTED");
-        expect(notice?.trim().split("\n")).toHaveLength(2);
-        expect(notice).toContain("install and start a Secret Service provider");
+        expect(notice?.trim().split("\n")).toHaveLength(1);
+        expect(notice?.trim().length).toBeLessThanOrEqual(80);
       } finally {
         warning.mockRestore();
         bus.stop();
