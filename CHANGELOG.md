@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.78.2
+
+### Patch Changes
+
+- Changes since 0.78.1:
+
+  - Updated starter Apps for the Bonsai release.
+  - Updated starter Apps for the Trellis release.
+
 ## 0.78.1
 
 ### Patch Changes
