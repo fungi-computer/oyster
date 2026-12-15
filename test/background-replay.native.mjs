@@ -72,14 +72,15 @@ const bytes = new TextEncoder().encode(
     code: backend.outputFiles[0].text,
   }),
 );
+const uiArtifact = {
+  artifactRef: "artifact:background-ui",
+  digest: await sha256(ui),
+  version: "1",
+  byteLength: ui.byteLength,
+  mediaType: "text/html; charset=utf-8",
+};
 const app = createAppBuild(
-  {
-    artifactRef: "artifact:background-ui",
-    digest: await sha256(ui),
-    version: "1",
-    byteLength: ui.byteLength,
-    mediaType: "text/html; charset=utf-8",
-  },
+  uiArtifact,
   {
     artifactRef: "artifact:background-backend",
     digest: await sha256(bytes),
@@ -89,28 +90,56 @@ const app = createAppBuild(
   },
   appDeclaration,
 );
-const rootBytes = new TextEncoder().encode(JSON.stringify(app));
-const release = parseRelease({
-  appId: "app_notes",
-  releaseId: "rel_background",
-  artifact: {
-    artifactRef: "artifact:background-root",
-    artifactDigest: await sha256(rootBytes),
-    provenance: {
-      sourceRevision,
-      sourceTreeDigest: await sha256(rootBytes),
-      buildRecipeDigest: await sha256(bytes),
-    },
+// Catalog access requires a shell caller, and the catalog excludes shells.
+// Install an ordinary peer so the replay proves one real, visible App remains.
+const fixtures = [
+  {
+    installationId: "notes",
+    appId: "app_notes",
+    releaseId: "rel_background",
+    directory: "release",
+    app,
   },
-});
-await mkdir(`${work}/release/artifacts`, { recursive: true });
-await writeFile(`${work}/release/release.json`, JSON.stringify(release));
-for (const [name, value] of [
-  ["background-ui", ui],
-  ["background-backend", bytes],
-  ["background-root", rootBytes],
-])
-  await writeFile(`${work}/release/artifacts/${name}`, value);
+  {
+    installationId: "catalog-peer",
+    appId: "app_catalogpeer",
+    releaseId: "rel_catalogpeer",
+    directory: "catalog-peer-release",
+    app: createAppBuild(uiArtifact, null, {
+      displayName: "Catalog replay peer",
+      capabilities: [],
+      handlers: [],
+      roles: ["inbox"],
+      commands: [],
+    }),
+  },
+];
+for (const fixture of fixtures) {
+  const rootBytes = new TextEncoder().encode(JSON.stringify(fixture.app));
+  const release = parseRelease({
+    appId: fixture.appId,
+    releaseId: fixture.releaseId,
+    artifact: {
+      artifactRef: `artifact:${fixture.installationId}-root`,
+      artifactDigest: await sha256(rootBytes),
+      provenance: {
+        sourceRevision,
+        sourceTreeDigest: await sha256(rootBytes),
+        buildRecipeDigest: await sha256(bytes),
+      },
+    },
+  });
+  const directory = `${work}/${fixture.directory}`;
+  await mkdir(`${directory}/artifacts`, { recursive: true });
+  await writeFile(`${directory}/release.json`, JSON.stringify(release));
+  const artifacts = [
+    ["background-ui", ui],
+    [`${fixture.installationId}-root`, rootBytes],
+  ];
+  if ("backend" in fixture.app) artifacts.push(["background-backend", bytes]);
+  for (const [name, value] of artifacts)
+    await writeFile(`${directory}/artifacts/${name}`, value);
+}
 
 // 2. Start the standalone Oyster.
 const config = `${work}/wrangler.json`;
@@ -193,15 +222,17 @@ try {
   );
 
   // 4. Install over HTTP.
-  const installed = await installRelease({
-    directory: `${work}/release`,
-    url: origin,
-    key,
-    installationId: "notes",
-  });
-  assert.equal(installed.status, 201, await installed.clone().text());
-  const installation = await installed.json();
-  assert.equal(installation.status, "enabled");
+  for (const fixture of fixtures) {
+    const installed = await installRelease({
+      directory: `${work}/${fixture.directory}`,
+      url: origin,
+      key,
+      installationId: fixture.installationId,
+    });
+    assert.equal(installed.status, 201, await installed.clone().text());
+    const installation = await installed.json();
+    assert.equal(installation.status, "enabled");
+  }
   await grantDeclaredAppCapabilities({
     origin,
     installationId: "notes",

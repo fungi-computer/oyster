@@ -1,5 +1,22 @@
 # @fungi.computer/oyster
 
+## 0.79.1
+
+### Patch Changes
+
+- Changes since 0.79.0:
+
+  - fix(oyster): seed a visible app for background replay
+  - fix(oyster): declare replay fixture catalog capability
+  - fix(oyster): remove shell authority from replay fixture
+  - fix(tooling): align nightly proofs with current behavior
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.20.10
+  - @fungi.computer/computer@0.24.37
+  - @fungi.computer/parakeet@0.22.10
+
 ## 0.79.0
 
 ### Minor Changes
