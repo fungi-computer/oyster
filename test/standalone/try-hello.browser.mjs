@@ -1,7 +1,7 @@
 // The first-run promise of `oyster try`: sign in, click Hello on the Tourtois
 // desktop, and the App's page is visible. Then the stranger's next step,
 // `oyster install-apps` against that local Oyster, refuses once in plain words
-// (it has no Computer to build on) instead of seven raw HTTP 500s. Runs the
+// (its local Computer has no hosted App build backend) instead of seven raw HTTP 500s. Runs the
 // real CLI from an installed
 // package (a packed tarball of this checkout, or the published spec), with a
 // fresh HOME and project, on a free loopback port.
@@ -144,8 +144,8 @@ try {
   assert.equal(installApps.status, 1, `install-apps must refuse:\n${said}`);
   assert.match(
     said,
-    /no Computer to build the starter Apps/u,
-    `install-apps names the missing Computer:\n${said}`,
+    /no hosted App build backend/u,
+    `install-apps names the missing hosted build backend:\n${said}`,
   );
   assert.doesNotMatch(said, /\b500\b|Internal Server Error/u, said);
 } finally {

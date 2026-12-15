@@ -80,8 +80,8 @@ const buildBackendSchema = Schema.Struct({
 const deployGuideUrl =
   "https://docs.fungi.computer/guides/run-your-own-oyster/#deploy-it";
 
-/** The plain refusal for an Oyster without a Computer to build on. */
-export const noStarterBuildBackendMessage = `This Oyster has no Computer to build the starter Apps on, so none were installed. A local \`oyster try\` Oyster has none; it runs the Tourtois desktop and Apps you install yourself. Deploy Oyster to Cloudflare to install the seven starter Apps: ${deployGuideUrl}`;
+/** The plain refusal when the host cannot build starter Apps on a hosted Computer. */
+export const noStarterBuildBackendMessage = `This Oyster has no hosted App build backend, so the starter Apps were not installed. For a local trial, run \`oyster try\`. It starts a local Computer and prepares the starter Apps. To build starter Apps through this command, deploy Oyster to Cloudflare: ${deployGuideUrl}`;
 
 /** Ask the host whether its Computer can build before seeding anything, so
  * an Oyster that cannot build fails once, plainly, instead of once per App. */

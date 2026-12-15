@@ -47,7 +47,6 @@ import {
   installStandaloneAppSet,
   type StarterAppReview,
   type StarterAppSource,
-  noStarterBuildBackendMessage,
 } from "../../src/standalone/app-set.js";
 import {
   installationOperationSchema,
@@ -882,7 +881,7 @@ it.each(["refused", "unconfirmed"] as const)(
   },
 );
 
-it("refuses once, plainly, before seeding when the Oyster has no Computer to build on", async () => {
+it("names the missing hosted build backend and the local trial alternative", async () => {
   const calls: string[] = [];
   vi.stubGlobal("fetch", (input: URL, init: RequestInit) => {
     calls.push(`${init.method ?? "GET"} ${input.pathname}`);
@@ -894,7 +893,7 @@ it("refuses once, plainly, before seeding when the Oyster has no Computer to bui
   });
   const published: string[] = [];
   await expect(install(published)).rejects.toThrow(
-    noStarterBuildBackendMessage,
+    /no hosted App build backend.*oyster try.*starts a local Computer/u,
   );
   expect(published).toEqual([]);
   expect(calls).toEqual(["GET /api/build-backend"]);

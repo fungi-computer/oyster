@@ -225,7 +225,7 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
     const workspace = { computerId: "computer-media", files };
     // Valid PNG: Darkroom embeds provenance before writing the workspace file.
     const png = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAYAAAChS3wfAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAlklEQVRogeXOMQEAIAzAsMqZJgSgBtGTkYMjf5rz7s/SAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gFtAcdLcQBrp4b3AAAAAElFTkSuQmCC",
+      "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAGElEQVQokWPQiOohCTGMaogaDSWN4Zo0ACdDDhBPlkypAAAAAElFTkSuQmCC",
       "base64",
     );
     let dispatches = 0;
@@ -285,6 +285,10 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
       saved.slice(0, 8),
       Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     );
+    const metadata = new globalThis.TextDecoder().decode(saved);
+    assert.ok(metadata.includes("trainedAlgorithmicMedia"));
+    assert.ok(!metadata.includes("fungi:prompt"));
+    assert.ok(!metadata.includes(generation.settings.prompt));
     const listing = await fixture.app.request(
       "/files/list?path=%2F&limit=10&offset=0",
       { headers },

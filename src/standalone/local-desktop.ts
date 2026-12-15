@@ -1,9 +1,8 @@
 import { CleanupError } from "../build/process-group.js";
-// The starter Apps for a local Oyster. The standalone Oyster builds its starter
-// Apps on its own Computer, which a laptop does not have, so `oyster try`
-// builds each App here from its public source with the ordinary local packer
-// and installs it; the Tourtois desktop is the home installation, and its shell
-// is approved the same way `install-apps` does.
+// Starter Apps for the local Oyster trial. The trial starts a local Computer
+// for files and commands. These Apps are built here from public source with
+// the ordinary local packer, then installed. Tourtois is the home installation;
+// its shell is approved the same way `install-apps` does.
 import { runGit } from "../build/local-build.js";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

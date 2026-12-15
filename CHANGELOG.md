@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.79.6
+
+### Patch Changes
+
+- Changes since 0.79.5:
+
+  - fix(media): keep Prints prompts private by default
+  - fix(docs): align product descriptions with shipped behavior
+
 ## 0.79.5
 
 ### Patch Changes

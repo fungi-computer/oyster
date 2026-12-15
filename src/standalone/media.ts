@@ -381,8 +381,6 @@ function standaloneMediaService(
   const host = {
     scope: { actorId, namespace: "oyster", owner, destinationId: computerId },
     operations: env.MEDIA_OPERATION,
-    // Prints publishes a shareable file's prompt and strips it on download.
-    embedPrompt: true,
     provider,
     destination: admittedDestination,
   };
