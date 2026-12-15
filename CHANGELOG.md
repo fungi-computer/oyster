@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.78.5
+
+### Patch Changes
+
+- Changes since 0.78.4:
+
+  - Updated starter Apps for the Lantern release.
+
+- Updated dependencies
+  - @fungi.computer/lantern@0.4.6
+
 ## 0.78.4
 
 ### Patch Changes
