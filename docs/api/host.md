@@ -1756,26 +1756,6 @@ Default bounds for an App's UI asset build.
 
 ## Functions
 
-### oysterPrincipalId()
-
-```ts
-function oysterPrincipalId(principal): string;
-```
-
-Stable actor identity for host storage and backend attribution.
-
-#### Parameters
-
-| Parameter   | Type                                           |
-| ----------- | ---------------------------------------------- |
-| `principal` | [`TenantPrincipal`](tenant.md#tenantprincipal) |
-
-#### Returns
-
-`string`
-
----
-
 ### installOrSelect()
 
 ```ts
@@ -2499,3 +2479,9 @@ readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: readonly
 ### GuestLimits
 
 Re-exports [GuestLimits](cloudflare.md#guestlimits)
+
+---
+
+### oysterPrincipalId
+
+Re-exports [oysterPrincipalId](tenant.md#oysterprincipalid)

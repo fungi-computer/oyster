@@ -15,12 +15,6 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { Cli } from "@fungi.computer/lantern";
-import {
-  createTryCli,
-  reportTryFailure,
-  tryOyster,
-  tryUsage,
-} from "./try-cli.js";
 import { installPreviewNotes } from "../install-preview.js";
 import {
   installReleaseCommand,
@@ -300,6 +294,7 @@ export async function runInstallAppsCli(
 ): Promise<void> {
   const [command, ...rest] = args;
   if (command === "--help" || command === "-h") {
+    const { tryUsage } = await import("./try-cli.js");
     process.stdout.write(
       tryUsage + "\n" + usage + "\n" + installReleaseUsage + "\n",
     );
@@ -311,6 +306,8 @@ export async function runInstallAppsCli(
     process.stderr.write(`${usage}\n`);
     process.exitCode = 2;
   } else if (command === "try") {
+    const { createTryCli, reportTryFailure, tryOyster } =
+      await import("./try-cli.js");
     const ui = createTryCli(rest);
     await tryOyster(rest, undefined, ui).catch((cause: unknown) => {
       reportTryFailure(cause, ui);

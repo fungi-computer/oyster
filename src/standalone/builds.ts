@@ -18,7 +18,7 @@ import {
   oysterBuildStartMessages,
   type OysterBuildStartReason,
 } from "../app-builds.js";
-import { type OysterEnv } from "../host.js";
+import type { OysterEnv } from "../host.js";
 import {
   owner as ownerRoute,
   routes as routeTable,

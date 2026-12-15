@@ -193,3 +193,23 @@ Preserve the default tenant's names and auth only at the configured origin.
 #### Returns
 
 [`OysterTenancy`](#oystertenancy)
+
+---
+
+### oysterPrincipalId()
+
+```ts
+function oysterPrincipalId(principal): string;
+```
+
+Stable actor identity for host storage and backend attribution.
+
+#### Parameters
+
+| Parameter   | Type                                  |
+| ----------- | ------------------------------------- |
+| `principal` | [`TenantPrincipal`](#tenantprincipal) |
+
+#### Returns
+
+`string`

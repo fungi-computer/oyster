@@ -160,3 +160,15 @@ export function implicitTenancy(
     },
   };
 }
+
+/** Stable actor identity for host storage and backend attribution. */
+export function oysterPrincipalId(principal: TenantPrincipal): string {
+  switch (principal.actor.kind) {
+    case "member":
+      return principal.actor.memberId;
+    case "agent":
+      return principal.actor.agentId;
+    case "team-key":
+      return principal.actor.keyId;
+  }
+}

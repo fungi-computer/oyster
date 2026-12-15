@@ -1,9 +1,9 @@
 // Profile the standalone Worker's startup the way Cloudflare's deploy gate
 // sees it: bundle exactly as `wrangler deploy` does, then run
 // `wrangler check startup` on that bundle and read its CPU profiles.
+import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { URL, fileURLToPath } from "node:url";
@@ -25,6 +25,11 @@ const profilerTimedOut = /Worker startup profiling timed out/u;
 
 /** Profile window and the part of it spent running JavaScript, in ms. */
 export function measure(profile) {
+  assert.ok(
+    profile.samples.length > 0 &&
+      profile.samples.length === profile.timeDeltas.length,
+    "Wrangler startup profile must contain matching samples and time deltas",
+  );
   const idle = new Set(
     profile.nodes
       .filter((node) => node.callFrame.functionName === "(idle)")
@@ -32,7 +37,7 @@ export function measure(profile) {
   );
   let active = 0;
   profile.samples.forEach((id, index) => {
-    if (!idle.has(id)) active += profile.timeDeltas[index] ?? 0;
+    if (!idle.has(id)) active += profile.timeDeltas[index];
   });
   return {
     window: (profile.endTime - profile.startTime) / 1000,
@@ -53,7 +58,9 @@ export const median = (values) =>
  * again; any other failure surfaces.
  */
 export async function profileStartup({ runs = 5 } = {}) {
-  const out = await mkdtemp(join(tmpdir(), "oyster-startup-"));
+  const scratch = join(oyster, "../../.botanical/startup-profiles");
+  await mkdir(scratch, { recursive: true });
+  const out = await mkdtemp(join(scratch, "run-"));
   try {
     const bundle = join(out, "worker.bundle");
     await run([

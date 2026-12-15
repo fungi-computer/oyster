@@ -49,11 +49,7 @@ import { installationIdSchema } from "./apps/installation.js";
 import * as Schema from "effect/Schema";
 import { agentNameSchema } from "@fungi.computer/agar/agents";
 import { z } from "zod";
-import {
-  type CapabilityEnv,
-  type OysterCapability,
-  type OysterEnv,
-} from "./host.js";
+import type { CapabilityEnv, OysterCapability, OysterEnv } from "./host.js";
 import type { HostActor } from "@fungi.computer/puffball/app";
 import type { Avatar } from "@fungi.computer/sprite/avatar";
 import { agentAvatarSchema } from "./agent-avatars.js";

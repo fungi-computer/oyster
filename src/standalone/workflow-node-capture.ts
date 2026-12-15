@@ -13,7 +13,8 @@ import {
   deriveDeclaredOperations,
   scopedBindings,
 } from "../apps/index.js";
-import { verifyRelease, type OysterHost } from "../host.js";
+import { verifyRelease } from "../release.js";
+import type { OysterHost } from "../host.js";
 import { oysterPrincipalIsOwner } from "../authorization.js";
 import { invocationCallerContext } from "../invocation.js";
 import type { StandaloneWorkflowAuthorityReaders } from "./workflow-authority-readers.js";

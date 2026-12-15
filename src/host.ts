@@ -218,17 +218,8 @@ export {
   type VerifiedRelease,
 } from "./release.js";
 
-/** Stable actor identity for host storage and backend attribution. */
-export function oysterPrincipalId(principal: TenantPrincipal): string {
-  switch (principal.actor.kind) {
-    case "member":
-      return principal.actor.memberId;
-    case "agent":
-      return principal.actor.agentId;
-    case "team-key":
-      return principal.actor.keyId;
-  }
-}
+export { oysterPrincipalId } from "./tenant.js";
+import { oysterPrincipalId } from "./tenant.js";
 
 /** The outcome of authenticating one request. */
 export type OysterAuthResult =

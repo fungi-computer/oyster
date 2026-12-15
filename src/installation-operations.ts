@@ -31,7 +31,8 @@ const scopeSchema = z.strictObject({
   tenantId: ownerCodec(tenantIdSchema),
   origin: z.url(),
 });
-const releaseCodec = ownerCodec(releaseSchema);
+// Compile the owner release decoder only when an installation is decoded.
+const releaseCodec = z.lazy(() => ownerCodec(releaseSchema));
 const identity = {
   requestId: installationRequestIdSchema,
   requestedInstallationId: installationIdSchema,
@@ -274,86 +275,91 @@ export const installationWaitQuerySchema = z
   .transform(Number)
   .pipe(z.number().int().max(maxSettlementWaitMs))
   .optional();
-const installationOperationRequestSchema = z.discriminatedUnion("action", [
-  z.strictObject({
-    action: z.literal("recovery"),
-    scope: scopeSchema,
-    installationId: installationIdSchema,
-  }),
-  z.strictObject({
-    action: z.literal("admit"),
-    scope: scopeSchema,
-    input: installationAdmissionSchema,
-  }),
-  z.strictObject({
-    action: z.literal("read"),
-    scope: scopeSchema,
-    requestId: installationRequestIdSchema,
-    installationId: installationIdSchema,
-  }),
-  z.strictObject({
-    action: z.literal("await"),
-    scope: scopeSchema,
-    requestId: installationRequestIdSchema,
-    installationId: installationIdSchema,
-    waitMs: z.number().int().min(0).max(maxSettlementWaitMs),
-  }),
-  z.strictObject({
-    action: z.literal("load"),
-    scope: scopeSchema,
-    requestId: installationRequestIdSchema,
-  }),
-  z.strictObject({
-    action: z.literal("plan"),
-    scope: scopeSchema,
-    requestId: installationRequestIdSchema,
-    installation: installationSchema,
-    hasBackend: z.boolean(),
-  }),
-  z.strictObject({
-    action: z.literal("commit"),
-    scope: scopeSchema,
-    requestId: installationRequestIdSchema,
-    uiCheck: uiBootCheckOutcomeSchema.nullable(),
-  }),
-]);
+// Build the large RPC envelopes only when installation work crosses this door.
+const installationOperationRequestSchema = z.lazy(() =>
+  z.discriminatedUnion("action", [
+    z.strictObject({
+      action: z.literal("recovery"),
+      scope: scopeSchema,
+      installationId: installationIdSchema,
+    }),
+    z.strictObject({
+      action: z.literal("admit"),
+      scope: scopeSchema,
+      input: installationAdmissionSchema,
+    }),
+    z.strictObject({
+      action: z.literal("read"),
+      scope: scopeSchema,
+      requestId: installationRequestIdSchema,
+      installationId: installationIdSchema,
+    }),
+    z.strictObject({
+      action: z.literal("await"),
+      scope: scopeSchema,
+      requestId: installationRequestIdSchema,
+      installationId: installationIdSchema,
+      waitMs: z.number().int().min(0).max(maxSettlementWaitMs),
+    }),
+    z.strictObject({
+      action: z.literal("load"),
+      scope: scopeSchema,
+      requestId: installationRequestIdSchema,
+    }),
+    z.strictObject({
+      action: z.literal("plan"),
+      scope: scopeSchema,
+      requestId: installationRequestIdSchema,
+      installation: installationSchema,
+      hasBackend: z.boolean(),
+    }),
+    z.strictObject({
+      action: z.literal("commit"),
+      scope: scopeSchema,
+      requestId: installationRequestIdSchema,
+      uiCheck: uiBootCheckOutcomeSchema.nullable(),
+    }),
+  ]),
+);
 export type InstallationOperationRequest = z.output<
   typeof installationOperationRequestSchema
 >;
-const installationOperationReplySchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("recovery"),
-    recovery: installationRecoverySchema.nullable(),
-  }),
-  z.strictObject({
-    kind: z.literal("refused"),
-    code: z.enum([
-      "request_conflict",
-      "stale_authority",
-      "needs_consent",
-      "unavailable",
-      "stored_operation_invalid",
-    ]),
-  }),
-  z.strictObject({
-    kind: z.literal("operation"),
-    operation: installationOperationSchema.nullable(),
-  }),
-  z.strictObject({
-    kind: z.literal("command"),
-    command: retainedInstallationCommandSchema.nullable(),
-  }),
-  z.strictObject({
-    kind: z.literal("commit"),
-    commit: z.discriminatedUnion("ok", [
-      z.strictObject({ ok: z.literal(true) }),
-      z.strictObject({
-        ok: z.literal(false),
-        code: z.literal("stale_authority"),
-      }),
-    ]),
-  }),
-]);
+const installationOperationReplySchema = z.lazy(() =>
+  z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("recovery"),
+      recovery: installationRecoverySchema.nullable(),
+    }),
+    z.strictObject({
+      kind: z.literal("refused"),
+      code: z.enum([
+        "request_conflict",
+        "stale_authority",
+        "needs_consent",
+        "unavailable",
+        "stored_operation_invalid",
+      ]),
+    }),
+    z.strictObject({
+      kind: z.literal("operation"),
+      operation: installationOperationSchema.nullable(),
+    }),
+    z.strictObject({
+      kind: z.literal("command"),
+      command: retainedInstallationCommandSchema.nullable(),
+    }),
+    z.strictObject({
+      kind: z.literal("commit"),
+      commit: z.discriminatedUnion("ok", [
+        z.strictObject({ ok: z.literal(true) }),
+        z.strictObject({
+          ok: z.literal(false),
+          code: z.literal("stale_authority"),
+        }),
+      ]),
+    }),
+  ]),
+);
 export type InstallationOperationReply = z.output<
   typeof installationOperationReplySchema
 >;

@@ -1,5 +1,42 @@
 # @fungi.computer/oyster
 
+## 0.79.0
+
+### Minor Changes
+
+- Changes since 0.78.8:
+
+  - fix(oyster): guard startup imports without a timing threshold
+  - fix(oyster): gate the least complete startup profile under contention
+  - fix(oyster): defer only the large installation rpc codecs
+  - fix(oyster): defer http host and installation schemas at startup
+  - perf(oyster): load trial CLI only for its commands
+  - fix(apps): finish owner-approved agent publishing
+  - fix(connections): publish refreshed tool effects to agents
+  - feat(veil): retain owner-listed connection tool effects
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/puffball@0.23.1
+  - @fungi.computer/veil@0.13.0
+  - @fungi.computer/agar@0.43.6
+  - @fungi.computer/braid@0.6.70
+  - @fungi.computer/forage@0.8.9
+  - @fungi.computer/mycelium@0.6.10
+  - @fungi.computer/nacre@0.16.20
+  - @fungi.computer/parakeet@0.22.9
+  - @fungi.computer/workflows-wire@0.7.71
+  - @fungi.computer/shiitake@0.25.40
+  - @fungi.computer/computer@0.24.36
+  - @fungi.computer/darkroom@0.12.12
+  - @fungi.computer/session-wire@0.0.36
+  - @fungi.computer/knapsack@0.4.61
+  - @fungi.computer/shiitake-extensions@0.17.40
+  - @fungi.computer/zookeeper@0.1.40
+  - @fungi.computer/computer-contract@0.6.40
+
 ## 0.78.8
 
 ### Patch Changes

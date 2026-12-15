@@ -130,7 +130,7 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
   requestId: ZodString;
   requestedInstallationId: ZodLazy<ZodString>;
   installationId: ZodLazy<ZodString>;
-  release: ZodPipe<ZodUnknown, ZodTransform<{
+  release: ZodLazy<ZodPipe<ZodUnknown, ZodTransform<{
      releaseId: ReleaseId;
      appId: AppId;
      artifact: {
@@ -142,13 +142,13 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
            buildRecipeDigest: Sha256Digest;
         };
      };
-  }, unknown>>;
+  }, unknown>>>;
   state: ZodLiteral<"pending">;
 }, $strict>, ZodObject<{
   requestId: ZodString;
   requestedInstallationId: ZodLazy<ZodString>;
   installationId: ZodLazy<ZodString>;
-  release: ZodPipe<ZodUnknown, ZodTransform<{
+  release: ZodLazy<ZodPipe<ZodUnknown, ZodTransform<{
      releaseId: ReleaseId;
      appId: AppId;
      artifact: {
@@ -160,7 +160,7 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
            buildRecipeDigest: Sha256Digest;
         };
      };
-  }, unknown>>;
+  }, unknown>>>;
   state: ZodLiteral<"succeeded">;
   reference: ZodObject<{
      generation: ZodString;
@@ -229,7 +229,7 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
   requestId: ZodString;
   requestedInstallationId: ZodLazy<ZodString>;
   installationId: ZodLazy<ZodString>;
-  release: ZodPipe<ZodUnknown, ZodTransform<{
+  release: ZodLazy<ZodPipe<ZodUnknown, ZodTransform<{
      releaseId: ReleaseId;
      appId: AppId;
      artifact: {
@@ -241,7 +241,7 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
            buildRecipeDigest: Sha256Digest;
         };
      };
-  }, unknown>>;
+  }, unknown>>>;
   state: ZodLiteral<"refused">;
   status: ZodNumber;
   code: ZodString;
@@ -249,7 +249,7 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
   requestId: ZodString;
   requestedInstallationId: ZodLazy<ZodString>;
   installationId: ZodLazy<ZodString>;
-  release: ZodPipe<ZodUnknown, ZodTransform<{
+  release: ZodLazy<ZodPipe<ZodUnknown, ZodTransform<{
      releaseId: ReleaseId;
      appId: AppId;
      artifact: {
@@ -261,7 +261,7 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
            buildRecipeDigest: Sha256Digest;
         };
      };
-  }, unknown>>;
+  }, unknown>>>;
   state: ZodLiteral<"unconfirmed">;
   outcome: ZodEnum<{
      cancelled: "cancelled";

@@ -1,3 +1,4 @@
+import { loadLazily } from "./lazy-import.js";
 import {
   keyAppAccess,
   keyRepositoryScope,
@@ -105,14 +106,14 @@ export type {
   HostRecipientEvent,
   RecipientDelivery,
 } from "./event-recipients.js";
-import {
+import type {
   createOyster,
-  type OysterAuth,
-  type OysterAuthResult,
-  type OysterCapability,
-  type OysterEnv,
-  type OysterGitHost,
-  type OysterHost,
+  OysterAuth,
+  OysterAuthResult,
+  OysterCapability,
+  OysterEnv,
+  OysterGitHost,
+  OysterHost,
 } from "./host.js";
 import {
   oysterPrincipalIsOwner,
@@ -1796,6 +1797,10 @@ export function createOysterGitWorker<Env extends OysterGitWorkerEnv>(
       }
       const hosted = Date.now();
       const key = `${scope.tenantId}:${scope.origin}:${host.computerId ?? ""}`;
+      const { createOyster } = await loadLazily(
+        () => import("./host.js"),
+        "Oyster's HTTP host",
+      );
       let entry = hosts.get(key);
       let cache = true;
       if (entry === undefined) {

@@ -1,17 +1,43 @@
 ---
 name: fungible-computing
 description:
-  Change how you work on this Agent's Computer. Edit your standing instructions
-  and voice, add a skill of your own, or replace a built-in skill. Use when
-  asked to remember a rule for every conversation, change your tone, or teach
-  yourself a repeatable task, or install a missing Computer toolchain or agent
-  CLI.
+  Build or customize a Team App, or change how you work on this Agent's
+  Computer. Edit standing instructions and voice, add or replace a skill, or
+  install a missing Computer toolchain or agent CLI.
 ---
 
 # Fungible computing
 
 Your standing instructions and your skills are files on a Computer. You and your
 owner can both change them.
+
+## Build or customize a Team App
+
+Discover and describe the `gitTeam` operations before using them. List templates
+and choose the smallest App that fits the request. Tourtois is the desktop
+shell: use it only when the owner explicitly asks to customize their desktop. A
+counter or ordinary App must not inherit the `shell` role or `team.shell`
+capability. Inspect the chosen template and keep only the capabilities the new
+App needs.
+
+Fork once and keep its returned App and repository identities. An
+`approval_pending` result means stop this turn and wait for the owner's answer;
+it does not mean the fork or publication succeeded. A one-time fork approval
+creates that fork, without granting standing Publish Apps permission.
+
+Clone by App ID to ask for source access. If that asks for approval, wait for
+the opened result, then clone its returned repository by name. That source grant
+covers listing, reading and pushing this fork. If granting it would broaden
+access to another repository, ask the owner to review Team Git in Settings; do
+not create more forks or claim access was revoked.
+
+Edit and build on the attached Computer using the template's maintained build
+command. Commit and push source, upload each built object, then publish the
+candidate using its pushed source revision. A published Release is not an
+installed App: run it privately, inspect its UI or methods, then accept it for
+the Team. Run, method calls and acceptance may ask the owner for their own
+captured approval. Keep the returned installation and authority version for
+updates. Public promotion is a separate owner decision.
 
 ## Computer tools
 

@@ -29,7 +29,7 @@ import type {
   AgentComputerPorts,
   AgentComputerSnapshot,
 } from "../agent-computer-source.js";
-import { type OysterEnv } from "../host.js";
+import type { OysterEnv } from "../host.js";
 import { owner, routes as routeTable, type Routes } from "../authorization.js";
 import { advertisedComputerCapabilities } from "./computer-capabilities.js";
 import type { StandaloneAgentComputerRpc } from "./computer.js";

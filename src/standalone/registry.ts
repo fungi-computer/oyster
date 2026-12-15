@@ -1,3 +1,4 @@
+import { loadLazily } from "../lazy-import.js";
 import { canonicalJson } from "@fungi.computer/braid";
 import type { Release } from "@fungi.computer/puffball";
 import {
@@ -5,7 +6,7 @@ import {
   r2ArtifactStore,
   type OysterWorkerEnv,
 } from "../workers.js";
-import { installOrSelect, type OysterHost } from "../host.js";
+import type { OysterHost } from "../host.js";
 import type { OysterRootDirectory } from "../root-data.js";
 import type { InstallingApp } from "@fungi.computer/nacre/workbench-directory";
 import { createTrialStarters, pendingStarters } from "./trial-starters.js";
@@ -869,6 +870,10 @@ export abstract class StandaloneRegistry
           installationId,
           detail: "App owner unavailable",
         };
+      const { installOrSelect } = await loadLazily(
+        () => import("../host.js"),
+        "Oyster's installation host",
+      );
       const response = await installOrSelect(
         host,
         installationId,

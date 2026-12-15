@@ -1,3 +1,4 @@
+import { loadLazily } from "../lazy-import.js";
 /**
  * The APPS guest binding on the standalone Bonsai root: register an App from
  * its repository's committed root manifest, start a build job on
@@ -12,7 +13,7 @@ import { AppInstanceError } from "../index.js";
 import type { FrameBindingMethods, FrameBindingProps } from "../cloudflare.js";
 import type { InvocationFrame } from "../invocation.js";
 import type { OysterBindingContext, OysterBindingResult } from "../workers.js";
-import { installOrSelect, verifyRelease } from "../host.js";
+import { verifyRelease } from "../release.js";
 import { repositoryWorkflowSourceSchema } from "@fungi.computer/workflows-wire";
 import { installationIdSchema } from "../apps/index.js";
 import { appIdSchema, releaseSchema } from "@fungi.computer/puffball/effect";
@@ -326,6 +327,10 @@ export async function dispatchAppsBuildsBinding(
     }
     const host = await backgroundHost();
     if (host === null) throw new AppInstanceError("revoked");
+    const { installOrSelect } = await loadLazily(
+      () => import("../host.js"),
+      "Oyster's installation host",
+    );
     const response = await installOrSelect(
       host,
       installationId,

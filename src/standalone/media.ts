@@ -1,3 +1,4 @@
+import { oysterPrincipalId } from "../tenant.js";
 import { createFilePreview } from "@fungi.computer/darkroom";
 import { z } from "zod";
 import type { MediaReference } from "@fungi.computer/darkroom";
@@ -43,11 +44,7 @@ import {
   createImagesResizer,
   type MediaImagePort,
 } from "@fungi.computer/darkroom/cloudflare";
-import {
-  oysterPrincipalId,
-  type CapabilityEnv,
-  type OysterCapability,
-} from "../host.js";
+import type { CapabilityEnv, OysterCapability } from "../host.js";
 import type { TenantPrincipal } from "../tenant.js";
 import { normalizeFilePath } from "../files.js";
 import { cloudflareAccountReady } from "./cloudflare-account.js";

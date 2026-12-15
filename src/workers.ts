@@ -1,3 +1,4 @@
+import { loadLazily } from "./lazy-import.js";
 import { deriveDeclaredOperations } from "./apps/operations.js";
 import type {
   Approvals,
@@ -172,14 +173,14 @@ import {
 import { deliverBackground, deliverGitPush } from "./internal/delivery.js";
 import { reportSlowInvocation } from "./internal/invocation-timing.js";
 import { releaseCache } from "./internal/host-gate.js";
-import {
+import type {
   createOyster,
-  type InstallationCommit,
-  type InstanceHandle,
-  type InstanceResult,
-  type OysterAuth,
-  type OysterHost,
-  type OysterJson,
+  InstallationCommit,
+  InstanceHandle,
+  InstanceResult,
+  OysterAuth,
+  OysterHost,
+  OysterJson,
 } from "./host.js";
 import { createGitPushJournal } from "./git-journal.js";
 import {
@@ -2666,6 +2667,10 @@ export function createOysterWorker(
       if (refused !== null) return refused;
       const boot = await serveOysterBootCapability(request, env, scope);
       if (boot !== null) return boot;
+      const { createOyster } = await loadLazily(
+        () => import("./host.js"),
+        "Oyster's HTTP host",
+      );
       let app = apps.get(env);
       if (app === undefined) {
         app = createOyster(

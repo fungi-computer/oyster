@@ -261,12 +261,18 @@ export function createAgentMcpConnections(options: {
     return true;
   }
 
-  /** The tool names an MCP connection offers. */
+  /** Refresh tool effects and notify the Agents that hold this connection. */
   async function tools(
     connectionId: string,
   ): Promise<readonly string[] | ConnectionRefusal> {
     try {
-      return await run(connections.tools(owner, connectionId));
+      const listed = await run(connections.tools(owner, connectionId));
+      await Promise.all(
+        (await holdersOf(connectionId)).map((agentId) =>
+          options.notify(agentId),
+        ),
+      );
+      return listed;
     } catch (cause) {
       if (cause instanceof ConnectionsError) return { error: "not_found" };
       throw cause;

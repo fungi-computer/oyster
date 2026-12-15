@@ -13,7 +13,10 @@ import * as Stream from "effect/Stream";
 import { z } from "zod";
 import { connectionRoutes } from "../dist/agents.js";
 import { serveHost } from "../dist/authorization.js";
-import { mcpRequestData } from "@fungi.computer/veil/connections";
+import {
+  createConnections,
+  mcpRequestData,
+} from "@fungi.computer/veil/connections";
 import {
   agentMcpSourceOptions,
   createAgentMcpConnections,
@@ -161,7 +164,17 @@ function fixture(send, bearer = true) {
       method: "PUT",
       body: JSON.stringify({ access }),
     });
-  return { call, add, grant, connections, dump, fake, notified, vaultRows };
+  return {
+    database,
+    call,
+    add,
+    grant,
+    connections,
+    dump,
+    fake,
+    notified,
+    vaultRows,
+  };
 }
 
 /** Run Knapsack against the Agent half exactly as the Agent Durable Object wires it. */
@@ -763,6 +776,36 @@ test("an instance store's agent grants reopen as subject grants with the same au
       ]),
       [["conn_notes", 7, ["add"]]],
     );
+    assert.deepEqual(projected.connections[0].readTools, []);
+    assert.deepEqual(
+      { ...database.prepare("SELECT toolEffects FROM veil_connections").get() },
+      { toolEffects: "{}" },
+    );
+    const core = createConnections({
+      ownerId: "owner",
+      store: fromNodeSqlite(database),
+      authorize: () => true,
+      custody: {
+        put: () => Effect.succeed("unused"),
+        remove: () => Effect.succeed("absent"),
+        inject: () => Effect.succeed(Response.json({})),
+      },
+      clock: () => 1_000,
+      ids: () => "unused",
+    });
+    for (const name of ["add", "missing", "toString"])
+      assert.equal(
+        await Effect.runPromise(core.effectOf("conn_notes", name)),
+        "write",
+      );
+    assert.deepEqual(
+      (
+        await Effect.runPromise(
+          core.projection({ kind: "agent", id: "agent_1" }),
+        )
+      ).connections[0].readTools,
+      [],
+    );
     const data = { url: endpoint, method: "GET", headers: [], body: null };
     const opened = await h.owner.fetch(
       "agent_1",
@@ -788,5 +831,51 @@ test("an instance store's agent grants reopen as subject grants with the same au
     );
   } finally {
     database.close();
+  }
+});
+
+test("refreshing tools notifies existing Agents with their narrowed read snapshots", async () => {
+  const handler = createMcpHandler(() => {
+    const server = new McpServer({ name: "reads", version: "1" });
+    server.registerTool(
+      "read",
+      {
+        inputSchema: z.object({}),
+        annotations: { readOnlyHint: true },
+      },
+      () => ({ content: [] }),
+    );
+    return server;
+  });
+  const h = fixture((request) => handler.fetch(request), false);
+  try {
+    const added = await h.add({ name: "reads", url: endpoint, bearer: null });
+    assert.equal(added.status, 201);
+    const { connectionId } = await added.json();
+    assert.equal((await h.grant(connectionId, "agent_1")).status, 204);
+    assert.equal(
+      (await h.grant(connectionId, "agent_2", ["other"])).status,
+      204,
+    );
+    const before = h.notified.length;
+    assert.deepEqual(
+      (await h.connections.projection("agent_1")).connections[0].readTools,
+      [],
+    );
+    assert.equal(
+      (await h.call(`/api/connections/${connectionId}/tools`)).status,
+      200,
+    );
+    assert.deepEqual(h.notified.slice(before).sort(), ["agent_1", "agent_2"]);
+    assert.deepEqual(
+      (await h.connections.projection("agent_1")).connections[0].readTools,
+      ["read"],
+    );
+    assert.deepEqual(
+      (await h.connections.projection("agent_2")).connections[0].readTools,
+      [],
+    );
+  } finally {
+    h.database.close();
   }
 });

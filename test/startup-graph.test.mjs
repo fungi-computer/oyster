@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import process from "node:process";
@@ -22,6 +21,8 @@ const config = join(oyster, "deploy/wrangler.jsonc");
 
 /** Loaded on first use, never at startup: [module path pattern, first-use owner]. */
 const deferred = [
+  [/\/dist\/host\.js$/, "the first HTTP host request or installation"],
+  [/\/dist\/installation-recovery-page\.js$/, "the first HTTP host request"],
   [/\/dist\/page-script\.js$/, "the first host page or page-asset request"],
   // The host page's React renderer, Caps components and animation library only
   // run when a request renders a page.
@@ -66,14 +67,16 @@ const deferred = [
 
 /**
  * Bundled bytes the standalone Worker reaches through static imports (about
- * 8.9 MB). Raise it only with a startup profile (`pnpm run check:startup`)
- * showing the cost is paid for; prefer deferring the new import to the request
- * that needs it.
+ * 4.5 MB), with about 10% headroom. This load-independent budget guards eager
+ * evaluation; local startup timings do not establish Cloudflare startup CPU.
+ * Prefer deferring new imports to the request that needs them.
  */
-const eagerBytesBudget = 9_100_000;
+const eagerBytesBudget = 4_950_000;
 
-test("the standalone Worker defers heavy SDKs and stays within its eager code budget", async () => {
-  const out = await mkdtemp(join(tmpdir(), "oyster-startup-graph-"));
+test("the standalone Worker defers heavy SDKs and stays within its eager code budget", async (context) => {
+  const scratch = join(oyster, "../../.botanical/startup-profiles");
+  await mkdir(scratch, { recursive: true });
+  const out = await mkdtemp(join(scratch, "graph-"));
   try {
     const metafile = join(out, "meta.json");
     await promisify(execFile)(
@@ -134,6 +137,7 @@ test("the standalone Worker defers heavy SDKs and stays within its eager code bu
       (total, path) => total + (bundle.inputs[path]?.bytesInOutput ?? 0),
       0,
     );
+    context.diagnostic(`startup evaluates ${String(eagerBytes)} bytes`);
     assert.ok(
       eagerBytes <= eagerBytesBudget,
       `startup evaluates ${eagerBytes} bytes; the budget is ${eagerBytesBudget}`,

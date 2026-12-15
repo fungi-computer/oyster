@@ -1,3 +1,4 @@
+import { oysterPrincipalId } from "../tenant.js";
 import type { OysterMediaEnv } from "./media.js";
 import { standaloneAgentImageSource } from "./agent-images.js";
 import { isDeepStrictEqual } from "node:util";
@@ -327,7 +328,7 @@ import {
   type AppToolPolicy,
   type Installation,
 } from "../apps/index.js";
-import { oysterPrincipalId, type OysterHost } from "../host.js";
+import type { OysterHost } from "../host.js";
 import { agentCeiling, oysterPrincipalIsOwner } from "../authorization.js";
 import {
   defaultTenant,

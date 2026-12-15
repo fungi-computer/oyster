@@ -1,3 +1,4 @@
+import { oysterPrincipalId } from "../tenant.js";
 import { publicEgressEnabled } from "@fungi.computer/computer/egress";
 import {
   computerStateSchema,
@@ -46,7 +47,7 @@ import {
   computerCreateInputSchema,
   computerSizeOrder,
 } from "@fungi.computer/agar/computer-contracts";
-import { verifyRelease } from "../host.js";
+import { verifyRelease } from "../release.js";
 import { r2ArtifactStore } from "../workers.js";
 import { createBuildJobLog } from "../build/job-log.js";
 import {
@@ -146,11 +147,7 @@ import { AppInstanceError, selectionOf } from "../index.js";
 import { type FrameBindingMethods } from "../cloudflare.js";
 import type { InvocationFrame } from "../invocation.js";
 import { computerSlots } from "../computer.js";
-import {
-  oysterPrincipalId,
-  type CapabilityEnv,
-  type OysterCapability,
-} from "../host.js";
+import type { CapabilityEnv, OysterCapability } from "../host.js";
 import {
   authorityOf,
   computer as computerRoute,

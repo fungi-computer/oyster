@@ -1,3 +1,4 @@
+import type { InstanceResult, OysterHost } from "../host.js";
 import * as S from "effect/Schema";
 import * as z from "zod/mini";
 import { defaultTenant } from "../tenant.js";
@@ -29,12 +30,7 @@ import {
 } from "@fungi.computer/agar/backend-definition";
 import { resultRowSchemaV1, type ResultRow } from "@fungi.computer/gills";
 import type { AppMethodReply } from "@fungi.computer/agar/backend";
-import {
-  verifyRelease,
-  type InstanceResult,
-  type OysterHost,
-  type VerifiedRelease,
-} from "../host.js";
+import { verifyRelease, type VerifiedRelease } from "../release.js";
 import {
   APP_INVOCATION_CEILING_MS,
   invocationAuthorityOf,
