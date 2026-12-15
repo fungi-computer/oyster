@@ -1,5 +1,19 @@
 # @fungi.computer/oyster
 
+## 0.78.3
+
+### Patch Changes
+
+- Changes since 0.78.2:
+
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Lantern release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/lantern@0.4.5
+  - @fungi.computer/parakeet@0.22.6
+
 ## 0.78.2
 
 ### Patch Changes
