@@ -1,3 +1,4 @@
+import { serveRequest } from "./request-failure.js";
 import { loadLazily } from "./lazy-import.js";
 import {
   keyAppAccess,
@@ -40,7 +41,6 @@ import {
 import { AppInstanceError, selectionOf } from "./index.js";
 import { ownerOrKeyAuth } from "./auth.js";
 import { causeClass } from "./cause-class.js";
-import { HTTPException } from "hono/http-exception";
 import * as Schema from "effect/Schema";
 import { defineIdFamily } from "@fungi.computer/cairn";
 import {
@@ -1768,64 +1768,55 @@ export function createOysterGitWorker<Env extends OysterGitWorkerEnv>(
   const environments = new WeakMap<Env, Map<string, CachedHost>>();
   return {
     async fetch(request, env, ctx) {
-      let hosts = environments.get(env);
-      if (hosts === undefined) {
-        hosts = new Map();
-        environments.set(env, hosts);
-      }
-      const started = Date.now();
-      let resolved: ResolvedTenant | null;
-      try {
-        resolved = await root.admit(env, request);
-      } catch (error) {
-        if (error instanceof HTTPException) return error.getResponse();
-        throw error;
-      }
-      if (resolved === null) return new Response("Not found", { status: 404 });
-      const { scope } = resolved;
-      const refused = await refuseOlderOysterStore(request, env, scope);
-      if (refused !== null) return refused;
-      const boot = await serveOysterBootCapability(request, env, scope);
-      if (boot !== null) return boot;
-      const admitted = Date.now();
-      let host: OysterGitWorkerHost;
-      try {
-        host = await root.hostFor(env, scope, request);
-      } catch (error) {
-        if (error instanceof HTTPException) return error.getResponse();
-        throw error;
-      }
-      const hosted = Date.now();
-      const key = `${scope.tenantId}:${scope.origin}:${host.computerId ?? ""}`;
-      const { createOyster } = await loadLazily(
-        () => import("./host.js"),
-        "Oyster's HTTP host",
-      );
-      let entry = hosts.get(key);
-      let cache = true;
-      if (entry === undefined) {
-        if (hosts.size >= maxCachedHosts) {
-          const idle = [...hosts].find(([, item]) => item.active === 0);
-          if (idle === undefined) cache = false;
-          else {
-            hosts.delete(idle[0]);
-          }
+      return serveRequest(async () => {
+        let hosts = environments.get(env);
+        if (hosts === undefined) {
+          hosts = new Map();
+          environments.set(env, hosts);
         }
-        entry = { app: createOyster(host), active: 0 };
-        if (cache) hosts.set(key, entry);
-      } else {
-        hosts.delete(key);
-        hosts.set(key, entry);
-      }
-      entry.active += 1;
-      try {
-        return withStageTimings(await entry.app.fetch(request, env, ctx), {
-          admit: admitted - started,
-          host: hosted - admitted,
-        });
-      } finally {
-        entry.active -= 1;
-      }
+        const started = Date.now();
+        const resolved = await root.admit(env, request);
+        if (resolved === null)
+          return new Response("Not found", { status: 404 });
+        const { scope } = resolved;
+        const refused = await refuseOlderOysterStore(request, env, scope);
+        if (refused !== null) return refused;
+        const boot = await serveOysterBootCapability(request, env, scope);
+        if (boot !== null) return boot;
+        const admitted = Date.now();
+        const host = await root.hostFor(env, scope, request);
+        const hosted = Date.now();
+        const key = `${scope.tenantId}:${scope.origin}:${host.computerId ?? ""}`;
+        const { createOyster } = await loadLazily(
+          () => import("./host.js"),
+          "Oyster's HTTP host",
+        );
+        let entry = hosts.get(key);
+        let cache = true;
+        if (entry === undefined) {
+          if (hosts.size >= maxCachedHosts) {
+            const idle = [...hosts].find(([, item]) => item.active === 0);
+            if (idle === undefined) cache = false;
+            else {
+              hosts.delete(idle[0]);
+            }
+          }
+          entry = { app: createOyster(host), active: 0 };
+          if (cache) hosts.set(key, entry);
+        } else {
+          hosts.delete(key);
+          hosts.set(key, entry);
+        }
+        entry.active += 1;
+        try {
+          return withStageTimings(await entry.app.fetch(request, env, ctx), {
+            admit: admitted - started,
+            host: hosted - admitted,
+          });
+        } finally {
+          entry.active -= 1;
+        }
+      });
     },
   };
 }

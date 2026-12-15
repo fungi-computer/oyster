@@ -3,6 +3,7 @@
  * entry, plus agents on Workers AI. Bonsai is installed into it as an App
  * Release (scripts/release.mjs); nothing here is specific to Bonsai.
  */
+import { requestFailureResponse } from "../request-failure.js";
 import {
   createOysterGitWorker,
   createOysterGitMcpOwner,
@@ -67,7 +68,6 @@ import { standaloneWorkflowWebhookRoutes } from "./workflow-webhooks.js";
 import type { ErrorHandler } from "hono";
 import { serveDoors } from "../authorization.js";
 import { standaloneWorkerRoutes } from "./worker-routes.js";
-import { HTTPException } from "hono/http-exception";
 import { standaloneOwnerRoutes } from "./owner-routes.js";
 import { standaloneDiscordApp } from "./discord-channels.js";
 import {
@@ -349,7 +349,7 @@ const website = standaloneWebsiteApp();
 /** The public Discord channel: one signed door per bound application. */
 const discord = standaloneDiscordApp();
 
-const standaloneWorkerErrorHandler: ErrorHandler = (error, context) => {
+const standaloneWorkerErrorHandler: ErrorHandler = async (error, context) => {
   if (error instanceof StandaloneSeedConfigurationChanged) {
     const { refusal } = error;
     return context.json(
@@ -360,9 +360,7 @@ const standaloneWorkerErrorHandler: ErrorHandler = (error, context) => {
       409,
     );
   }
-  if (error instanceof HTTPException) return error.getResponse();
-  console.error(error);
-  return context.text("Internal Server Error", 500);
+  return requestFailureResponse(error);
 };
 
 export default {

@@ -1,3 +1,4 @@
+import { requestFailureResponse } from "./request-failure.js";
 import type { TeamRole } from "@fungi.computer/cairn/team-role";
 /**
  * Oyster's one authorization owner. Every Oyster HTTP route is registered
@@ -1054,7 +1055,12 @@ export type ServedTable<E extends Env> = Readonly<{
   servedPaths: () => readonly string[];
 }>;
 
-function servedView<E extends Env>(hono: Hono<E>): ServedTable<E> {
+function servedView<E extends Env>(
+  table: Routes<E>,
+  hono: Hono<E>,
+): ServedTable<E> {
+  if (recordOf(table).errorHandler() === undefined)
+    hono.onError((cause) => requestFailureResponse(cause));
   return Object.freeze({
     fetch: async (...request: Parameters<Hono<E>["fetch"]>) =>
       hono.fetch(...request),
@@ -1081,6 +1087,7 @@ export function serveHost<E extends Env>(
     if (!hostServeOptionNames.has(name))
       throw new Error(`serveHost has no option ${String(name)}`);
   return servedView(
+    table,
     serveTable(table, (context) => authenticate(context.req.raw), ports, {
       headers: Object.hasOwn(options, "headers") ? (options.headers ?? []) : [],
       serverTiming: Object.hasOwn(options, "serverTiming")
@@ -1098,6 +1105,7 @@ export function serveHost<E extends Env>(
  */
 export function serveDoors<E extends Env>(table: Routes<E>): ServedTable<E> {
   return servedView(
+    table,
     serveTable(
       table,
       () => Promise.resolve({ kind: "refused", status: 401 }),
@@ -1120,6 +1128,7 @@ export function serveCapability(
   ports: AuthorityPorts,
 ): ServedTable<CapabilityEnv> {
   return servedView(
+    table,
     serveTable(
       table,
       (context) =>

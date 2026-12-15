@@ -1,5 +1,15 @@
 # @fungi.computer/oyster
 
+## 0.79.3
+
+### Patch Changes
+
+- Changes since 0.79.2:
+
+  - fix(oyster): preserve domain refusals before the http host loads
+  - fix(oyster): name lazy load failures at the shared request boundary
+  - fix(oyster): preserve a typed lazy load failure and native cause
+
 ## 0.79.2
 
 ### Patch Changes

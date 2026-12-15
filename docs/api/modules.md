@@ -34,6 +34,7 @@
 | [media](media.md)                                         | -           |
 | [pack](pack.md)                                           | -           |
 | [page/mount](page/mount.md)                               | -           |
+| [request-failure](request-failure.md)                     | -           |
 | [root-data](root-data.md)                                 | -           |
 | [tenancy/auth0](tenancy/auth0.md)                         | -           |
 | [tenancy/cloudflare-access](tenancy/cloudflare-access.md) | -           |

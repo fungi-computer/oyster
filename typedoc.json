@@ -38,7 +38,8 @@
     "src/tenancy/auth0.ts",
     "src/tenancy/cloudflare-access.ts",
     "src/tenancy/cold-directory.ts",
-    "src/tenancy/cloudflare.ts"
+    "src/tenancy/cloudflare.ts",
+    "src/request-failure.ts"
   ],
   "tsconfig": "tsconfig.docs.json",
   "out": "docs/api",

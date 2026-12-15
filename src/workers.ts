@@ -1,3 +1,4 @@
+import { serveRequest } from "./request-failure.js";
 import { loadLazily } from "./lazy-import.js";
 import { deriveDeclaredOperations } from "./apps/operations.js";
 import type {
@@ -2662,26 +2663,28 @@ export function createOysterWorker(
   const apps = new WeakMap<OysterWorkerEnv, ReturnType<typeof createOyster>>();
   return {
     async fetch(request, env) {
-      const scope = tenantScope(defaultTenant, env.OYSTER_ORIGIN);
-      const refused = await refuseOlderOysterStore(request, env, scope);
-      if (refused !== null) return refused;
-      const boot = await serveOysterBootCapability(request, env, scope);
-      if (boot !== null) return boot;
-      const { createOyster } = await loadLazily(
-        () => import("./host.js"),
-        "Oyster's HTTP host",
-      );
-      let app = apps.get(env);
-      if (app === undefined) {
-        app = createOyster(
-          ownerKeyRootHost(env, {
-            guestLimits: limits,
-            scope,
-          }),
+      return serveRequest(async () => {
+        const scope = tenantScope(defaultTenant, env.OYSTER_ORIGIN);
+        const refused = await refuseOlderOysterStore(request, env, scope);
+        if (refused !== null) return refused;
+        const boot = await serveOysterBootCapability(request, env, scope);
+        if (boot !== null) return boot;
+        const { createOyster } = await loadLazily(
+          () => import("./host.js"),
+          "Oyster's HTTP host",
         );
-        apps.set(env, app);
-      }
-      return app.fetch(request);
+        let app = apps.get(env);
+        if (app === undefined) {
+          app = createOyster(
+            ownerKeyRootHost(env, {
+              guestLimits: limits,
+              scope,
+            }),
+          );
+          apps.set(env, app);
+        }
+        return app.fetch(request);
+      });
     },
   };
 }
