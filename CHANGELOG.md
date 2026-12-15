@@ -1,5 +1,28 @@
 # @fungi.computer/oyster
 
+## 0.78.4
+
+### Patch Changes
+
+- Changes since 0.78.3:
+
+  - fix(computer): isolate caller replay and explain terminal refusals
+  - fix(computer): finish page capability refusals
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.43.5
+  - @fungi.computer/computer@0.24.35
+  - @fungi.computer/braid@0.6.69
+  - @fungi.computer/darkroom@0.12.11
+  - @fungi.computer/nacre@0.16.19
+  - @fungi.computer/parakeet@0.22.7
+  - @fungi.computer/session-wire@0.0.35
+  - @fungi.computer/shiitake@0.25.38
+  - @fungi.computer/workflows-wire@0.7.70
+  - @fungi.computer/shiitake-extensions@0.17.38
+  - @fungi.computer/zookeeper@0.1.38
+
 ## 0.78.3
 
 ### Patch Changes

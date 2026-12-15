@@ -55,7 +55,7 @@ test("capability handles pin their Computer across JSON and transport requests",
     base: "/computer/",
     methods: {
       list: { kind: "json", method: "GET", path: "list" },
-      start: { kind: "json", method: "POST", path: "processes/start" },
+      run: { kind: "json", method: "POST", path: "operation" },
       open: { kind: "transport", method: "ANY", path: "terminal" },
     },
   };
@@ -64,7 +64,7 @@ test("capability handles pin their Computer across JSON and transport requests",
       capabilityHandle(descriptor, "shed", computerId),
     );
     await handle.list({ path: "/workspace", computerId: "forged" });
-    await handle.start({ command: "echo proof" });
+    await handle.run({ command: "echo proof" });
     const transport = await handle.open({});
     await transport.fetch(
       new globalThis.Request("https://guest.invalid/session"),

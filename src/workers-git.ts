@@ -1585,10 +1585,11 @@ export type OysterGitWorkerOptions<Env extends OysterGitWorkerEnv> = Readonly<{
     env: Env,
     scope: TenantScope,
   ) => NonNullable<OysterHost["permissionResources"]>;
-  /** Read the selected Computer's live runtime facts for the owner setup surface. */
+  /** Read the admitted workspace Computer's runtime facts for the owner setup surface. */
   computerSetup?: (
     env: Env,
     scope: TenantScope,
+    computerId: string,
   ) => Promise<Pick<AppSetup, "terminal" | "terminalReason">>;
   /** Host-owned fleet control, admitted on every invocation by its durable owner. */
   computerControl?: (
@@ -2177,7 +2178,9 @@ export async function oysterGitWorkerHost<Env extends OysterGitWorkerEnv>(
     scope,
     options.ownerRoutes?.(env, scope),
     agents,
-    computerSetup === undefined ? undefined : () => computerSetup(env, scope),
+    computerSetup === undefined
+      ? undefined
+      : () => computerSetup(env, scope, workspace.computerId),
   );
   let host: OysterGitWorkerHost = {
     ...base,

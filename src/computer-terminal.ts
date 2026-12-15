@@ -54,7 +54,8 @@ const terminalControlEventSchema = Schema.Union([
     type: Schema.Literal("ready"),
     information: computerTerminalInformationSchema,
   }),
-  Schema.Struct({ type: Schema.Literals(["exit", "error"]) }),
+  Schema.Struct({ type: Schema.Literal("exit") }),
+  Schema.Struct({ type: Schema.Literal("error"), message: Schema.String }),
 ]);
 const terminalFrameSchema = Schema.Union([
   Schema.fromJsonString(terminalControlEventSchema),
@@ -228,6 +229,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   #sawOutput = false;
   #deadShell = false;
   #closed = false;
+  #failure: Error | undefined;
   #outputDone = false;
   #information: ComputerTerminalInformation | undefined;
   #informationWait: Promise<ComputerTerminalInformation> | undefined;
@@ -275,7 +277,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   }
 
   information(): Promise<ComputerTerminalInformation> {
-    if (this.#closed) return Promise.reject(terminalClosed());
+    if (this.#closed) return Promise.reject(this.#failure ?? terminalClosed());
     if (this.#information !== undefined)
       return Promise.resolve(this.#information);
     this.#informationWait ??= new Promise((resolve, reject) => {
@@ -286,12 +288,12 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   }
 
   output(): Promise<ReadableStream<Uint8Array>> {
-    if (this.#closed) return Promise.reject(terminalClosed());
+    if (this.#closed) return Promise.reject(this.#failure ?? terminalClosed());
     return Promise.resolve(this.#output);
   }
 
   input(): Promise<WritableStream<Uint8Array>> {
-    if (this.#closed) return Promise.reject(terminalClosed());
+    if (this.#closed) return Promise.reject(this.#failure ?? terminalClosed());
     return Promise.resolve(this.#input);
   }
 
@@ -324,11 +326,11 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
       if (this.#socket?.readyState === WebSocket.OPEN) return this.#socket;
       await (this.#connectPromise ?? this.#connect());
     }
-    throw terminalClosed();
+    throw this.#failure ?? terminalClosed();
   }
 
   #connect(): Promise<void> {
-    if (this.#closed) return Promise.reject(terminalClosed());
+    if (this.#closed) return Promise.reject(this.#failure ?? terminalClosed());
     if (this.#connectPromise !== undefined) return this.#connectPromise;
     const connecting = this.#openSocket().finally(() => {
       if (this.#connectPromise === connecting) this.#connectPromise = undefined;
@@ -401,6 +403,13 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
           this.#rejectInformation = undefined;
           return;
         case "error":
+          this.#shutdown(
+            new AppError(frame.message, {
+              code: "HOST_FAILURE",
+              retryable: false,
+              detail: frame.message.slice(0, 200),
+            }),
+          );
           return;
         case "exit":
           this.#deadShell = true;
@@ -431,7 +440,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   }
 
   async #ensureLease(): Promise<void> {
-    if (this.#closed) throw terminalClosed();
+    if (this.#closed) throw this.#failure ?? terminalClosed();
     const expiresAt = this.#leaseExpiresAt;
     if (
       expiresAt === undefined ||
@@ -442,7 +451,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   }
 
   #ensureCurrent(): Promise<ComputerTerminalSelection> {
-    if (this.#closed) return Promise.reject(terminalClosed());
+    if (this.#closed) return Promise.reject(this.#failure ?? terminalClosed());
     this.#accessPromise ??= this.#checkCurrent()
       .then((selection) => {
         this.#scheduleLeaseCheck();
@@ -455,7 +464,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   }
 
   async #checkCurrent(): Promise<ComputerTerminalSelection> {
-    if (this.#closed) throw terminalClosed();
+    if (this.#closed) throw this.#failure ?? terminalClosed();
     let configuration: ComputerTerminalSelection;
     try {
       configuration = await this.#ensureAccess(this.#controller.signal);
@@ -520,6 +529,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   #shutdown(error?: Error): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#failure = error;
     this.#rejectInformation?.(error ?? terminalClosed());
     this.#rejectInformation = undefined;
     this.#resolveInformation = undefined;

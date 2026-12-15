@@ -162,10 +162,8 @@ const standaloneRoot = (
 
     homeInstallationId: (env) => env.OYSTER_HOME_INSTALLATION,
     agents: standaloneAgents,
-    computerSetup: async (env, scope) => {
-      const id = await tenantRegistry(env, scope).selectedComputer();
-      return env.COMPUTER.getByName(id).runtimeSetup();
-    },
+    computerSetup: async (env, _scope, computerId) =>
+      env.COMPUTER.getByName(computerId).runtimeSetup(),
     permissionResources: (env, scope) =>
       standalonePermissionResources(
         {

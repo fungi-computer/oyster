@@ -1783,6 +1783,9 @@ export function standaloneComputerCapabilities(
     ),
   );
   routes.post("/processes/start", reach, async (context, { principal }) => {
+    const requestId = context.req.header("Idempotency-Key");
+    if (requestId === undefined || requestId === "")
+      return context.json({ error: "idempotency_key_required" }, 400);
     const command = processStartHttpBody.safeParse(await context.req.json());
     const input = processStartInputSchema
       .omit({ requestScope: true })
@@ -1790,18 +1793,19 @@ export function standaloneComputerCapabilities(
         command.success
           ? {
               ...command.data,
-              requestId: context.req.header("Idempotency-Key"),
+              requestId,
             }
           : null,
       );
     if (!input.success) return context.json({ error: "invalid_input" }, 400);
+    const caller = authority(principal);
     const result = processStartReply.parse(
       await computer().value(
-        authority(principal),
+        caller,
         "processStart",
         computerValueSchema.parse({
           ...input.data,
-          requestScope: `owner:${env.OYSTER_OWNER_NAME ?? "owner"}`,
+          requestScope: `rest:${caller.provenance.actor}`,
         }),
       ),
     );

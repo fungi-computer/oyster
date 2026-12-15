@@ -1777,6 +1777,7 @@ type OysterGitWorkerOptions<Env> = Readonly<{
   computerSetup?: (
     env,
     scope,
+    computerId,
   ) => Promise<Pick<AppSetup, "terminal" | "terminalReason">>;
   computerControl?: (env, scope) => NonNullable<OysterHost["computerControl"]>;
   workflows?: (env, host) => NonNullable<OysterHost["workflows"]>;

@@ -1034,6 +1034,12 @@ test("window selection and cached HTTP hosts share authentication only within on
         },
       }),
     }),
+    agents: () => ({
+      setup: async () => ({ models: "missing", media: "missing" }),
+    }),
+    computerSetup: async (_env, _scope, computerId) => ({
+      terminal: computerId === "a" ? "ready" : "exec-only",
+    }),
     workspace: async (currentEnv, keysLive, scope, incoming) => {
       const computerId = await standaloneComputerSelection(
         registry,
@@ -1087,6 +1093,24 @@ test("window selection and cached HTTP hosts share authentication only within on
   );
   assert.equal(authentications, 5);
   assert.deepEqual(selections, ["a", "b"]);
+  for (const [computerId, terminal] of [
+    ["a", "ready"],
+    ["b", "exec-only"],
+  ]) {
+    const response = await worker.fetch(
+      new globalThis.Request(
+        `https://aa.oyster.test/api/setup?computerId=${computerId}`,
+      ),
+      env,
+      {},
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+      (await response.json()).terminal,
+      terminal,
+      "setup facts must describe the admitted window Computer",
+    );
+  }
 });
 
 test("a key granted several Computers must name one: a request without computerId is refused 400", async () => {

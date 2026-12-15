@@ -5,7 +5,11 @@ import {
   type AppOpenInput,
   type AppRoleChoice,
 } from "@fungi.computer/agar/apps";
-import { legacyToastFor } from "@fungi.computer/agar/host-contract";
+import {
+  legacyToastFor,
+  parseAppSetup,
+  reportCatchFailure,
+} from "@fungi.computer/agar/host-contract";
 import { createDesktopNotices } from "@fungi.computer/agar/notices";
 import { appApiMethodNameSchema } from "@fungi.computer/puffball/app";
 import { appIdSchema } from "@fungi.computer/puffball/effect";
@@ -326,6 +330,29 @@ export function oysterShellHandles(config: OysterAppConfig) {
 
 const appNotices = "oyster-app-notices";
 
+async function readPageSetup(
+  config: OysterAppConfig,
+  signal: AbortSignal,
+): Promise<AppSetup | undefined> {
+  try {
+    const response = await fetch(
+      computerTargetUrl("/api/setup", config.computerId ?? undefined),
+      {
+        signal,
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        headers: { Accept: "application/json" },
+      },
+    );
+    if (!response.ok) throw await readAppFailure(response);
+    return parseAppSetup(await response.json());
+  } catch (cause) {
+    reportCatchFailure("oyster_setup_facts_unavailable", cause);
+    return undefined;
+  }
+}
+
 /**
  * Mount one installed App's own page: its sandboxed frame and nothing else.
  * Desktop chrome (menus, palette, status) belongs to the trusted shell.
@@ -357,6 +384,7 @@ export async function mountOysterPage(): Promise<AppHost> {
   });
   return connectOysterApp({
     config,
+    setup: await readPageSetup(config, lifetime.signal),
     agentBrowser,
     agentCommands: mount.agentCommands,
     frame,

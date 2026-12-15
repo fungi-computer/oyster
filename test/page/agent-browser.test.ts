@@ -47,12 +47,12 @@ afterEach(async () => {
 });
 
 it.each([
-  { writable: true, closing: "pagehide" },
-  { writable: true, closing: "disconnect" },
-  { writable: false, closing: "pagehide" },
+  { writable: true, closing: "pagehide", terminal: "exec-only" },
+  { writable: true, closing: "disconnect", terminal: "ready" },
+  { writable: false, closing: "pagehide", terminal: undefined },
 ])(
-  "serves only admitted commands (write=$writable) until $closing",
-  async ({ writable, closing }) => {
+  "publishes setup ($terminal) and only admitted commands (write=$writable) until $closing",
+  async ({ writable, closing, terminal }) => {
     useNativeFetchRequest();
     const write = new Request("https://fixture.invalid", {
       method: "POST",
@@ -75,7 +75,7 @@ it.each([
       shellModuleUrl: null,
       storage: false,
       appsOpen: false,
-      computerId: null,
+      computerId: "computer_stage",
       authorityVersion: 1,
       commands: [command, replacement],
       icon: null,
@@ -139,12 +139,32 @@ it.each([
     });
     browserUi = ui;
     const requests: Request[] = [];
+    const setup =
+      terminal === undefined
+        ? undefined
+        : {
+            models: "missing",
+            media: "missing",
+            git: "unknown",
+            terminal,
+          };
     const admittedFetch: typeof globalThis.fetch = (input, init) => {
       const path = z.string().safeParse(input);
       const request = new Request(
         path.success ? new URL(path.data, parent.location.href) : input,
         init,
       );
+      if (new URL(request.url).pathname === "/api/setup") {
+        expect(new URL(request.url).searchParams.get("computerId")).toBe(
+          config.computerId,
+        );
+        expect(request.headers.get("X-Oyster-Installation")).toBeNull();
+        return Promise.resolve(
+          setup === undefined
+            ? Response.json({ error: "Owner only" }, { status: 403 })
+            : Response.json(setup),
+        );
+      }
       expect(request.headers.get("X-Oyster-Installation")).toBe("stage");
       const url = new URL(request.url);
       expect(url.pathname.startsWith("/agents/agent_stage/browser/")).toBe(
@@ -216,6 +236,9 @@ it.each([
     expect(postChild).toHaveBeenCalledOnce();
     expect(postChild.mock.calls[0]?.[0]).toMatchObject({ protocolVersion: 5 });
     [host, app] = await Promise.all([mounting, connecting]);
+    // The real standalone endpoint reports exec-only for a paired local Folder.
+    // Shed consumes this App context to choose Commands instead of a PTY socket.
+    expect(app.context.get().setup).toEqual(setup);
     const handler = vi.fn(() => "scene updated");
     const remove = await app.commands.register(command, handler);
     await app.ui.reportAgentSessionSelection({

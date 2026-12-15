@@ -77,6 +77,8 @@ const {
   ComputerFileConflict,
   mintComputerProcessId,
   ComputerPortConflictError,
+  maximumRunningProcesses,
+  processStartInputSchema,
 } = await import("@fungi.computer/computer-contract");
 const { advertisedComputerCapabilities } =
   await import("../../src/standalone/computer-capabilities.ts");
@@ -1747,7 +1749,18 @@ test("owner and key process starts preserve the client requestId and reject miss
         admitted(principal),
       );
     };
-    assert.equal((await start({ command: "serve" })).status, 400);
+    for (const requestId of [undefined, "", "   "]) {
+      const refused = await start({ command: "serve", requestId });
+      assert.equal(refused.status, 400);
+      assert.deepEqual(await refused.json(), {
+        error: "idempotency_key_required",
+      });
+      assert.deepEqual(
+        calls,
+        [],
+        "a missing replay identity must never reach the Computer",
+      );
+    }
     for (const header of [undefined, "header-proof"]) {
       const headers = { "Content-Type": "application/json" };
       if (header !== undefined) headers["Idempotency-Key"] = header;
@@ -1796,7 +1809,7 @@ test("owner and key process starts preserve the client requestId and reject miss
           command: "serve",
           cwd: "/app",
           requestId: "client-proof",
-          requestScope: "owner:owner",
+          requestScope: `rest:${JSON.stringify(principal)}`,
         },
         actor: JSON.stringify(principal),
       },
@@ -1807,6 +1820,101 @@ test("owner and key process starts preserve the client requestId and reject miss
     });
     assert.equal(conflict.status, 409);
     assert.deepEqual(await conflict.json(), { error: "conflict" });
+  }
+});
+
+test("owner HTTP process replay keys and running limits belong to each caller", async () => {
+  const { ComputerProcessInventory } =
+    await import("../../../computer/dist/process-inventory.js");
+  const database = new DatabaseSync(":memory:");
+  const storage = fromNodeSqlite(database);
+  const inventory = new ComputerProcessInventory(storage, Date.now);
+  // Retain real route admission, grant validation and SQLite replay/limit
+  // decisions. Only execution after admission is outside this scope.
+  class AdmissionComputer extends ComputerDO {
+    async startProcessAfterAcceptance(raw, accept) {
+      const input = processStartInputSchema.parse(raw);
+      const hash = createHash("sha256")
+        .update(
+          JSON.stringify({
+            command: input.command,
+            cwd: input.cwd ?? null,
+            port: input.port ?? null,
+          }),
+        )
+        .digest("hex");
+      return inventory.admit("local", input, hash, accept).process;
+    }
+  }
+  try {
+    const { env } = fixture();
+    const computer = new AdmissionComputer(
+      { id: { name: "host-selected-workspace" }, storage },
+      env,
+    );
+    env.COMPUTER = { getByName: () => computer };
+    const routes = serveCapability(
+      standaloneComputerCapabilities(
+        env,
+        standaloneWorkspace(env, keysLiveOf(env)),
+        scopeOf(env),
+      )[0].routes,
+      { liveKey: keysLiveOf(env), appToolPolicy: () => null },
+    );
+    const callers = [
+      { actor: { kind: "team-key", keyId: "a" } },
+      { actor: { kind: "team-key", keyId: "b" } },
+      { actor: { kind: "member", memberId: "owner" }, role: "owner" },
+    ];
+    const start = async (principal, key = "same-key", command = "serve") => {
+      const response = await routes.request(
+        "/processes/start",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": key,
+          },
+          body: JSON.stringify({ command }),
+        },
+        admitted(principal),
+      );
+      assert.equal(response.status, 200);
+      return await response.json();
+    };
+    const first = await start(callers[0]);
+    for (let index = 1; index < maximumRunningProcesses; index += 1)
+      await start(callers[0], `a-${index}`);
+    const second = await start(callers[1]);
+    const owner = await start(callers[2]);
+    assert.equal(
+      new Set([first.id, second.id, owner.id]).size,
+      3,
+      "the same key must never return another caller's process, even with one caller at its limit",
+    );
+    for (const [caller, expected] of [
+      [callers[0], first],
+      [callers[1], second],
+      [callers[2], owner],
+    ])
+      assert.equal((await start(caller)).id, expected.id);
+    assert.equal(inventory.list().length, maximumRunningProcesses + 2);
+    const changed = await routes.request(
+      "/processes/start",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "same-key",
+        },
+        body: JSON.stringify({ command: "different" }),
+      },
+      admitted(callers[1]),
+    );
+    assert.equal(changed.status, 409);
+    assert.deepEqual(await changed.json(), { error: "conflict" });
+  } finally {
+    database.close();
   }
 });
 
@@ -2023,8 +2131,11 @@ test("an admitted Agent cannot use Computer routes", async () => {
         "/processes/start",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ command: "serve", requestId: "agent" }),
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": "agent-proof",
+          },
+          body: JSON.stringify({ command: "serve" }),
         },
         agent,
       )

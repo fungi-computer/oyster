@@ -47,6 +47,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 import { ProtocolError } from "@modelcontextprotocol/client";
 import { z } from "zod";
+import * as Schema from "effect/Schema";
+import { chromium } from "playwright";
+import {
+  createAppBuild,
+  appDeclarationSchema,
+} from "@fungi.computer/puffball/app";
+import { assetBuildMediaType } from "@fungi.computer/puffball/assets";
+import { launchIsolatedChromium } from "../../../../tooling/proof-runner/isolated-chromium.mjs";
 import {
   attachPrivateLocalComputer,
   detachPrivateLocalComputer,
@@ -91,7 +99,7 @@ const origin = `https://127.0.0.1:${edgePort}`;
 const endpoint = `${origin}/mcp`;
 // The owner's own tools reach the Worker directly, so taking the machine's
 // network away (the edge) never cuts the owner off.
-const direct = `http://127.0.0.1:${port}`;
+const direct = `https://127.0.0.1:${port}`;
 const keyPath = join(work, "edge-key.pem");
 const certPath = join(work, "edge-cert.pem");
 execFileSync(
@@ -170,6 +178,14 @@ const child = spawn(
     "--config",
     join(work, "wrangler.json"),
     "--local",
+    // App frame CSP derives its ancestor origin from the Worker URL. Keep
+    // both sides of the TLS front on the same scheme.
+    "--local-protocol",
+    "https",
+    "--https-cert-path",
+    certPath,
+    "--https-key-path",
+    keyPath,
     "--ip",
     "127.0.0.1",
     "--port",
@@ -237,7 +253,7 @@ function start() {
 
 try {
   const proxy = createProxyMiddleware({
-    target: `http://127.0.0.1:${port}`,
+    target: direct,
     on: {
       // Dropping the network must also end the tunnel to the Worker.
       proxyReqWs: (forwarded) => {
@@ -520,6 +536,194 @@ try {
       (await backends()).find(({ id }) => id === backendId)?.status ===
       "online",
   );
+
+  // The actual Shed page chooses Commands with setup facts. An admitted
+  // non-owner may receive 403 from /api/setup, so also exercise its PTY path
+  // without those optional facts against the real local-only Computer.
+  const dist = new URL("../../../../apps/shed/dist/", import.meta.url);
+  const types = new Map([
+    ["html", "text/html; charset=utf-8"],
+    ["js", "text/javascript"],
+    ["css", "text/css"],
+    ["woff2", "font/woff2"],
+    ["wasm", "application/wasm"],
+    ["svg", "image/svg+xml"],
+    ["png", "image/png"],
+  ]);
+  const assets = [];
+  for (const path of await readdir(dist, { recursive: true })) {
+    const contentType = types.get(path.split(".").at(-1));
+    if (contentType)
+      assets.push({
+        path: `/${path}`,
+        version: "local-terminal-proof",
+        contentType,
+        ...(await persist(await readFile(new URL(path, dist)))),
+      });
+  }
+  const ui = await persist(
+    new TextEncoder().encode(
+      JSON.stringify({
+        format: "fungi-assets-v1",
+        base: "./",
+        assets,
+      }),
+    ),
+  );
+  const manifest = JSON.parse(
+    await readFile(
+      new URL("../../../../apps/shed/package.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const declaration = Schema.decodeUnknownSync(appDeclarationSchema)(
+    manifest.fungi.app,
+  );
+  const shed = await persist(
+    new TextEncoder().encode(
+      JSON.stringify(
+        createAppBuild(
+          {
+            ...ui,
+            version: "local-terminal-proof",
+            mediaType: assetBuildMediaType,
+          },
+          null,
+          declaration,
+        ),
+      ),
+    ),
+  );
+  const installedShed = await installOnOyster({
+    url: direct,
+    key,
+    installationId: "shed",
+    release: {
+      appId: "app_shed",
+      releaseId: "rel_localterminal",
+      artifact: {
+        artifactRef: shed.artifactRef,
+        artifactDigest: shed.digest,
+        provenance: {
+          sourceRevision: `git:${"a".repeat(40)}`,
+          sourceTreeDigest: shed.digest,
+          buildRecipeDigest: shed.digest,
+        },
+      },
+    },
+  });
+  assert.equal(
+    installedShed.state,
+    "succeeded",
+    "Shed installs from its own declaration",
+  );
+  const browser = await launchIsolatedChromium(chromium, [port, edgePort], {
+    headless: true,
+    trustCertificates: [certPath],
+  });
+  try {
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 1440, height: 1000 },
+      reducedMotion: "reduce",
+    });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", (error) =>
+      pageErrors.push(error.message.replaceAll(key, "[redacted]")),
+    );
+    page.on("console", (message) => {
+      if (message.type() === "error")
+        pageErrors.push(message.text().replaceAll(key, "[redacted]"));
+    });
+    const attempts = [];
+    const socketErrors = [];
+    const frames = [];
+    page.on("websocket", (socket) => {
+      if (new URL(socket.url()).pathname !== "/computer/terminal") return;
+      attempts.push(socket.url());
+      socket.on("socketerror", (error) => socketErrors.push(error));
+      socket.on("framereceived", ({ payload }) => frames.push(payload));
+    });
+    await page.goto(`${origin}/login`);
+    await page.locator('input[name="key"]').fill(key);
+    await Promise.all([
+      page.waitForURL(`${origin}/`),
+      page.getByRole("button", { name: "Sign in", exact: true }).click(),
+    ]);
+    await page.goto(`${origin}/apps/shed/`);
+    const frame = page.frameLocator("#oyster-app");
+    try {
+      await frame
+        .getByRole("textbox", { name: "Command", exact: true })
+        .waitFor();
+    } catch (cause) {
+      const states = await Promise.all(
+        page.frames().map(async (frame) => ({
+          url: frame.url().split("?")[0],
+          text: (await frame.locator("body").innerText()).replaceAll(
+            key,
+            "[redacted]",
+          ),
+        })),
+      );
+      await writeFile(
+        join(root, ".botanical/shed-local-terminal-failure.json"),
+        JSON.stringify({ pageErrors, states }, null, 2),
+      );
+      throw cause;
+    }
+    assert.equal(
+      attempts.length,
+      0,
+      "exec-only setup chooses Commands without a PTY",
+    );
+    let forbiddenSetup = 0;
+    await page.route("**/api/setup**", (route) => {
+      forbiddenSetup += 1;
+      return route.fulfill({
+        status: 403,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "forbidden" }),
+      });
+    });
+    await page.reload();
+    const reason =
+      "This Computer is local-only and has no terminal. Use Commands instead.";
+    await frame.getByText(reason, { exact: true }).waitFor();
+    assert.equal(
+      forbiddenSetup,
+      1,
+      "setup=undefined follows the owner-only setup refusal",
+    );
+    assert.equal(
+      attempts.length,
+      1,
+      "Shed really attempted the PTY without setup facts",
+    );
+    assert.equal(await frame.getByText(reason, { exact: true }).count(), 1);
+    assert.deepEqual(
+      socketErrors,
+      [],
+      "the cause arrives in a frame, not an opaque 502 upgrade",
+    );
+    assert.ok(
+      frames.includes(JSON.stringify({ type: "error", message: reason })),
+    );
+    await page.screenshot({
+      path: join(root, ".botanical/shed-local-terminal-refusal.png"),
+      fullPage: true,
+    });
+    console.log(
+      `Shed refusal screenshot: ${join(root, ".botanical/shed-local-terminal-refusal.png")}`,
+    );
+    await context.close();
+    console.log(
+      "PASS Shed: setup chooses Commands; setup 403 opens PTY and names the local-only refusal once",
+    );
+  } finally {
+    await browser.close();
+  }
 
   const startProcess = async (command, requestId) => {
     const response = await ownerFetch(`/computer/processes/start`, {
