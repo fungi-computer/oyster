@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.79.2
+
+### Patch Changes
+
+- Changes since 0.79.1:
+
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Parakeet release.
+
+- Updated dependencies
+  - @fungi.computer/parakeet@0.22.11
+
 ## 0.79.1
 
 ### Patch Changes
