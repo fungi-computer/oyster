@@ -371,6 +371,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     });
     await new Promise<void>((resolve, reject) => {
       const onOpen = () => {
+        this.#attempt = 0;
         socket.removeEventListener("open", onOpen);
         socket.removeEventListener("close", onClose);
         resolve();

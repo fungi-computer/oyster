@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.78.7
+
+### Patch Changes
+
+- Changes since 0.78.6:
+
+  - fix(apps): polish core apps and keep stopped computers stopped
+
 ## 0.78.6
 
 ### Patch Changes
