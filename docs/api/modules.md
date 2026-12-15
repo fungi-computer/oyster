@@ -24,6 +24,7 @@
 | [cloudflare](cloudflare.md)                               | -           |
 | [computer-api](computer-api.md)                           | -           |
 | [computer](computer.md)                                   | -           |
+| [file-response](file-response.md)                         | -           |
 | [files](files.md)                                         | -           |
 | [git](git.md)                                             | -           |
 | [host](host.md)                                           | -           |

@@ -8,6 +8,8 @@ import { computerSlots } from "./computer.js";
  * the same `FileSource`.
  */
 import mime from "mime";
+import { originalFileResponse } from "./file-response.js";
+import rangeParser from "range-parser";
 import { z } from "zod";
 import { bodyAtMost } from "./body-limit.js";
 import { computer, routes, type Routes } from "./authorization.js";
@@ -48,6 +50,16 @@ export type FileSource = Readonly<{
   ): Promise<FileListing | null>;
   /** A file's bytes, or `null` when it does not exist. */
   read(path: string): Promise<Uint8Array | null>;
+  /** Stream original bytes, optionally selecting a byte window; null if missing. */
+  readStream(
+    path: string,
+    byteOffset?: number,
+    byteLength?: number,
+  ): Promise<Readonly<{
+    body: ReadableStream<Uint8Array>;
+    total: number;
+    length: number;
+  }> | null>;
   /** Create or replace a file. */
   write(path: string, content: Uint8Array): Promise<void>;
   /** Delete one file; resolves when nothing is left at the path. */
@@ -175,15 +187,41 @@ function createFileRoutes(
       if (imagePreview === undefined) return refusal(503, "unavailable");
       return imagePreview(context.req.raw, read);
     }
-    const original = await read(MAX_FILE_BYTES);
-    if (!original.ok) return original;
-    original.headers.set("Cache-Control", "private, no-store");
-    original.headers.set(
-      "Content-Type",
-      mime.getType(path) ?? "application/octet-stream",
-    );
-    original.headers.set("X-Content-Type-Options", "nosniff");
-    original.headers.set("Content-Security-Policy", "sandbox");
+    const range = context.req.header("Range");
+    let byteOffset = 0;
+    let byteLength: number | undefined;
+    if (range !== undefined) {
+      // Opening exposes the size before consuming the body, even for an empty file.
+      const probe = await source.readStream(path);
+      if (probe === null) return refusal(404, "No such file");
+      await probe.body.cancel();
+      const ranges = rangeParser(probe.total, range, { combine: true });
+      // This endpoint serves one byte window, never a multipart representation.
+      if (
+        ranges === -1 ||
+        ranges === -2 ||
+        ranges.type !== "bytes" ||
+        ranges.length !== 1
+      ) {
+        const response = refusal(416, "Invalid byte range");
+        response.headers.set("Content-Range", `bytes */${String(probe.total)}`);
+        return response;
+      }
+      const selected = ranges[0];
+      if (selected === undefined) throw new Error("Missing parsed byte range");
+      byteOffset = selected.start;
+      byteLength = selected.end - selected.start + 1;
+    }
+    const file = await source.readStream(path, byteOffset, byteLength);
+    if (file === null) return refusal(404, "No such file");
+    const original = originalFileResponse(file.body, {
+      length: file.length,
+      contentType: mime.getType(path) ?? "application/octet-stream",
+      ...(range !== undefined && {
+        range: { offset: byteOffset, total: file.total },
+      }),
+    });
+    original.headers.set("Accept-Ranges", "bytes");
     return original;
   });
   table.put(

@@ -25,6 +25,14 @@ async function harness(context, law, drift = false) {
       path === "/large.png"
         ? new Uint8Array(12 * 1024 * 1024 + 1)
         : new Uint8Array([1, 2, 3]),
+    readStream: async (path) => {
+      const bytes = await source.read(path);
+      return {
+        body: new globalThis.Response(bytes).body,
+        total: bytes.length,
+        length: bytes.length,
+      };
+    },
     list: async () => null,
     write: () => Promise.reject(new Error("Read-only fixture")),
     delete: () => Promise.reject(new Error("Read-only fixture")),

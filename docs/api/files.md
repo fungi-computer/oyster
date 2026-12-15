@@ -67,6 +67,11 @@ type FileSource = Readonly<{
     nextOffset: number | null;
   }> | null>;
   read: Promise<Uint8Array<ArrayBufferLike> | null>;
+  readStream: Promise<Readonly<{
+    body: ReadableStream<Uint8Array>;
+    total: number;
+    length: number;
+  }> | null>;
   write: Promise<void>;
   delete: Promise<void>;
   mkdir: Promise<void>;

@@ -1600,6 +1600,15 @@ function fixture() {
             assert.equal(path, "/proof.txt");
             return new globalThis.TextEncoder().encode("native files");
           },
+          fileStream: async (authority, path) => {
+            assert.equal(authority.computerId, id);
+            assert.equal(path, "/proof.txt");
+            return {
+              body: new globalThis.Response("native files").body,
+              total: 12,
+              length: 12,
+            };
+          },
           issueKeyPortConnect: async (keyId, port) => {
             calls.push({ action: "key-preview", keyId, computerId: id, port });
             return {
@@ -5086,4 +5095,114 @@ test("REST file and port operations preserve native bounds and redact thrown det
     { error: "too_large" },
   );
   assert.equal(calls.length, prior);
+});
+
+test("original downloads stream native windows for a 30 MiB file and stop on cancel", async (t) => {
+  const { computer, authority } = seededHomeComputer(t);
+  const text = "0123456789".repeat(3 * 1024 * 1024);
+  await computer.seedWorkspace({ "/workspace/video.mp4": text });
+  const readWindow = computer.readFileAfterAcceptance.bind(computer);
+  let reads = 0;
+  t.mock.method(computer, "readFileAfterAcceptance", (...args) => {
+    reads += 1;
+    assert.ok(args[0].byteLength <= 128 * 1024);
+    return readWindow(...args);
+  });
+  const file = await computer.fileStream(authority, "/workspace/video.mp4");
+  assert.equal(file.total, text.length);
+  assert.equal(file.length, text.length);
+  assert.equal(reads, 1, "opening a download must not drain the source");
+  const reader = file.body.getReader();
+  let received = 0;
+  for (;;) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    assert.ok(chunk.value.byteLength <= 128 * 1024);
+    received += chunk.value.byteLength;
+    assert.equal(
+      new globalThis.TextDecoder().decode(chunk.value),
+      text.slice(received - chunk.value.byteLength, received),
+    );
+  }
+  assert.equal(received, text.length);
+  for (const offset of [0, 15 * 1024 * 1024, text.length - 1024]) {
+    const window = await computer.fileStream(
+      authority,
+      "/workspace/video.mp4",
+      offset,
+      1024,
+    );
+    assert.equal(window.length, 1024);
+    assert.equal(
+      await new globalThis.Response(window.body).text(),
+      text.slice(offset, offset + 1024),
+    );
+  }
+  const beforeCancel = reads;
+  const cancelled = await computer.fileStream(
+    authority,
+    "/workspace/video.mp4",
+  );
+  await cancelled.body.cancel();
+  assert.equal(reads - beforeCancel, 1, "cancelling must stop source reads");
+  assert.equal(
+    await computer.fileStream(authority, "/workspace/missing"),
+    null,
+  );
+});
+
+test("original downloads preserve the extent-change cause and log it once", async (t) => {
+  const { FileDownloadChangedError } =
+    await import("../../src/file-response.ts");
+  const { computer, authority } = seededHomeComputer(t);
+  const text = "a".repeat(4 * 128 * 1024);
+  await computer.seedWorkspace({ "/workspace/changing.bin": text });
+  const file = await computer.fileStream(authority, "/workspace/changing.bin");
+  await computer.seedWorkspace({ "/workspace/changing.bin": `${text}b` });
+  const logged = [];
+  t.mock.method(globalThis.console, "error", (...args) => logged.push(args));
+  const cause = {
+    expectedSize: text.length,
+    actualSize: text.length + 1,
+    byteOffset: 128 * 1024,
+    receivedBytes: 128 * 1024,
+  };
+  await assert.rejects(
+    async () => {
+      const reader = file.body.getReader();
+      while (!(await reader.read()).done) {
+        /* consume through the changed window */
+      }
+    },
+    (error) => {
+      assert.ok(error instanceof FileDownloadChangedError);
+      assert.equal(error.code, "file_changed");
+      assert.deepEqual(error.cause, cause);
+      return true;
+    },
+  );
+  assert.deepEqual(logged, [
+    ["file_download_failed", { code: "file_changed", cause }],
+  ]);
+});
+
+test("original downloads recheck expired authority at the next native window", async (t) => {
+  const { computer, authority } = seededHomeComputer(t);
+  await computer.seedWorkspace({
+    "/workspace/video.mp4": "v".repeat(4 * 128 * 1024),
+  });
+  const file = await computer.fileStream(authority, "/workspace/video.mp4");
+  t.mock.method(Date, "now", () => authority.expiresAt + 1);
+  await assert.rejects(
+    async () => {
+      const reader = file.body.getReader();
+      while (!(await reader.read()).done) {
+        /* consume through re-admission */
+      }
+    },
+    (error) => {
+      assert.ok(error instanceof FleetGrantRefused);
+      return true;
+    },
+  );
 });

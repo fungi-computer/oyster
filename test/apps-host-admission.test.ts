@@ -239,6 +239,17 @@ async function fixture(
   const capabilities = fileCapabilities({
     list: () => Promise.resolve(null),
     read: () => Promise.resolve(new TextEncoder().encode("fixture note")),
+    readStream: () =>
+      Promise.resolve({
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("fixture note"));
+            controller.close();
+          },
+        }),
+        total: 12,
+        length: 12,
+      }),
     write: () => Promise.reject(new Error("Read-only fixture")),
     delete: () => Promise.reject(new Error("Read-only fixture")),
     mkdir: () => Promise.reject(new Error("Read-only fixture")),

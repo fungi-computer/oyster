@@ -581,3 +581,17 @@ assert.equal(
   agarManifest.peerDependenciesMeta["@tanstack/react-query"].optional,
   true,
 );
+
+// The original-byte owner is usable without importing the Worker route graph.
+const { originalFileResponse } =
+  await import("@fungi.computer/oyster/files/response");
+const original = originalFileResponse(new globalThis.Blob(["hello"]).stream(), {
+  contentType: "text/html",
+  length: 5,
+  range: { offset: 1, total: 10 },
+});
+assert.equal(original.status, 206);
+assert.equal(original.headers.get("Content-Range"), "bytes 1-5/10");
+assert.equal(original.headers.get("Content-Security-Policy"), "sandbox");
+assert.equal(original.headers.get("X-Content-Type-Options"), "nosniff");
+assert.equal(await original.text(), "hello");

@@ -241,11 +241,15 @@ async function standaloneFilesFixture(t, granted) {
           );
           return listing;
         },
-        fileRead: async (grant, path) => {
+        fileStream: async (grant, path) => {
           calls.push({ computerId, operation: "read" });
           assert.equal(grant.computerId, "workspace");
           assert.equal(path, "/workspace/proof.txt");
-          return bytes;
+          return {
+            body: new globalThis.Response(bytes).body,
+            total: bytes.length,
+            length: bytes.length,
+          };
         },
       }),
     },

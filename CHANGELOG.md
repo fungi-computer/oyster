@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.79.4
+
+### Patch Changes
+
+- Changes since 0.79.3:
+
+  - fix(oyster): include trial worker in workspace builds
+  - perf(oyster): start trials with a prebuilt worker
+  - fix(oyster): handle empty r2 files with streamed byte chunks
+  - fix(oyster): centralize original byte responses
+  - fix(oyster): stream original file downloads with byte ranges
+
 ## 0.79.3
 
 ### Patch Changes

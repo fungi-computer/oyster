@@ -489,7 +489,11 @@ test("tenant workspace files do not overwrite one another and default names stay
       const bytes = objects.get(key);
       return bytes === undefined
         ? null
-        : { arrayBuffer: async () => bytes.buffer };
+        : {
+            arrayBuffer: async () => bytes.buffer,
+            size: bytes.length,
+            body: new globalThis.Response(bytes).body,
+          };
     },
   };
   const files = (scope) =>
@@ -554,6 +558,11 @@ test("an explicit workspace source and globally unique Instance lookup keep thei
       computerId: "selected-workspace",
       files: {
         read: async () => new globalThis.TextEncoder().encode("Custom"),
+        readStream: async () => ({
+          body: new globalThis.Response("Custom").body,
+          total: 6,
+          length: 6,
+        }),
       },
     },
   });
@@ -699,7 +708,11 @@ test("an Instance retains its tenant pin across reopen and refuses a foreign ten
         const bytes = await host.artifacts.get(ref);
         return bytes === null
           ? null
-          : { arrayBuffer: async () => bytes.buffer };
+          : {
+              arrayBuffer: async () => bytes.buffer,
+              size: bytes.length,
+              body: new globalThis.Response(bytes).body,
+            };
       },
     },
   };

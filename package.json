@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/oyster",
-  "version": "0.79.3",
+  "version": "0.79.4",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Oyster by Fungi: open-source Apps for people and AI agents. Try with one command or run on your own Cloudflare account.",
   "homepage": "https://docs.fungi.computer/oyster",
@@ -230,6 +230,10 @@
       "types": "./dist/files.d.ts",
       "import": "./dist/files.js"
     },
+    "./files/response": {
+      "types": "./dist/file-response.d.ts",
+      "import": "./dist/file-response.js"
+    },
     "./computer": {
       "types": "./dist/computer.d.ts",
       "import": "./dist/computer.js"
@@ -388,12 +392,12 @@
     }
   },
   "scripts": {
-    "build": "pnpm run clean && tsc -p tsconfig.build.json && tsc -p src/page/tsconfig.build.json && node scripts/build-page.mjs && node scripts/build-candidate-cli.mjs",
+    "build": "pnpm run clean && tsc -p tsconfig.build.json && tsc -p src/page/tsconfig.build.json && node scripts/build-page.mjs && node scripts/build-candidate-cli.mjs && node scripts/build-standalone-worker.mjs",
     "clean": "node --input-type=module --eval \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true });\"",
     "typecheck": "tsc --noEmit && tsc -p src/page/tsconfig.json && tsc -p examples/tsconfig.json && tsc -p examples/notes-app/ui/tsconfig.json && tsc -p src/build/tsconfig.json && tsc -p src/build/snapshot-programs/tsconfig.json && tsc -p test/build/tsconfig.json && tsc -p test/page/tsconfig.json && tsc -p test/standalone/tsconfig.json",
     "generate:skills": "node scripts/platform-skills.mjs",
     "smoke": "node test/stranger/runtime.mjs",
-    "prepack": "node scripts/prepare-package.mjs",
+    "prepack": "node scripts/build-standalone-worker.mjs && node scripts/prepare-package.mjs",
     "dev": "wrangler dev --config deploy/wrangler.jsonc --ip 127.0.0.1 --port 8797",
     "check:startup": "node scripts/check-startup.mjs",
     "proof:agent-browser": "node test/standalone/agent-browser.native.mjs",
@@ -461,6 +465,7 @@
     "oauth4webapi": "3.8.8",
     "parse5": "8.0.1",
     "path-to-regexp": "8.4.2",
+    "range-parser": "1.3.0",
     "standardwebhooks": "1.1.1",
     "strip-ansi": "7.2.0",
     "zod": "4.4.3",
@@ -483,6 +488,7 @@
     "@tailwindcss/node": "4.2.1",
     "@tailwindcss/oxide": "4.2.1",
     "@types/node": "24.13.3",
+    "@types/range-parser": "1.2.7",
     "@types/react": "18.3.3",
     "@types/react-dom": "18.3.0",
     "@vitejs/plugin-react": "6.1.1",
@@ -491,6 +497,7 @@
     "jsdom": "29.0.1",
     "jsonc-parser": "3.3.1",
     "lucide-react": "0.460.0",
+    "miniflare": "5.20261109.0-beta",
     "oxlint": "1.78.0",
     "playwright": "1.62.1",
     "react": "18.3.1",

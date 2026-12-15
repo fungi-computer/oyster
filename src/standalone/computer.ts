@@ -147,6 +147,7 @@ import { AppInstanceError, selectionOf } from "../index.js";
 import { type FrameBindingMethods } from "../cloudflare.js";
 import type { InvocationFrame } from "../invocation.js";
 import { computerSlots } from "../computer.js";
+import { FileDownloadChangedError } from "../file-response.js";
 import type { CapabilityEnv, OysterCapability } from "../host.js";
 import {
   authorityOf,
@@ -1332,6 +1333,88 @@ export class ComputerDO
     }
   }
 
+  /** Original downloads pull bounded native windows, keeping memory independent of file size. */
+  async fileStream(
+    authority: ComputerGrant,
+    path: string,
+    byteOffset = 0,
+    byteLength?: number,
+  ) {
+    const accept = () => {
+      this.#accept(authority, "files.readBytes");
+    };
+    try {
+      const first = await this.readFileAfterAcceptance(
+        {
+          path,
+          byteOffset,
+          byteLength: Math.min(
+            byteLength ?? maximumFileBytes,
+            maximumFileBytes,
+          ),
+        },
+        accept,
+      );
+      const length = Math.min(
+        byteLength ?? first.total,
+        first.total - byteOffset,
+      );
+      let offset = byteOffset;
+      let initial = true;
+      return {
+        total: first.total,
+        length,
+        body: new ReadableStream<Uint8Array>({
+          pull: async (controller) => {
+            if (offset >= byteOffset + length) {
+              if (initial) await first.body.cancel();
+              controller.close();
+              return;
+            }
+            const file = initial
+              ? first
+              : await this.readFileAfterAcceptance(
+                  {
+                    path,
+                    byteOffset: offset,
+                    byteLength: Math.min(
+                      maximumFileBytes,
+                      byteOffset + length - offset,
+                    ),
+                  },
+                  accept,
+                );
+            initial = false;
+            if (file.total !== first.total || file.length === 0) {
+              await file.body.cancel();
+              const error = new FileDownloadChangedError({
+                expectedSize: first.total,
+                actualSize: file.total,
+                byteOffset: offset,
+                receivedBytes: file.length,
+              });
+              console.error("file_download_failed", {
+                code: error.code,
+                cause: error.cause,
+              });
+              throw error;
+            }
+            controller.enqueue(
+              new Uint8Array(await new Response(file.body).arrayBuffer()),
+            );
+            offset += file.length;
+          },
+          cancel: async () => {
+            if (initial) await first.body.cancel();
+          },
+        }),
+      };
+    } catch (error) {
+      if (missingFile.safeParse(error).success) return null;
+      throw error;
+    }
+  }
+
   async fileWrite(
     authority: ComputerGrant,
     path: string,
@@ -1466,6 +1549,8 @@ export function standaloneWorkspace(
       list: (path, limit, offset) =>
         computer().fileList(authority(), path, limit, offset),
       read: (path) => computer().fileRead(authority(), path),
+      readStream: (path, offset, length) =>
+        computer().fileStream(authority(), path, offset, length),
       write: (path, bytes) => computer().fileWrite(authority(), path, bytes),
       delete: (path) => computer().fileDelete(authority(), path),
       mkdir: async (path) => {

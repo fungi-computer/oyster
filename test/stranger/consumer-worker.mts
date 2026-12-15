@@ -491,3 +491,16 @@ export const catalogProvider: (
   host: Parameters<typeof oysterMcpCatalogLoad>[0],
 ) => (principal: TenantPrincipal) => Promise<OysterMcpCatalogSnapshot> =
   oysterMcpCatalogLoad;
+
+import {
+  originalFileResponse,
+  FileDownloadChangedError,
+} from "@fungi.computer/oyster/files/response";
+export const serveOriginalFile: typeof originalFileResponse =
+  originalFileResponse;
+export const changedDownload = new FileDownloadChangedError({
+  expectedSize: 10,
+  actualSize: 11,
+  byteOffset: 5,
+  receivedBytes: 5,
+});

@@ -16,6 +16,7 @@
     "src/app-storage.ts",
     "src/mcp.ts",
     "src/files.ts",
+    "src/file-response.ts",
     "src/build.ts",
     "src/build-contract.ts",
     "src/agents.ts",

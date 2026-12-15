@@ -35,6 +35,24 @@ it("delivers active and retained wrapping keys as private Worker bindings", () =
   });
 });
 
+it("starts the shipped Worker without bundling the scaffold", () => {
+  const configuration = trialWorkerConfiguration({
+    directory: "/synthetic",
+    port: 8787,
+    key: "owner",
+    credentialKeyring: {
+      activeKeyId: "local",
+      keys: { local: "A".repeat(43) },
+    },
+  });
+  expect(configuration.build?.bundle).toBe(false);
+  expect(
+    configuration.entrypoint?.endsWith(
+      join("dist", "standalone", "prebuilt", "worker.js"),
+    ),
+  ).toBe(true);
+});
+
 it("serves a loopback trial with secret custody and no debugger, then closes it", async () => {
   const directory = await mkdtemp(join(tmpdir(), "oyster-trial-worker-"));
   const previousCwd = process.cwd();
@@ -79,8 +97,8 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
     );
     await createTrialOwner(directory, "synthetic-owner");
     await prepareTrialPrivateState(directory);
-    worker = await unstable_startWorker(
-      trialWorkerConfiguration({
+    worker = await unstable_startWorker({
+      ...trialWorkerConfiguration({
         directory,
         port,
         key: "synthetic-owner",
@@ -89,7 +107,9 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
           keys: { local: "A".repeat(43) },
         },
       }),
-    );
+      // This lifecycle fixture supplies its own handler to observe private bindings.
+      entrypoint: join(directory, "worker.js"),
+    });
     await worker.ready;
     const url = `http://127.0.0.1:${String(port)}`;
     expect(

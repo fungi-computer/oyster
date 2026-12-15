@@ -60,6 +60,32 @@ export function r2FileSource(bucket: R2Bucket, prefix: string): FileSource {
         ? null
         : new Uint8Array(await object.arrayBuffer());
     },
+    async readStream(path, byteOffset = 0, byteLength) {
+      const object = await bucket.get(
+        key(path),
+        byteOffset === 0 && byteLength === undefined
+          ? undefined
+          : {
+              range: {
+                offset: byteOffset,
+                ...(byteLength !== undefined && { length: byteLength }),
+              },
+            },
+      );
+      if (object === null) return null;
+      return {
+        // Normalize the binding's generic stream to byte chunks without accumulating a file.
+        body: object.body.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+              controller.enqueue(new Uint8Array(chunk));
+            },
+          }),
+        ),
+        total: object.size,
+        length: Math.min(byteLength ?? object.size, object.size - byteOffset),
+      };
+    },
     async write(path, content) {
       await bucket.put(key(path), content);
     },

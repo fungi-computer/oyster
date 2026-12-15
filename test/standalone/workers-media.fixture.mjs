@@ -17,6 +17,7 @@ export function mediaStorage(t, bucketBindings = ["APP_ARTIFACTS"], provider) {
           size: entry.bytes.length,
           uploaded: new Date(0),
           ...entry.options,
+          body: new globalThis.Response(entry.bytes).body,
           arrayBuffer: async () => entry.bytes.slice().buffer,
         };
   };

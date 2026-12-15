@@ -40,6 +40,7 @@ uses. A `createOysterWorker` host needs `LOADER`, `RELEASES`, `REGISTRY`,
 | `@fungi.computer/oyster/agents`         | `OysterAgents`, `agentCapabilities`, `agentApprovalRoutes`                    | The host's Agent slot, its App capabilities and the owner-only approval routes.                                      |
 | `@fungi.computer/oyster/computer`       | `computerSlots`, `ComputerTerminalHost`                                       | Computer ports, processes and terminal routes supplied by the host; execution stays in the Computer runtime.         |
 | `@fungi.computer/oyster/files`          | `FileSource`, `fileCapabilities`                                              | Files Apps reach through Agar's `computer.*` file contracts, with a compare-and-swap replace.                        |
+| `@fungi.computer/oyster/files/response` | `originalFileResponse`, `FileDownloadChangedError`                            | Original-byte safety headers and full or partial HTTP responses shared by hosts.                                     |
 | `@fungi.computer/oyster/media`          | `mediaSlot`                                                                   | The media capability slot a host fills; Oyster owns routing, never generation.                                       |
 | `@fungi.computer/oyster/browser`        | `createBrowser`, `browserCapabilitySource`                                    | The Agent browser over Cloudflare Browser Rendering: leases, URL policy, reaping and billing order.                  |
 | `@fungi.computer/oyster/turnstile`      | Turnstile configuration and verification                                      | Cloudflare challenge configuration and token verification for a host's own challenged routes.                        |
@@ -407,9 +408,17 @@ is `{ kind: "json", method: "GET", path: "list" }`, and
 three file contracts. The optional second argument is a `FileImagePreview`
 callback that returns the encoded image response. The standalone host composes
 Darkroom with its `IMAGES` binding, so Prints can show photo thumbnails on
-self-hosted Oyster. Without the binding, reads return the original file. File
-reads report their media type and refuse reads over 25 MiB with HTTP 413
-(`too_large`). Preview reads keep the source unchanged.
+self-hosted Oyster. Preview requests require that binding and return HTTP 503
+when it is unavailable. Preview reads keep the source unchanged and retain their
+size limits.
+
+Original downloads use `FileSource.readStream(path, byteOffset?, byteLength?)`:
+a body stream, the file's total size and the selected length. They support one
+HTTP byte range for video seeking and can exceed the buffered read limit.
+Invalid or disjoint ranges return 416. `read` remains available for bounded
+previews and media references. Hosts use `originalFileResponse` from
+`@fungi.computer/oyster/files/response` to serve original bytes with `nosniff`
+and a CSP sandbox that disables scripts, including partial responses.
 
 Method paths may contain named parameters such as `:agentId/sessions`; Oyster
 compiles input fields into them with `path-to-regexp`, and remaining scalar

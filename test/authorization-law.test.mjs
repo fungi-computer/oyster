@@ -983,6 +983,11 @@ test("Files and Media need computer.use for a key and refuse an Agent", async ()
   const source = {
     list: async () => ({ path: "/", entries: [], nextOffset: null }),
     read: async () => new globalThis.TextEncoder().encode("workspace"),
+    readStream: async () => ({
+      body: new Response("workspace").body,
+      total: 9,
+      length: 9,
+    }),
     write: () => assert.fail("reads never write"),
     mkdir: () => assert.fail("reads never write"),
     replace: () => assert.fail("reads never write"),
@@ -1057,6 +1062,11 @@ test("a key's computer.use targets name the Computers its Files reach; all keeps
   const source = {
     list: async () => ({ path: "/", entries: [], nextOffset: null }),
     read: async () => new globalThis.TextEncoder().encode("workspace"),
+    readStream: async () => ({
+      body: new Response("workspace").body,
+      total: 9,
+      length: 9,
+    }),
     write: () => assert.fail("reads never write"),
     mkdir: () => assert.fail("reads never write"),
     replace: () => assert.fail("reads never write"),

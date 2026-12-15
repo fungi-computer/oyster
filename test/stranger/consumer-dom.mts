@@ -278,3 +278,16 @@ export type DTenancyAuth0Surface = typeof DTenancyAuth0;
 
 import type * as DTenancyColdDirectory from "@fungi.computer/oyster/tenancy/cold-directory";
 export type DTenancyColdDirectorySurface = typeof DTenancyColdDirectory;
+
+import {
+  originalFileResponse,
+  FileDownloadChangedError,
+} from "@fungi.computer/oyster/files/response";
+export const serveOriginalFile: typeof originalFileResponse =
+  originalFileResponse;
+export const changedDownload = new FileDownloadChangedError({
+  expectedSize: 10,
+  actualSize: 11,
+  byteOffset: 5,
+  receivedBytes: 5,
+});

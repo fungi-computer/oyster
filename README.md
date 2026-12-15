@@ -122,11 +122,12 @@ Ctrl-C to stop, and run the same command again in `my-oyster` to restart.
 `my-oyster/.oyster/`.
 
 `try` makes an ordinary project, with nothing hidden: Oyster, its Computer,
-React and Wrangler as dependencies, the package's example `worker.ts` and
-`wrangler.jsonc`, and Wrangler’s local Worker runtime with its debugger
-disabled. The trial’s credentials and local stores are hidden from its Computer.
-It then builds Tourtois, packs the Hello App with `packRelease` and installs it
-with `installRelease`. The Hello source stays in `my-oyster/hello-app` as a git
+React and Wrangler as dependencies, and the package's deployable example
+`worker.ts` and `wrangler.jsonc`. The local trial runs Oyster’s shipped Worker
+with the project’s bindings and storage, with its debugger disabled. The trial’s
+credentials and local stores are hidden from its Computer. It then builds
+Tourtois, packs the Hello App with `packRelease` and installs it with
+`installRelease`. The Hello source stays in `my-oyster/hello-app` as a git
 repository you can edit.
 
 Locally there is no Computer, git storage or Workers AI, so `try` builds the
@@ -447,6 +448,18 @@ contract), [Puffball](https://github.com/fungi-computer/puffball) (Releases),
 [Caps](https://github.com/fungi-computer/caps) (the interface). The
 [package directory](https://docs.fungi.computer/reference/packages/) lists them
 all.
+
+## Package build
+
+The workspace build emits the trial Worker; `pnpm pack` rebuilds it before
+staging. Both call the same Wrangler producer. The artifact is
+`dist/standalone/prebuilt/worker.js`, with its adjacent `worker.js.map` for
+source locations. The map retains names and coordinates, without duplicating
+every dependency source file in the download. `try` starts this file with
+bundling disabled, using the project's configuration for bindings and local
+storage. The `./standalone` library export remains the composable Worker entry;
+`examples/standalone/worker.ts` and its Wrangler config remain the source-based
+deployment example. No Worker build runs on a trial restart.
 
 ## Contribute and license
 

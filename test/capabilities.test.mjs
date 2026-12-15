@@ -182,6 +182,11 @@ test("capability routes recheck the installation's current Release declaration",
 test("a file read declaration cannot authorize writes on the shared files mount", async () => {
   const fileSource = {
     read: async () => new globalThis.TextEncoder().encode("draft"),
+    readStream: async () => ({
+      body: new globalThis.Response("draft").body,
+      total: 5,
+      length: 5,
+    }),
     write: async () => {
       throw new Error("Undeclared writes must not reach storage");
     },

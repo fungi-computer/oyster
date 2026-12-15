@@ -1,5 +1,8 @@
 // Private child of `oyster try`: credentials arrive over stdin, never argv.
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath, URL } from "node:url";
 import { unstable_startWorker } from "wrangler";
 import * as z from "zod";
 import type { CredentialKeyring } from "@fungi.computer/veil/credential-store";
@@ -13,6 +16,28 @@ const inputSchema = z.strictObject({
     keys: z.record(z.string(), z.string()),
   }),
 });
+
+const prebuiltWorker = fileURLToPath(
+  new URL("../../dist/standalone/prebuilt/worker.js", import.meta.url),
+);
+
+/** A damaged installation must name the missing artifact without exposing custody. */
+class TrialWorkerBundleError extends Error {
+  readonly code: "worker_bundle_missing" | "worker_bundle_unreadable";
+
+  constructor(cause: unknown) {
+    const missing =
+      cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+    super(
+      missing
+        ? "The installed Oyster Worker bundle is missing. Reinstall @fungi.computer/oyster and try again."
+        : "The installed Oyster Worker bundle cannot be read. Check the package file permissions and reinstall @fungi.computer/oyster.",
+      { cause },
+    );
+    this.name = "TrialWorkerBundleError";
+    this.code = missing ? "worker_bundle_missing" : "worker_bundle_unreadable";
+  }
+}
 
 /** Wrangler owns the local Worker; the trial owns its credentials and lifetime. */
 export function trialWorkerConfiguration(input: {
@@ -29,6 +54,8 @@ export function trialWorkerConfiguration(input: {
   );
   return {
     config: join(input.directory, "wrangler.jsonc"),
+    entrypoint: prebuiltWorker,
+    build: { bundle: false, minify: false },
     sendMetrics: false,
     bindings: {
       OYSTER_OWNER_KEY: { type: "secret_text", value: input.key },
@@ -67,6 +94,11 @@ async function main() {
       text += String(chunk);
       if (text.length > 64 * 1024) throw new Error("Trial input too large");
     }
+    try {
+      await access(prebuiltWorker, constants.R_OK);
+    } catch (cause) {
+      throw new TrialWorkerBundleError(cause);
+    }
     const worker = await unstable_startWorker(
       trialWorkerConfiguration(inputSchema.parse(JSON.parse(text))),
     );
@@ -85,7 +117,11 @@ async function main() {
 if (import.meta.main) {
   main().catch((cause: unknown) => {
     // A provider or configuration error can contain credentials.
-    process.stderr.write("[ERROR] The local Oyster worker could not start.\n");
+    process.stderr.write(
+      cause instanceof TrialWorkerBundleError
+        ? `[ERROR] ${cause.code}: ${cause.message}\n`
+        : "[ERROR] The local Oyster worker could not start.\n",
+    );
     process.exitCode = cause instanceof z.ZodError ? 2 : 1;
   });
 }

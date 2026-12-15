@@ -58,6 +58,7 @@ export const declaration = Schema.decodeUnknownSync(appDeclarationSchema)({
 export const descriptors = fileCapabilities({
   list: () => Promise.resolve(null),
   read: () => Promise.resolve(null),
+  readStream: () => Promise.resolve(null),
   write: () => Promise.resolve(),
   delete: () => Promise.resolve(),
   mkdir: () => Promise.resolve(),

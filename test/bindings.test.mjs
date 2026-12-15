@@ -952,6 +952,11 @@ test("a Worker resolves one workspace per request for its base host and capabili
   const files = {
     list: async () => ({ path: "/", entries: [], nextOffset: null }),
     read: async () => new globalThis.TextEncoder().encode("native workspace"),
+    readStream: async () => ({
+      body: new globalThis.Response("native workspace").body,
+      total: 16,
+      length: 16,
+    }),
     write: async () => {
       assert.fail("reading the workspace must not write a file");
     },
