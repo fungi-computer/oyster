@@ -108,6 +108,7 @@ export const standaloneBindings: OysterBindingTable<StandaloneInstanceEnv> = {
         method,
         args,
         workspace,
+        context.scope().tenantId,
       );
     },
   },

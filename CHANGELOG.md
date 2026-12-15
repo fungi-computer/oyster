@@ -1,5 +1,35 @@
 # @fungi.computer/oyster
 
+## 0.80.0
+
+### Minor Changes
+
+- Changes since 0.79.6:
+
+  - feat(darkroom): retain team preset voices behind shared media hosts
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/darkroom@0.13.0
+  - @fungi.computer/puffball@0.24.0
+  - @fungi.computer/agar@0.43.7
+  - @fungi.computer/braid@0.6.71
+  - @fungi.computer/forage@0.8.10
+  - @fungi.computer/mycelium@0.6.11
+  - @fungi.computer/nacre@0.16.21
+  - @fungi.computer/parakeet@0.22.12
+  - @fungi.computer/workflows-wire@0.7.72
+  - @fungi.computer/computer@0.24.38
+  - @fungi.computer/session-wire@0.0.37
+  - @fungi.computer/shiitake@0.25.41
+  - @fungi.computer/knapsack@0.4.62
+  - @fungi.computer/veil@0.13.1
+  - @fungi.computer/shiitake-extensions@0.17.41
+  - @fungi.computer/zookeeper@0.1.41
+  - @fungi.computer/computer-contract@0.6.41
+
 ## 0.79.6
 
 ### Patch Changes

@@ -196,7 +196,7 @@ const standaloneRoot = (
     },
     capabilities: (env, workspace, scope) => [
       ...standaloneComputerCapabilities(env, workspace, scope),
-      ...workersMedia(env, workspace),
+      ...workersMedia(env, workspace, scope.tenantId),
     ],
     // A presented bearer names the library that issued it; only that
     // library's run owner admits it, for one installation repository and scope.

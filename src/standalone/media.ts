@@ -25,6 +25,8 @@ import {
   createDailyMediaMetering,
   type DailyMediaMeterPort,
   createMediaService,
+  openVoiceLibrary,
+  type VoicePort,
   readHostReference,
   removeMediaIfWritten,
   referenceFilename,
@@ -34,6 +36,7 @@ import {
   type MediaServiceHost,
   mediaBindingCallSchema,
   mediaBindingRequest,
+  mediaVoiceBindingRequest,
   parseMediaBindingCall,
   readMediaBindingReply,
 } from "@fungi.computer/darkroom/server";
@@ -61,7 +64,8 @@ export type OysterMediaEnv = Readonly<{
     getByName(
       name: string,
     ): ReturnType<MediaServiceHost["operations"]["getByName"]> &
-      Partial<DailyMediaMeterPort>;
+      Partial<DailyMediaMeterPort> &
+      VoicePort;
   }>;
   /** Hard stop on one UTC day's media spend, in US dollars (for example `100`).
    * Unset leaves media unmetered. A set but invalid value refuses all media. */
@@ -125,12 +129,18 @@ const mediaQuoteSchema = z.object({
 export function workersMedia(
   env: OysterMediaEnv,
   workspace: Readonly<{ computerId: string; files: FileSource }>,
+  voiceNamespace: string,
 ): readonly OysterCapability[] {
   const { computerId } = workspace;
   // Media reads and writes the Computer's workspace: a key needs `computer.use`.
   const routes = routeTable<CapabilityEnv>();
   const service = (principal: TenantPrincipal) =>
-    standaloneMediaService(env, oysterPrincipalId(principal), workspace);
+    standaloneMediaService(
+      env,
+      oysterPrincipalId(principal),
+      workspace,
+      voiceNamespace,
+    );
   routes.get("/describe", computer(), async (context, { principal }) => {
     const response = await service(principal).request("http://media/models");
     return context.json(
@@ -323,6 +333,7 @@ function standaloneMediaService(
   env: OysterMediaEnv,
   actorId: string,
   workspace: Readonly<{ computerId: string; files: FileSource }>,
+  voiceNamespace: string,
   owner = "owner",
   libraryPath?: string,
 ) {
@@ -381,6 +392,7 @@ function standaloneMediaService(
   const host = {
     scope: { actorId, namespace: "oyster", owner, destinationId: computerId },
     operations: env.MEDIA_OPERATION,
+    voices: openVoiceLibrary(voiceNamespace, env.MEDIA_OPERATION),
     provider,
     destination: admittedDestination,
   };
@@ -417,18 +429,13 @@ function standaloneMediaService(
 /** The Instance gate and native guest entrypoint share these argument codecs. */
 export const mediaFrameMethods = {
   MEDIA: Object.fromEntries(
-    ["models", "generate"].map((method) => [
-      method,
+    mediaBindingCallSchema.options.map((option) => [
+      option.shape.operation.value,
       {
         decodeArgs: (raw: readonly unknown[]) =>
-          z
-            .tuple([
-              mediaBindingCallSchema.options[method === "models" ? 0 : 1].shape
-                .input,
-            ])
-            .parse(raw),
+          z.tuple([option.shape.input]).parse(raw),
         decodeResult: Schema.decodeUnknownSync(Schema.Json),
-        requiredOperations: () => [method],
+        requiredOperations: () => [option.shape.operation.value],
       },
     ]),
   ),
@@ -442,6 +449,7 @@ export async function dispatchMediaBinding(
   method: string,
   args: readonly unknown[],
   workspace: Readonly<{ computerId: string; files: FileSource }>,
+  voiceNamespace: string,
 ): Promise<OysterBindingResult> {
   frame.signal.throwIfAborted();
   if (
@@ -473,6 +481,7 @@ export async function dispatchMediaBinding(
     env,
     actorId,
     workspace,
+    voiceNamespace,
     frame.facts.selection.owner.id,
     input.operation === "generate" ? input.input.libraryPath : undefined,
   );
@@ -484,6 +493,13 @@ export async function dispatchMediaBinding(
         ...model,
         priceEstimate: estimateMediaModel(model),
       })),
+    );
+  } else if (
+    input.operation === "voices.list" ||
+    input.operation === "voices.keep"
+  ) {
+    response = await service.fetch(
+      mediaVoiceBindingRequest(input, frame.signal),
     );
   } else {
     const body = mediaBindingRequest(input.input, workspace.computerId);

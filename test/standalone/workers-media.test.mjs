@@ -126,6 +126,7 @@ async function mediaFixture() {
       },
     },
     { computerId: "computer-media", files: r2FileSource({}, "unused/") },
+    "media-proof-tenant",
   );
   return capabilityFixture({
     capabilities: ["media.generation"],
@@ -241,6 +242,7 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
         MEDIA_OPERATION: operations,
       },
       workspace,
+      "media-proof-tenant",
     );
     const fixture = await capabilityFixture({
       capabilities: ["media.generation", "computer.list", "computer.readFile"],
@@ -331,6 +333,7 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
     const adapters = workersMedia(
       { AI: ai, OYSTER_ORIGIN, MEDIA_OPERATION: operations },
       { computerId: "computer-media", files },
+      "media-proof-tenant",
     );
     const fixture = await capabilityFixture({
       capabilities: ["media.generation", "computer.readFile"],
@@ -420,6 +423,7 @@ for (const [model, gateway] of [
         AI_GATEWAY_ID: "bonsai-preview",
       },
       { computerId: "computer-media", files },
+      "media-proof-tenant",
     );
     const fixture = await capabilityFixture({
       capabilities: ["media.generation", "computer.list", "computer.readFile"],
@@ -468,6 +472,7 @@ test("media preserves safe provider facts without a private marker in its respon
       MEDIA_OPERATION: operations,
     },
     { computerId: "computer-media", files: r2FileSource(bucket, "computer/") },
+    "media-proof-tenant",
   );
   const fixture = await capabilityFixture({
     capabilities: ["media.generation"],
@@ -609,7 +614,11 @@ test("Prints references use the captured Computer through native MEDIA and saved
   const browser = await capabilityFixture({
     capabilities: ["media.generation", "computer.list", "computer.readFile"],
     adapters: [
-      ...workersMedia(env, { computerId: "computer-media", files }),
+      ...workersMedia(
+        env,
+        { computerId: "computer-media", files },
+        "media-proof-tenant",
+      ),
       ...fileCapabilities(files),
     ],
   });
@@ -680,10 +689,18 @@ test("Prints references use the captured Computer through native MEDIA and saved
           getByName: () => ({
             bindingCall: (props, method, args) =>
               captureFrameBindingReply(() =>
-                dispatchMediaBinding(env, frame, props, method, args, {
-                  computerId: "computer-media",
-                  files,
-                }),
+                dispatchMediaBinding(
+                  env,
+                  frame,
+                  props,
+                  method,
+                  args,
+                  {
+                    computerId: "computer-media",
+                    files,
+                  },
+                  "media-proof-tenant",
+                ),
               ),
           }),
         },
@@ -766,6 +783,7 @@ test("a local trial has no account behind its AI binding, so generation reports 
       },
     },
     { computerId: "computer-media", files: r2FileSource({}, "unused/") },
+    "media-proof-tenant",
   );
   const fixture = await capabilityFixture({
     capabilities: ["media.generation"],
@@ -821,6 +839,7 @@ async function dailyLimitFixture(t, limit) {
       computerId: "computer-media",
       files: r2FileSource(bucket, "selected-computer/"),
     },
+    "media-proof-tenant",
   );
   const fixture = await capabilityFixture({
     capabilities: ["media.generation"],

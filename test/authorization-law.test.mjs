@@ -565,7 +565,11 @@ async function composedHostOptions(env = {}) {
       ...agentCapabilities(agents),
       ...fileCapabilities(files),
       approvalCapability(() => agents),
-      ...workersMedia({}, { computerId: "host-workspace", files }),
+      ...workersMedia(
+        {},
+        { computerId: "host-workspace", files },
+        "media-proof-tenant",
+      ),
     ],
   );
   // The standalone root's own owner table, through the same functions the
@@ -1021,6 +1025,7 @@ test("Files and Media need computer.use for a key and refuse an Agent", async ()
         AI: { run: () => assert.fail("a refused key never reaches the model") },
       },
       { computerId: "workspace", files: source },
+      "media-proof-tenant",
     ),
   });
   const call = (fixture, path, who) =>

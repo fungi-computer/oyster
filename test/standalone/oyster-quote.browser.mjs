@@ -35,6 +35,7 @@ const adapters = workersMedia(
     },
   },
   { computerId: "computer-media", files: r2FileSource({}, "unused/") },
+  "media-proof-tenant",
 );
 const oyster = await capabilityFixture({
   capabilities: ["media.generation"],
