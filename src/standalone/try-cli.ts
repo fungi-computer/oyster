@@ -1689,7 +1689,7 @@ export async function tryOyster(
       process.off("SIGTERM", interrupt);
     }
   }
-  ui.outro(`Stopped. Restart with \`${retry}\`.`);
+  ui.outro(`Stopped. Restart with ${retry}`);
 }
 
 /** Whether `git` is available; Hello App packing reads its commit. */

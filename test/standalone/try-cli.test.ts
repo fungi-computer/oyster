@@ -1365,6 +1365,10 @@ describe("startup cancellation ownership", () => {
     expect(stop).toHaveBeenCalledOnce();
     expect(fixture.fake.installHello).not.toHaveBeenCalled();
     expect(output.text()).toContain("Stopped.");
+    expect(output.text()).not.toContain("Restart with `");
+    expect(output.text().trim()).toMatch(
+      /Stopped\. Restart with npx [^\n]*[^.`]$/u,
+    );
   });
 
   it("attempts every cleanup and restores listeners without claiming a clean stop when one fails", async () => {

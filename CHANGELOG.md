@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.80.2
+
+### Patch Changes
+
+- Changes since 0.80.1:
+
+  - fix(tui): keep chat focus and clarify pane and approval copy
+
+- Updated dependencies
+  - @fungi.computer/parakeet@0.22.14
+
 ## 0.80.1
 
 ### Patch Changes
