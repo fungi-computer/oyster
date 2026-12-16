@@ -43,60 +43,10 @@ const { createFrameBindingWire } =
   await import("@fungi.computer/oyster/testing");
 hooks.deregister();
 
-test("standalone image previews use the Images binding and preserve the original file", async () => {
-  const source = new TextEncoder().encode("source image");
-  const encoded = new TextEncoder().encode("webp preview");
-  let infoCalls = 0;
-  const env = {
-    IMAGES: {
-      async info() {
-        infoCalls += 1;
-        return {
-          format: infoCalls === 1 ? "image/png" : "image/webp",
-          width: 512,
-          height: 256,
-        };
-      },
-      input() {
-        return {
-          transform(settings) {
-            assert.equal(settings.width, 512);
-            return {
-              async output(settings) {
-                assert.equal(settings.format, "image/webp");
-                return { response: () => new globalThis.Response(encoded) };
-              },
-            };
-          },
-        };
-      },
-    },
-  };
-  const preview = standaloneImagePreview(env);
-  assert.equal(standaloneImagePreview(env), preview);
-  const response = await preview(
-    new globalThis.Request(
-      "https://oyster.test/files/content?path=/photo.png&width=512&format=webp",
-    ),
-    async () => new globalThis.Response(source),
-  );
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get("Content-Type"), "image/webp");
-  assert.equal(Number(response.headers.get("Content-Length")), encoded.length);
-  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), encoded);
-  assert.equal(new globalThis.TextDecoder().decode(source), "source image");
+test("retains one preview admission pipeline per Images binding", () => {
+  const env = { IMAGES: {} };
+  assert.equal(standaloneImagePreview(env), standaloneImagePreview(env));
   assert.equal(standaloneImagePreview({}), undefined);
-  const oversized = await preview(
-    new globalThis.Request(
-      "https://oyster.test/files/content?path=/photo.png&width=512",
-    ),
-    async (limit) => {
-      assert.equal(limit, 12 * 1024 * 1024);
-      return globalThis.Response.json({ error: "too_large" }, { status: 413 });
-    },
-  );
-  assert.equal(oversized.status, 413);
-  assert.deepEqual(await oversized.json(), { error: "too_large" });
 });
 
 // A deployed Oyster; a loopback origin has no Cloudflare account behind its AI binding.

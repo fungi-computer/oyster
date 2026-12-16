@@ -32,7 +32,6 @@ import {
 } from "@fungi.computer/computer/backing";
 import {
   appMethodRefusalStatus,
-  appMethodRefusedReplySchema,
   type AppMethodRefusedReply,
 } from "@fungi.computer/agar/backend";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
@@ -233,49 +232,64 @@ export type StandaloneComputerResult =
   | z.output<typeof computerToolResultSchema>;
 
 const missingFile = z.lazy(() => z.object({ code: z.literal("ENOENT") }));
-const workspaceId = computerGrantSchema.shape.computerId;
-const command = computerExecutionRequestSchema({ maximumTimeMs: 45_000 }).omit({
-  requestId: true,
-  backend: true,
-});
-const empty = z.strictObject({});
+// Request validators belong to the first Computer call, not Worker startup.
+const workspaceId = z.lazy(() => computerGrantSchema.shape.computerId);
+const command = z.lazy(() =>
+  computerExecutionRequestSchema({ maximumTimeMs: 45_000 }).omit({
+    requestId: true,
+    backend: true,
+  }),
+);
+const empty = z.lazy(() => z.strictObject({}));
 // Frame-bound callers never supply requestScope; the host mints it from the
 // invoking frame's installation. The replay key is the frame's idempotency key
 // when the host attests one (a Workflow node). A caller it attests none for,
 // such as an external key over MCP, names its own requestId, which Shed
 // passes through (see computerInvocation's "processStart" case).
-const processStart = processStartInputSchema
-  .omit({
-    requestId: true,
-    requestScope: true,
-  })
-  .extend({ requestId: processStartInputSchema.shape.requestId.optional() });
+const processStart = z.lazy(() =>
+  processStartInputSchema
+    .omit({
+      requestId: true,
+      requestScope: true,
+    })
+    .extend({ requestId: processStartInputSchema.shape.requestId.optional() }),
+);
 // Request identity travels only in Idempotency-Key; requestScope is host-minted.
-const processStartHttpBody = processStartInputSchema.omit({
-  requestScope: true,
-  requestId: true,
-});
+const processStartHttpBody = z.lazy(() =>
+  processStartInputSchema.omit({
+    requestScope: true,
+    requestId: true,
+  }),
+);
 const processStartReply = z.lazy(() =>
   z.union([
     computerProcessSchema,
     z.strictObject({ error: z.enum(["conflict", "no_runtime"]) }),
   ]),
 );
-const bindingWrite = writeInputSchema.extend({
-  expectedContent: replaceInputSchema.shape.expectedContent.optional(),
-});
-const bindingMkdir = z.strictObject({ path: writeInputSchema.shape.path });
-const bindingRemove = removeInputSchema.refine(
-  (input) => !input.path.split("/").includes(".."),
-  "A path with .. is refused",
+const bindingWrite = z.lazy(() =>
+  writeInputSchema.extend({
+    expectedContent: replaceInputSchema.shape.expectedContent.optional(),
+  }),
+);
+const bindingMkdir = z.lazy(() =>
+  z.strictObject({ path: writeInputSchema.shape.path }),
+);
+const bindingRemove = z.lazy(() =>
+  removeInputSchema.refine(
+    (input) => !input.path.split("/").includes(".."),
+    "A path with .. is refused",
+  ),
 );
 const allActions = new Set(computerActionSchema.options);
 const terminalGrantHeader = "X-Oyster-Computer-Grant";
-const terminalGrant = computerGrantSchema.extend({
-  actions: z
-    .array(computerActionSchema)
-    .transform((actions) => new Set(actions)),
-});
+const terminalGrant = z.lazy(() =>
+  computerGrantSchema.extend({
+    actions: z
+      .array(computerActionSchema)
+      .transform((actions) => new Set(actions)),
+  }),
+);
 
 function grant(computerId: string, actor: string): ComputerGrant {
   return {
@@ -371,12 +385,12 @@ const computerTool = z.enum([
 export type ComputerPortPreviewsReply =
   Readonly<{ kind: "ok"; value: ComputerPorts }> | AppMethodRefusedReply;
 
-const previewRefusal = appMethodRefusedReplySchema.parse({
+const previewRefusal = {
   kind: "refused",
   code: "forbidden",
   message:
     "Port previews belong to the current owner of an enabled installation.",
-});
+} satisfies AppMethodRefusedReply;
 
 /**
  * The Computer owner's bindings: the standalone Computer env plus the tenancy

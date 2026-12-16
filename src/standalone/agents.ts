@@ -1,3 +1,4 @@
+import type { AgentControlDirectory } from "@fungi.computer/shiitake/agent-control";
 import { oysterPrincipalId } from "../tenant.js";
 import type { OysterMediaEnv } from "./media.js";
 import { standaloneAgentImageSource } from "./agent-images.js";
@@ -34,8 +35,7 @@ import { ShiitakeError } from "@fungi.computer/session-wire";
 import {
   AgentArchiveRefused,
   AgentCreateRefused,
-  type AgentControlDirectory,
-} from "@fungi.computer/shiitake/agent-control";
+} from "@fungi.computer/shiitake/agent-control-refusals";
 import {
   AgentDelegation,
   AgentDisclosureRefused,

@@ -1,5 +1,8 @@
 import { oysterPrincipalId } from "../tenant.js";
-import { createFilePreview } from "@fungi.computer/darkroom";
+import {
+  createFilePreview,
+  type FilePreview,
+} from "@fungi.computer/darkroom/file-preview";
 import { z } from "zod";
 import type { MediaReference } from "@fungi.computer/darkroom";
 import { AppInstanceError } from "../index.js";
@@ -50,7 +53,7 @@ import type { CapabilityEnv, OysterCapability } from "../host.js";
 import type { TenantPrincipal } from "../tenant.js";
 import { normalizeFilePath } from "../files.js";
 import { cloudflareAccountReady } from "./cloudflare-account.js";
-import type { FileSource, FileImagePreview } from "../files.js";
+import type { FileSource } from "../files.js";
 
 /** Bindings for Media generation into the standalone Oyster workspace. */
 export type OysterMediaEnv = Readonly<{
@@ -78,17 +81,18 @@ export type OysterMediaEnv = Readonly<{
 }>;
 
 // Workspace selection runs per request; the Images binding owns one live pipeline.
-const imagePreviews = new WeakMap<MediaImagePort, FileImagePreview>();
+const imagePreviews = new WeakMap<MediaImagePort, FilePreview>();
 
 /** Compose the Images decoder at the standalone host's media boundary. */
 export function standaloneImagePreview(
   env: Pick<OysterMediaEnv, "IMAGES">,
-): FileImagePreview | undefined {
+): FilePreview | undefined {
   if (env.IMAGES === undefined) return undefined;
-  let preview = imagePreviews.get(env.IMAGES);
+  const images = env.IMAGES;
+  let preview = imagePreviews.get(images);
   if (preview === undefined) {
-    preview = createFilePreview(createImagesResizer(env.IMAGES));
-    imagePreviews.set(env.IMAGES, preview);
+    preview = createFilePreview(() => createImagesResizer(images));
+    imagePreviews.set(images, preview);
   }
   return preview;
 }

@@ -1,3 +1,4 @@
+import type { FilePreview } from "@fungi.computer/darkroom/file-preview";
 import { serveRequest } from "./request-failure.js";
 import { loadLazily } from "./lazy-import.js";
 import { deriveDeclaredOperations } from "./apps/operations.js";
@@ -115,11 +116,7 @@ export {
 import { guestLimits, type GuestLimits } from "./guest-policy.js";
 import { r2FileSource } from "./r2-files.js";
 
-import {
-  fileCapabilities,
-  type FileSource,
-  type FileImagePreview,
-} from "./files.js";
+import { fileCapabilities, type FileSource } from "./files.js";
 import { DurableObject, type WorkerEntrypoint } from "cloudflare:workers";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -2389,8 +2386,8 @@ export type OysterWorkspace = Readonly<{
   computerId: string;
   computerName?: string | null;
   files: FileSource;
-  /** Optional host-composed raster previews; omission reads original files. */
-  imagePreview?: FileImagePreview;
+  /** Optional host-composed previews; without it, preview requests refuse with 503. */
+  imagePreview?: FilePreview;
   /** Caller-scoped Computer calls; file-only workspaces omit it. */
   computer?: OysterHost["computer"];
 }>;

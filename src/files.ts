@@ -14,7 +14,10 @@ import { z } from "zod";
 import { bodyAtMost } from "./body-limit.js";
 import { computer, routes, type Routes } from "./authorization.js";
 import * as Schema from "effect/Schema";
-import { computerImageResizeSchema } from "@fungi.computer/agar/computer";
+import {
+  createFilePreview,
+  type FilePreview,
+} from "@fungi.computer/darkroom/file-preview";
 import type { CapabilityEnv, OysterCapability } from "./host.js";
 
 /** One entry of a directory listing, in Agar's `computer.list` contract. */
@@ -117,16 +120,10 @@ function refusal(status: number, error: string): Response {
   );
 }
 
-/** A host's raster preview, with the encoded media type in its HTTP response. */
-export type FileImagePreview = (
-  request: Request,
-  readBytes: (limit: number) => Promise<Response>,
-) => Promise<Response>;
-
 /** File capabilities sharing the existing `/files/` wire and one file source. */
 export function fileCapabilities(
   source: FileSource,
-  imagePreview?: FileImagePreview,
+  imagePreview?: FilePreview,
 ): readonly OysterCapability[] {
   const routes = createFileRoutes(source, imagePreview);
   return [
@@ -139,9 +136,10 @@ export function fileCapabilities(
 /** The workspace is the Computer's: a key needs `computer.use` (see `authorization.ts`). */
 function createFileRoutes(
   source: FileSource,
-  imagePreview?: FileImagePreview,
+  imagePreview?: FilePreview,
 ): Routes<CapabilityEnv> {
   const table = routes<CapabilityEnv>();
+  const preview = imagePreview ?? createFilePreview(() => undefined);
   const pathOf = (raw: string | undefined) => normalizeFilePath(raw ?? "");
   table.get("/list", computer(), async (context) => {
     const path = pathOf(context.req.query("path"));
@@ -159,20 +157,6 @@ function createFileRoutes(
   table.get("/content", computer(), async (context) => {
     const path = pathOf(context.req.query("path"));
     if (path === null) return refusal(400, "Invalid path");
-    const query = context.req.query();
-    const resized =
-      query.width !== undefined ||
-      query.quality !== undefined ||
-      query.format !== undefined;
-    const settings = z
-      .object({
-        width: z.coerce.number().optional(),
-        quality: z.coerce.number().optional(),
-        format: z.string().optional(),
-      })
-      .pipe(computerImageResizeSchema)
-      .safeParse(query);
-    if (!settings.success) return refusal(400, "invalid");
     const read = async (limit: number): Promise<Response> => {
       let bytes: Uint8Array | null;
       try {
@@ -188,10 +172,8 @@ function createFileRoutes(
         headers: { "Content-Length": String(bytes.byteLength) },
       });
     };
-    if (resized) {
-      if (imagePreview === undefined) return refusal(503, "unavailable");
-      return imagePreview(context.req.raw, read);
-    }
+    const response = await preview(context.req.raw, read);
+    if (response !== undefined) return response;
     const range = context.req.header("Range");
     let byteOffset = 0;
     let byteLength: number | undefined;

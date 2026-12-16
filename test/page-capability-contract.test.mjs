@@ -1,4 +1,4 @@
-import { createFilePreview } from "@fungi.computer/darkroom";
+import { createFilePreview } from "@fungi.computer/darkroom/file-preview";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RpcStub } from "@fungi.computer/capnweb";
@@ -14,7 +14,7 @@ import {
 import { oysterAppCapabilities } from "../dist/page/mount.js";
 
 async function harness(context, law, drift = false) {
-  const preview = createFilePreview(async () => ({
+  const preview = createFilePreview(() => async () => ({
     bytes: new globalThis.TextEncoder().encode("preview"),
     format: "webp",
     width: 512,

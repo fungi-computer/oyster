@@ -43,7 +43,7 @@ const measurement = z.object({
   heapBytes: z.number().int(),
 });
 
-test("the standalone Worker's evaluated state stays within its idle heap budget", async () => {
+test("the standalone Worker's evaluated state stays within its idle heap budget", async (context) => {
   const out = await mkdtemp(join(tmpdir(), "oyster-idle-heap-"));
   try {
     const bundle = join(out, "index.js");
@@ -69,9 +69,12 @@ test("the standalone Worker's evaluated state stays within its idle heap budget"
     );
     const { heapBytes } = measurement.parse(JSON.parse(stdout));
     const megabytes = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    context.diagnostic(
+      `startup retains ${heapBytes} bytes; budget ${evaluatedHeapBudgetBytes} bytes`,
+    );
     assert.ok(
       heapBytes <= evaluatedHeapBudgetBytes,
-      `the standalone Worker retains ${megabytes(heapBytes)} of evaluated state; the budget is ${megabytes(evaluatedHeapBudgetBytes)}`,
+      `the standalone Worker retains ${heapBytes} bytes (${megabytes(heapBytes)}) of evaluated state; the budget is ${evaluatedHeapBudgetBytes} bytes (${megabytes(evaluatedHeapBudgetBytes)})`,
     );
   } finally {
     await rm(out, { recursive: true, force: true });

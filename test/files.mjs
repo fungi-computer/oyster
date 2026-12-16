@@ -250,62 +250,6 @@ try {
   assert.equal(emptyRange.headers.get("Content-Range"), "bytes */0");
   assert.equal((await call("/files/content?path=/missing")).status, 404);
 
-  const fallback = await call(
-    "/files/content?path=/photo.png&width=512&format=webp",
-  );
-  assert.equal(fallback.status, 503);
-  assert.deepEqual(await fallback.json(), { error: "unavailable" });
-  assert.equal(
-    (await call("/files/content?path=/photo.png&width=nope")).status,
-    400,
-  );
-  assert.equal(
-    (await call("/files/content?path=/photo.png&format=exe")).status,
-    400,
-  );
-
-  // A preview reports its actual encoding and never overwrites the workspace image.
-  const previewBytes = encode("encoded webp");
-  const resizeImage = async (request, readBytes) => {
-    const bytes = await (await readBytes(12 * 1024 * 1024)).arrayBuffer();
-    assert.equal(new TextDecoder().decode(bytes), "original image");
-    const params = new globalThis.URL(request.url).searchParams;
-    assert.equal(params.get("width"), "512");
-    assert.equal(params.get("format"), "webp");
-    return new globalThis.Response(previewBytes, {
-      headers: {
-        "Content-Type": "image/webp",
-        "Content-Length": String(previewBytes.length),
-      },
-    });
-  };
-  const previewFixture = await capabilityFixture({
-    capabilities: ["computer.readFile"],
-    adapters: fileCapabilities(source, resizeImage),
-  });
-  const preview = await previewFixture.app.fetch(
-    new Request(
-      "https://oyster.test/files/content?path=/photo.png&width=512&format=webp",
-      {
-        headers: {
-          "x-who": "owner",
-          "X-Oyster-Installation": "capability-fixture",
-        },
-      },
-    ),
-  );
-  assert.equal(preview.status, 200);
-  assert.equal(preview.headers.get("Content-Type"), "image/webp");
-  assert.equal(
-    Number(preview.headers.get("Content-Length")),
-    previewBytes.length,
-  );
-  assert.equal(await preview.text(), "encoded webp");
-  assert.equal(
-    new TextDecoder().decode(await source.read("/photo.png")),
-    "original image",
-  );
-
   // A chunked body has no Content-Length to trust: the route stops reading as
   // soon as it passes the limit, instead of buffering all of it first.
   const chunkedBody = (chunks, chunkBytes, prefix = "") => {

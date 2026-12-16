@@ -3,7 +3,7 @@ import type { CloudflareShiitake } from "@fungi.computer/shiitake/cloudflare";
 import {
   AgentArchiveRefused,
   type ArchiveRefusalReason,
-} from "@fungi.computer/shiitake/agent-control";
+} from "@fungi.computer/shiitake/agent-control-refusals";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { agentArchive } from "./agent-archive.js";
 import { reconcileArchiveSchedules } from "./agent-archive-schedules.js";

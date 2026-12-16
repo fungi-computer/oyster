@@ -85,27 +85,6 @@ type FileSource = Readonly<{
 Where an Oyster's files live. Paths are absolute (`/notes/a.md`) and already
 normalized by the routes; a source never sees `..`.
 
----
-
-### FileImagePreview
-
-```ts
-type FileImagePreview = (request, readBytes) => Promise<Response>;
-```
-
-A host's raster preview, with the encoded media type in its HTTP response.
-
-#### Parameters
-
-| Parameter   | Type                                 |
-| ----------- | ------------------------------------ |
-| `request`   | `Request`                            |
-| `readBytes` | (`limit`) => `Promise`\<`Response`\> |
-
-#### Returns
-
-`Promise`\<`Response`\>
-
 ## Functions
 
 ### normalizeFilePath()
@@ -141,10 +120,10 @@ File capabilities sharing the existing `/files/` wire and one file source.
 
 #### Parameters
 
-| Parameter       | Type                                    |
-| --------------- | --------------------------------------- |
-| `source`        | [`FileSource`](#filesource)             |
-| `imagePreview?` | [`FileImagePreview`](#fileimagepreview) |
+| Parameter       | Type                        |
+| --------------- | --------------------------- |
+| `source`        | [`FileSource`](#filesource) |
+| `imagePreview?` | `FilePreview`               |
 
 #### Returns
 

@@ -399,12 +399,14 @@ relative declared `routes` (a `routes()` table from
 reads and writes return Agar's stream handles. For example, a directory listing
 is `{ kind: "json", method: "GET", path: "list" }`, and
 `fileCapabilities(source)` from `@fungi.computer/oyster/files` supplies the
-three file contracts. The optional second argument is a `FileImagePreview`
-callback that returns the encoded image response. The standalone host composes
-Darkroom with its `IMAGES` binding, so Prints can show photo thumbnails on
-self-hosted Oyster. Preview requests require that binding and return HTTP 503
-when it is unavailable. Preview reads keep the source unchanged and retain their
-size limits.
+three file contracts. The optional second argument is Darkroom's `FilePreview`,
+created by `createFilePreview` from `@fungi.computer/darkroom/file-preview` with
+an Images resolver. Darkroom owns preview query admission, limits, decoding and
+private validators; the host supplies file bytes and its Images binding. The
+same pipeline serves Hub previews. A request without resize settings returns to
+the host's original-file reader. A requested preview without Images returns HTTP
+503; Agar retries the original file. Preview reads keep the source unchanged,
+refuse source byte windows and retain their size limits.
 
 Original downloads use `FileSource.readStream(path, byteOffset?, byteLength?)`:
 a body stream, the file's total size and the selected length. They support one

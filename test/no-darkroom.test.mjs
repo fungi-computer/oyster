@@ -1,43 +1,55 @@
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { join } from "node:path";
-import { URL } from "node:url";
+import { fileURLToPath, URL } from "node:url";
+import { build } from "esbuild";
 
-async function files(directory) {
-  const entries = await readdir(directory, { withFileTypes: true });
-  return (
-    await Promise.all(
-      entries.map((entry) =>
-        entry.isDirectory()
-          ? files(join(directory, entry.name))
-          : [join(directory, entry.name)],
-      ),
-    )
-  ).flat();
-}
+const previewEntry = "@fungi.computer/darkroom/file-preview";
 
-test("Oyster's media slot composes without Darkroom; only the standalone host brings it", async () => {
-  const source = new URL("../src", import.meta.url).pathname;
-  const standalone = join(source, "standalone");
-  const users = [];
-  for (const file of await files(source))
-    if ((await readFile(file, "utf8")).includes("@fungi.computer/darkroom"))
-      users.push(file);
-  // The slot itself, and everything else in Oyster, stays catalog-free.
-  assert.deepEqual(
-    users.filter((file) => !file.startsWith(`${standalone}/`)),
-    [],
+test("Oyster core uses only the catalog-free preview entry; standalone composes Media", async () => {
+  const options = {
+    bundle: true,
+    packages: "external",
+    platform: "neutral",
+    external: ["cloudflare:*", "node:*"],
+    format: "esm",
+    write: false,
+    metafile: true,
+    logLevel: "silent",
+  };
+  const core = await build({
+    ...options,
+    entryPoints: [
+      fileURLToPath(new URL("../dist/workers.js", import.meta.url)),
+    ],
+  });
+  const imports = [
+    ...new Set(
+      Object.values(core.metafile.inputs)
+        .flatMap((input) => input.imports)
+        .filter(
+          (entry) =>
+            entry.external && entry.path.startsWith("@fungi.computer/darkroom"),
+        )
+        .map((entry) => entry.path),
+    ),
+  ];
+  assert.deepEqual(imports, [previewEntry]);
+  const preview = await build({
+    ...options,
+    entryPoints: [fileURLToPath(import.meta.resolve(previewEntry))],
+  });
+  assert.equal(
+    Object.keys(preview.metafile.inputs).some((path) =>
+      /\/darkroom\/dist\/(?:model-catalog|index)\.js$/u.test(path),
+    ),
+    false,
+    "The shared preview controller must not load the Media model catalogue",
   );
-  // The standalone host composes Darkroom's media into that slot, so it is
-  // the one reason the package depends on Darkroom at all.
   const manifest = JSON.parse(
     await readFile(new URL("../package.json", import.meta.url), "utf8"),
   );
-  assert.equal(
-    manifest.dependencies?.["@fungi.computer/darkroom"] !== undefined,
-    users.length > 0,
-  );
+  assert.ok(manifest.dependencies["@fungi.computer/darkroom"]);
   for (const dependencies of [
     manifest.devDependencies,
     manifest.peerDependencies,

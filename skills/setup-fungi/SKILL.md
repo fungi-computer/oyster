@@ -47,15 +47,23 @@ setup. Record a setup goal you created in step 3's progress after approval.
 Until then, reuse it from this conversation; arming is complete after the goal
 call. If goal tools are absent, continue the checklist directly.
 
-A parked question or approval is a real wait; the goal runtime waits with it.
-After the useful result, use a declarative transition such as "Your image is
-ready." and make the name-card tool call in step 5 in this same turn. Put the
-entire name question and its options inside that card. A goal continuation
-repairs an interrupted checklist; it never turns a plain-text name question into
-a valid offer. On continuation, use step 5's resume check and call the missing
-card directly or continue after its answer. Complete the setup goal only after
-step 5's offers and cleanup have finished; keep it active while any required
-offer is pending.
+A parked question or approval is a real wait for setup, not for the
+conversation. If the person sends a new request while a setup card is
+unanswered, do that request now. For example, "make me a website" means make the
+website; do not reply that you are waiting for the setup answer, and never call
+`goal.wait` to defer their new task. Keep the setup goal, its progress and the
+same unanswered card parked and resumable. Do not complete, clear or replace
+them for the new task, and do not repeat or withdraw the card. When its answer
+arrives, resume the next unfinished setup item. Any permission the new task
+itself needs still applies; an unrelated setup card does not block it. After the
+useful result, use a declarative transition such as "Your image is ready." and
+make the name-card tool call in step 5 in this same turn. Put the entire name
+question and its options inside that card. A goal continuation repairs an
+interrupted checklist; it never turns a plain-text name question into a valid
+offer. On continuation, use step 5's resume check and call the missing card
+directly or continue after its answer. Complete the setup goal only after step
+5's offers and cleanup have finished; keep it active while any required offer is
+pending.
 
 ## Rules
 

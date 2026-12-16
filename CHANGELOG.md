@@ -1,5 +1,48 @@
 # @fungi.computer/oyster
 
+## 0.81.1
+
+### Patch Changes
+
+- Changes since 0.81.0:
+
+  - perf(shiitake): keep control tool schemas off idle hosts
+  - perf(oyster): defer computer request validators
+  - fix(oyster): ship the updated setup skill bundle
+  - fix(agents): keep new requests independent of parked setup
+  - fix(darkroom): keep settings errors dependency free
+  - fix(darkroom): retain request context for queued previews
+  - fix(files): unify host preview admission (wip)
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.21.0
+  - @fungi.computer/darkroom@0.14.1
+  - @fungi.computer/shiitake-extensions@0.17.44
+  - @fungi.computer/shiitake@0.25.44
+  - @fungi.computer/veil@0.13.3
+  - @fungi.computer/watchdog@0.2.3
+  - @fungi.computer/parakeet@0.22.16
+  - @fungi.computer/zookeeper@0.1.44
+  - @fungi.computer/agar@0.44.1
+  - @fungi.computer/bird-dog@0.3.16
+  - @fungi.computer/braid@0.7.1
+  - @fungi.computer/carrier@0.3.4
+  - @fungi.computer/computer@0.24.41
+  - @fungi.computer/puffball@0.25.1
+  - @fungi.computer/workflows-wire@0.7.75
+  - @fungi.computer/seam@0.2.17
+  - @fungi.computer/forage@0.8.12
+  - @fungi.computer/mycelium@0.6.13
+  - @fungi.computer/nacre@0.16.24
+  - @fungi.computer/session-wire@0.0.40
+  - @fungi.computer/knapsack@0.4.64
+  - @fungi.computer/computer-contract@0.6.43
+
 ## 0.81.0
 
 ### Minor Changes
