@@ -1,3 +1,4 @@
+import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { memoryHost, fauxModelSource } from "@fungi.computer/shiitake/testing";
@@ -424,6 +425,7 @@ it("the standalone Agent uses its own store and refuses an unmapped binding", as
     },
   });
   const agent = new ChannelAgent(state, agentEnv());
+  const stopAlarms = deliverCloudflareAlarms(state, () => agent.alarm());
   try {
     const bindingId = channelIds.binding.generate();
     const visitorId = channelIds.visitor.generate();
@@ -477,6 +479,7 @@ it("the standalone Agent uses its own store and refuses an unmapped binding", as
       await settleTasks();
     } finally {
       try {
+        stopAlarms();
         await agent.close();
       } finally {
         database.close();

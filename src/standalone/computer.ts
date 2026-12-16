@@ -1313,6 +1313,21 @@ export class ComputerDO
     }
   }
 
+  /** Inspect metadata through the Computer's file queue and read-grant acceptance fence. */
+  async fileStat(
+    authority: ComputerGrant,
+    path: string,
+  ): Promise<{ size: number } | null> {
+    try {
+      return await this.statFileAfterAcceptance({ path }, () => {
+        this.#accept(authority, "files.readBytes");
+      });
+    } catch (error) {
+      if (missingFile.safeParse(error).success) return null;
+      throw error;
+    }
+  }
+
   /** Binary files share the same native filesystem as commands and PTYs. */
   async fileRead(
     authority: ComputerGrant,
@@ -1546,6 +1561,7 @@ export function standaloneWorkspace(
       };
     },
     files: {
+      stat: (path) => computer().fileStat(authority(), path),
       list: (path, limit, offset) =>
         computer().fileList(authority(), path, limit, offset),
       read: (path) => computer().fileRead(authority(), path),

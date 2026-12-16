@@ -1,5 +1,52 @@
 # @fungi.computer/oyster
 
+## 0.81.0
+
+### Minor Changes
+
+- Changes since 0.80.2:
+
+  - fix(shiitake): yield overdue wakes and exercise host alarms
+  - fix(media): refuse invalid compositions before retention
+  - fix(media): release refused assemblies and preserve voice facts
+  - feat(prints): assemble character dialogue with retained media
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.44.0
+  - @fungi.computer/braid@0.7.0
+  - @fungi.computer/caps@0.20.11
+  - @fungi.computer/computer@0.24.40
+  - @fungi.computer/darkroom@0.14.0
+  - @fungi.computer/puffball@0.25.0
+  - @fungi.computer/shiitake@0.25.43
+  - @fungi.computer/veil@0.13.2
+  - @fungi.computer/watchdog@0.2.2
+  - @fungi.computer/nacre@0.16.23
+  - @fungi.computer/parakeet@0.22.15
+  - @fungi.computer/session-wire@0.0.39
+  - @fungi.computer/workflows-wire@0.7.74
+  - @fungi.computer/forage@0.8.11
+  - @fungi.computer/mycelium@0.6.12
+  - @fungi.computer/shiitake-extensions@0.17.43
+  - @fungi.computer/zookeeper@0.1.43
+  - @fungi.computer/lantern@0.4.8
+  - @fungi.computer/sigils@0.3.3
+  - @fungi.computer/bird-dog@0.3.15
+  - @fungi.computer/carrier@0.3.3
+  - @fungi.computer/knapsack@0.4.63
+  - @fungi.computer/seam@0.2.16
+  - @fungi.computer/computer-contract@0.6.42
+
 ## 0.80.2
 
 ### Patch Changes

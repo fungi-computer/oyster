@@ -38,7 +38,11 @@ import {
   capabilityFixture,
 } from "@fungi.computer/oyster/testing";
 import { fauxModel } from "@fungi.computer/mule/testing";
-import { memoryHost, fauxModelSource } from "@fungi.computer/shiitake/testing";
+import {
+  memoryHost,
+  fauxModelSource,
+  deliverCloudflareAlarms,
+} from "@fungi.computer/shiitake/testing";
 import { run as runMule } from "@fungi.computer/mule/effect";
 import {
   fauxAssistantMessage,
@@ -2124,6 +2128,7 @@ for (const outcome of [
       const hosts = new Map();
       const models = new Map();
       const states = new Map();
+      const stopAlarms = new Map();
       const storage = () => {
         const database = new DatabaseSync(":memory:");
         databases.push(database);
@@ -2217,6 +2222,14 @@ for (const outcome of [
         LOADER: {},
       };
       class Agent extends StandaloneAgent {
+        constructor(state, env) {
+          stopAlarms.get(state)?.();
+          super(state, env);
+          stopAlarms.set(
+            state,
+            deliverCloudflareAlarms(state, () => this.alarm()),
+          );
+        }
         modelSource() {
           const model = models.get(this.ctx.id.name);
           return {
@@ -2664,8 +2677,9 @@ for (const outcome of [
         release();
         await lease.release();
         await runtime.close();
-        for (const host of hosts.values()) await (await host.client()).close();
+        for (const stop of stopAlarms.values()) stop();
         await Promise.all(tasks);
+        for (const host of hosts.values()) await (await host.client()).close();
         for (const database of databases) database.close();
       }
     },

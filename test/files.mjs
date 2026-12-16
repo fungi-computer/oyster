@@ -93,6 +93,19 @@ try {
     bytes: 3,
   });
 
+  // Metadata checks use the real bucket's head and never open a mutable body.
+  const metadataOnly = r2FileSource(
+    {
+      head: (key) => bucket.head(key),
+      get: async () => {
+        throw new Error("Metadata checks must use head");
+      },
+    },
+    "workspace/",
+  );
+  assert.deepEqual(await metadataOnly.stat("/notes/a.md"), { size: 3 });
+  assert.equal(await metadataOnly.stat("/absent.mp3"), null);
+
   // Routes: visitors are refused; the owner reaches files; paths cannot escape.
   const { app: routes } = await capabilityFixture({
     adapters: fileCapabilities(source),

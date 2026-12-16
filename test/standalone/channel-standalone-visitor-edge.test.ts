@@ -1,3 +1,4 @@
+import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { fauxModelSource } from "@fungi.computer/shiitake/testing";
@@ -91,6 +92,7 @@ it("mints centrally, sends to one dedicated website Agent, and never projects an
     },
   });
   const website = new WebsiteAgent(state, agentEnv());
+  const stopAlarms = deliverCloudflareAlarms(state, () => website.alarm());
   website.binding = binding;
   website.live = identity.live;
   const opened: string[] = [];
@@ -277,6 +279,7 @@ it("mints centrally, sends to one dedicated website Agent, and never projects an
       website.sendChannelVisitor(binding.bindingId, proven, "later", "hi"),
     ).rejects.toThrow("unavailable");
   } finally {
+    stopAlarms();
     await website.close();
     db.close();
     identityDb.close();

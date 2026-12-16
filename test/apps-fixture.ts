@@ -56,6 +56,7 @@ export const declaration = Schema.decodeUnknownSync(appDeclarationSchema)({
 });
 // Existing adapters supply descriptors; no operation catalog is authored by the host.
 export const descriptors = fileCapabilities({
+  stat: () => Promise.resolve(null),
   list: () => Promise.resolve(null),
   read: () => Promise.resolve(null),
   readStream: () => Promise.resolve(null),

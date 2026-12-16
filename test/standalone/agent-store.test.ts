@@ -1,3 +1,4 @@
+import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { fauxModel } from "@fungi.computer/mule/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { parseAccepted } from "@fungi.computer/session-wire";
@@ -166,6 +167,7 @@ function open(
     },
     tools: [],
   });
+  const stopAlarms = deliverCloudflareAlarms(platform, () => agent.alarm());
   const prompt = (sessionId: string, requestId: string) =>
     agent.fetch(
       new Request(`https://oyster.test/sessions/${sessionId}/command`, {
@@ -190,6 +192,7 @@ function open(
     prompt,
     settle,
     close: () => {
+      stopAlarms();
       database.close();
     },
   };

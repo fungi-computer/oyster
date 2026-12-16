@@ -5,6 +5,10 @@ export function r2FileSource(bucket: R2Bucket, prefix: string): FileSource {
   const key = (path: string) => `${prefix}${path.slice(1)}`;
   const dirKey = (path: string) => (path === "/" ? prefix : `${key(path)}/`);
   return {
+    async stat(path) {
+      const object = await bucket.head(key(path));
+      return object === null ? null : { size: object.size };
+    },
     async list(path, limit, offset) {
       const base = dirKey(path);
       const entries: FileEntry[] = [];

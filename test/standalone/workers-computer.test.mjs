@@ -1,3 +1,4 @@
+import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { Buffer } from "node:buffer";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -3254,7 +3255,9 @@ test("App send retries the same intent after an UNKNOWN reply with one real Agen
   const database = new DatabaseSync(":memory:");
   const agentDatabase = new DatabaseSync(":memory:");
   const tasks = [];
+  let stopAlarms = () => undefined;
   t.after(async () => {
+    stopAlarms();
     for (const task of tasks) await task;
     agentDatabase.close();
     database.close();
@@ -3299,20 +3302,19 @@ test("App send retries the same intent after an UNKNOWN reply with one real Agen
   const { env } = fixture();
   const values = new Map();
   env.AGENT_DIRECTORY = { getByName: () => directory };
-  const receiver = new Receiver(
-    {
-      id: { name: entry.agentId },
-      storage: {
-        ...cloudflareStorageFixture(fromNodeSqlite(agentDatabase)),
-        get: async (key) => values.get(key),
-        put: async (key, value) => {
-          values.set(key, value);
-        },
+  const state = {
+    id: { name: entry.agentId },
+    storage: {
+      ...cloudflareStorageFixture(fromNodeSqlite(agentDatabase)),
+      get: async (key) => values.get(key),
+      put: async (key, value) => {
+        values.set(key, value);
       },
-      waitUntil: (task) => tasks.push(task),
     },
-    env,
-  );
+    waitUntil: (task) => tasks.push(task),
+  };
+  const receiver = new Receiver(state, env);
+  stopAlarms = deliverCloudflareAlarms(state, () => receiver.alarm());
   await receiver.usePolicyDirectory({
     directoryName: "agents",
     tenantId: defaultTenant,
@@ -3438,20 +3440,19 @@ async function nativeScheduleAgent(t) {
       return directory;
     },
   };
-  const agent = new ScheduleAgent(
-    {
-      id: { name: a.agentId },
-      storage: {
-        ...cloudflareStorageFixture(fromNodeSqlite(agentDatabase)),
-        get: async (key) => values.get(key),
-        put: async (key, value) => {
-          values.set(key, value);
-        },
+  const state = {
+    id: { name: a.agentId },
+    storage: {
+      ...cloudflareStorageFixture(fromNodeSqlite(agentDatabase)),
+      get: async (key) => values.get(key),
+      put: async (key, value) => {
+        values.set(key, value);
       },
-      waitUntil: (task) => tasks.push(task),
     },
-    env,
-  );
+    waitUntil: (task) => tasks.push(task),
+  };
+  const agent = new ScheduleAgent(state, env);
+  const stopAlarms = deliverCloudflareAlarms(state, () => agent.alarm());
   env.AGENTS = {
     getByName: (agentId) => {
       calls.addressed += 1;
@@ -3460,8 +3461,9 @@ async function nativeScheduleAgent(t) {
     },
   };
   t.after(async () => {
-    await agent.close();
+    stopAlarms();
     for (const task of tasks) await task;
+    await agent.close();
     agentDatabase.close();
     database.close();
   });
@@ -4695,6 +4697,41 @@ async function withCapturedConsole(work) {
 
 const readAgentsMd = (files) =>
   files.read({ path: "AGENTS.md", offset: 0, limit: 1_000 });
+
+test("source metadata checks stat the real Computer workspace without opening file bodies", async (t) => {
+  const { computer, authority } = seededHomeComputer(t);
+  await computer.seedWorkspace({ "/workspace/voice.mp3": "recorded speech" });
+  const read = t.mock.method(computer, "readFileAfterAcceptance");
+  assert.deepEqual(await computer.fileStat(authority, "/workspace/voice.mp3"), {
+    size: 15,
+  });
+  assert.equal(
+    await computer.fileStat(authority, "/workspace/absent.mp3"),
+    null,
+  );
+  assert.equal(await computer.fileStat(authority, "/workspace"), null);
+  assert.equal(read.mock.callCount(), 0);
+  await assert.rejects(
+    computer.fileStat(
+      { ...authority, actions: new Set() },
+      "/workspace/voice.mp3",
+    ),
+  );
+});
+
+test("source metadata checks recheck the read grant after the real filesystem stat", async (t) => {
+  const { computer, authority } = seededHomeComputer(t);
+  const path = "/workspace/voice.mp3";
+  await computer.seedWorkspace({ [path]: "recorded speech" });
+  const workspace = computer.workspace();
+  const stat = workspace.fs.stat.bind(workspace.fs);
+  t.mock.method(workspace.fs, "stat", async (target) => {
+    const result = await stat(target);
+    if (target === path) authority.expiresAt = Date.now() - 1;
+    return result;
+  });
+  await assert.rejects(computer.fileStat(authority, path), FleetGrantRefused);
+});
 
 test("an owner's Home AGENTS.md saved at the Workspace root is copied under /workspace once and the root copy is kept", async (t) => {
   const { computer, authority } = seededHomeComputer(t);

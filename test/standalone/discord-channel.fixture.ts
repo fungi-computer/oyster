@@ -1,3 +1,4 @@
+import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { DatabaseSync } from "node:sqlite";
 import type { StoredCredential } from "@fungi.computer/veil/credential-store";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
@@ -248,6 +249,7 @@ export async function discordWorld(
   const base = discordDirectoryFixture();
   const key = await applicationKey();
   const agents = new Map<string, DiscordFixtureAgent>();
+  const stopAlarms = new Map<string, () => void>();
   const stores = new Map<
     string,
     Readonly<{ db: DatabaseSync; state: DurableObjectState }>
@@ -288,6 +290,10 @@ export async function discordWorld(
           stores.set(name, store);
         }
         const agent = new DiscordFixtureAgent(store.state, env);
+        stopAlarms.set(
+          name,
+          deliverCloudflareAlarms(store.state, () => agent.alarm()),
+        );
         agents.set(name, agent);
         return agent;
       },
@@ -355,10 +361,13 @@ export async function discordWorld(
           new Promise<void>((resolve) => setTimeout(resolve, 400)),
         ])
       : task;
+  let observedTasks = 0;
   const settle = async () => {
-    while (edgeTasks.length + tasks.length > 0) {
+    while (edgeTasks.length > 0 || observedTasks < tasks.length) {
       for (const task of edgeTasks.splice(0)) await done(task);
-      for (const task of tasks.splice(0)) await done(task);
+      const pending = tasks.slice(observedTasks);
+      observedTasks = tasks.length;
+      for (const task of pending) await done(task);
     }
   };
   const path = `/api/discord/interactions/${created.bindingId}`;
@@ -402,8 +411,9 @@ export async function discordWorld(
     bots,
     /** From now on Discord rejects every call. */
     /** The held run finishes now. */
-    finishRun: () => {
+    finishRun: async () => {
       release();
+      for (const task of tasks) await task;
     },
     refuseDiscord: () => {
       status = 403;
@@ -411,6 +421,13 @@ export async function discordWorld(
     /** Discord answers the next calls with these statuses, then as before. */
     answerNext: (...next: number[]) => {
       statuses.push(...next);
+    },
+    /** Age Discord's delivery windows without stopping a live turn's clock. */
+    ageReplies: (ms: number) => {
+      for (const { db } of stores.values())
+        db.prepare(
+          "UPDATE oyster_discord_replies SET created_at=created_at-?, expires_at=expires_at-?, next_at=MAX(0,next_at-?) WHERE state='waiting'",
+        ).run(ms, ms, ms);
     },
     /** What the Agent still owes, straight from its store. */
     owed: () =>
@@ -424,6 +441,8 @@ export async function discordWorld(
     /** The Agent is evicted: a fresh instance wakes over the same store. */
     restartAgent: async (): Promise<DiscordFixtureAgent> => {
       const name = created.agentId;
+      stopAlarms.get(name)?.();
+      stopAlarms.delete(name);
       await agents.get(name)?.close();
       agents.delete(name);
       env.AGENTS.getByName(name);
@@ -450,6 +469,7 @@ export async function discordWorld(
       ),
     }),
     close: async () => {
+      for (const stop of stopAlarms.values()) stop();
       for (const agent of agents.values()) await agent.close();
       for (const db of databases) db.close();
       base.close();

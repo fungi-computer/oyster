@@ -7,10 +7,7 @@ import type { FrameBindingMethods, FrameBindingProps } from "../cloudflare.js";
 import type { InvocationFrame } from "../invocation.js";
 import type { OysterBindingResult } from "../workers.js";
 import { readMediaFailure } from "@fungi.computer/darkroom/browser";
-import {
-  appMediaGenerationResultSchema,
-  mediaModelsSchema,
-} from "@fungi.computer/darkroom/app-media-contracts";
+import { mediaModelsSchema } from "@fungi.computer/darkroom/app-media-contracts";
 import { mediaSlot } from "../media.js";
 import { computer, routes as routeTable } from "../authorization.js";
 import * as Schema from "effect/Schema";
@@ -36,6 +33,8 @@ import {
   type MediaServiceHost,
   mediaBindingCallSchema,
   mediaBindingRequest,
+  mediaAssemblyBindingRequest,
+  mediaBindingServiceResponse,
   mediaVoiceBindingRequest,
   parseMediaBindingCall,
   readMediaBindingReply,
@@ -366,6 +365,10 @@ function standaloneMediaService(
     write: (path: string, bytes: Uint8Array) =>
       files.write(workspacePath(path), bytes),
     remove: workspaceMediaRemove(files),
+    authorizeSourceRead: async (path: string) => {
+      const source = await files.stat(workspacePath(path));
+      return source !== null;
+    },
     readAudioReference: (reference: MediaReference) =>
       readWorkspaceReference("audio", reference),
   };
@@ -483,7 +486,9 @@ export async function dispatchMediaBinding(
     workspace,
     voiceNamespace,
     frame.facts.selection.owner.id,
-    input.operation === "generate" ? input.input.libraryPath : undefined,
+    input.operation === "generate" || input.operation === "assemble"
+      ? input.input.libraryPath
+      : undefined,
   );
   let response: Response;
   if (input.operation === "models") {
@@ -501,6 +506,21 @@ export async function dispatchMediaBinding(
     response = await service.fetch(
       mediaVoiceBindingRequest(input, frame.signal),
     );
+  } else if (input.operation === "assemble") {
+    const assembled = await service.request("/assemble", {
+      method: "POST",
+      signal: frame.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Request-Id": input.input.requestId,
+      },
+      body: JSON.stringify(mediaAssemblyBindingRequest(input.input)),
+    });
+    response = await mediaBindingServiceResponse(
+      assembled,
+      workspace.computerId,
+      "assemble",
+    );
   } else {
     const body = mediaBindingRequest(input.input, workspace.computerId);
     const generated = await service.request("/generate", {
@@ -512,16 +532,11 @@ export async function dispatchMediaBinding(
       },
       body: JSON.stringify(body),
     });
-    if (generated.ok && generated.status !== 202) {
-      const result = mediaResultSchema.parse(await generated.json());
-      const { path, ...saved } = result;
-      response = Response.json(
-        appMediaGenerationResultSchema.parse({
-          ...saved,
-          destination: { computerId: workspace.computerId, path },
-        }),
-      );
-    } else response = generated;
+    response = await mediaBindingServiceResponse(
+      generated,
+      workspace.computerId,
+      "generate",
+    );
   }
   frame.signal.throwIfAborted();
   return Schema.decodeUnknownSync(Schema.Json)(

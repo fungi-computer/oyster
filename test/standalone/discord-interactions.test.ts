@@ -745,12 +745,6 @@ describe("a failed answer in Discord", () => {
 });
 
 describe("a run that outlives the interaction token", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-  const later = (ms: number) => {
-    vi.setSystemTime(Date.now() + ms);
-  };
   const channelCalls = (w: Awaited<ReturnType<typeof world>>) =>
     w.discordCalls.filter((call) => call.url.includes("/channels/"));
   /** Wake the Agent until the held run's answer has been delivered. */
@@ -763,25 +757,29 @@ describe("a run that outlives the interaction token", () => {
   };
 
   it("says it is still working before the token lapses, then posts the answer in the channel", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
     const w = await world([heldRun]);
     await w.interact(ask("7234567890123456781", "Think hard"));
     await w.settle();
     expect(w.discordCalls).toEqual([]);
-    later(12 * 60_000 + 1_000);
-    await w.agentFor().alarm();
-    await w.settle();
-    expect(w.discordCalls).toHaveLength(1);
+    w.ageReplies(12 * 60_000 + 1_000);
+    await vi.waitFor(
+      async () => {
+        await w.agentFor().alarm();
+        await w.settle();
+        expect(w.discordCalls).toHaveLength(1);
+      },
+      { timeout: 2_000 },
+    );
     expect(w.discordCalls[0]?.method).toBe("PATCH");
     expect(bodyText(w.discordCalls[0])).toContain("Still working");
     // It says so once, not at every look.
-    later(30_000);
+    w.ageReplies(30_000);
     await w.agentFor().alarm();
     await w.settle();
     expect(w.discordCalls).toHaveLength(1);
     // The token lapses; the run finishes later.
-    later(10 * 60_000);
-    w.finishRun();
+    w.ageReplies(10 * 60_000);
+    await w.finishRun();
     await untilDelivered(w);
     const [posted] = channelCalls(w);
     expect(posted?.method).toBe("POST");
@@ -801,12 +799,11 @@ describe("a run that outlives the interaction token", () => {
   });
 
   it("splits a long late answer across channel messages, mentioning the member once", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
     const w = await world([heldLongRun]);
     await w.interact(ask("7234567890123456782", "Think hard"));
     await w.settle();
-    later(20 * 60_000);
-    w.finishRun();
+    w.ageReplies(20 * 60_000);
+    await w.finishRun();
     await untilDelivered(w);
     const posted = channelCalls(w);
     expect(posted.length).toBeGreaterThan(1);
@@ -825,26 +822,30 @@ describe("a run that outlives the interaction token", () => {
   });
 
   it("gives up as expired after two hours without an answer and posts nothing", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
     const w = await world([heldRun]);
     await w.interact(ask("7234567890123456783", "Think hard"));
     await w.settle();
-    later(3 * 3_600_000);
-    await w.agentFor().alarm();
-    await w.settle();
+    w.ageReplies(3 * 3_600_000);
+    await vi.waitFor(
+      async () => {
+        await w.agentFor().alarm();
+        await w.settle();
+        expect(w.owed()).toEqual([
+          expect.objectContaining({
+            state: "expired",
+            sealed_token: null,
+            text: "",
+          }),
+        ]);
+      },
+      { timeout: 2_000 },
+    );
     expect(channelCalls(w)).toEqual([]);
-    expect(w.owed()).toEqual([
-      expect.objectContaining({
-        state: "expired",
-        sealed_token: null,
-        text: "",
-      }),
-    ]);
     const control = standaloneDiscordControl(w.env, w.door);
     expect(await control.undelivered(owner, w.binding.bindingId)).toMatchObject(
       [{ label: "Discord: Ava (9012)", state: "expired" }],
     );
-    w.finishRun();
+    await w.finishRun();
   });
 });
 

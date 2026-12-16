@@ -1,3 +1,4 @@
+import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { DatabaseSync } from "node:sqlite";
 import { memoryOwnerSessions } from "../owner-sessions.fixture.js";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
@@ -114,6 +115,7 @@ function fixture(
   });
   const directory = new AgentDirectory(directoryState, directoryEnv);
   const agents = new Map<string, WebsiteFixtureAgent>();
+  const stopAlarms: (() => void)[] = [];
   const databases: DatabaseSync[] = [];
   const tasks: Promise<unknown>[] = [];
   const env = agentEnv();
@@ -144,6 +146,7 @@ function fixture(
           },
         });
         const agent = new WebsiteFixtureAgent(state, env);
+        stopAlarms.push(deliverCloudflareAlarms(state, () => agent.alarm()));
         agents.set(name, agent);
         return agent;
       },
@@ -151,6 +154,7 @@ function fixture(
   }))
     Object.defineProperty(env, property, { value, configurable: true });
   cleanups.push(async () => {
+    for (const stop of stopAlarms) stop();
     for (const agent of agents.values()) await agent.close();
     for (const db of databases) db.close();
     directoryDb.close();

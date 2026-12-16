@@ -237,6 +237,7 @@ async function fixture(
   const records = new Map<string, Record>();
   const calls: InvocationFacts[] = [];
   const capabilities = fileCapabilities({
+    stat: () => Promise.resolve(null),
     list: () => Promise.resolve(null),
     read: () => Promise.resolve(new TextEncoder().encode("fixture note")),
     readStream: () =>

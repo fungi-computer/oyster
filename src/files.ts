@@ -42,6 +42,11 @@ export type FileReplaceOutcome =
  * already normalized by the routes; a source never sees `..`.
  */
 export type FileSource = Readonly<{
+  /** File metadata without loading its body; null when absent. */
+  stat(path: string): Promise<Readonly<{
+    /** File byte length. */
+    size: number;
+  }> | null>;
   /** One page of a directory's entries, or `null` when it does not exist. */
   list(
     path: string,

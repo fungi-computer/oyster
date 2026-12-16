@@ -1,3 +1,4 @@
+import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { authorMeta } from "@fungi.computer/agar/agents";
 import {
   fauxAssistantMessage,
@@ -277,6 +278,7 @@ it("an authenticated Oyster member follow-up releases a live question; host foll
       }),
     },
   });
+  const stopAlarms = deliverCloudflareAlarms(state, () => agent.alarm());
   const keys = createKeyStore({
     sql: keySql(database),
     commit: (body) => Promise.resolve(body()),
@@ -410,6 +412,7 @@ it("an authenticated Oyster member follow-up releases a live question; host foll
     await session.abort();
     await member.close();
     await automatic.close();
+    stopAlarms();
     await agent.close();
     await Promise.all(tasks);
     database.close();

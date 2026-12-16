@@ -1051,7 +1051,9 @@ it("starts the bundled Storyboard template as an ordinary graph run on standalon
   const f = await fixture();
   try {
     await f.addPrints();
-    const input = { beats: ["A lantern in the forest", "A fox arrives"] };
+    const input = {
+      beats: [{ text: "A lantern in the forest" }, { text: "A fox arrives" }],
+    };
     const request = {
       requestId: "storyboard",
       definition: storyboardTemplate.definition,

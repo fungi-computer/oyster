@@ -61,6 +61,9 @@ What a conditional replace did, in Agar's `computer.writeFile` contract.
 
 ```ts
 type FileSource = Readonly<{
+  stat: Promise<Readonly<{
+    size: number;
+  }> | null>;
   list: Promise<Readonly<{
     path: string;
     entries: readonly FileEntry[];
