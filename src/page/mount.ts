@@ -1,3 +1,4 @@
+import { AppApprovalsHandle } from "../approval-handles.js";
 import {
   appOpenInputSchema,
   appsCall,
@@ -712,7 +713,11 @@ export async function oysterAppCapabilities(
         });
       },
     },
-    { contract: approvals },
+    {
+      contract: approvals,
+      createHandle: (_call, _transport, _read, request) =>
+        new AppApprovalsHandle(request, options.signal),
+    },
     { contract: agentList },
     { contract: agentManage },
     { contract: agentSessionRead },

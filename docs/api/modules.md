@@ -13,6 +13,7 @@
 | [agent-schedules](agent-schedules.md)                     | -           |
 | [agents](agents.md)                                       | -           |
 | [app-storage](app-storage.md)                             | -           |
+| [approval-handles](approval-handles.md)                   | -           |
 | [apps](apps.md)                                           | -           |
 | [auth](auth.md)                                           | -           |
 | [authorization](authorization.md)                         | -           |

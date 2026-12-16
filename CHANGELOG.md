@@ -1,5 +1,26 @@
 # @fungi.computer/oyster
 
+## 0.80.1
+
+### Patch Changes
+
+- Changes since 0.80.0:
+
+  - fix(approvals): share app handles across hub and oyster
+
+- Updated dependencies
+  - @fungi.computer/agar@0.43.8
+  - @fungi.computer/braid@0.6.72
+  - @fungi.computer/computer@0.24.39
+  - @fungi.computer/darkroom@0.13.1
+  - @fungi.computer/nacre@0.16.22
+  - @fungi.computer/parakeet@0.22.13
+  - @fungi.computer/session-wire@0.0.38
+  - @fungi.computer/shiitake@0.25.42
+  - @fungi.computer/workflows-wire@0.7.73
+  - @fungi.computer/shiitake-extensions@0.17.42
+  - @fungi.computer/zookeeper@0.1.42
+
 ## 0.80.0
 
 ### Minor Changes

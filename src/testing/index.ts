@@ -34,3 +34,13 @@ export {
   type ComputerContractHarness,
   type ComputerContractCase,
 } from "./page-capability-contract.js";
+
+export {
+  assertApprovalContractHandle,
+  approvalHostConformance,
+  createApprovalHostState,
+  runHostConformance,
+  type ApprovalHostHarness,
+  type ApprovalHostState,
+  type HostConformanceCase,
+} from "./approval-host-conformance.js";

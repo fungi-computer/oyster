@@ -374,8 +374,8 @@ function capabilityReadOpener(
   };
 }
 
-/** Bind native Computer requests to the admitted descriptor and pinned target. */
-function capabilityComputerRequest(
+/** Bind native capability requests to the admitted descriptor and pinned target. */
+function capabilityNativeRequest(
   descriptor: CapabilityDescriptor,
   installationId: string,
   computerTarget?: string,
@@ -383,10 +383,13 @@ function capabilityComputerRequest(
   return async (method, input, options) => {
     const route = descriptor.methods[method];
     if (route === undefined || route.kind === "transport")
-      throw new AppError("Computer method is unavailable", {
-        code: "CAPABILITY_DENIED",
-        retryable: false,
-      });
+      throw new AppError(
+        `${descriptor.id} operation ${method} is unavailable`,
+        {
+          code: "CAPABILITY_DENIED",
+          retryable: false,
+        },
+      );
     const { url, init } = capabilityRequest(
       descriptor,
       installationId,
@@ -465,6 +468,6 @@ export async function registeredCapabilityHandle(
     capabilityJsonCaller(descriptor, installationId, computerTarget),
     capabilityTransportOpener(descriptor, installationId, computerTarget),
     capabilityReadOpener(descriptor, installationId, computerTarget),
-    capabilityComputerRequest(descriptor, installationId, computerTarget),
+    capabilityNativeRequest(descriptor, installationId, computerTarget),
   );
 }

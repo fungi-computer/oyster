@@ -20,6 +20,7 @@
     "src/build.ts",
     "src/build-contract.ts",
     "src/agents.ts",
+    "src/approval-handles.ts",
     "src/agent-schedules.ts",
     "src/media.ts",
     "src/browser/index.ts",
