@@ -1,3 +1,4 @@
+import type { DiscordInstallError } from "../channels/discord-install.js";
 /**
  * The standalone Discord channel: the owner brings their own Discord
  * application and puts one of their Agents behind it. The directory owns the
@@ -49,6 +50,7 @@ import type { StandaloneAgentsEnv } from "./agents.js";
 /** Why an owner's Discord command was refused. */
 export type DiscordRefusal = Readonly<{
   error:
+    | DiscordInstallError["code"]
     | "not_granted"
     | "not_found"
     | "version_conflict"
@@ -220,6 +222,20 @@ export function standaloneDiscordControl(
 }
 
 const refusalStatus = {
+  denied: 403,
+  installation_required: 403,
+  guild_admin_required: 403,
+  session_expired: 401,
+  session_not_fresh: 403,
+  owner_unavailable: 503,
+  invalid_flow: 400,
+  access_denied: 403,
+  provider_timeout: 503,
+  provider_unavailable: 503,
+  provider_rejected: 400,
+  invalid_provider_response: 502,
+  bot_not_installed: 400,
+  wrong_channel: 400,
   not_granted: 403,
   not_found: 404,
   version_conflict: 409,

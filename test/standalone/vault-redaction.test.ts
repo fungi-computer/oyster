@@ -71,11 +71,11 @@ class VaultAgent extends StandaloneAgentBase {
  * JSON-shaped secret; the Agent's Sessions learn of it only by fingerprint.
  */
 const oysterHost: RedactionLawHost = async (input) => {
+  const base = discordDirectoryFixture();
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.resolve(Response.json({}, { status: 200 }))),
   );
-  const base = discordDirectoryFixture();
   const sealed = await base.directory.sealModelKey({
     provider: "cloudflare-workers-ai",
     label: "Canary",

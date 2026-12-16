@@ -54,6 +54,7 @@ export class StandaloneAgent extends NativeAgent {
           choice: await this.readModelChoice(),
           provider: lease.model.provider,
           model: lease.model.id,
+          preference: lease.preference,
         };
       } finally {
         await lease.release();

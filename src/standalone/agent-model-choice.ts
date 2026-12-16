@@ -1,3 +1,4 @@
+import { supplierCauseSentence } from "@fungi.computer/mule";
 import { ShiitakeError } from "@fungi.computer/session-wire";
 import { ModelPreferenceSchema } from "@fungi.computer/session-wire/model-preference";
 import { cloudflareWorkersAIProvider } from "@earendil-works/pi-ai/providers/cloudflare-workers-ai";
@@ -20,11 +21,22 @@ export const agentModelChoiceSchema = Schema.Struct({
 /** The Agent's model preference and source reference, never credential material. */
 export type AgentModelChoice = typeof agentModelChoiceSchema.Type;
 
+/** A replacement explained to the owner, separate from the stored preference. */
+export type AgentModelRetirement = Readonly<{
+  code: "model_retired";
+  modelId: string;
+  reason: "retired" | "missing";
+}>;
+/** The current admitted choice, with a fact when a stored choice was replaced. */
+export type AgentModelChoiceView = AgentModelChoice &
+  Readonly<{ retirement?: AgentModelRetirement }>;
+
 /** Stable reason for rejecting a model or credential source before a run. */
 export type AgentModelRefusal =
   | "invalid_model_choice"
   | "unsupported_key_source"
   | "key_source_mismatch"
+  | "model_retired"
   | "model_unavailable"
   | "key_not_connected"
   | "key_removed";
@@ -36,6 +48,7 @@ const refusalMessages = {
     "This model's provider is not supported here. Choose another model.",
   key_source_mismatch:
     "This model does not use this Agent's provider. Choose a model from its connected provider.",
+  model_retired: supplierCauseSentence({ kind: "model_retired" }),
   model_unavailable: "This model is unavailable. Choose an available model.",
   key_not_connected:
     "No model provider is connected. Connect one in Model keys in Settings, then try again.",
@@ -53,13 +66,36 @@ export class AgentModelRefused extends ShiitakeError {
 }
 
 const key = "agent-model-choice";
-const defaultChoice: AgentModelChoice = {
+/** Ordered Workers AI tool shortlist, verified live on 2026-12-16. Pi owns model metadata. */
+export const workersAiToolModelIds = [
+  "@cf/zai-org/glm-5.3",
+  "@cf/openai/gpt-oss-120b",
+] as const;
+
+/** Host default exposed to the shell; the UI never supplies a model id of its own. */
+export const workersAiDefaultChoice: AgentModelChoice = {
   keySource: "workers-ai",
   model: {
     providerId: "cloudflare-workers-ai",
-    modelId: "@cf/moonshotai/kimi-k2.6",
+    modelId: workersAiToolModelIds[0],
   },
 };
+
+// Provider-confirmed HTTP 410 / 5028 retirements. Catalog presence alone is not admission.
+const retiredWorkersAiModels: ReadonlySet<string> = new Set([
+  "@cf/moonshotai/kimi-k2.6",
+  "@cf/deepseek-ai/deepseek-v4-flash-0731",
+]);
+
+function admittedWorkersAiModel(id: string): Model<Api> {
+  if (retiredWorkersAiModels.has(id))
+    throw new AgentModelRefused("model_retired");
+  const model = cloudflareWorkersAIProvider()
+    .getModels()
+    .find((model) => model.id === id);
+  if (model === undefined) throw new AgentModelRefused("model_unavailable");
+  return model;
+}
 
 /** Pi's maintained catalog for each provider a key may be brought for. */
 const piCatalogs = {
@@ -120,11 +156,11 @@ function byokCatalog(
 }
 
 /**
- * Pi 1.3's Model/getModels contract has no tool-calling flag (reasoning and
+ * Pi 1.5.2's Model/getModels contract has no tool-calling flag (reasoning and
  * supportsStrictMode are not capability flags). Until it does, keep this small
  * Agent shortlist beside the existing catalog, never copy names or prices.
- * DeepSeek passed Grove's write/read proof on 2026-11-10; Granite failed its
- * first execute call. Kimi is the existing Workers AI Agent default. The other
+ * Workers AI's shortlist is verified against the provider and pinned catalog.
+ * Granite failed its first execute call. The other
  * entries are the providers' tool-capable Sonnet/Luna choices:
  * https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview
  * https://platform.openai.com/docs/guides/function-calling
@@ -133,10 +169,7 @@ function byokCatalog(
  * Replace this fallback when Pi exposes its source's tool-calling flag.
  */
 const agentToolModels = {
-  "cloudflare-workers-ai": [
-    "@cf/deepseek-ai/deepseek-v4-flash-0731",
-    "@cf/moonshotai/kimi-k2.6",
-  ],
+  "cloudflare-workers-ai": workersAiToolModelIds,
   anthropic: ["claude-sonnet-4-6"],
   openai: ["gpt-6-luna", "openai/gpt-6-luna"],
   openrouter: ["openai/gpt-6-luna"],
@@ -205,7 +238,7 @@ export async function resolveDefaultChoice(
     keys: readonly Readonly<{ keyId: string; provider: string }>[];
   }>,
 ): Promise<AgentModelChoice> {
-  if (ready.workersAi) return defaultChoice;
+  if (ready.workersAi) return workersAiDefaultChoice;
   if (ready.gateway)
     return {
       keySource: "ai-gateway",
@@ -226,7 +259,7 @@ export async function resolveDefaultChoice(
         model: { providerId: provider, modelId: model.id },
       };
   }
-  return defaultChoice;
+  return workersAiDefaultChoice;
 }
 
 /** Read the maintained Pi catalog; never accept a model from a different egress. */
@@ -238,9 +271,10 @@ export async function selectAgentModel(
     // Only a catalogued provider's own models.
     if (!isStandaloneProvider(providerId))
       throw new AgentModelRefused("unsupported_key_source");
-    const found = (await byokCatalog(providerId)).find(
-      (item) => item.id === modelId,
-    );
+    const found =
+      providerId === "cloudflare-workers-ai"
+        ? admittedWorkersAiModel(modelId)
+        : (await byokCatalog(providerId)).find((item) => item.id === modelId);
     if (found === undefined || (reasoning !== undefined && !found.reasoning))
       throw new AgentModelRefused("model_unavailable");
     return found;
@@ -255,9 +289,7 @@ export async function selectAgentModel(
   // Pi's OpenAI provider is needed only when Luna is selected, not at boot.
   const model =
     choice.keySource === "workers-ai"
-      ? cloudflareWorkersAIProvider()
-          .getModels()
-          .find((item) => item.id === modelId)
+      ? admittedWorkersAiModel(modelId)
       : (await import("@earendil-works/pi-ai/providers/openai"))
           .openaiProvider()
           .getModels()
@@ -275,16 +307,35 @@ export function agentModelChoice(
   }>,
   admit: (choice: AgentModelChoice) => void | Promise<void>,
   fallback: () => Promise<AgentModelChoice> = () =>
-    Promise.resolve(defaultChoice),
+    Promise.resolve(workersAiDefaultChoice),
 ) {
   return {
-    async read(): Promise<AgentModelChoice> {
+    async read(): Promise<AgentModelChoiceView> {
       const stored = await storage.get(key);
-      return stored === undefined
-        ? fallback()
-        : Schema.decodeUnknownSync(agentModelChoiceSchema, {
-            onExcessProperty: "error",
-          })(stored);
+      if (stored === undefined) return fallback();
+      const choice = Schema.decodeUnknownSync(agentModelChoiceSchema, {
+        onExcessProperty: "error",
+      })(stored);
+      if (choice.keySource !== "workers-ai") return choice;
+      try {
+        admittedWorkersAiModel(choice.model.modelId);
+        return choice;
+      } catch (cause) {
+        if (
+          !(cause instanceof AgentModelRefused) ||
+          (cause.reason !== "model_retired" &&
+            cause.reason !== "model_unavailable")
+        )
+          throw cause;
+        return {
+          ...workersAiDefaultChoice,
+          retirement: {
+            code: "model_retired",
+            modelId: choice.model.modelId,
+            reason: cause.reason === "model_retired" ? "retired" : "missing",
+          },
+        };
+      }
     },
     async set(input: AgentModelChoice): Promise<AgentModelChoice> {
       const parsed = Schema.decodeUnknownOption(agentModelChoiceSchema, {

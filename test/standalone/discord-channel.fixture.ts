@@ -54,8 +54,28 @@ export const credentialKey = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc";
 
 /** The production directory over a real SQL store and an in-memory KV. */
 export function discordDirectoryFixture(
-  options: Readonly<{ credentialKey?: string }> = { credentialKey },
+  options: Readonly<{ credentialKey?: string; publicKey?: string }> = {
+    credentialKey,
+  },
 ) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string | URL | Request) => {
+      const url = new Request(input).url;
+      if (url.endsWith("/applications/@me"))
+        return Promise.resolve(
+          Response.json({
+            id: applicationId,
+            verify_key: options.publicKey ?? "ab".repeat(32),
+          }),
+        );
+      if (url.endsWith(`/guilds/${guildId}/channels`))
+        return Promise.resolve(
+          Response.json([{ id: channelId, guild_id: guildId }]),
+        );
+      throw new Error("Unexpected Discord setup fixture endpoint");
+    }),
+  );
   const db = new DatabaseSync(":memory:");
   const kv = new Map<string, StoredCredential>();
   const env = agentEnv();
@@ -246,8 +266,11 @@ export async function discordWorld(
   held = new Promise((resolve) => {
     release = resolve;
   });
-  const base = discordDirectoryFixture();
   const key = await applicationKey();
+  const base = discordDirectoryFixture({
+    credentialKey,
+    publicKey: key.publicKey,
+  });
   const agents = new Map<string, DiscordFixtureAgent>();
   const stopAlarms = new Map<string, () => void>();
   const stores = new Map<

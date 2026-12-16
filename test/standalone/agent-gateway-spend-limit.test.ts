@@ -19,7 +19,7 @@ class WorkersAiAgent extends StandaloneAgentBase {
       keySource: "workers-ai",
       model: {
         providerId: "cloudflare-workers-ai",
-        modelId: "@cf/moonshotai/kimi-k2.6",
+        modelId: "@cf/zai-org/glm-5.3",
       },
     });
   }

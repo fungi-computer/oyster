@@ -285,17 +285,7 @@ type OysterAgents = Readonly<{
      | Readonly<{
      error: "not_found" | "not_granted";
   }>>;
-  readModelChoice: Promise<
-     | {
-     keySource: "workers-ai" | "ai-gateway" | "byok";
-     model: {
-        providerId: Schema.String;
-        modelId: Schema.String;
-        reasoning?: Schema.optional<Schema.Literals<readonly ["minimal", "low", "medium", "high", "xhigh", "max"]>>;
-     };
-     keyId?: string;
-   }
-    | null>;
+  readModelChoice: Promise<AgentModelChoiceView | null>;
   readInstructions: Promise<
      | Readonly<object & Readonly<{
      home:   | Readonly<{
@@ -506,6 +496,33 @@ The Agent's model preference and source reference, never credential material.
 
 ---
 
+### AgentModelRetirement
+
+```ts
+type AgentModelRetirement = Readonly<{
+  code: "model_retired";
+  modelId: string;
+  reason: "retired" | "missing";
+}>;
+```
+
+A replacement explained to the owner, separate from the stored preference.
+
+---
+
+### AgentModelChoiceView
+
+```ts
+type AgentModelChoiceView = AgentModelChoice &
+  Readonly<{
+    retirement?: AgentModelRetirement;
+  }>;
+```
+
+The current admitted choice, with a fact when a stored choice was replaced.
+
+---
+
 ### AgentModelRefusal
 
 ```ts
@@ -513,6 +530,7 @@ type AgentModelRefusal =
   | "invalid_model_choice"
   | "unsupported_key_source"
   | "key_source_mismatch"
+  | "model_retired"
   | "model_unavailable"
   | "key_not_connected"
   | "key_removed";

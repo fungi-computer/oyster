@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agentModelChoice,
+  workersAiToolModelIds,
   resolveDefaultChoice,
   supportedAgentModels,
   selectAgentModel,
@@ -88,7 +89,7 @@ describe("agentModelChoice default", () => {
       keySource: "workers-ai",
       model: {
         providerId: "cloudflare-workers-ai",
-        modelId: "@cf/moonshotai/kimi-k2.6",
+        modelId: "@cf/zai-org/glm-5.3",
       },
     } as const;
     const resolved = await agentModelChoice(
@@ -147,7 +148,7 @@ it("keeps Granite available as chat only, never as an Agent default", async () =
   const firstChat = models.findIndex((model) => !model.tools);
   expect(firstChat).toBeGreaterThan(0);
   expect(models.slice(firstChat).every((model) => !model.tools)).toBe(true);
-  expect(models[0]?.id).toBe("@cf/deepseek-ai/deepseek-v4-flash-0731");
+  expect(models[0]?.id).toBe("@cf/openai/gpt-oss-120b");
   const choice = await resolveDefaultChoice({
     ...none,
     keys: [{ keyId: "cf", provider: "cloudflare-workers-ai" }],
@@ -176,4 +177,104 @@ it("gives every connectable provider a Pi catalog with at least one Agent tools 
       model: { providerId: id, modelId: tools.id },
     });
   }
+});
+
+it("defaults to the current tool model and admits both verified Workers AI replacements", async () => {
+  const choice = await resolveDefaultChoice({ ...none, workersAi: true });
+  expect(choice.model.modelId).toBe("@cf/zai-org/glm-5.3");
+  const tools = (await supportedAgentModels("cloudflare-workers-ai")).filter(
+    (model) => model.tools,
+  );
+  expect(tools.map((model) => model.id).sort()).toEqual([
+    "@cf/openai/gpt-oss-120b",
+    "@cf/zai-org/glm-5.3",
+  ]);
+});
+
+it("refreshes a saved Workers AI model outside the tool shortlist", async () => {
+  const choice = await agentModelChoice(
+    {
+      get: () =>
+        Promise.resolve(
+          JSON.parse(
+            JSON.stringify({
+              keySource: "workers-ai",
+              model: {
+                providerId: "cloudflare-workers-ai",
+                modelId: "@cf/moonshotai/kimi-k2.6",
+              },
+            }),
+          ),
+        ),
+      put: () => Promise.resolve(),
+    },
+    () => undefined,
+  ).read();
+  expect(choice.model.modelId).toBe("@cf/zai-org/glm-5.3");
+});
+
+// CI guard: compare every policy entry with the actual pinned Pi provider, not
+// with the filtered UI catalog (which would silently drop a missing id).
+it("every allowlisted Workers AI model exists in the pinned Pi catalog", async () => {
+  const { cloudflareWorkersAIProvider } =
+    await import("@earendil-works/pi-ai/providers/cloudflare-workers-ai");
+  const catalog = cloudflareWorkersAIProvider().getModels();
+  for (const id of workersAiToolModelIds)
+    expect(
+      catalog.find((model) => model.id === id),
+      id,
+    ).toBeDefined();
+});
+
+it("preserves every admitted Workers AI choice outside the default shortlist", async () => {
+  const saved = {
+    keySource: "workers-ai",
+    model: {
+      providerId: "cloudflare-workers-ai",
+      modelId: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    },
+  } as const;
+  const owner = agentModelChoice(
+    {
+      get: () => Promise.resolve(JSON.parse(JSON.stringify(saved))),
+      put: () => Promise.resolve(),
+    },
+    () => undefined,
+  );
+  expect(await owner.read()).toEqual(saved);
+});
+it.each(["@cf/moonshotai/kimi-k2.6", "@cf/missing/catalog-model"])(
+  "explains replacement of an unadmitted stored model %s",
+  async (modelId) => {
+    const owner = agentModelChoice(
+      {
+        get: () =>
+          Promise.resolve(
+            JSON.parse(
+              JSON.stringify({
+                keySource: "workers-ai",
+                model: { providerId: "cloudflare-workers-ai", modelId },
+              }),
+            ),
+          ),
+        put: () => Promise.resolve(),
+      },
+      () => undefined,
+    );
+    expect(await owner.read()).toMatchObject({
+      model: { modelId: "@cf/zai-org/glm-5.3" },
+      retirement: { code: "model_retired", modelId },
+    });
+  },
+);
+it("refuses a provider-retired model even while it remains in Pi's catalog", async () => {
+  await expect(
+    selectAgentModel({
+      keySource: "workers-ai",
+      model: {
+        providerId: "cloudflare-workers-ai",
+        modelId: "@cf/moonshotai/kimi-k2.6",
+      },
+    }),
+  ).rejects.toMatchObject({ reason: "model_retired" });
 });

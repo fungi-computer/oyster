@@ -60,7 +60,7 @@ test("native Oyster owner choices survive Workerd restart and edit without new c
       keySource: "workers-ai",
       model: {
         providerId: "cloudflare-workers-ai",
-        modelId: "@cf/moonshotai/kimi-k2.6",
+        modelId: "@cf/zai-org/glm-5.3",
       },
     };
     const gateway = {
@@ -90,12 +90,19 @@ test("native Oyster owner choices survive Workerd restart and edit without new c
         { provider: selected.provider, model: selected.model },
         { provider, model },
       );
+      assert.deepEqual(selected.preference, {
+        providerId: provider,
+        modelId: model,
+      });
       assert.equal(
         JSON.stringify(selected).includes("proof-gateway-credential"),
         false,
       );
       return selected;
     };
+    const overview = await call("/api/agent-models");
+    assert.equal(overview.status, 200);
+    assert.deepEqual((await overview.json()).workersAiDefaultChoice, workers);
     await read(first, workers);
     await probe(first, "cloudflare-workers-ai", workers.model.modelId);
     const catalog = await call(`/model-proof-models/${first}`);
@@ -131,7 +138,7 @@ test("native Oyster owner choices survive Workerd restart and edit without new c
       ...workers,
       model: {
         ...workers.model,
-        modelId: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        modelId: "@cf/openai/gpt-oss-120b",
       },
     };
     await put(first, edited, 200);

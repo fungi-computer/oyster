@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.82.0
+
+### Minor Changes
+
+- Changes since 0.81.4:
+
+  - fix(oyster): report acquired models and keep vault settings lazy
+  - fix(oyster): preserve admitted model choices and explain retirement
+  - fix(oyster): recover agent runs from retired models
+  - fix(discord): fence setup proofs to current owner authority
+  - feat(channels): verify Discord installations for owner setup
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/parakeet@0.22.19
+  - @fungi.computer/knapsack@0.4.65
+  - @fungi.computer/mycelium@0.6.14
+  - @fungi.computer/nacre@0.16.26
+  - @fungi.computer/session-wire@0.0.43
+  - @fungi.computer/shiitake@0.25.47
+  - @fungi.computer/shiitake-extensions@0.17.47
+  - @fungi.computer/computer@0.24.43
+  - @fungi.computer/computer-contract@0.6.44
+  - @fungi.computer/braid@0.7.4
+  - @fungi.computer/veil@0.13.4
+  - @fungi.computer/zookeeper@0.1.47
+  - @fungi.computer/workflows-wire@0.7.78
+
 ## 0.81.4
 
 ### Patch Changes

@@ -517,7 +517,7 @@ test("standalone owner attaches fleet and configured Computers without an App, r
         keySource: "workers-ai",
         model: {
           providerId: "cloudflare-workers-ai",
-          modelId: "@cf/moonshotai/kimi-k2.6",
+          modelId: "@cf/zai-org/glm-5.3",
         },
       };
       const gatewayChoice = {
@@ -4573,7 +4573,7 @@ test("two standalone Agents retain different model and key-source choices after 
     keySource: "workers-ai",
     model: {
       providerId: "cloudflare-workers-ai",
-      modelId: "@cf/moonshotai/kimi-k2.6",
+      modelId: "@cf/zai-org/glm-5.3",
     },
   };
   const gateway = {

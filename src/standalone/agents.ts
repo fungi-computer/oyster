@@ -1,3 +1,7 @@
+import {
+  verifyDiscordBinding,
+  DiscordInstallError,
+} from "../channels/discord-install.js";
 import type { AgentControlDirectory } from "@fungi.computer/shiitake/agent-control";
 import { selectedModelPreference } from "@fungi.computer/shiitake/model-preference";
 import { oysterPrincipalId } from "../tenant.js";
@@ -20,6 +24,8 @@ import {
   observeProviderStatus,
   providerDisplayNames,
   streamModel,
+  supplierCause,
+  supplierCauseSentence,
   type ProviderRejection,
 } from "@fungi.computer/mule/effect";
 import type {
@@ -249,12 +255,14 @@ import {
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
   agentModelChoice,
+  workersAiToolModelIds,
   agentModelChoiceSchema,
   AgentModelRefused,
   agentModelSupportsTools,
   resolveDefaultChoice,
   selectAgentModel,
   type AgentModelChoice,
+  type AgentModelChoiceView,
   type AgentModelRefusal,
 } from "./agent-model-choice.js";
 import {
@@ -437,9 +445,11 @@ function observedModels(
   model: Model<Api>,
   defaults: SimpleStreamOptions,
   gatewaySpendLimit = false,
+  fallbacks: readonly Model<Api>[] = [],
 ): StandaloneModelSource {
   return {
     acquire: ({ signal }) => {
+      let activeModel = model;
       const retryableMessages = new WeakSet<AssistantMessage>();
       const safeFailures = new WeakMap<AssistantMessage, string>();
       const failure = (
@@ -455,15 +465,17 @@ function observedModels(
           gatewaySpendLimit && rejection?.code === "rate-limit";
         const safe = spendLimit
           ? DAILY_LIMIT_COPY
-          : rejection?.code === "usage-limit-reached"
-            ? `${providerDisplayNames.get(model.provider) ?? model.provider} usage limit reached.`
-            : `Model request failed (${rejection?.code ?? "provider_rejected"}). Retry the request.`;
+          : rejection?.code === "model_retired"
+            ? supplierCauseSentence(supplierCause(rejection))
+            : rejection?.code === "usage-limit-reached"
+              ? `${providerDisplayNames.get(model.provider) ?? model.provider} usage limit reached.`
+              : `Model request failed (${rejection?.code ?? "provider_rejected"}). Retry the request.`;
         const terminal: AssistantMessage = {
           role: "assistant",
           content: [],
-          api: model.api,
-          provider: model.provider,
-          model: model.id,
+          api: message.api,
+          provider: message.provider,
+          model: message.model,
           usage: message.usage,
           stopReason: message.stopReason,
           errorMessage: safe,
@@ -481,7 +493,9 @@ function observedModels(
         return terminal;
       };
       return Promise.resolve({
-        model,
+        get model() {
+          return activeModel;
+        },
         retryable: (message) =>
           !signal.aborted &&
           message.stopReason === "error" &&
@@ -493,51 +507,72 @@ function observedModels(
           const events = createAssistantMessageEventStream();
           void (async () => {
             try {
-              const response = await streamModel(selected, context, {
-                ...upstream,
-                fetch: observed.fetch,
-                onProviderStreamEvent: observed.onProviderStreamEvent,
-              });
-              for await (const event of response) {
-                if (event.type === "error") {
-                  const terminal = failure(
-                    event.error,
-                    observed.rejection(event.error),
-                  );
-                  events.push({ ...event, error: terminal });
-                  events.end(terminal);
-                  return;
+              const candidates = [selected, ...fallbacks];
+              for (const [index, candidate] of candidates.entries()) {
+                signal.throwIfAborted();
+                activeModel = candidate;
+                const response = await streamModel(candidate, context, {
+                  ...upstream,
+                  fetch: observed.fetch,
+                  onProviderStreamEvent: observed.onProviderStreamEvent,
+                });
+                let next = false;
+                for await (const event of response) {
+                  const failed =
+                    event.type === "error"
+                      ? event.error
+                      : event.type === "done" &&
+                          (event.message.stopReason === "error" ||
+                            event.message.stopReason === "aborted")
+                        ? event.message
+                        : undefined;
+                  if (failed !== undefined) {
+                    const terminal = failure(
+                      failed,
+                      observed.rejection(failed),
+                    );
+                    if (
+                      !signal.aborted &&
+                      terminal.modelFailure?.cause.code === "model_retired" &&
+                      index + 1 < candidates.length
+                    ) {
+                      next = true;
+                      break;
+                    }
+                    if (event.type === "error")
+                      events.push({ ...event, error: terminal });
+                    else if (event.type === "done")
+                      events.push({ ...event, message: terminal });
+                    events.end(terminal);
+                    return;
+                  }
+                  events.push(event);
                 }
+                if (next) continue;
+                const result = await response.result();
+                const terminal =
+                  result.stopReason === "error" ||
+                  result.stopReason === "aborted"
+                    ? failure(result, observed.rejection(result))
+                    : result;
                 if (
-                  event.type === "done" &&
-                  (event.message.stopReason === "error" ||
-                    event.message.stopReason === "aborted")
-                ) {
-                  const terminal = failure(
-                    event.message,
-                    observed.rejection(event.message),
-                  );
-                  events.push({ ...event, message: terminal });
-                  events.end(terminal);
-                  return;
-                }
-                events.push(event);
+                  !signal.aborted &&
+                  terminal.modelFailure?.cause.code === "model_retired" &&
+                  index + 1 < candidates.length
+                )
+                  continue;
+                events.end(terminal);
+                return;
               }
-              const result = await response.result();
-              events.end(
-                result.stopReason === "error" || result.stopReason === "aborted"
-                  ? failure(result, observed.rejection(result))
-                  : result,
-              );
             } catch {
               // A transport exception can contain headers or provider text.
               const terminal = failure(
                 {
                   role: "assistant",
                   content: [],
-                  api: model.api,
-                  provider: model.provider,
-                  model: model.id,
+                  api: activeModel.api,
+                  provider: activeModel.provider,
+                  model: activeModel.id,
                   usage: {
                     input: 0,
                     output: 0,
@@ -665,7 +700,19 @@ function workersAiModels(
   };
   if (options.reasoning !== undefined)
     streamOptions.reasoning = options.reasoning;
-  return observedModels(normalizeModel(model), streamOptions, true);
+  const fallbacks = workersAiToolModelIds
+    .filter((candidate) => candidate !== id)
+    .map((candidate) => {
+      const listed = cloudflareWorkersAIProvider()
+        .getModels()
+        .find((entry) => entry.id === candidate);
+      if (listed === undefined)
+        throw new Error(
+          `Workers AI tool model missing from Pi catalog: ${candidate}`,
+        );
+      return normalizeModel({ ...listed, baseUrl: model.baseUrl });
+    });
+  return observedModels(normalizeModel(model), streamOptions, true, fallbacks);
 }
 
 /** Where Workers AI requests go: which model, through which gateway. */
@@ -1971,7 +2018,7 @@ export abstract class StandaloneAgentBase<
   }
 
   /** Secret-free default of this Agent; stored separately from Session history. */
-  async readModelChoice(): Promise<AgentModelChoice> {
+  async readModelChoice(): Promise<AgentModelChoiceView> {
     return doorOperation("agents.agent.readModelChoice", async () => {
       return this.choice().read();
     });
@@ -2068,7 +2115,10 @@ export abstract class StandaloneAgentBase<
         if (
           preference !== null &&
           (preference.providerId !== choice.model.providerId ||
-            preference.modelId !== choice.model.modelId)
+            (choice.keySource === "workers-ai" &&
+            choice.retirement?.modelId === preference.modelId
+              ? choice.model.modelId
+              : preference.modelId) !== choice.model.modelId)
         )
           throw new AgentModelRefused("key_source_mismatch");
         const selected = {
@@ -2078,13 +2128,23 @@ export abstract class StandaloneAgentBase<
             reasoning: preference?.reasoning ?? choice.model.reasoning,
           },
         };
-        const preferenceForRun = selectedModelPreference(
-          selected.model,
-          selected.model.reasoning,
-        );
         const source = await this.sourceFor(selected);
         const acquired = await source.acquire(input);
-        return { ...acquired, preference: preferenceForRun };
+        return {
+          ...acquired,
+          get model() {
+            return acquired.model;
+          },
+          get preference() {
+            return selectedModelPreference(
+              {
+                providerId: acquired.model.provider,
+                modelId: acquired.model.id,
+              },
+              selected.model.reasoning,
+            );
+          },
+        };
       },
     };
   }
@@ -2095,7 +2155,10 @@ export abstract class StandaloneAgentBase<
     const modelChoice = await selectAgentModel(choice);
     // Saved choices remain readable, but an Agent needs tools. Stop before a
     // provider request instead of letting a chat-only choice fail opaquely.
-    if (!agentModelSupportsTools(modelChoice))
+    if (
+      modelChoice.provider !== "cloudflare-workers-ai" &&
+      !agentModelSupportsTools(modelChoice)
+    )
       return refusedModels(
         normalizeModel(modelChoice),
         "Model request failed (tools_unsupported). Pick a model marked tools.",
@@ -3580,6 +3643,16 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     // A replay of a created binding returns it without sealing the token again.
     const replayed = discordOutcome(() => bindings.replay(facts, requestId));
     if (replayed !== null) return replayed;
+    try {
+      await verifyDiscordBinding(fetch, {
+        ...facts,
+        botToken,
+        channelIds: facts.channelIds,
+      });
+    } catch (cause) {
+      if (cause instanceof DiscordInstallError) return { error: cause.code };
+      throw cause;
+    }
     const sealed = await sealDiscordToken(this.discordVault(), botToken);
     if ("error" in sealed) return sealed;
     const outcome = discordOutcome(() =>
@@ -3603,6 +3676,30 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     const bindings = this.discords();
     const previous = bindings.tokenCredentialId(bindingId);
     if (previous === null) return { error: "not_found" };
+    const current = bindings.read(bindingId);
+    if (current === null) return { error: "not_found" };
+    if (
+      botToken !== undefined ||
+      edit.publicKey !== undefined ||
+      edit.guildIds !== undefined ||
+      edit.channelIds !== undefined
+    ) {
+      try {
+        const verify = (token: string) =>
+          verifyDiscordBinding(fetch, {
+            applicationId: current.selector.applicationId,
+            publicKey: edit.publicKey ?? current.selector.publicKey,
+            botToken: token,
+            guildIds: edit.guildIds ?? current.selector.guildIds,
+            channelIds: edit.channelIds ?? current.selector.channelIds,
+          });
+        if (botToken !== undefined) await verify(botToken);
+        else await this.discordVault().withSecret(previous, verify);
+      } catch (cause) {
+        if (cause instanceof DiscordInstallError) return { error: cause.code };
+        throw cause;
+      }
+    }
     let replacement: string | null = null;
     if (botToken !== undefined) {
       const sealed = await sealDiscordToken(this.discordVault(), botToken);

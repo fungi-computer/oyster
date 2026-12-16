@@ -58,13 +58,19 @@ import type { StarterOutcome } from "./starter-agent.js";
 export type { StarterOutcome };
 import { computerTargetParam } from "./computer-target.js";
 import { modelKeyProviderChoices } from "./standalone/model-key-providers.js";
-import { supportedAgentModels } from "./standalone/agent-model-choice.js";
+import {
+  supportedAgentModels,
+  workersAiDefaultChoice,
+} from "./standalone/agent-model-choice.js";
 import type {
   AgentModelChoice,
+  AgentModelChoiceView,
   AgentModelRefusal,
 } from "./standalone/agent-model-choice.js";
 export type {
   AgentModelChoice,
+  AgentModelChoiceView,
+  AgentModelRetirement,
   AgentModelRefusal,
 } from "./standalone/agent-model-choice.js";
 import {
@@ -298,7 +304,7 @@ export type OysterAgents = Readonly<{
     principal: TenantPrincipal,
   ): Promise<OysterAgent | Readonly<{ error: "not_found" | "not_granted" }>>;
   /** Owner-only, secret-free Agent default; an unknown Agent cannot be configured. */
-  readModelChoice(agentId: string): Promise<AgentModelChoice | null>;
+  readModelChoice(agentId: string): Promise<AgentModelChoiceView | null>;
   /** Owner-only read of the AGENTS.md on this Agent's Home Computer. */
   readInstructions(
     agentId: string,
@@ -1108,6 +1114,7 @@ export function agentApprovalRoutes(agents: OysterAgents): Routes<OysterEnv> {
           ),
         );
         return Response.json({
+          workersAiDefaultChoice,
           agents: rows,
           catalogs,
           providers: modelKeyProviderChoices,

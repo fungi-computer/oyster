@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { StandaloneAgentBase } from "../../src/standalone/agents.js";
 import type { AgentModelChoice } from "../../src/standalone/agent-model-choice.js";
 import {
@@ -25,10 +25,14 @@ class SavedGraniteAgent extends StandaloneAgentBase {
   }
 }
 
-it("ends a saved Granite run with tool guidance before opening any provider door", async () => {
+it("keeps an admitted Workers AI choice outside the default shortlist and lets its provider answer", async () => {
+  const sent = vi.fn(() => Promise.resolve(Response.json({}, { status: 400 })));
+  const env = Object.defineProperty(agentEnv(), "AI", {
+    value: { fetch: sent },
+  });
   const agent = new SavedGraniteAgent(
     agentDurableObjectState(() => 0),
-    agentEnv(),
+    env,
   );
   const lease = await agent.model().acquire({
     sessionId: "session-tool-model",
@@ -47,15 +51,17 @@ it("ends a saved Granite run with tool guidance before opening any provider door
       ],
     });
     const result = await stream.result();
+    expect(sent).toHaveBeenCalledOnce();
+    expect(lease.model.id).toBe("@cf/ibm-granite/granite-4.0-h-micro");
     expect(result.stopReason).toBe("error");
     expect(lease.failureReason?.(result)).toBe(
-      "Model request failed (tools_unsupported). Pick a model marked tools.",
+      "Model request failed (provider_rejected). Retry the request.",
     );
     expect(lease.retryable(result)).toBe(false);
     expect(result.content).toEqual([]);
     expect(result.modelFailure).toEqual({
       provider: "cloudflare-workers-ai",
-      cause: { code: "tools_unsupported" },
+      cause: { code: "provider_rejected", status: 400 },
     });
   } finally {
     await lease.release();
