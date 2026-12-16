@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.82.1
+
+### Patch Changes
+
+- Changes since 0.82.0:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Bonsai release.
+  - Updated starter Apps for the Shed release.
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Prints release.
+
 ## 0.82.0
 
 ### Minor Changes
