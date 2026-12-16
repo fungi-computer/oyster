@@ -44,3 +44,8 @@ export {
   type ApprovalHostState,
   type HostConformanceCase,
 } from "./approval-host-conformance.js";
+
+export {
+  appOpenHostConformance,
+  type AppOpenHostHarness,
+} from "./app-open-host-conformance.js";

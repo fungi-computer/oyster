@@ -1,5 +1,27 @@
 # @fungi.computer/oyster
 
+## 0.81.4
+
+### Patch Changes
+
+- Changes since 0.81.3:
+
+  - fix(oyster): support system git in local trial source capture
+  - fix(agar): share app opening validation and lifetime
+
+- Updated dependencies
+  - @fungi.computer/agar@0.44.2
+  - @fungi.computer/braid@0.7.3
+  - @fungi.computer/computer@0.24.42
+  - @fungi.computer/darkroom@0.14.2
+  - @fungi.computer/nacre@0.16.25
+  - @fungi.computer/parakeet@0.22.18
+  - @fungi.computer/session-wire@0.0.42
+  - @fungi.computer/shiitake@0.25.46
+  - @fungi.computer/workflows-wire@0.7.77
+  - @fungi.computer/shiitake-extensions@0.17.46
+  - @fungi.computer/zookeeper@0.1.46
+
 ## 0.81.3
 
 ### Patch Changes

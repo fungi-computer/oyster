@@ -1,10 +1,8 @@
 import { AppApprovalsHandle } from "../approval-handles.js";
 import {
-  appOpenInputSchema,
   appsCall,
   appsOpen,
-  type AppOpenInput,
-  type AppRoleChoice,
+  type AppOpenRouting,
 } from "@fungi.computer/agar/apps";
 import {
   legacyToastFor,
@@ -77,6 +75,7 @@ import {
 } from "./capabilities.js";
 import { oysterAppConfigSchema, type OysterAppConfig } from "../page-config.js";
 import {
+  AppOpenHost,
   ComputerReadFileHost,
   connectAppHost,
   type AppHost,
@@ -219,34 +218,6 @@ class Calls extends RpcTarget {
         },
       ),
     );
-  }
-}
-
-/** Role and App opens, routed by the embedding shell; the App never names a surface. */
-export type OysterAppOpenRouting = Readonly<{
-  /** Open the declared intent through the App the Team chose for its role. */
-  open(input: AppOpenInput): Promise<void>;
-  /** Which App that role's open would reach, or null when none fills it. */
-  role(role: string): Promise<AppRoleChoice>;
-}>;
-
-/** A declared `apps.open` reaches the embedding shell's own role routing. */
-class AppOpen extends RpcTarget {
-  constructor(readonly routing: OysterAppOpenRouting) {
-    super();
-  }
-  open(value: AppOpenInput): Promise<void> {
-    return this.routing.open(
-      Schema.decodeUnknownSync(appOpenInputSchema, {
-        onExcessProperty: "error",
-      })(value),
-    );
-  }
-  role(value: string): Promise<AppRoleChoice> {
-    const { role } = Schema.decodeUnknownSync(appOpenInputSchema.members[0], {
-      onExcessProperty: "error",
-    })({ role: value, intent: { kind: "navigate", params: [] } });
-    return this.routing.role(role);
   }
 }
 
@@ -432,7 +403,7 @@ export type OysterAppConnectionOptions = Readonly<{
   signal: AbortSignal;
   handlers: AppHostHandlers;
   /** Present only where a shell can route opens; used when the Release declares `apps.open`. */
-  appOpen?: OysterAppOpenRouting;
+  appOpen?: AppOpenRouting;
   /** Tell the shell a Computer this window created, so it opens there. */
   computerCreated?: ((computerId: string) => Promise<void>) | undefined;
   openRequest?: AppHostLaunch["context"]["value"]["openRequest"];
@@ -799,7 +770,14 @@ export async function oysterAppCapabilities(
       ? []
       : [{ ...appRegion, handle: oysterRegionHost(config.regionUrl) }]),
     ...(config.appsOpen && options.appOpen
-      ? [{ ...appsOpen, handle: new AppOpen(options.appOpen) }]
+      ? [
+          {
+            ...appsOpen,
+            handle: new AppOpenHost(options.appOpen, {
+              signal: options.signal,
+            }),
+          },
+        ]
       : []),
   ];
   if (config.storage)

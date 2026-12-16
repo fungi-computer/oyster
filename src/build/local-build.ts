@@ -298,12 +298,11 @@ async function captureGitSnapshot(
     [
       "archive",
       "--format=tar",
-      // Git's @0 date spelling means "now" in the maintained local Git
-      // version; this equivalent absolute spelling keeps the tar bytes fixed.
-      "--mtime=1970-01-01T00:00:00Z",
       "--output",
       archivePath,
-      "FETCH_HEAD^{tree}",
+      // A commit gives Git a fixed archive timestamp. A tree uses wall time;
+      // overriding it with --mtime would exclude otherwise supported Git versions.
+      "FETCH_HEAD^{commit}",
     ],
     workdir,
     signal,
@@ -379,7 +378,7 @@ function scopedSourceCapture(
                 resume(
                   cause instanceof CleanupError
                     ? Effect.die(cause)
-                    : Effect.fail(new Error(failureMessage)),
+                    : Effect.fail(new Error(failureMessage, { cause })),
                 );
               },
             );

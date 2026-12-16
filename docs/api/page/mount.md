@@ -102,22 +102,6 @@ Host-authored configuration for the ordinary sandboxed App mount.
 
 ---
 
-### OysterAppOpenRouting
-
-```ts
-type OysterAppOpenRouting = Readonly<{
-  open: Promise<void>;
-  role: Promise<{
-    displayName: z.ZodNullable<z.ZodString>;
-  } | null>;
-}>;
-```
-
-Role and App opens, routed by the embedding shell; the App never names a
-surface.
-
----
-
 ### OysterAppConnectionOptions
 
 ```ts
@@ -129,7 +113,7 @@ type OysterAppConnectionOptions = Readonly<{
   frame: HTMLIFrameElement;
   signal: AbortSignal;
   handlers: AppHostHandlers;
-  appOpen?: OysterAppOpenRouting;
+  appOpen?: AppOpenRouting;
   computerCreated?: (computerId) => Promise<void>;
   openRequest?: AppHostLaunch["context"]["value"]["openRequest"];
   surfaceId?: string;

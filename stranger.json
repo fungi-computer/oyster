@@ -601,6 +601,8 @@
     "package/dist/stream-mux.js",
     "package/dist/tenant.d.ts",
     "package/dist/tenant.js",
+    "package/dist/testing/app-open-host-conformance.d.ts",
+    "package/dist/testing/app-open-host-conformance.js",
     "package/dist/testing/capabilities.d.ts",
     "package/dist/testing/capabilities.js",
     "package/dist/testing/catalog.d.ts",

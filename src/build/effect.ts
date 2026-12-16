@@ -694,7 +694,11 @@ export function createCapturedCandidatePreparer(
       Effect.gen(function* () {
         const source = yield* sourceCapture
           .capture()
-          .pipe(Effect.mapError(() => stageFailure("source")));
+          .pipe(
+            Effect.mapError(
+              (cause) => new AppPublisherError("source", { cause }),
+            ),
+          );
         const built = yield* buildExecutor
           .build(source, config.recipe)
           .pipe(

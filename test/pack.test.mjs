@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import * as Schema from "effect/Schema";
 import { appBuildJsonSchema } from "@fungi.computer/puffball/app";
 import { assetBuildJsonSchema } from "@fungi.computer/puffball/assets";
@@ -97,6 +98,51 @@ async function rootOf(options) {
     ),
   };
 }
+
+test("first-touch packing captures a committed App with stable source bytes", async (t) => {
+  const { options } = await fixture(t, { capabilities: [] });
+  const first = await rootOf(options);
+  await writeFile(
+    join(options.sourceDirectory, "bundle/index.html"),
+    "<!doctype html><title>Uncommitted</title>",
+  );
+  // Git archive timestamps have second precision; an uncaptured tree would
+  // change digest across this boundary even though the committed bytes did not.
+  await delay(1100);
+  const again = await rootOf(options);
+  assert.equal(
+    first.packed.release.artifact.provenance.sourceTreeDigest,
+    again.packed.release.artifact.provenance.sourceTreeDigest,
+  );
+  const manifest = Schema.decodeUnknownSync(assetBuildJsonSchema)(
+    await again.read(again.root.ui.artifactRef),
+  );
+  const html = manifest.assets.find((asset) => asset.path === "/index.html");
+  assert.ok(html);
+  assert.equal(
+    await again.read(html.artifactRef),
+    "<!doctype html><title>Committed</title>",
+  );
+});
+
+test("first-touch packing reports the real Git source failure through the publisher", async (t) => {
+  const { options } = await fixture(t, { capabilities: [] });
+  await assert.rejects(
+    packRelease({ ...options, sourceRevision: `git:${"f".repeat(40)}` }),
+    (error) => {
+      assert.equal(error.name, "AppPublisherError");
+      assert.equal(error.stage, "source");
+      assert.ok(error.cause instanceof Error);
+      assert.ok(error.cause.cause instanceof Error);
+      assert.match(error.cause.cause.message, /git exited unsuccessfully:/);
+      assert.match(
+        error.cause.cause.message,
+        /not our ref|couldn't find remote ref|not a valid object/i,
+      );
+      return true;
+    },
+  );
+});
 
 test("UI-only committed packing retains capabilities and commands in the Release", async (t) => {
   const declaration = {
