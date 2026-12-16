@@ -25,6 +25,7 @@
 | [cloudflare](cloudflare.md)                               | -           |
 | [computer-api](computer-api.md)                           | -           |
 | [computer](computer.md)                                   | -           |
+| [door-errors](door-errors.md)                             | -           |
 | [file-response](file-response.md)                         | -           |
 | [files](files.md)                                         | -           |
 | [git](git.md)                                             | -           |

@@ -1,3 +1,4 @@
+import { resultRows } from "@fungi.computer/agar/method-presentation";
 import * as Result from "effect/Result";
 import { memoryOwnerSessions } from "../owner-sessions.fixture.js";
 import {
@@ -110,6 +111,11 @@ async function fixture(
   lifecycleMember: Parameters<
     typeof createStandaloneWorkflowHost
   >[2]["lifecycleMember"] = () => Promise.resolve(null),
+  keyOptions: {
+    live: NonNullable<StandaloneWorkflowHost["keys"]>["live"];
+    present?: true;
+    unsupported?: true;
+  } | null = null,
 ) {
   const database = new DatabaseSync(":memory:");
   const storage = fromNodeSqlite(database);
@@ -156,7 +162,9 @@ async function fixture(
     };
     const root = await put(createAppBuild(null, backend, declaration));
     const release = {
-      appId: parseAppId(`app_${id}`),
+      appId: parseAppId(
+        id === "probe" && keyOptions !== null ? "app_bonsai" : `app_${id}`,
+      ),
       releaseId: parseReleaseId(`rel_${id}`),
       artifact: {
         artifactRef: root.artifactRef,
@@ -249,11 +257,37 @@ async function fixture(
     "library",
     publisher ? appDeclaration : runner,
   );
-  const probe = await install("probe", {
-    ...probeDeclaration,
+  const nodeDeclaration =
+    keyOptions?.present === true
+      ? buildAppDeclaration(
+          defineAppBackend({
+            methods: {
+              counts: defineAppMethod({
+                description: "Write then present",
+                effect: "write",
+                requires: [],
+                present: {
+                  verb: "Counted",
+                  rows: resultRows,
+                  row: () => ({ id: "counted", title: "Counted" }),
+                },
+                input: z.strictObject({}),
+                output: z.array(z.strictObject({ id: z.string() })),
+                handler: () => [],
+              }),
+            },
+          }),
+          { capabilities: [], handlers: [], roles: [] },
+        )
+      : probeDeclaration;
+  let probeMetadata = {
+    ...nodeDeclaration,
     displayName: "Runtime probe",
     icon: "prints",
-  });
+  };
+  if (keyOptions !== null && keyOptions.unsupported !== true)
+    probeMetadata = { ...probeMetadata, repositoryScopedKeys: true };
+  const probe = await install("probe", probeMetadata);
   const installations = [installation, probe];
   let allowGit = true;
   const calls: InvocationFacts[] = [];
@@ -267,7 +301,7 @@ async function fixture(
       record: () => Promise.reject(new Error("Read-only proof")),
     },
   });
-  const host: StandaloneWorkflowHost = {
+  const hostWithoutKeys: StandaloneWorkflowHost = {
     tenantId: defaultTenant,
     artifacts,
     installations: {
@@ -308,6 +342,10 @@ async function fixture(
       }),
     },
   };
+  const host: StandaloneWorkflowHost =
+    keyOptions === null
+      ? hostWithoutKeys
+      : { ...hostWithoutKeys, keys: { live: keyOptions.live } };
   const authorityOptions = {
     lifecycleMember,
     admitDelivery: (_memberId: string, delivery: { agentId: string }) =>
@@ -325,6 +363,9 @@ async function fixture(
         catalog: () =>
           Promise.reject(new Error("Unexpected authority catalog")),
         admitAgent: () => Promise.resolve(false),
+        // Controlled run admission; dispatch still uses the real shared key
+        // caller owner and the native proof covers actual key issuance/start.
+        admitKey: () => Promise.resolve(keyOptions !== null),
         capture: createWorkflowCeilingCapture({
           async node(_actor, _member, target) {
             const current = await host.installations.get(target.installationId);
@@ -358,9 +399,13 @@ async function fixture(
               false,
             );
             const method = release.api?.methods.counts;
-            if (method?.effect !== "read" || method.requires.length !== 0)
+            if (
+              method === undefined ||
+              method.effect === "external" ||
+              method.requires.length !== 0
+            )
               return null;
-            return { level: "read", capabilities: [], bindings: [] };
+            return { level: method.effect, capabilities: [], bindings: [] };
           },
           git: () => Promise.resolve(false),
         }),
@@ -396,12 +441,13 @@ async function fixture(
     index: indexes,
     git: git.git,
     author: { name: "Test", email: "test@example.invalid" },
-    catalog: () => Promise.resolve({ app_probe: { methods: entry.methods } }),
+    catalog: () =>
+      Promise.resolve({ [probe.release.appId]: { methods: entry.methods } }),
   });
   const definition: WorkflowDefinition = {
     format: "fungi.workflow/v1",
     title: "Published definition",
-    apps: { probe: { appId: "app_probe", role: "probe" } },
+    apps: { probe: { appId: probe.release.appId, role: "probe" } },
     input: { type: "object", properties: {}, additionalProperties: false },
     nodes: [
       {
@@ -421,7 +467,8 @@ async function fixture(
     { definition, layout: {} },
     0,
   );
-  if (saved.kind !== "saved") throw new Error("Draft not saved");
+  if (saved.kind !== "saved")
+    throw new Error(`Draft not saved: ${JSON.stringify(saved)}`);
   const published = await library.publish("example", saved.revision);
   if (published.kind !== "published") throw new Error("Draft not published");
   const storedPublication = library.publishedRow("example", {
@@ -469,6 +516,18 @@ async function fixture(
   };
   return {
     owner,
+    dispatch: (runId: string) =>
+      owner.dispatch({
+        teamId: "library",
+        runId,
+        nodeId: "done",
+        iteration: "0",
+        installationId: "probe",
+        method: "counts",
+        methodSpec: method,
+        input: {},
+        idempotencyKey: "key-node",
+      }),
     storage,
     facts,
     method,
@@ -1352,7 +1411,8 @@ it("refuses a published Team-source Git step: standalone admits only installatio
       { definition, layout: {} },
       1,
     );
-    if (saved.kind !== "saved") throw new Error("Draft not saved");
+    if (saved.kind !== "saved")
+      throw new Error(`Draft not saved: ${JSON.stringify(saved)}`);
     const published = await f.library.publish("example", saved.revision);
     if (published.kind !== "published") throw new Error("Draft not published");
     const row = f.library.publishedRow("example", { commit: published.commit });
@@ -1921,6 +1981,141 @@ it("projects publisher consent live across catalog recreation and revocation", a
       workflowPublishGranted: false,
       workflowRunGranted: false,
     });
+  } finally {
+    f.close();
+  }
+});
+
+const workflowKey = {
+  keyId: "composer",
+  owner: "arming-owner",
+  grantVersion: 1,
+  grants: [
+    { capability: "apps.use" as const, targets: { kind: "all" as const } },
+    {
+      capability: "repos.use" as const,
+      targets: { kind: "selected" as const, ids: ["probe/pond"] },
+    },
+  ],
+};
+async function startKeyNode(f: Awaited<ReturnType<typeof fixture>>) {
+  const facts: InvocationFacts = {
+    ...f.facts,
+    subject: {
+      kind: "call",
+      context: {
+        scope: { kind: "standalone", tenant: "default" },
+        computerId: null,
+        actor: { kind: "team-key", keyId: "composer" },
+      },
+    },
+  };
+  const result = await f.owner.prepare(facts, {
+    requestId: "key-dispatch-proof",
+    definition: f.definition,
+    bindings: { probe: "probe" },
+    input: {},
+    published: { workflowId: "example", commit: f.commit, digest: f.digest },
+  });
+  if (!("runId" in result) || result.runId === undefined)
+    throw new Error(`Key run refused: ${JSON.stringify(result)}`);
+  return result.runId;
+}
+
+it("key dispatch restores the durable key principal and its live repository scope", async () => {
+  const f = await fixture(true, true, undefined, undefined, {
+    live: () => Promise.resolve(workflowKey),
+  });
+  try {
+    const runId = await startKeyNode(f);
+    await expect(f.dispatch(runId)).resolves.toMatchObject({
+      kind: "complete",
+    });
+    expect(f.calls[0]?.subject).toMatchObject({
+      kind: "call",
+      context: {
+        actor: { kind: "team-key", keyId: "composer" },
+        repositoryScope: { kind: "selected", ids: ["probe/pond"] },
+        repositoryInstallationId: "probe",
+        workflow: { armedBy: { kind: "member", memberId: "arming-owner" } },
+      },
+    });
+    if (f.calls[0]?.subject.kind !== "call")
+      throw new Error("Missing invocation");
+    expect(f.calls[0].subject.context.role).toBeUndefined();
+  } finally {
+    f.close();
+  }
+});
+
+it.each(["revoked", "unavailable"])(
+  "key presentation %s cannot fail or replay a completed write",
+  async (failure) => {
+    let wrote = false;
+    const f = await fixture(
+      true,
+      true,
+      () => {
+        wrote = true;
+        return Promise.resolve({ ok: true, value: { kind: "ok", value: [] } });
+      },
+      undefined,
+      {
+        present: true,
+        live: () => {
+          if (!wrote) return Promise.resolve(workflowKey);
+          if (failure === "unavailable")
+            return Promise.reject(new Error("Key store unavailable"));
+          return Promise.resolve(null);
+        },
+      },
+    );
+    try {
+      const runId = await startKeyNode(f);
+      await expect(f.dispatch(runId)).resolves.toEqual({
+        kind: "complete",
+        output: [],
+        costMilliunits: 0,
+      });
+      expect(f.calls).toHaveLength(1);
+    } finally {
+      f.close();
+    }
+  },
+);
+
+it("key revocation at dispatch is a terminal typed refusal", async () => {
+  let live = true;
+  const f = await fixture(true, true, undefined, undefined, {
+    live: () => Promise.resolve(live ? workflowKey : null),
+  });
+  try {
+    const runId = await startKeyNode(f);
+    live = false;
+    await expect(f.dispatch(runId)).resolves.toEqual({
+      kind: "refused",
+      code: "revoked",
+    });
+    expect(f.calls).toHaveLength(0);
+  } finally {
+    f.close();
+  }
+});
+
+it("an unsupported Bonsai node ends with its named terminal refusal before execution", async () => {
+  const f = await fixture(true, true, undefined, undefined, {
+    live: () => Promise.resolve(workflowKey),
+    unsupported: true,
+  });
+  try {
+    const runId = await startKeyNode(f);
+    await expect(f.dispatch(runId)).resolves.toEqual({
+      kind: "refused",
+      code: "repository_scope_unsupported",
+      message:
+        "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.",
+    });
+    expect(f.calls).toHaveLength(0);
   } finally {
     f.close();
   }

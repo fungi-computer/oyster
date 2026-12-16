@@ -1,3 +1,4 @@
+import { ShiitakeError } from "@fungi.computer/session-wire";
 import { ModelPreferenceSchema } from "@fungi.computer/session-wire/model-preference";
 import { cloudflareWorkersAIProvider } from "@earendil-works/pi-ai/providers/cloudflare-workers-ai";
 import type { Api, Model } from "@earendil-works/pi-ai";
@@ -28,9 +29,25 @@ export type AgentModelRefusal =
   | "key_not_connected"
   | "key_removed";
 
-export class AgentModelRefused extends Error {
+const refusalMessages = {
+  invalid_model_choice:
+    "The model choice is invalid. Choose an available model.",
+  unsupported_key_source:
+    "This model's provider is not supported here. Choose another model.",
+  key_source_mismatch:
+    "This model does not use this Agent's provider. Choose a model from its connected provider.",
+  model_unavailable: "This model is unavailable. Choose an available model.",
+  key_not_connected:
+    "No model provider is connected. Connect one in Model keys in Settings, then try again.",
+  key_removed:
+    "This model's provider key was removed. Reconnect it in Model keys in Settings.",
+} satisfies Readonly<Record<AgentModelRefusal, string>>;
+
+export class AgentModelRefused extends ShiitakeError {
   constructor(readonly reason: AgentModelRefusal) {
-    super(reason);
+    super("model", "rejected", refusalMessages[reason], undefined, {
+      code: reason,
+    });
     this.name = "AgentModelRefused";
   }
 }

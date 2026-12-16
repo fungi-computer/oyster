@@ -1,3 +1,4 @@
+import { doorFailureAt, describeDoorFailure } from "../door-errors.js";
 import { ShiitakeError } from "@fungi.computer/session-wire";
 import type { CloudflareShiitake } from "@fungi.computer/shiitake/cloudflare";
 import {
@@ -14,6 +15,7 @@ export type AgentArchiveTransitionResult =
   | Readonly<{
       error: ArchiveRefusalReason;
       message?: string;
+      ref?: string;
       archived?: boolean;
       revision?: number;
     }>;
@@ -38,6 +40,17 @@ export function agentArchiveOwner(
     waitUntil: (task: Promise<unknown>) => void;
   }>,
 ) {
+  const unreadable = (cause: unknown, stage: string) => {
+    const failure = doorFailureAt(cause, stage).failure;
+    const description = describeDoorFailure(failure.code, 403, failure);
+    const body = {
+      error: "unreadable" as const,
+      message: description.body.error,
+    };
+    return description.body.ref === undefined
+      ? body
+      : { ...body, ref: description.body.ref };
+  };
   const archive = agentArchive(deps.storage.sql);
   let retryAfter = 0;
   let tail: Promise<void> = Promise.resolve();
@@ -99,10 +112,7 @@ export function agentArchiveOwner(
           try {
             await deps.refreshOutstanding(agentId);
           } catch (cause) {
-            console.error("agent archive settlement refresh failed", {
-              kind: cause instanceof Error ? cause.name : "Unknown",
-            });
-            return { error: "unreadable" as const };
+            return unreadable(cause, "agents.archive.settlement-refresh");
           }
         }
         let changed: ReturnType<typeof archive.read>;
@@ -124,10 +134,7 @@ export function agentArchiveOwner(
         } catch (error) {
           if (error instanceof AgentArchiveRefused)
             return { error: error.reason, message: error.message };
-          console.error("agent archive busy read failed", {
-            kind: error instanceof Error ? error.name : "Unknown",
-          });
-          return { error: "unreadable" as const };
+          return unreadable(error, "agents.archive.busy-read");
         }
         if (changed.pending) {
           try {
@@ -135,16 +142,13 @@ export function agentArchiveOwner(
           } catch (error) {
             deps.waitUntil(
               deps.wake().catch((cause: unknown) => {
-                console.error("agent archive repair wake failed", cause);
+                doorFailureAt(cause, "agents.archive.repair-wake");
               }),
             );
-            console.error("agent archive projection pending", {
-              kind: error instanceof Error ? error.name : "Unknown",
-            });
+            const failure = unreadable(error, "agents.archive.projection");
             return {
-              error: "unreadable" as const,
-              message:
-                "Archive state changed; directory or schedule repair is pending",
+              ...failure,
+              message: `Archive state changed; directory or schedule repair is pending. ${failure.message}`,
               archived: changed.archived,
               revision: changed.revision,
             };

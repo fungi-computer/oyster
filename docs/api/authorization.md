@@ -10,6 +10,63 @@
 
 ## Classes
 
+### AppMethodRefused
+
+Why an App method call from a host-admitted caller was refused.
+
+#### Extends
+
+- `Error`
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new AppMethodRefused(code, detail?): AppMethodRefused;
+```
+
+`detail` is the App's own caller-facing refusal message, when it gave one.
+
+###### Parameters
+
+| Parameter | Type     |
+| --------- | -------- |
+| `code`    | `string` |
+| `detail?` | `string` |
+
+###### Returns
+
+[`AppMethodRefused`](#appmethodrefused)
+
+###### Overrides
+
+```ts
+Error.constructor;
+```
+
+#### Properties
+
+##### name
+
+```ts
+readonly name: "AppMethodRefused" = "AppMethodRefused";
+```
+
+###### Overrides
+
+```ts
+Error.name;
+```
+
+##### code
+
+```ts
+readonly code: string;
+```
+
+---
+
 ### Requirement
 
 One route's declared requirement: an opaque, frozen value only this module
@@ -824,6 +881,38 @@ name for MCP) to reach the full `AppToolAccess`.
 
 \| \{ `level`: `"read"` \| `"write"`; `revision`: `string`; `grantedBy`:
 `string`; \} \| `null`
+
+---
+
+### keyGrantedBy()
+
+```ts
+function keyGrantedBy(
+  key,
+  memberId,
+): key is Readonly<{
+  keyId: string;
+  owner: string;
+  grantVersion: number;
+  grants: readonly Readonly<{
+    capability: OysterKeyCapability;
+    targets: GrantTargets;
+  }>[];
+}>;
+```
+
+A Workflow borrows only its live key issuer's member ceiling.
+
+#### Parameters
+
+| Parameter  | Type                                                                                                                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`      | \| `Readonly`\<\{ `keyId`: `string`; `owner`: `string`; `grantVersion`: `number`; `grants`: readonly `Readonly`\<\{ `capability`: [`OysterKeyCapability`](keys.md#oysterkeycapability); `targets`: `GrantTargets`; \}\>[]; \}\> \| `null` |
+| `memberId` | `string`                                                                                                                                                                                                                                  |
+
+#### Returns
+
+`key is Readonly<{ keyId: string; owner: string; grantVersion: number; grants: readonly Readonly<{ capability: OysterKeyCapability; targets: GrantTargets }>[] }>`
 
 ---
 

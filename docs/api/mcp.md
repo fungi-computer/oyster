@@ -8,63 +8,6 @@
 
 # mcp
 
-## Classes
-
-### AppMethodRefused
-
-Why an App method call from the MCP catalog was refused.
-
-#### Extends
-
-- `Error`
-
-#### Constructors
-
-##### Constructor
-
-```ts
-new AppMethodRefused(code, detail?): AppMethodRefused;
-```
-
-`detail` is the App's own caller-facing refusal message, when it gave one.
-
-###### Parameters
-
-| Parameter | Type     |
-| --------- | -------- |
-| `code`    | `string` |
-| `detail?` | `string` |
-
-###### Returns
-
-[`AppMethodRefused`](#appmethodrefused)
-
-###### Overrides
-
-```ts
-Error.constructor;
-```
-
-#### Properties
-
-##### name
-
-```ts
-readonly name: "AppMethodRefused" = "AppMethodRefused";
-```
-
-###### Overrides
-
-```ts
-Error.name;
-```
-
-##### code
-
-```ts
-readonly code: string;
-```
-
 ## Type Aliases
 
 ### ComputerControlPort

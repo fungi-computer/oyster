@@ -1,6 +1,12 @@
-import { keyRepositoryScope } from "./authorization.js";
+import {
+  keyRepositoryScope,
+  keyGrantedBy,
+  repositoryScopeSupport,
+  AppMethodRefused,
+} from "./authorization.js";
 import type { TenantId, TenantPrincipal } from "./tenant.js";
 import type { OysterHost } from "./host.js";
+import type { LiveOysterKey } from "./keys.js";
 import type { VerifiedRelease } from "./release.js";
 import type { Installation } from "./apps/installation.js";
 import { approvedBindingGrants, type InvocationGrants } from "./apps/gate.js";
@@ -15,7 +21,7 @@ import {
   appMethodCallContextSchema,
   type AppBackendBindingName,
   type AppMethodCallContext,
-  type WorkflowAttestation,
+  type AppDeclaration,
 } from "@fungi.computer/puffball/app";
 import {
   actorLane,
@@ -641,27 +647,44 @@ export const invocationFacts = {
       deadlineAt: Math.min(deadline.deadlineAt, deadline.grantExpiresAt),
     });
   },
-  /** Attribute an already host-admitted published node to its retained arming actor. */
-  fromWorkflowNode: (
+  /** Keep a node's executing principal separate from its member's run ceiling. */
+  fromWorkflowNode: async (
     authority: InvocationAuthority,
-    input: Readonly<{
-      workflow: WorkflowAttestation;
-      scope: AppMethodCallContext["scope"];
-      computerId: string | null;
-      role?: AppMethodCallContext["role"];
-      idempotencyKey: string;
-    }>,
+    input: AppMethodCallContext &
+      Readonly<{
+        grantorMemberId: string | null;
+        idempotencyKey: string;
+      }>,
     deadline: InvocationDeadline,
-  ): InvocationFacts => {
+    ports: Pick<OysterHost, "keys"> &
+      Readonly<{ declaration: AppDeclaration | null }>,
+  ): Promise<InvocationFacts> => {
+    if (
+      input.grantorMemberId === null ||
+      input.actor.kind === "agent" ||
+      (input.actor.kind === "member" &&
+        input.actor.memberId !== input.grantorMemberId) ||
+      (input.workflow !== undefined &&
+        (input.workflow.armedBy.kind !== "member" ||
+          input.workflow.armedBy.memberId !== input.grantorMemberId))
+    )
+      throw new AppInstanceError("revoked");
     const context: AppMethodCallContext = {
       scope: input.scope,
-      actor: input.workflow.armedBy,
+      actor: input.actor,
       computerId: input.computerId,
       idempotencyKey: input.idempotencyKey,
-      workflow: input.workflow,
     };
-    if (input.role !== undefined) context.role = input.role;
-    return invocationFacts.fromCaller(authority, context, deadline);
+    if (input.role !== undefined && input.actor.kind === "member")
+      context.role = input.role;
+    if (input.workflow !== undefined) context.workflow = input.workflow;
+    const current = await admittedKeyCallerContext(
+      ports,
+      context,
+      { appId: authority.selection.appId, declaration: ports.declaration },
+      input.grantorMemberId,
+    );
+    return invocationFacts.fromCaller(authority, current, deadline);
   },
   /**
    * A Region event under the Instance's current authority: no binding grants,
@@ -755,6 +778,53 @@ export function admittedRegionConnectFacts(
   );
 }
 
+/**
+ * Project a host-held key into caller context, discarding captured member and
+ * repository authority. A catalog may project an unavailable key; actual
+ * invocations must admit its live key before using this context.
+ */
+export function keyCallerContext(
+  context: AppMethodCallContext,
+  key: LiveOysterKey | null,
+): AppMethodCallContext {
+  if (context.actor.kind !== "team-key") return context;
+  const identity = { ...context };
+  delete identity.role;
+  delete identity.soleMember;
+  delete identity.repositoryScope;
+  delete identity.repositoryInstallationId;
+  const repositoryScope = key === null ? undefined : keyRepositoryScope(key);
+  return repositoryScope === undefined
+    ? identity
+    : { ...identity, repositoryScope };
+}
+
+/** Direct calls and Workflow nodes admit the same live key and selected Release. */
+async function admittedKeyCallerContext(
+  host: Pick<OysterHost, "keys">,
+  context: AppMethodCallContext,
+  target: Readonly<{ appId: string; declaration: AppDeclaration | null }>,
+  grantorMemberId?: string,
+): Promise<AppMethodCallContext> {
+  if (context.actor.kind !== "team-key") return context;
+  const key = (await host.keys?.live(context.actor.keyId)) ?? null;
+  if (
+    key === null ||
+    (grantorMemberId !== undefined && !keyGrantedBy(key, grantorMemberId))
+  )
+    throw new AppInstanceError("revoked");
+  const current = keyCallerContext(context, key);
+  if (
+    repositoryScopeSupport(
+      target.appId,
+      target.declaration,
+      current.repositoryScope,
+    ) === "unsupported"
+  )
+    throw new AppMethodRefused("repository_scope_unsupported");
+  return current;
+}
+
 /** Seal the host-verified named method after its current admission checks. */
 export async function admittedMethodCallerFacts(
   host: Pick<OysterHost, "backgroundOriginKey" | "keys">,
@@ -769,18 +839,10 @@ export async function admittedMethodCallerFacts(
 ): Promise<InvocationFacts> {
   if (release.api?.methods[method.name]?.effect !== method.effect)
     throw new Error("Invocation method is not verified by the Release");
-  if (context.actor.kind === "team-key" && host.keys !== undefined) {
-    const key = await host.keys.live(context.actor.keyId);
-    if (key === null) throw new AppInstanceError("revoked");
-    const identity = { ...context };
-    delete identity.repositoryScope;
-    delete identity.repositoryInstallationId;
-    const repositoryScope = keyRepositoryScope(key);
-    context =
-      repositoryScope === undefined
-        ? identity
-        : { ...identity, repositoryScope };
-  }
+  context = await admittedKeyCallerContext(host, context, {
+    appId: installation.release.appId,
+    declaration: release.declaration,
+  });
   let origin: BackgroundOrigin | undefined;
   if (method.effect === "write" && mayDefer(context, ancestry)) {
     if (host.backgroundOriginKey === undefined)

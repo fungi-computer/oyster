@@ -1,4 +1,9 @@
 import {
+  DoorError,
+  doorFailureAt,
+  decodeDoorFailure,
+} from "../../src/door-errors.js";
+import {
   createAgentDirectory,
   type AgentGrant,
 } from "@fungi.computer/shiitake/fleet";
@@ -786,4 +791,31 @@ describe("starter Agent laws", () => {
     await seedStarterHome(writeIfMissing);
     expect(homes.get("AGENTS.md")).toBe("mine");
   });
+});
+
+it("stores a plain starter reason instead of a Door transport envelope", async () => {
+  const { host } = team();
+  const reported = doorFailureAt(
+    new DoorError("unavailable"),
+    "agents.agent.seedFirstConversation",
+    () => undefined,
+  );
+  const diagnostic = decodeDoorFailure(reported);
+  if (diagnostic === null) throw new Error("Missing producer diagnostic");
+  const seeding: StarterAgentHost = {
+    ...host(),
+    seedHome: () => Promise.reject(new Error(reported.message)),
+  };
+  expect(await ensureStarterAgent(seeding)).toBe("seeding");
+  await vi.waitFor(
+    async () => {
+      const status = await starterSeedStatus(seeding.ledger);
+      expect(status.state).toBe("failed");
+      if (status.state !== "failed") throw new Error("Seed did not finish");
+      expect(status.reason).toContain("service is unavailable");
+      expect(status.reason).toContain(diagnostic.ref);
+      expect(status.reason).not.toContain('"door:');
+    },
+    { timeout: 3000 },
+  );
 });

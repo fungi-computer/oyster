@@ -1,3 +1,4 @@
+import { withDoorFailures } from "../door-errors.js";
 import { standaloneComputerApiRoutes } from "./computer-api.js";
 /**
  * The standalone root's owner routes: App source seeding, builds, the Computer
@@ -56,11 +57,17 @@ export function standaloneOwnerRoutes(
     .include(
       standaloneAgentComputerRoutes({
         attach: (principal, command) =>
-          directory().attachComputer(command, principal, scope.tenantId),
+          withDoorFailures(() =>
+            directory().attachComputer(command, principal, scope.tenantId),
+          ),
         detach: (principal, command) =>
-          directory().detachComputer(command, principal, scope.tenantId),
+          withDoorFailures(() =>
+            directory().detachComputer(command, principal, scope.tenantId),
+          ),
         read: (principal, agentId) =>
-          directory().readAgentComputers(agentId, principal, scope.tenantId),
+          withDoorFailures(() =>
+            directory().readAgentComputers(agentId, principal, scope.tenantId),
+          ),
       }),
     )
     .include(standaloneWorkflowWebhookControls(env, hostFor));

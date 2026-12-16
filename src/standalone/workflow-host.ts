@@ -67,7 +67,7 @@ import {
   appEventFactSchema,
   type AppEventFact,
 } from "@fungi.computer/puffball/app-event-facts";
-import { keyAppAccess } from "../authorization.js";
+import { AppMethodRefused, keyAppAccess } from "../authorization.js";
 import type { LiveOysterKey } from "../keys.js";
 import { Validator } from "@cfworker/json-schema";
 
@@ -783,10 +783,9 @@ export function createStandaloneWorkflowHost(
         )
           return { error: "invalid_publication" as const };
       }
-      // A team-key caller never becomes a principal: it compiles against its
-      // own grants, strictly under the live member's access it borrows. The
-      // MCP gate has already required `apps.use` on this Workflows
-      // installation, because `runGraph` is a write.
+      // A key compiles against its own grants under the live member's run
+      // ceiling. The executing principal remains the key. The MCP gate already
+      // required `apps.use` on this library, because `runGraph` is a write.
       const keyActor = context.actor.kind === "team-key" ? context.actor : null;
       const key =
         keyActor === null
@@ -860,9 +859,8 @@ export function createStandaloneWorkflowHost(
               grantorMemberId: subject.agentPolicy.grantorMemberId,
             }
           : null;
-      // A key's run always acts as its owner, with role owner, the same
-      // path an Agent's grantor already takes. The key never becomes a
-      // member or an Agent principal on its own request.
+      // The key's live owner supplies run governance, not the node's identity.
+      // Dispatch recovers the executing key from this durable initiator.
       const keyInitiator: WorkflowKeyInitiator | null =
         keyActor === null || key === null
           ? null
@@ -962,8 +960,8 @@ export function createStandaloneWorkflowHost(
         actor: captured.actor,
         computerId: context.computerId,
       };
-      // Standalone admits only the owner, so an Agent's or a key's grantor
-      // acts as owner.
+      // Persist the captured member for run governance. The initiator retains
+      // the executing key separately, so a node never inherits this role.
       if (agent !== null || keyInitiator !== null) callContext.role = "owner";
       else if (context.role !== undefined) callContext.role = context.role;
       const run =
@@ -1044,7 +1042,8 @@ export function createStandaloneWorkflowHost(
         installation.release.appId !== resolved.appId
       )
         return { kind: "refused", code: "revoked" };
-      const current = (await catalogMethods(verified.api.methods)).methods[
+      const api = verified.api;
+      const current = (await catalogMethods(api.methods)).methods[
         resolved.method
       ];
       if (
@@ -1084,28 +1083,50 @@ export function createStandaloneWorkflowHost(
       };
       const deadlineAt = Date.now() + APP_INVOCATION_CEILING_MS;
       const deadline = { deadlineAt, grantExpiresAt: deadlineAt };
-      const factsFor = (idempotencyKey: string) =>
-        run.publication === undefined
-          ? invocationFacts.fromCaller(
-              authority,
-              { ...savedCaller, idempotencyKey },
-              deadline,
-            )
-          : invocationFacts.fromWorkflowNode(
-              authority,
-              {
-                ...savedCaller,
-                workflow: {
-                  workflowId: run.publication.workflowId,
-                  runId: run.runId,
-                  nodeId: resolved.nodeId,
-                  armedBy: savedCaller.actor,
-                },
-                idempotencyKey,
-              },
-              deadline,
-            );
-      const facts = factsFor(call.idempotencyKey);
+      const nodeCaller: AppMethodCallContext =
+        run.initiatedBy.kind === "key"
+          ? {
+              scope: savedCaller.scope,
+              computerId: savedCaller.computerId,
+              actor: { kind: "team-key", keyId: run.initiatedBy.keyId },
+            }
+          : savedCaller;
+      const factsFor = (idempotencyKey: string) => {
+        const context: Parameters<typeof invocationFacts.fromWorkflowNode>[1] =
+          {
+            ...nodeCaller,
+            grantorMemberId: run.actorId,
+            idempotencyKey,
+          };
+        if (run.publication !== undefined)
+          context.workflow = {
+            workflowId: run.publication.workflowId,
+            runId: run.runId,
+            nodeId: resolved.nodeId,
+            armedBy: savedCaller.actor,
+          };
+        return invocationFacts.fromWorkflowNode(authority, context, deadline, {
+          keys: host.keys,
+          declaration: verified.declaration,
+        });
+      };
+      let facts: InvocationFacts;
+      try {
+        facts = await factsFor(call.idempotencyKey);
+      } catch (cause) {
+        if (cause instanceof AppInstanceError && cause.code === "revoked")
+          return { kind: "refused", code: "revoked" };
+        if (
+          cause instanceof AppMethodRefused &&
+          cause.code === "repository_scope_unsupported"
+        )
+          return {
+            kind: "refused",
+            code: "repository_scope_unsupported",
+            message: cause.message,
+          };
+        throw cause;
+      }
       if (resolved.gitAccess !== undefined)
         recordGitNode(call.idempotencyKey, {
           teamId: run.teamId,
@@ -1119,7 +1140,7 @@ export function createStandaloneWorkflowHost(
         });
       const result = await host.instances
         .get(authority.instanceId)
-        .call(facts, verified.api, resolved.method, resolved.input);
+        .call(facts, api, resolved.method, resolved.input);
       if (store.outcome(call.runId) !== "active")
         return { kind: "refused", code: "revoked" };
       if (!result.ok) {
@@ -1195,15 +1216,14 @@ export function createStandaloneWorkflowHost(
         return { kind: "refused", code: "invalid_output" };
       const output = S.decodeUnknownSync(S.Json)(value);
       const row =
-        verified.api.methods[resolved.method]?.present === undefined
+        api.methods[resolved.method]?.present === undefined
           ? undefined
-          : await presentedRow(
-              resolved.method,
+          : await presentedRow(resolved.method, async () =>
               host.instances
                 .get(authority.instanceId)
                 .call(
-                  factsFor(`${call.idempotencyKey}:present`),
-                  verified.api,
+                  await factsFor(`${call.idempotencyKey}:present`),
+                  api,
                   presentMethodName,
                   { method: resolved.method, input: resolved.input, output },
                 ),
@@ -1225,10 +1245,10 @@ export function createStandaloneWorkflowHost(
  */
 async function presentedRow(
   method: string,
-  reply: Promise<InstanceResult<AppMethodReply>>,
+  reply: () => Promise<InstanceResult<AppMethodReply>>,
 ): Promise<ResultRow | undefined> {
   try {
-    const result = await reply;
+    const result = await reply();
     if (!result.ok || result.value.kind !== "ok") {
       console.error("Workflow step presentation was refused", method);
       return undefined;

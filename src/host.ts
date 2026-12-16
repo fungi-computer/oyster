@@ -1,4 +1,7 @@
-import { repositoryScopeUnsupportedMessage } from "./authorization.js";
+import {
+  AppMethodRefused,
+  repositoryScopeUnsupportedMessage,
+} from "./authorization.js";
 import type {
   OysterApprovalCall,
   OysterApprovalResult,
@@ -168,6 +171,7 @@ export {
 import type { Release } from "@fungi.computer/puffball";
 import type { UiBootCheckOutcome } from "./boot-gate.js";
 import {
+  AppInstanceError,
   selectionOf,
   type Instance,
   type InstanceId,
@@ -2754,25 +2758,29 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       );
     const method = decision.method;
     if (method === undefined) return refusal(403, "not_declared");
+    let facts: Awaited<ReturnType<typeof admittedMethodCallerFacts>>;
+    try {
+      facts = await admittedMethodCallerFacts(
+        host,
+        installation,
+        release,
+        invocationCallerContext(
+          principal,
+          host.computerId ?? null,
+          host.tenantId,
+        ),
+        decision.grants,
+        { name, effect: method.effect },
+      );
+    } catch (cause) {
+      if (cause instanceof AppMethodRefused) return refusal(403, cause.code);
+      if (cause instanceof AppInstanceError)
+        return instanceRefusal({ code: cause.code });
+      throw cause;
+    }
     const result = await host.instances
       .get(selectionOf(installation).instanceId, limits)
-      .call(
-        await admittedMethodCallerFacts(
-          host,
-          installation,
-          release,
-          invocationCallerContext(
-            principal,
-            host.computerId ?? null,
-            host.tenantId,
-          ),
-          decision.grants,
-          { name, effect: method.effect },
-        ),
-        release.api,
-        name,
-        input,
-      );
+      .call(facts, release.api, name, input);
     if (!result.ok) return instanceRefusal(result);
     return methodResponse(result.value);
   };

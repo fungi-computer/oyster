@@ -1,3 +1,4 @@
+import { decodeDoorFailure, describeDoorFailure } from "./door-errors.js";
 /**
  * The starter Agent policy: an owner with an empty Team gets one Agent named
  * "Shiitake", once, ever. This module owns only that rule and its one-row
@@ -449,6 +450,9 @@ function withDeadline<T>(work: Promise<T>, timeoutMs: number): Deadlined<T> {
 }
 
 function describe(host: StarterSeedHost, cause: unknown): string {
+  const failure = decodeDoorFailure(cause);
+  if (failure !== null)
+    return describeDoorFailure(failure.code, 403, failure).body.error;
   if (host.describeSeedFailure !== undefined)
     return host.describeSeedFailure(cause);
   return cause instanceof Error

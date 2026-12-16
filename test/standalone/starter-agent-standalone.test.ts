@@ -305,7 +305,7 @@ it.each(["none", "refused"] as const)(
 );
 
 it("still records and seeds the starter when the Home attach fails outright, and reports why", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const { agents, directory, kept } = standalone({ runtime: "throws" });
   expect(await agents.ensureStarter(owner)).toBe("seeding");
   await seeded(agents);
@@ -316,11 +316,16 @@ it("still records and seeds the starter when the Home attach fails outright, and
   expect(kept).toHaveLength(1);
   expect(kept[0]).toContain(firstRun);
   await vi.waitFor(() => {
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("starter_agent_failed"),
-    );
+    expect(logged).toHaveBeenCalledTimes(1);
   });
-  expect(String(warn.mock.calls[0]?.[0])).toContain("fleet unavailable");
+  const entry: unknown = JSON.parse(String(logged.mock.calls[0]?.[0]));
+  expect(entry).toMatchObject({
+    event: "host_door_failed",
+    code: "unavailable",
+    stage: "agents.directory.attachComputer",
+    cause: { kind: "error", name: "Error" },
+  });
+  expect(JSON.stringify(entry)).not.toContain("fleet unavailable");
   // The ledger was written: the next read neither re-creates nor re-seeds.
   expect(await agents.ensureStarter(owner)).toBe("already-offered");
   expect(kept).toHaveLength(1);

@@ -3,7 +3,6 @@
  * entry, plus agents on Workers AI. Bonsai is installed into it as an App
  * Release (scripts/release.mjs); nothing here is specific to Bonsai.
  */
-import { requestFailureResponse } from "../request-failure.js";
 import {
   createOysterGitWorker,
   createOysterGitMcpOwner,
@@ -68,6 +67,7 @@ import { standaloneWorkflowWebhookRoutes } from "./workflow-webhooks.js";
 import type { ErrorHandler } from "hono";
 import { serveDoors } from "../authorization.js";
 import { standaloneWorkerRoutes } from "./worker-routes.js";
+import { doorFailureHandler } from "../door-errors.js";
 import { standaloneOwnerRoutes } from "./owner-routes.js";
 import { standaloneDiscordApp } from "./discord-channels.js";
 import {
@@ -360,7 +360,7 @@ const standaloneWorkerErrorHandler: ErrorHandler = async (error, context) => {
       409,
     );
   }
-  return requestFailureResponse(error);
+  return doorFailureHandler(error, context);
 };
 
 export default {

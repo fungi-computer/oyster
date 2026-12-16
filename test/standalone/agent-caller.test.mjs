@@ -1,3 +1,4 @@
+import console from "node:console";
 import { memoryOwnerSessions } from "../memory-owner-sessions.mjs";
 import { seededAvatar } from "@fungi.computer/sprite/avatar";
 import assert from "node:assert/strict";
@@ -27,7 +28,6 @@ import {
   sha256,
   verifyRelease,
 } from "@fungi.computer/oyster/host";
-import { agentCapabilities } from "@fungi.computer/oyster/agents";
 import { invocationCallerContext } from "@fungi.computer/oyster/invocation";
 import { appApprovalInstructions } from "@fungi.computer/oyster/mcp";
 import { defaultTenant, tenantScope } from "@fungi.computer/oyster/tenant";
@@ -105,6 +105,8 @@ const hooks = registerHooks({
   },
 });
 const { ownerOrKeyAuth } = await import("@fungi.computer/oyster/auth");
+const { agentCapabilities } = await import("@fungi.computer/oyster/agents");
+const { decodeDoorFailure } = await import("../../src/door-errors.ts");
 const {
   StandaloneAgent,
   default: standaloneWorker,
@@ -3226,7 +3228,8 @@ test("approval refuses an unpinned Agent and an Agent from another tenant", asyn
   }
 });
 
-test("an Agent retains one immutable host-selected policy directory", async () => {
+test("an Agent retains one immutable host-selected policy directory", async (t) => {
+  const logged = t.mock.method(console, "error", () => undefined);
   let pinned;
   const agent = new StandaloneAgent(
     {
@@ -3247,8 +3250,18 @@ test("an Agent retains one immutable host-selected policy directory", async () =
       directoryName: "t.beta.agents",
       tenantId: "beta",
     }),
-    /directory mismatch/u,
+    (cause) => {
+      const failure = decodeDoorFailure(cause);
+      assert.equal(failure?.code, "unavailable");
+      assert.equal(failure?.stage, "agents.agent.usePolicyDirectory");
+      assert.equal(logged.mock.callCount(), 1);
+      const report = JSON.parse(logged.mock.calls[0].arguments[0]);
+      assert.equal(report.ref, failure.ref);
+      assert.equal(report.cause.name, "Error");
+      return true;
+    },
   );
+  assert.deepEqual(pinned, selected);
 });
 
 test("an existing Agent with no stored tool approval requires authenticated re-approval", async () => {
@@ -4870,4 +4883,123 @@ test("revision polling reads only agent clocks and includes directory changes", 
   );
   assert.equal(rowReads, 0);
   assert.equal(visitReads, 0);
+});
+
+test("archive keeps an already reported projection reference without logging it twice", async () => {
+  const { DoorError, doorFailureAt, decodeDoorFailure, withDoorFailures } =
+    await import("../../src/door-errors.ts");
+  const { agentArchiveOwner } =
+    await import("../../src/standalone/agent-archive-owner.ts");
+  const database = new DatabaseSync(":memory:");
+  const sqlite = fromNodeSqlite(database);
+  const tasks = [];
+  const logged = [];
+  const previous = console.error;
+  console.error = (...args) => logged.push(args);
+  class ArchiveAgent extends StandaloneAgentBase {
+    hostFor() {
+      throw new Error("This archive proof uses no App host");
+    }
+    modelSource() {
+      return {
+        acquire: () =>
+          Promise.reject(new Error("This archive proof runs no model")),
+      };
+    }
+    openForProof() {
+      return this.shiitake();
+    }
+    wakeRuntime() {
+      return Promise.resolve();
+    }
+    close() {
+      return this.closeShiitake();
+    }
+  }
+  const reported = doorFailureAt(
+    new DoorError("unavailable"),
+    "agents.directory.recordArchive",
+  );
+  const diagnostic = decodeDoorFailure(reported);
+  assert.ok(diagnostic);
+  const storage = cloudflareStorageFixture(sqlite);
+  const agent = new ArchiveAgent(
+    {
+      id: { name: "agent_archive_ref" },
+      storage,
+      waitUntil: (task) => tasks.push(task),
+    },
+    { OYSTER_ORIGIN: "https://oyster.test", LOADER: {} },
+  );
+  try {
+    const client = await agent.openForProof();
+    const archive = agentArchiveOwner({
+      storage,
+      agentId: () => "agent_archive_ref",
+      agent: () => Promise.resolve(client),
+      refreshOutstanding: () => Promise.resolve(),
+      record: () =>
+        withDoorFailures(async () => {
+          throw new Error(reported.message);
+        }),
+      wake: () => Promise.resolve(),
+      waitUntil: (task) => tasks.push(task),
+    });
+    const result = await archive.setArchived(true);
+    assert.equal(result.error, "unreadable");
+    assert.equal(result.archived, true);
+    assert.equal(result.ref, diagnostic.ref);
+    assert.ok(result.message.includes(diagnostic.ref));
+    assert.equal(
+      logged.length,
+      1,
+      "the original producer is the only cause log",
+    );
+  } finally {
+    await agent.close();
+    await Promise.allSettled(tasks);
+    console.error = previous;
+    database.close();
+  }
+});
+
+test("corrupt creation receipts are sealed at the Directory source", async () => {
+  const { decodeDoorFailure } = await import("../../src/door-errors.ts");
+  const database = new DatabaseSync(":memory:");
+  const storage = fromNodeSqlite(database);
+  const directory = newDirectory({ storage }, {});
+  const owner = { actor: { kind: "member", memberId: "owner" }, role: "owner" };
+  const logs = [];
+  const previous = console.error;
+  console.error = (...args) => logs.push(args);
+  try {
+    directory.create("Receipt", "corrupt-receipt", owner, "owner-direct");
+    storage.sql.exec(
+      "UPDATE hub_team_agent_create_receipts SET computer_mode = ? WHERE request_id = ?",
+      "",
+      "corrupt-receipt",
+    );
+    assert.throws(
+      () =>
+        directory.create("Receipt", "corrupt-receipt", owner, "owner-direct"),
+      (cause) => {
+        const failure = decodeDoorFailure(cause);
+        assert.equal(
+          cause.code,
+          failure === null ? "partial_init" : "unavailable",
+        );
+        assert.equal(failure?.code, "unavailable");
+        assert.equal(failure.stage, "agents.directory.create");
+        return true;
+      },
+    );
+    assert.equal(
+      logs.length,
+      1,
+      "storage corruption is reported once at its source",
+    );
+  } finally {
+    console.error = previous;
+    database.close();
+  }
 });

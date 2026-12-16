@@ -1035,4 +1035,33 @@ assert.equal(
   403,
   "an invalid installation is never treated as owner-direct",
 );
+// The real capability route uses the shared failure boundary, even before a
+// storage adapter can return its directory. Native conformance proves RPC itself.
+const brokenAdapter = {
+  ...adapter,
+  list: async () => {
+    throw new Error("Agent directory read failed");
+  },
+};
+const broken = await capabilityFixture({
+  capabilities: ["agent.list"],
+  adapters: agentCapabilities(brokenAdapter),
+  agents: brokenAdapter,
+});
+const failureLog = mock.method(console, "error", () => undefined);
+try {
+  const response = await call("/agents", {}, "owner", broken.app);
+  assert.equal(response.status, 500);
+  assert.match(response.headers.get("content-type"), /application\/json/u);
+  const body = await response.json();
+  assert.equal(body.error, "internal_error");
+  assert.match(body.requestId, /^[\da-f-]{36}$/u);
+  assert.equal(failureLog.mock.calls.length, 1);
+  assert.equal(
+    JSON.parse(failureLog.mock.calls[0].arguments[0]).ref,
+    body.requestId,
+  );
+} finally {
+  failureLog.mock.restore();
+}
 console.log("oyster declared agent capabilities: ok");

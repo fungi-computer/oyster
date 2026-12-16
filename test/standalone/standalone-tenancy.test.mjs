@@ -1,5 +1,6 @@
 import { memoryRegistrySessions } from "../memory-owner-sessions.mjs";
 import assert from "node:assert/strict";
+import console from "node:console";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -25,6 +26,7 @@ const { StandaloneTenants, standaloneTenancy, standaloneTenancyForRequest } =
 const { createOysterGitWorker } = await import("../../src/workers-git.ts");
 const standaloneWorker = await import("../../src/standalone/worker.ts");
 const { AgentDirectory } = await import("../../src/standalone/agents.ts");
+const { decodeDoorFailure } = await import("../../src/door-errors.ts");
 const { admittedRegistry, durableObjectRegistry } =
   await import("@fungi.computer/oyster/tenancy/cloudflare");
 hooks.deregister();
@@ -390,7 +392,8 @@ test("a transient seed RPC failure can retry the same environment against the re
   }
 });
 
-test("Agent approval retries a failed seed composition without caching its rejection", async () => {
+test("Agent approval retries a failed seed composition without caching its rejection", async (t) => {
+  const logged = t.mock.method(console, "error", () => undefined);
   const probe = fixture();
   const database = new DatabaseSync(":memory:");
   const failure = new Error("Transient Agent registry transport failure");
@@ -437,7 +440,16 @@ test("Agent approval retries a failed seed composition without caching its rejec
         "owner-direct",
         "default",
       );
-    await assert.rejects(approve(), (cause) => cause === failure);
+    await assert.rejects(approve(), (cause) => {
+      const refusal = decodeDoorFailure(cause);
+      assert.equal(refusal?.code, "unavailable");
+      assert.equal(refusal?.stage, "agents.directory.approveAppToolPolicy");
+      assert.equal(logged.mock.callCount(), 1);
+      const report = JSON.parse(logged.mock.calls[0].arguments[0]);
+      assert.equal(report.ref, refusal.ref);
+      assert.equal(report.cause.name, failure.name);
+      return true;
+    });
     const policy = await approve();
     assert.equal(policy.grantedBy, stored.memberId);
     assert.deepEqual(

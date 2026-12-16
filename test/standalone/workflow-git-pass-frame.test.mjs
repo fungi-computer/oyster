@@ -192,15 +192,18 @@ test("a member Workflow node frame's commands carry the public grant its run lib
     facts,
     signal: new globalThis.AbortController().signal,
   });
-  const node = invocationFacts.fromWorkflowNode(
+  const node = await invocationFacts.fromWorkflowNode(
     { ...stepAuthority, selection: { ...stepAuthority.selection } },
     {
       workflow: stepWorkflow,
+      actor: stepWorkflow.armedBy,
+      grantorMemberId: "owner",
       scope: { kind: "standalone", tenant: "default" },
       computerId: "computer",
       idempotencyKey: "call-1",
     },
     deadline,
+    { declaration: null },
   );
   assert.equal(
     await workflowGitStepGrant(env, libraries, frame(node)),

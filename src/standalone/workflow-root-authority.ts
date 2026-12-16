@@ -7,7 +7,7 @@ import {
 import { AppInstanceError } from "../index.js";
 import type { RepositoryRef } from "@fungi.computer/agar/git";
 import type { AppToolPolicy } from "../apps/index.js";
-import { keyAppAccess } from "../authorization.js";
+import { keyAppAccess, keyGrantedBy } from "../authorization.js";
 import type { LiveOysterKey } from "../keys.js";
 import type { StandaloneTenancy } from "./tenancy.js";
 import { createStandaloneWorkflowAuthorityReaders } from "./workflow-authority-readers.js";
@@ -80,7 +80,8 @@ export function createStandaloneWorkflowRootAuthority(
     // issued, even when the plan's binding set has not changed.
     async admitKey(preparation) {
       const key = await options.keyLive(preparation.initiatedBy.keyId);
-      if (key?.owner !== preparation.initiatedBy.grantorMemberId) return false;
+      if (!keyGrantedBy(key, preparation.initiatedBy.grantorMemberId))
+        return false;
       if (keyAppAccess(key, options.libraryInstallationId)?.level !== "write")
         return false;
       return planInstallationLevels(preparation.plan).every(

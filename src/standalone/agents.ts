@@ -1,7 +1,14 @@
 import type { AgentControlDirectory } from "@fungi.computer/shiitake/agent-control";
+import { selectedModelPreference } from "@fungi.computer/shiitake/model-preference";
 import { oysterPrincipalId } from "../tenant.js";
 import type { OysterMediaEnv } from "./media.js";
 import { standaloneAgentImageSource } from "./agent-images.js";
+import {
+  DoorError,
+  doorFailureAt,
+  doorOperation,
+  withDoorFailures,
+} from "../door-errors.js";
 import { isDeepStrictEqual } from "node:util";
 import { loadPatternRedactor } from "@fungi.computer/veil/redaction";
 import { redactionWithheld } from "../build/job-log.js";
@@ -329,7 +336,11 @@ import {
   type Installation,
 } from "../apps/index.js";
 import type { OysterHost } from "../host.js";
-import { agentCeiling, oysterPrincipalIsOwner } from "../authorization.js";
+import {
+  AppMethodRefused,
+  agentCeiling,
+  oysterPrincipalIsOwner,
+} from "../authorization.js";
 import {
   defaultTenant,
   tenantIdSchema,
@@ -564,7 +575,7 @@ function observedModels(
 
 /** The refusal a run ends with when no model provider is connected, in the host's own failure wording. */
 const setupRequiredFailure =
-  "Model request failed (setup_required). Connect a model first.";
+  "No model provider is connected. Connect one in Model keys in Settings, then try again.";
 
 /**
  * A run refused before contacting the model: end with the host’s stable reason.
@@ -580,6 +591,9 @@ function refusedModels(
       const failed = new WeakSet<AssistantMessage>();
       return Promise.resolve({
         model,
+        refusal: new ShiitakeError("model", "rejected", reason, undefined, {
+          code,
+        }),
         retryable: () => false,
         failureReason: (message) => (failed.has(message) ? reason : undefined),
         stream: () => {
@@ -702,9 +716,9 @@ export type StandaloneAgentsEnv = Readonly<{
   OYSTER_CREDENTIAL_KEY_ID?: string;
   /** JSON object of retained key ids to base64url wrapping keys. */
   OYSTER_CREDENTIAL_PREVIOUS_KEYS?: string;
-  AGENTS: DurableObjectNamespace<StandaloneAgentBase>;
+  AGENTS: Pick<DurableObjectNamespace<StandaloneAgentBase>, "getByName">;
   /** Host-only directory custody. Guest entrypoints expose operations, not this binding; Codemode receives only Mycelium modules. */
-  AGENT_DIRECTORY: DurableObjectNamespace<AgentDirectory>;
+  AGENT_DIRECTORY: Pick<DurableObjectNamespace<AgentDirectory>, "getByName">;
 }>;
 
 /** An agent host's whole env: its own bindings and the Oyster's. */
@@ -787,9 +801,13 @@ export abstract class StandaloneAgentBase<
       record: async (agentId, archived, revision) => {
         const pin = await this.policyDirectory();
         if (pin === null) return false;
-        return this.env.AGENT_DIRECTORY.getByName(
-          pin.directoryName,
-        ).recordArchive(agentId, archived, revision);
+        return withDoorFailures(() =>
+          this.env.AGENT_DIRECTORY.getByName(pin.directoryName).recordArchive(
+            agentId,
+            archived,
+            revision,
+          ),
+        );
       },
       wake: () => this.wakeRuntime(),
       waitUntil: (task) => {
@@ -800,7 +818,9 @@ export abstract class StandaloneAgentBase<
 
   /** Owner-local atomic transition. The caller checks human/creator authority. */
   setArchived(archived: boolean) {
-    return this.archiveControl().setArchived(archived);
+    return doorOperation("agents.agent.setArchived", () => {
+      return this.archiveControl().setArchived(archived);
+    });
   }
 
   /** The deployable root's host for this Agent's pinned tenant. */
@@ -1437,8 +1457,8 @@ export abstract class StandaloneAgentBase<
     if (
       pin === null ||
       agentId === undefined ||
-      !(await this.env.AGENT_DIRECTORY.getByName(pin.directoryName).has(
-        agentId,
+      !(await withDoorFailures(() =>
+        this.env.AGENT_DIRECTORY.getByName(pin.directoryName).has(agentId),
       ))
     )
       return new Response("Agent scope is unavailable", { status: 403 });
@@ -1484,10 +1504,11 @@ export abstract class StandaloneAgentBase<
       const pin = await this.policyDirectory();
       if (pin === null) throw new Error("Agent directory is unavailable");
       const directory = this.env.AGENT_DIRECTORY.getByName(pin.directoryName);
-      const agents = await directory.list(options);
+      const agents = await withDoorFailures(() => directory.list(options));
+      const caller = this.ctx.id.name;
       if (
-        this.ctx.id.name === undefined ||
-        !(await directory.has(this.ctx.id.name))
+        caller === undefined ||
+        !(await withDoorFailures(() => directory.has(caller)))
       )
         throw new Error("Agent is outside this scope");
       signal.throwIfAborted();
@@ -1512,13 +1533,15 @@ export abstract class StandaloneAgentBase<
           "An Agent cannot archive or restore itself",
         );
       const directory = this.env.AGENT_DIRECTORY.getByName(pin.directoryName);
-      if ((await directory.createdBy(targetId)) !== caller)
+      if (
+        (await withDoorFailures(() => directory.createdBy(targetId))) !== caller
+      )
         throw new AgentArchiveRefused(
           "not_creator",
           "An Agent can change only one it created",
         );
       const target = this.env.AGENTS.getByName(targetId);
-      const targetPin = await target.policyDirectory();
+      const targetPin = await withDoorFailures(() => target.policyDirectory());
       if (
         targetPin?.directoryName !== pin.directoryName ||
         targetPin.tenantId !== pin.tenantId
@@ -1528,7 +1551,7 @@ export abstract class StandaloneAgentBase<
           "Agent archive scope does not match",
         );
       signal.throwIfAborted();
-      const result = await target.setArchived(archived);
+      const result = await withDoorFailures(() => target.setArchived(archived));
       if ("error" in result)
         throw new AgentArchiveRefused(
           result.error,
@@ -1550,21 +1573,27 @@ export abstract class StandaloneAgentBase<
             "Agent directory is unavailable",
           );
         const directory = this.env.AGENT_DIRECTORY.getByName(pin.directoryName);
-        const owner = await directory.readCreator(createdBy);
+        const owner = await withDoorFailures(() =>
+          directory.readCreator(createdBy),
+        );
         if (owner === null)
           throw new AgentCreateRefused(
             "no_creator",
             "Agent credential owner is unavailable",
           );
-        const entry = await directory.create(
-          input.name ?? `Agent ${input.requestId}`,
-          input.requestId,
-          { actor: { kind: "member", memberId: owner }, role: "owner" },
-          "owner-direct",
-          undefined,
-          createdBy,
+        const entry = await withDoorFailures(() =>
+          directory.create(
+            input.name ?? `Agent ${input.requestId}`,
+            input.requestId,
+            { actor: { kind: "member", memberId: owner }, role: "owner" },
+            "owner-direct",
+            undefined,
+            createdBy,
+          ),
         );
-        await this.env.AGENTS.getByName(entry.agentId).usePolicyDirectory(pin);
+        await withDoorFailures(() =>
+          this.env.AGENTS.getByName(entry.agentId).usePolicyDirectory(pin),
+        );
         return entry;
       },
       send: (input, sessionId, signal, invocation) =>
@@ -1581,9 +1610,11 @@ export abstract class StandaloneAgentBase<
             const pin = await this.policyDirectory();
             if (
               pin !== null &&
-              (await this.env.AGENT_DIRECTORY.getByName(
-                pin.directoryName,
-              ).archived(agentId))
+              (await withDoorFailures(() =>
+                this.env.AGENT_DIRECTORY.getByName(pin.directoryName).archived(
+                  agentId,
+                ),
+              ))
             )
               throw new ShiitakeError(
                 "contract",
@@ -1752,17 +1783,22 @@ export abstract class StandaloneAgentBase<
   async extensionInstallation(
     installationId: string,
   ): Promise<Readonly<{ installationId: string; instanceId: string }> | null> {
-    const host = await this.appHost();
-    if (host === null) return null;
-    const installation = await host.installations.get(installationId);
-    if (installation?.status !== "enabled" || installation.instanceId === null)
-      return null;
-    const { appSurfaceCache } = await import("../mcp.js");
-    this.#appSurfaces ??= appSurfaceCache(host);
-    const surface = await this.#appSurfaces(installation.release);
-    return surface !== null && isAgentExtensionApi(surface.api)
-      ? { installationId, instanceId: installation.instanceId }
-      : null;
+    return doorOperation("agents.agent.extensionInstallation", async () => {
+      const host = await this.appHost();
+      if (host === null) return null;
+      const installation = await host.installations.get(installationId);
+      if (
+        installation?.status !== "enabled" ||
+        installation.instanceId === null
+      )
+        return null;
+      const { appSurfaceCache } = await import("../mcp.js");
+      this.#appSurfaces ??= appSurfaceCache(host);
+      const surface = await this.#appSurfaces(installation.release);
+      return surface !== null && isAgentExtensionApi(surface.api)
+        ? { installationId, instanceId: installation.instanceId }
+        : null;
+    });
   }
 
   /**
@@ -1777,31 +1813,36 @@ export abstract class StandaloneAgentBase<
       name: string;
     }>[]
   > {
-    const host = await this.appHost();
-    if (host === null) return [];
-    const { appSurfaceCache } = await import("../mcp.js");
-    this.#appSurfaces ??= appSurfaceCache(host);
-    const names = new Map(
-      (await host.workbench?.directory())?.apps.map((app) => [
-        app.installationId,
-        app.displayName,
-      ]),
-    );
-    const found = [];
-    for (const installation of await host.installations.list()) {
-      if (installation.status !== "enabled" || installation.instanceId === null)
-        continue;
-      const surface = await this.#appSurfaces(installation.release);
-      if (surface !== null && isAgentExtensionApi(surface.api))
-        found.push({
-          installationId: installation.installationId,
-          instanceId: installation.instanceId,
-          name:
-            names.get(installation.installationId) ??
-            installation.installationId,
-        });
-    }
-    return found;
+    return doorOperation("agents.agent.extensionCandidates", async () => {
+      const host = await this.appHost();
+      if (host === null) return [];
+      const { appSurfaceCache } = await import("../mcp.js");
+      this.#appSurfaces ??= appSurfaceCache(host);
+      const names = new Map(
+        (await host.workbench?.directory())?.apps.map((app) => [
+          app.installationId,
+          app.displayName,
+        ]),
+      );
+      const found = [];
+      for (const installation of await host.installations.list()) {
+        if (
+          installation.status !== "enabled" ||
+          installation.instanceId === null
+        )
+          continue;
+        const surface = await this.#appSurfaces(installation.release);
+        if (surface !== null && isAgentExtensionApi(surface.api))
+          found.push({
+            installationId: installation.installationId,
+            instanceId: installation.instanceId,
+            name:
+              names.get(installation.installationId) ??
+              installation.installationId,
+          });
+      }
+      return found;
+    });
   }
 
   /** The instance directory that owns this Agent's sealed model keys. */
@@ -1856,9 +1897,11 @@ export abstract class StandaloneAgentBase<
           keys:
             pin === null
               ? []
-              : await this.env.AGENT_DIRECTORY.getByName(
-                  pin.directoryName,
-                ).listModelKeys(),
+              : await withDoorFailures(() =>
+                  this.env.AGENT_DIRECTORY.getByName(
+                    pin.directoryName,
+                  ).listModelKeys(),
+                ),
         });
       },
     );
@@ -1888,14 +1931,16 @@ export abstract class StandaloneAgentBase<
    * first; `actor` names who the Computer's grant records.
    */
   async readInstructions(actor: string): Promise<OysterAgentInstructions> {
-    const home = await this.homeComputer();
-    if (home === undefined) return noHomeInstructions;
-    const content = await standaloneHomeInstructionsFile(
-      this.env.COMPUTER.getByName(home.computerId),
-      home.computerId,
-      actor,
-    ).read();
-    return homeInstructions(home.name, content);
+    return doorOperation("agents.agent.readInstructions", async () => {
+      const home = await this.homeComputer();
+      if (home === undefined) return noHomeInstructions;
+      const content = await standaloneHomeInstructionsFile(
+        this.env.COMPUTER.getByName(home.computerId),
+        home.computerId,
+        actor,
+      ).read();
+      return homeInstructions(home.name, content);
+    });
   }
   /**
    * Replace it only if it still holds what the owner read; null creates it only
@@ -1909,23 +1954,27 @@ export abstract class StandaloneAgentBase<
     | OysterAgentInstructions
     | Readonly<{ error: "conflict" | "too_large" | "no_home" }>
   > {
-    if (new TextEncoder().encode(content).byteLength > homeInstructionsLimit)
-      return { error: "too_large" };
-    const home = await this.homeComputer();
-    if (home === undefined) return { error: "no_home" };
-    const result = await standaloneHomeInstructionsFile(
-      this.env.COMPUTER.getByName(home.computerId),
-      home.computerId,
-      actor,
-    ).replace(expectedContent, content);
-    return result.kind === "conflict"
-      ? { error: "conflict" }
-      : homeInstructions(home.name, content);
+    return doorOperation("agents.agent.replaceInstructions", async () => {
+      if (new TextEncoder().encode(content).byteLength > homeInstructionsLimit)
+        return { error: "too_large" };
+      const home = await this.homeComputer();
+      if (home === undefined) return { error: "no_home" };
+      const result = await standaloneHomeInstructionsFile(
+        this.env.COMPUTER.getByName(home.computerId),
+        home.computerId,
+        actor,
+      ).replace(expectedContent, content);
+      return result.kind === "conflict"
+        ? { error: "conflict" }
+        : homeInstructions(home.name, content);
+    });
   }
 
   /** Secret-free default of this Agent; stored separately from Session history. */
   async readModelChoice(): Promise<AgentModelChoice> {
-    return this.choice().read();
+    return doorOperation("agents.agent.readModelChoice", async () => {
+      return this.choice().read();
+    });
   }
 
   /**
@@ -1934,11 +1983,13 @@ export abstract class StandaloneAgentBase<
    * `actor` is the owner whose grant later writes it into a Home.
    */
   async seedFirstConversation(content: string, actor: string): Promise<void> {
-    if ((await this.ctx.storage.get(firstConversationKey)) === undefined)
-      await this.ctx.storage.put(
-        firstConversationKey,
-        firstConversationSchema.parse({ content, actor }),
-      );
+    return doorOperation("agents.agent.seedFirstConversation", async () => {
+      if ((await this.ctx.storage.get(firstConversationKey)) === undefined)
+        await this.ctx.storage.put(
+          firstConversationKey,
+          firstConversationSchema.parse({ content, actor }),
+        );
+    });
   }
 
   /** The instructions every run of this Agent starts from. */
@@ -1995,14 +2046,16 @@ export abstract class StandaloneAgentBase<
   async setModelChoice(
     input: AgentModelChoice,
   ): Promise<AgentModelChoice | Readonly<{ error: AgentModelRefusal }>> {
-    try {
-      return await this.choice().set(input);
-    } catch (error) {
-      // DO RPC does not preserve Error prototypes. Transport a domain
-      // refusal as data, not an exception the root must recognize by name.
-      if (error instanceof AgentModelRefused) return { error: error.reason };
-      throw error;
-    }
+    return doorOperation("agents.agent.setModelChoice", async () => {
+      try {
+        return await this.choice().set(input);
+      } catch (error) {
+        // DO RPC does not preserve Error prototypes. Transport a domain
+        // refusal as data, not an exception the root must recognize by name.
+        if (error instanceof AgentModelRefused) return { error: error.reason };
+        throw error;
+      }
+    });
   }
 
   /** Capture one model and credential source when the Agent's run acquires it. */
@@ -2025,8 +2078,13 @@ export abstract class StandaloneAgentBase<
             reasoning: preference?.reasoning ?? choice.model.reasoning,
           },
         };
+        const preferenceForRun = selectedModelPreference(
+          selected.model,
+          selected.model.reasoning,
+        );
         const source = await this.sourceFor(selected);
-        return source.acquire(input);
+        const acquired = await source.acquire(input);
+        return { ...acquired, preference: preferenceForRun };
       },
     };
   }
@@ -2127,27 +2185,33 @@ export abstract class StandaloneAgentBase<
     directoryName: string;
     tenantId: TenantId;
   }): Promise<void> {
-    const directory = Schema.decodeUnknownSync(policyDirectorySchema)(input);
-    const previous = await this.ctx.storage.get("app-policy-directory");
-    if (previous !== undefined) {
-      const pinned = Schema.decodeUnknownSync(policyDirectorySchema)(previous);
-      if (
-        pinned.directoryName !== directory.directoryName ||
-        pinned.tenantId !== directory.tenantId
-      )
-        throw new Error("Agent policy directory mismatch");
-      return;
-    }
-    await this.ctx.storage.put("app-policy-directory", directory);
-    this.invalidateComputerConnections();
+    return doorOperation("agents.agent.usePolicyDirectory", async () => {
+      const directory = Schema.decodeUnknownSync(policyDirectorySchema)(input);
+      const previous = await this.ctx.storage.get("app-policy-directory");
+      if (previous !== undefined) {
+        const pinned = Schema.decodeUnknownSync(policyDirectorySchema)(
+          previous,
+        );
+        if (
+          pinned.directoryName !== directory.directoryName ||
+          pinned.tenantId !== directory.tenantId
+        )
+          throw new Error("Agent policy directory mismatch");
+        return;
+      }
+      await this.ctx.storage.put("app-policy-directory", directory);
+      this.invalidateComputerConnections();
+    });
   }
 
   /** Host-only policy pin read, used before an owner can approve tools. */
   async policyDirectory(): Promise<typeof policyDirectorySchema.Type | null> {
-    const stored = await this.ctx.storage.get("app-policy-directory");
-    return stored === undefined
-      ? null
-      : Schema.decodeUnknownSync(policyDirectorySchema)(stored);
+    return doorOperation("agents.agent.policyDirectory", async () => {
+      const stored = await this.ctx.storage.get("app-policy-directory");
+      return stored === undefined
+        ? null
+        : Schema.decodeUnknownSync(policyDirectorySchema)(stored);
+    });
   }
 
   /** Borrow the native owner only after matching its real initialization pin. */
@@ -2205,12 +2269,8 @@ export abstract class StandaloneAgentBase<
   private async hostedExtensions(principal: {
     readonly actor: Extract<HostActor, { kind: "agent" }>;
   }) {
-    const {
-      oysterExtensionDoor,
-      appSurfaceCache,
-      appBindingName,
-      AppMethodRefused,
-    } = await import("../mcp.js");
+    const { oysterExtensionDoor, appSurfaceCache, appBindingName } =
+      await import("../mcp.js");
     return hostedAppExtensions<
       HostedAppAttachment & Readonly<{ call: OysterExtensionCall }>
     >({
@@ -2222,9 +2282,11 @@ export abstract class StandaloneAgentBase<
         if (pin === null || host === null) return null;
         const policy = (await host.appToolPolicy?.(principal.actor)) ?? null;
         if (policy === null) return null;
-        const attached = await this.env.AGENT_DIRECTORY.getByName(
-          pin.directoryName,
-        ).extensionAttachmentsFor(this.agentName(), pin.tenantId);
+        const attached = await withDoorFailures(() =>
+          this.env.AGENT_DIRECTORY.getByName(
+            pin.directoryName,
+          ).extensionAttachmentsFor(this.agentName(), pin.tenantId),
+        );
         this.#appSurfaces ??= appSurfaceCache(host);
         const surfaces = this.#appSurfaces;
         const current = await Promise.all(
@@ -2561,7 +2623,9 @@ export abstract class StandaloneAgentBase<
 
   /** Latest inbox clock from the engine, without reading Session rows. */
   revision(): Promise<number> {
-    return this.agentEngine().inboxRevision();
+    return doorOperation("agents.agent.revision", () => {
+      return this.agentEngine().inboxRevision();
+    });
   }
 
   /** Every live Session of this agent, as inbox rows. */
@@ -2631,19 +2695,23 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
 
   /** Apply the Agent DO's revisioned fact; an older repair cannot undo a newer one. */
   recordArchive(agentId: string, archived: boolean, revision: number): boolean {
-    const projection = this.archiveProjection();
-    return this.ctx.storage.transactionSync(() => {
-      if (!this.has(agentId)) return false;
-      const result = projection.record(agentId, archived, revision);
-      if (result === "advanced") this.bump();
-      // A replay after projection but before the Agent's ack still succeeds.
-      return result !== "stale";
+    return doorOperation("agents.directory.recordArchive", () => {
+      const projection = this.archiveProjection();
+      return this.ctx.storage.transactionSync(() => {
+        if (!this.has(agentId)) return false;
+        const result = projection.record(agentId, archived, revision);
+        if (result === "advanced") this.bump();
+        // A replay after projection but before the Agent's ack still succeeds.
+        return result !== "stale";
+      });
     });
   }
 
   /** Directory's bounded-stale projection, never the Agent's flag authority. */
   archived(agentId: string): boolean {
-    return this.archiveProjection().archived(agentId);
+    return doorOperation("agents.directory.archived", () => {
+      return this.archiveProjection().archived(agentId);
+    });
   }
 
   private credentialOptions() {
@@ -2663,16 +2731,20 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   async sealModelKey(
     input: ModelKeySealInput,
   ): Promise<ModelKeyRecord | Readonly<{ error: ModelKeyRefusal }>> {
-    try {
-      return await this.modelKeys().seal(input);
-    } catch (error) {
-      if (error instanceof ModelKeyRefused) return { error: error.reason };
-      throw error;
-    }
+    return doorOperation("agents.directory.sealModelKey", async () => {
+      try {
+        return await this.modelKeys().seal(input);
+      } catch (error) {
+        if (error instanceof ModelKeyRefused) return { error: error.reason };
+        throw error;
+      }
+    });
   }
 
   listModelKeys(): Promise<readonly ModelKeyRecord[]> {
-    return this.modelKeys().list();
+    return doorOperation("agents.directory.listModelKeys", () => {
+      return this.modelKeys().list();
+    });
   }
 
   async modelKeyBaseUrl(
@@ -2693,7 +2765,9 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   }
 
   removeModelKey(keyId: string): Promise<"deleted" | "absent"> {
-    return this.modelKeys().remove(keyId);
+    return doorOperation("agents.directory.removeModelKey", () => {
+      return this.modelKeys().remove(keyId);
+    });
   }
 
   /** Host-only: the one place a stored key meets a provider request. */
@@ -3042,15 +3116,17 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
 
   /** Catalog home only; no hosted DO is opened to discover a machine home. */
   agentHome(agentId: string): Promise<MachineAgentHome | null> {
-    if (!this.has(agentId)) return Promise.resolve(null);
-    if (
-      this.ctx.id.name !==
-      tenantScope(defaultTenant, this.env.OYSTER_ORIGIN).durableName("agents")
-    )
-      return Promise.resolve({ kind: "hosted" });
-    return Promise.resolve(
-      this.machineEnrollment().home(agentId) ?? { kind: "hosted" },
-    );
+    return doorOperation("agents.directory.agentHome", () => {
+      if (!this.has(agentId)) return Promise.resolve(null);
+      if (
+        this.ctx.id.name !==
+        tenantScope(defaultTenant, this.env.OYSTER_ORIGIN).durableName("agents")
+      )
+        return Promise.resolve({ kind: "hosted" });
+      return Promise.resolve(
+        this.machineEnrollment().home(agentId) ?? { kind: "hosted" },
+      );
+    });
   }
 
   private machineFences() {
@@ -3311,13 +3387,15 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     principal: TenantPrincipal,
     tenantId: TenantId = defaultTenant,
   ) {
-    return this.computerCommand(
-      "attach",
-      command.agentId,
-      principal,
-      tenantId,
-      command,
-    );
+    return doorOperation("agents.directory.attachComputer", () => {
+      return this.computerCommand(
+        "attach",
+        command.agentId,
+        principal,
+        tenantId,
+        command,
+      );
+    });
   }
 
   /** Detach advances the owner version and invalidates the Agent's held discovery. */
@@ -3326,13 +3404,15 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     principal: TenantPrincipal,
     tenantId: TenantId = defaultTenant,
   ) {
-    return this.computerCommand(
-      "detach",
-      command.agentId,
-      principal,
-      tenantId,
-      command,
-    );
+    return doorOperation("agents.directory.detachComputer", () => {
+      return this.computerCommand(
+        "detach",
+        command.agentId,
+        principal,
+        tenantId,
+        command,
+      );
+    });
   }
 
   /** The owner HTTP read uses the same projection as direct discovery. */
@@ -3341,7 +3421,9 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     principal: TenantPrincipal,
     tenantId: TenantId = defaultTenant,
   ) {
-    return this.computerCommand("read", agentId, principal, tenantId);
+    return doorOperation("agents.directory.readAgentComputers", () => {
+      return this.computerCommand("read", agentId, principal, tenantId);
+    });
   }
 
   /** Every captured native call rechecks the exact live attachment and credential owner. */
@@ -3665,25 +3747,29 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   }
 
   list(options?: Readonly<{ archived?: boolean }>): readonly AgentEntry[] {
-    const archived = this.archiveProjection().archivedIds();
-    return this.directory
-      .list(this.grant())
-      .filter(({ agentId }) =>
-        options?.archived === true
-          ? archived.has(agentId)
-          : !archived.has(agentId),
-      )
-      .map(({ agentId, name, createdBy }) => ({
-        agentId,
-        createdBy,
-        name,
-        avatar: this.avatars.read(agentId),
-      }));
+    return doorOperation("agents.directory.list", () => {
+      const archived = this.archiveProjection().archivedIds();
+      return this.directory
+        .list(this.grant())
+        .filter(({ agentId }) =>
+          options?.archived === true
+            ? archived.has(agentId)
+            : !archived.has(agentId),
+        )
+        .map(({ agentId, name, createdBy }) => ({
+          agentId,
+          createdBy,
+          name,
+          avatar: this.avatars.read(agentId),
+        }));
+    });
   }
 
   has(agentId: string): boolean {
-    const id = agentIds.agent.parse(agentId);
-    return id.ok && this.directory.read(this.grant(), id.value) !== null;
+    return doorOperation("agents.directory.has", () => {
+      const id = agentIds.agent.parse(agentId);
+      return id.ok && this.directory.read(this.grant(), id.value) !== null;
+    });
   }
 
   private starterLedgerOwner: StarterLedgerStore | undefined;
@@ -3694,30 +3780,42 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   }
   /** The starter Agent's one-row ledger and the Agent total it reads, for the owner's ensure. */
   readStarter(): StarterLedgerRow | undefined {
-    return this.starterLedger.read();
+    return doorOperation("agents.directory.readStarter", () => {
+      return this.starterLedger.read();
+    });
   }
   recordStarter(row: StarterLedgerRow): void {
-    this.starterLedger.record(row);
+    doorOperation("agents.directory.recordStarter", () => {
+      this.starterLedger.record(row);
+    });
   }
   forgetStarter(): void {
-    this.starterLedger.forget();
+    doorOperation("agents.directory.forgetStarter", () => {
+      this.starterLedger.forget();
+    });
   }
   /** Every Agent in the directory, archived ones included. */
   agentTotal(): number {
-    return this.directory.list(this.grant()).length;
+    return doorOperation("agents.directory.agentTotal", () => {
+      return this.directory.list(this.grant()).length;
+    });
   }
 
   /** Resolve the existing recorded creator for host-side owner admission. */
   readCreator(agentId: string): string | null {
-    return this.directory.readCreator(this.grant(), agentId);
+    return doorOperation("agents.directory.readCreator", () => {
+      return this.directory.readCreator(this.grant(), agentId);
+    });
   }
 
   /** Immutable creating Agent, distinct from the human credential owner. */
   createdBy(agentId: string): string | null {
-    const id = agentIds.agent.parse(agentId);
-    return id.ok
-      ? (this.directory.read(this.grant(), id.value)?.createdBy ?? null)
-      : null;
+    return doorOperation("agents.directory.createdBy", () => {
+      const id = agentIds.agent.parse(agentId);
+      return id.ok
+        ? (this.directory.read(this.grant(), id.value)?.createdBy ?? null)
+        : null;
+    });
   }
 
   /** An owner or the Agent itself may rename it; another Agent's name is refused. */
@@ -3728,35 +3826,42 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   ):
     | AgentEntry
     | Readonly<{ error: "not_found" | "name_taken" | "not_granted" }> {
-    if (
-      principal.actor.kind === "agent"
-        ? principal.actor.agentId !== agentId
-        : !oysterPrincipalIsOwner(principal)
-    )
-      return { error: "not_granted" };
-    const id = agentIds.agent.parse(agentId);
-    if (!id.ok) return { error: "not_found" };
-    return this.ctx.storage.transactionSync(() => {
-      try {
-        const previous = this.directory.read(this.grant(), id.value);
-        const renamed = this.directory.rename(this.grant(), id.value, {
-          name,
+    return doorOperation(
+      "agents.directory.rename",
+      ():
+        | AgentEntry
+        | Readonly<{ error: "not_found" | "name_taken" | "not_granted" }> => {
+        if (
+          principal.actor.kind === "agent"
+            ? principal.actor.agentId !== agentId
+            : !oysterPrincipalIsOwner(principal)
+        )
+          return { error: "not_granted" };
+        const id = agentIds.agent.parse(agentId);
+        if (!id.ok) return { error: "not_found" };
+        return this.ctx.storage.transactionSync(() => {
+          try {
+            const previous = this.directory.read(this.grant(), id.value);
+            const renamed = this.directory.rename(this.grant(), id.value, {
+              name,
+            });
+            if (previous?.name !== renamed.name) this.bump();
+            return {
+              agentId: renamed.agentId,
+              createdBy: renamed.createdBy,
+              name: renamed.name,
+              avatar: this.avatars.read(renamed.agentId),
+            };
+          } catch (cause) {
+            if (cause instanceof DirectoryError && cause.code === "not_found")
+              return { error: "not_found" } as const;
+            if (cause instanceof DirectoryError && cause.code === "name_taken")
+              return { error: "name_taken" } as const;
+            throw cause;
+          }
         });
-        if (previous?.name !== renamed.name) this.bump();
-        return {
-          agentId: renamed.agentId,
-          createdBy: renamed.createdBy,
-          name: renamed.name,
-          avatar: this.avatars.read(renamed.agentId),
-        };
-      } catch (cause) {
-        if (cause instanceof DirectoryError && cause.code === "not_found")
-          return { error: "not_found" } as const;
-        if (cause instanceof DirectoryError && cause.code === "name_taken")
-          return { error: "name_taken" } as const;
-        throw cause;
-      }
-    });
+      },
+    );
   }
 
   /** Owner or self avatar change; the Agent wears it in every App and list. */
@@ -3765,29 +3870,34 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     avatar: Avatar,
     principal: TenantPrincipal,
   ): AgentEntry | Readonly<{ error: "not_found" | "not_granted" }> {
-    if (
-      principal.actor.kind === "agent"
-        ? principal.actor.agentId !== agentId
-        : !oysterPrincipalIsOwner(principal)
-    )
-      return { error: "not_granted" };
-    const id = agentIds.agent.parse(agentId);
-    if (!id.ok) return { error: "not_found" };
-    const chosen = agentAvatarSchema.parse(avatar);
-    return this.ctx.storage.transactionSync(() => {
-      const agent = this.directory.read(this.grant(), id.value);
-      if (agent === null) return { error: "not_found" } as const;
-      if (!isDeepStrictEqual(this.avatars.read(agent.agentId), chosen)) {
-        this.avatars.write(agent.agentId, chosen);
-        this.bump();
-      }
-      return {
-        agentId: agent.agentId,
-        createdBy: agent.createdBy,
-        name: agent.name,
-        avatar: this.avatars.read(agent.agentId),
-      };
-    });
+    return doorOperation(
+      "agents.directory.setAvatar",
+      (): AgentEntry | Readonly<{ error: "not_found" | "not_granted" }> => {
+        if (
+          principal.actor.kind === "agent"
+            ? principal.actor.agentId !== agentId
+            : !oysterPrincipalIsOwner(principal)
+        )
+          return { error: "not_granted" };
+        const id = agentIds.agent.parse(agentId);
+        if (!id.ok) return { error: "not_found" };
+        const chosen = agentAvatarSchema.parse(avatar);
+        return this.ctx.storage.transactionSync(() => {
+          const agent = this.directory.read(this.grant(), id.value);
+          if (agent === null) return { error: "not_found" } as const;
+          if (!isDeepStrictEqual(this.avatars.read(agent.agentId), chosen)) {
+            this.avatars.write(agent.agentId, chosen);
+            this.bump();
+          }
+          return {
+            agentId: agent.agentId,
+            createdBy: agent.createdBy,
+            name: agent.name,
+            avatar: this.avatars.read(agent.agentId),
+          };
+        });
+      },
+    );
   }
 
   create(
@@ -3798,49 +3908,59 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     avatar?: Avatar,
     createdBy: string | null = null,
   ): AgentEntry & { policyRevision: string | null } {
-    if (!oysterPrincipalIsOwner(principal))
-      throw new Error("Only the authenticated owner creates Agents");
-    if (
-      createdBy !== null &&
-      (!this.has(createdBy) ||
-        this.readCreator(createdBy) !== oysterPrincipalId(principal))
-    )
-      throw new AgentCreateRefused(
-        "no_creator",
-        "Agent is outside this credential owner's scope",
-      );
-    return this.ctx.storage.transactionSync(() => {
-      const { agent, fact } = this.directory.create(
-        {
-          ...this.grant(),
-          provenance: { actor: oysterPrincipalId(principal) },
-        },
-        { name, requestId, configuration: "none", createdBy },
-      );
-      if (fact !== null) {
-        if (avatar !== undefined) this.avatars.write(agent.agentId, avatar);
-        this.bump();
-        this.writePolicy(agent.agentId, {
-          status: "pending",
-          level: "write",
-          revision: `${agent.agentId}:${String(this.revision())}`,
-          actingInstallation: actor,
+    return doorOperation(
+      "agents.directory.create",
+      () => {
+        if (!oysterPrincipalIsOwner(principal))
+          throw new DoorError("actor_not_allowed");
+        if (
+          createdBy !== null &&
+          (!this.has(createdBy) ||
+            this.readCreator(createdBy) !== oysterPrincipalId(principal))
+        )
+          throw new AgentCreateRefused(
+            "no_creator",
+            "Agent is outside this credential owner's scope",
+          );
+        return this.ctx.storage.transactionSync(() => {
+          const { agent, fact } = this.directory.create(
+            {
+              ...this.grant(),
+              provenance: { actor: oysterPrincipalId(principal) },
+            },
+            { name, requestId, configuration: "none", createdBy },
+          );
+          if (fact !== null) {
+            if (avatar !== undefined) this.avatars.write(agent.agentId, avatar);
+            this.bump();
+            this.writePolicy(agent.agentId, {
+              status: "pending",
+              level: "write",
+              revision: `${agent.agentId}:${String(this.revision())}`,
+              actingInstallation: actor,
+            });
+          }
+          const stored = this.storedPolicy(agent.agentId);
+          return {
+            agentId: agent.agentId,
+            createdBy: agent.createdBy,
+            name: agent.name,
+            avatar: this.avatars.read(agent.agentId),
+            policyRevision:
+              stored === null
+                ? null
+                : stored.status === "pending"
+                  ? stored.revision
+                  : null,
+          };
         });
-      }
-      const stored = this.storedPolicy(agent.agentId);
-      return {
-        agentId: agent.agentId,
-        createdBy: agent.createdBy,
-        name: agent.name,
-        avatar: this.avatars.read(agent.agentId),
-        policyRevision:
-          stored === null
-            ? null
-            : stored.status === "pending"
-              ? stored.revision
-              : null,
-      };
-    });
+      },
+      {
+        preserve: (cause) =>
+          (cause instanceof DirectoryError && cause.code !== "partial_init") ||
+          cause instanceof AgentCreateRefused,
+      },
+    );
   }
 
   private writePolicy(agentId: string, policy: StoredPolicy): void {
@@ -3874,22 +3994,32 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   }
   /** Current revision for the direct owner's compare-and-swap request. */
   policyRevision(agentId: string): string | null {
-    const stored = this.storedPolicy(agentId);
-    return stored === null
-      ? null
-      : stored.status === "pending"
-        ? stored.revision
-        : stored.policy.revision;
+    return doorOperation("agents.directory.policyRevision", () => {
+      const stored = this.storedPolicy(agentId);
+      return stored === null
+        ? null
+        : stored.status === "pending"
+          ? stored.revision
+          : stored.policy.revision;
+    });
   }
   /** Whether this Agent's App-tool policy still awaits the owner's approval. */
   policyStatus(
     agentId: string,
   ): Readonly<{ status: "pending" | "approved"; revision: string }> | null {
-    const stored = this.storedPolicy(agentId);
-    if (stored === null) return null;
-    return stored.status === "pending"
-      ? { status: "pending", revision: stored.revision }
-      : { status: "approved", revision: stored.policy.revision };
+    return doorOperation(
+      "agents.directory.policyStatus",
+      (): Readonly<{
+        status: "pending" | "approved";
+        revision: string;
+      }> | null => {
+        const stored = this.storedPolicy(agentId);
+        if (stored === null) return null;
+        return stored.status === "pending"
+          ? { status: "pending", revision: stored.revision }
+          : { status: "approved", revision: stored.policy.revision };
+      },
+    );
   }
   private async currentMember(tenantId: TenantId, memberId: string) {
     if (this.env.TENANCY !== undefined)
@@ -3928,15 +4058,20 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     actor: Extract<HostActor, { kind: "agent" }>,
     tenantId: TenantId = defaultTenant,
   ): Promise<AppToolPolicy | null> {
-    const stored = this.storedPolicy(actor.agentId);
-    if (stored?.status !== "approved") return null;
-    const current = await this.currentMember(tenantId, stored.policy.grantedBy);
-    return current !== null &&
-      oysterPrincipalIsOwner(current) &&
-      oysterPrincipalId(current) === stored.policy.grantedBy &&
-      current.membershipVersion === stored.membershipVersion
-      ? stored.policy
-      : null;
+    return doorOperation("agents.directory.appToolPolicy", async () => {
+      const stored = this.storedPolicy(actor.agentId);
+      if (stored?.status !== "approved") return null;
+      const current = await this.currentMember(
+        tenantId,
+        stored.policy.grantedBy,
+      );
+      return current !== null &&
+        oysterPrincipalIsOwner(current) &&
+        oysterPrincipalId(current) === stored.policy.grantedBy &&
+        current.membershipVersion === stored.membershipVersion
+        ? stored.policy
+        : null;
+    });
   }
   /** Only direct human approval records an authenticated canonical grantor. */
   async approveAppToolPolicy(
@@ -3947,52 +4082,55 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     actor: AgentPolicyActor,
     tenantId: TenantId,
   ): Promise<Awaited<ReturnType<OysterAgents["approveAppToolPolicy"]>>> {
-    if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-    if (!this.has(agentId)) return { error: "not_found" };
-    const member =
-      actor === "owner-direct"
-        ? await this.currentMember(tenantId, oysterPrincipalId(principal))
-        : null;
-    if (
-      actor === "owner-direct" &&
-      (member === null ||
-        !oysterPrincipalIsOwner(member) ||
-        !Schema.is(approverVersionSchema)(member.membershipVersion) ||
-        oysterPrincipalId(member) !== oysterPrincipalId(principal))
-    )
-      return { error: "not_granted" };
-    return this.ctx.storage.transactionSync(() => {
-      const current = this.storedPolicy(agentId);
-      const revision =
-        current === null
-          ? null
-          : current.status === "pending"
-            ? current.revision
-            : current.policy.revision;
-      if (revision !== expectedRevision) return { error: "revision_conflict" };
-      this.bump();
-      const nextRevision = `${agentId}:${String(this.revision())}`;
-      if (actor !== "owner-direct" || member === null) {
-        this.writePolicy(agentId, {
-          status: "pending",
+    return doorOperation("agents.directory.approveAppToolPolicy", async () => {
+      if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
+      if (!this.has(agentId)) return { error: "not_found" };
+      const member =
+        actor === "owner-direct"
+          ? await this.currentMember(tenantId, oysterPrincipalId(principal))
+          : null;
+      if (
+        actor === "owner-direct" &&
+        (member === null ||
+          !oysterPrincipalIsOwner(member) ||
+          !Schema.is(approverVersionSchema)(member.membershipVersion) ||
+          oysterPrincipalId(member) !== oysterPrincipalId(principal))
+      )
+        return { error: "not_granted" };
+      return this.ctx.storage.transactionSync(() => {
+        const current = this.storedPolicy(agentId);
+        const revision =
+          current === null
+            ? null
+            : current.status === "pending"
+              ? current.revision
+              : current.policy.revision;
+        if (revision !== expectedRevision)
+          return { error: "revision_conflict" };
+        this.bump();
+        const nextRevision = `${agentId}:${String(this.revision())}`;
+        if (actor !== "owner-direct" || member === null) {
+          this.writePolicy(agentId, {
+            status: "pending",
+            level,
+            revision: nextRevision,
+            actingInstallation: actor,
+          });
+          return { status: "pending", revision: nextRevision };
+        }
+        const policy = {
           level,
           revision: nextRevision,
+          grantedBy: oysterPrincipalId(member),
+        };
+        this.writePolicy(agentId, {
+          status: "approved",
+          policy,
+          membershipVersion: member.membershipVersion,
           actingInstallation: actor,
         });
-        return { status: "pending", revision: nextRevision };
-      }
-      const policy = {
-        level,
-        revision: nextRevision,
-        grantedBy: oysterPrincipalId(member),
-      };
-      this.writePolicy(agentId, {
-        status: "approved",
-        policy,
-        membershipVersion: member.membershipVersion,
-        actingInstallation: actor,
+        return policy;
       });
-      return policy;
     });
   }
 
@@ -4010,30 +4148,32 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     | Readonly<{ installationId: string; attachedBy: string }>
     | Readonly<{ error: "not_found" | "not_granted" }>
   > {
-    if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-    if (!this.has(agentId)) return { error: "not_found" };
-    const member = await this.currentMember(
-      tenantId,
-      oysterPrincipalId(principal),
-    );
-    if (
-      member === null ||
-      !oysterPrincipalIsOwner(member) ||
-      !Schema.is(approverVersionSchema)(member.membershipVersion) ||
-      oysterPrincipalId(member) !== oysterPrincipalId(principal)
-    )
-      return { error: "not_granted" };
-    const attachedBy = oysterPrincipalId(member);
-    const membershipVersion = member.membershipVersion;
-    this.ctx.storage.transactionSync(() => {
-      this.extensionAttachments.attach(agentId, {
-        ...target,
-        attachedBy,
-        membershipVersion,
+    return doorOperation("agents.directory.attachExtension", async () => {
+      if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
+      if (!this.has(agentId)) return { error: "not_found" };
+      const member = await this.currentMember(
+        tenantId,
+        oysterPrincipalId(principal),
+      );
+      if (
+        member === null ||
+        !oysterPrincipalIsOwner(member) ||
+        !Schema.is(approverVersionSchema)(member.membershipVersion) ||
+        oysterPrincipalId(member) !== oysterPrincipalId(principal)
+      )
+        return { error: "not_granted" };
+      const attachedBy = oysterPrincipalId(member);
+      const membershipVersion = member.membershipVersion;
+      this.ctx.storage.transactionSync(() => {
+        this.extensionAttachments.attach(agentId, {
+          ...target,
+          attachedBy,
+          membershipVersion,
+        });
+        this.bump();
       });
-      this.bump();
+      return { installationId: target.installationId, attachedBy };
     });
-    return { installationId: target.installationId, attachedBy };
   }
 
   /** Detach one hosted extension; detaching only ever removes authority. */
@@ -4042,14 +4182,22 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     installationId: string,
     principal: TenantPrincipal,
   ): "detached" | "absent" | Readonly<{ error: "not_found" | "not_granted" }> {
-    if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-    if (!this.has(agentId)) return { error: "not_found" };
-    return this.ctx.storage.transactionSync(() => {
-      if (!this.extensionAttachments.detach(agentId, installationId))
-        return "absent";
-      this.bump();
-      return "detached";
-    });
+    return doorOperation(
+      "agents.directory.detachExtension",
+      ():
+        | "detached"
+        | "absent"
+        | Readonly<{ error: "not_found" | "not_granted" }> => {
+        if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
+        if (!this.has(agentId)) return { error: "not_found" };
+        return this.ctx.storage.transactionSync(() => {
+          if (!this.extensionAttachments.detach(agentId, installationId))
+            return "absent";
+          this.bump();
+          return "detached";
+        });
+      },
+    );
   }
 
   /** The Agent's attachments whose grantor is still the same current owner. */
@@ -4059,38 +4207,45 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   ): Promise<
     readonly Readonly<{ installationId: string; instanceId: string }>[]
   > {
-    if (!this.has(agentId)) return [];
-    const current = new Map<string, number | null>();
-    const attached = [];
-    for (const row of this.extensionAttachments.list(agentId)) {
-      if (!current.has(row.attachedBy)) {
-        const member = await this.currentMember(tenantId, row.attachedBy);
-        current.set(
-          row.attachedBy,
-          member !== null &&
-            oysterPrincipalIsOwner(member) &&
-            oysterPrincipalId(member) === row.attachedBy
-            ? member.membershipVersion
-            : null,
-        );
-      }
-      if (current.get(row.attachedBy) === row.membershipVersion)
-        attached.push({
-          installationId: row.installationId,
-          instanceId: row.instanceId,
-        });
-    }
-    return attached;
+    return doorOperation(
+      "agents.directory.extensionAttachmentsFor",
+      async () => {
+        if (!this.has(agentId)) return [];
+        const current = new Map<string, number | null>();
+        const attached = [];
+        for (const row of this.extensionAttachments.list(agentId)) {
+          if (!current.has(row.attachedBy)) {
+            const member = await this.currentMember(tenantId, row.attachedBy);
+            current.set(
+              row.attachedBy,
+              member !== null &&
+                oysterPrincipalIsOwner(member) &&
+                oysterPrincipalId(member) === row.attachedBy
+                ? member.membershipVersion
+                : null,
+            );
+          }
+          if (current.get(row.attachedBy) === row.membershipVersion)
+            attached.push({
+              installationId: row.installationId,
+              instanceId: row.instanceId,
+            });
+        }
+        return attached;
+      },
+    );
   }
 
   visit(agentId: string, sessionId: string): void {
-    this.ctx.storage.sql.exec(
-      "INSERT INTO visits(agent_id, session_id, visited_at) VALUES(?,?,?) ON CONFLICT(agent_id, session_id) DO UPDATE SET visited_at=excluded.visited_at",
-      agentId,
-      sessionId,
-      Date.now(),
-    );
-    this.bump();
+    doorOperation("agents.directory.visit", () => {
+      this.ctx.storage.sql.exec(
+        "INSERT INTO visits(agent_id, session_id, visited_at) VALUES(?,?,?) ON CONFLICT(agent_id, session_id) DO UPDATE SET visited_at=excluded.visited_at",
+        agentId,
+        sessionId,
+        Date.now(),
+      );
+      this.bump();
+    });
   }
 
   visits(): readonly Readonly<{
@@ -4098,27 +4253,31 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     sessionId: string;
     visitedAt: number;
   }>[] {
-    return this.ctx.storage.sql
-      .exec("SELECT agent_id, session_id, visited_at FROM visits")
-      .toArray()
-      .map((row) => {
-        const decoded = Schema.decodeUnknownSync(visitRow)(row);
-        return {
-          agentId: decoded.agent_id,
-          sessionId: decoded.session_id,
-          visitedAt: decoded.visited_at,
-        };
-      });
+    return doorOperation("agents.directory.visits", () => {
+      return this.ctx.storage.sql
+        .exec("SELECT agent_id, session_id, visited_at FROM visits")
+        .toArray()
+        .map((row) => {
+          const decoded = Schema.decodeUnknownSync(visitRow)(row);
+          return {
+            agentId: decoded.agent_id,
+            sessionId: decoded.session_id,
+            visitedAt: decoded.visited_at,
+          };
+        });
+    });
   }
 
   /** Grows on every directory change (a new agent, a visit). */
   revision(): number {
-    const row = this.ctx.storage.sql
-      .exec("SELECT value FROM counters WHERE name='revision'")
-      .toArray()[0];
-    return row === undefined
-      ? 0
-      : Schema.decodeUnknownSync(counterRow)(row).value;
+    return doorOperation("agents.directory.revision", () => {
+      const row = this.ctx.storage.sql
+        .exec("SELECT value FROM counters WHERE name='revision'")
+        .toArray()[0];
+      return row === undefined
+        ? 0
+        : Schema.decodeUnknownSync(counterRow)(row).value;
+    });
   }
 
   private bump(): void {
@@ -4192,9 +4351,9 @@ export function standaloneAgents(
   // The starter's state lives in the directory's storage: this adapter is
   // rebuilt for every Worker request, so it remembers nothing itself.
   const starterLedger: StarterLedger = {
-    read: () => directory().readStarter(),
-    record: (row) => directory().recordStarter(row),
-    forget: () => directory().forgetStarter(),
+    read: () => withDoorFailures(() => directory().readStarter()),
+    record: (row) => withDoorFailures(() => directory().recordStarter(row)),
+    forget: () => withDoorFailures(() => directory().forgetStarter()),
   };
   const toAgent = (entry: AgentEntry): OysterAgent => ({
     agentId: entry.agentId,
@@ -4209,61 +4368,59 @@ export function standaloneAgents(
     actor: AgentPolicyActor,
     avatar?: Avatar,
   ) => {
-    const entry = await directory().create(
-      name,
-      requestId,
-      principal,
-      actor,
-      avatar,
+    const entry = await withDoorFailures(() =>
+      directory().create(name, requestId, principal, actor, avatar),
     );
-    await env.AGENTS.getByName(entry.agentId).usePolicyDirectory({
-      directoryName,
-      tenantId: scope?.tenantId ?? defaultTenant,
-    });
+    await withDoorFailures(() =>
+      env.AGENTS.getByName(entry.agentId).usePolicyDirectory({
+        directoryName,
+        tenantId: scope?.tenantId ?? defaultTenant,
+      }),
+    );
     if (actor === "owner-direct" && entry.policyRevision !== null) {
       // Best-effort: a stale membership lookup leaves the Agent pending
       // rather than failing its creation. Grove's "Allow App tools"
       // control recovers it through the same approval path.
-      await directory().approveAppToolPolicy(
-        entry.agentId,
-        principal,
-        "write",
-        entry.policyRevision,
-        actor,
-        scope?.tenantId ?? defaultTenant,
+      await withDoorFailures(() =>
+        directory().approveAppToolPolicy(
+          entry.agentId,
+          principal,
+          "write",
+          entry.policyRevision,
+          actor,
+          scope?.tenantId ?? defaultTenant,
+        ),
       );
     }
     return toAgent(entry);
   };
   return {
-    list: async (options) => (await directory().list(options)).map(toAgent),
+    list: async (options) =>
+      (await withDoorFailures(() => directory().list(options))).map(toAgent),
     setArchived: async (agentId, archived, principal) => {
       if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-      if (!(await directory().has(agentId))) return { error: "not_found" };
+      if (!(await withDoorFailures(() => directory().has(agentId))))
+        return { error: "not_found" };
       const agent = env.AGENTS.getByName(agentId);
-      const pin = await agent.policyDirectory();
+      const pin = await withDoorFailures(() => agent.policyDirectory());
       if (
         pin?.directoryName !== directoryName ||
         pin.tenantId !== (scope?.tenantId ?? defaultTenant)
       )
         return { error: "not_found" };
-      return agent.setArchived(archived);
+      return withDoorFailures(() => agent.setArchived(archived));
     },
     create: created,
     ensureStarter: (principal, keepAlive) => {
       const owner = directory();
       const reportStarterFailure = (cause: unknown) => {
-        void redactedFailure(cause).then((text) => {
-          console.warn(
-            JSON.stringify({ event: "starter_agent_failed", cause: text }),
-          );
-        });
+        doorFailureAt(cause, "agents.starter");
       };
       return ensureStarterAgent({
         ledger: starterLedger,
         keepAlive,
         isOwner: () => oysterPrincipalIsOwner(principal),
-        agentCount: () => owner.agentTotal(),
+        agentCount: () => withDoorFailures(() => owner.agentTotal()),
         // The ordinary create, then the ordinary owner attach of the host's own
         // configured Computer as its Home. A host with no such Computer, or one
         // the attach refuses, leaves the starter without a Home.
@@ -4279,8 +4436,8 @@ export function standaloneAgents(
           // create, or the starter ledger is never written. It is reported,
           // and the seed falls back to the Agent's own record.
           if (computerId !== undefined && computerId !== "")
-            await directory()
-              .attachComputer(
+            await withDoorFailures(() =>
+              directory().attachComputer(
                 {
                   agentId: agent.agentId,
                   attachmentId: starterHomeAttachment,
@@ -4289,10 +4446,10 @@ export function standaloneAgents(
                 },
                 principal,
                 scope?.tenantId ?? defaultTenant,
-              )
-              .catch((cause: unknown) => {
-                reportStarterFailure(cause);
-              });
+              ),
+            ).catch((cause: unknown) => {
+              reportStarterFailure(cause);
+            });
           return { status: "created", agentId: agent.agentId };
         },
         // No money step on Oyster: the owner brings their own model, so the
@@ -4301,15 +4458,21 @@ export function standaloneAgents(
         // no Home, the same section stays on the Agent until it has one.
         seedHome: async (agentId) => {
           await seedStarterHome(async (content) => {
-            const result = await env.AGENTS.getByName(
-              agentId,
-            ).replaceInstructions(JSON.stringify(principal), null, content);
+            const result = await withDoorFailures(() =>
+              env.AGENTS.getByName(agentId).replaceInstructions(
+                JSON.stringify(principal),
+                null,
+                content,
+              ),
+            );
             if (!("error" in result)) return;
             if (result.error === "conflict") return;
             if (result.error === "no_home")
-              return env.AGENTS.getByName(agentId).seedFirstConversation(
-                content,
-                JSON.stringify(principal),
+              return withDoorFailures(() =>
+                env.AGENTS.getByName(agentId).seedFirstConversation(
+                  content,
+                  JSON.stringify(principal),
+                ),
               );
             throw new Error(`Starter Home seed refused: ${result.error}`);
           });
@@ -4318,16 +4481,22 @@ export function standaloneAgents(
       });
     },
     rename: async (agentId, name, principal) => {
-      const result = await directory().rename(agentId, name, principal);
+      const result = await withDoorFailures(() =>
+        directory().rename(agentId, name, principal),
+      );
       return "error" in result ? result : toAgent(result);
     },
     setAvatar: async (agentId, avatar, principal) => {
-      const result = await directory().setAvatar(agentId, avatar, principal);
+      const result = await withDoorFailures(() =>
+        directory().setAvatar(agentId, avatar, principal),
+      );
       return "error" in result ? result : toAgent(result);
     },
     readModelChoice: async (agentId) =>
-      (await directory().has(agentId))
-        ? env.AGENTS.getByName(agentId).readModelChoice()
+      (await withDoorFailures(() => directory().has(agentId)))
+        ? withDoorFailures(() =>
+            env.AGENTS.getByName(agentId).readModelChoice(),
+          )
         : null,
     decodeModelChoice: (json) => {
       const parsed = Schema.decodeUnknownOption(
@@ -4338,53 +4507,71 @@ export function standaloneAgents(
     },
     readInstructions: async (agentId, principal) => {
       if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-      if (!(await directory().has(agentId))) return { error: "not_found" };
+      if (!(await withDoorFailures(() => directory().has(agentId))))
+        return { error: "not_found" };
       return {
         agentId,
-        ...(await env.AGENTS.getByName(agentId).readInstructions(
-          JSON.stringify(principal),
+        ...(await withDoorFailures(() =>
+          env.AGENTS.getByName(agentId).readInstructions(
+            JSON.stringify(principal),
+          ),
         )),
       };
     },
     setInstructions: async (agentId, edit, principal) => {
       if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-      if (!(await directory().has(agentId))) return { error: "not_found" };
-      const result = await env.AGENTS.getByName(agentId).replaceInstructions(
-        JSON.stringify(principal),
-        edit.expectedContent,
-        edit.content,
+      if (!(await withDoorFailures(() => directory().has(agentId))))
+        return { error: "not_found" };
+      const result = await withDoorFailures(() =>
+        env.AGENTS.getByName(agentId).replaceInstructions(
+          JSON.stringify(principal),
+          edit.expectedContent,
+          edit.content,
+        ),
       );
       return "error" in result ? result : { agentId, ...result };
     },
     setModelChoice: async (agentId, choice, principal) => {
       if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-      if (!(await directory().has(agentId))) return { error: "not_found" };
-      const pinned = await env.AGENTS.getByName(agentId).policyDirectory();
+      if (!(await withDoorFailures(() => directory().has(agentId))))
+        return { error: "not_found" };
+      const pinned = await withDoorFailures(() =>
+        env.AGENTS.getByName(agentId).policyDirectory(),
+      );
       if (
         pinned?.directoryName !== directoryName ||
         pinned.tenantId !== (scope?.tenantId ?? defaultTenant)
       )
         return { error: "not_found" };
-      return env.AGENTS.getByName(agentId).setModelChoice(choice);
+      return withDoorFailures(() =>
+        env.AGENTS.getByName(agentId).setModelChoice(choice),
+      );
     },
     setup: async () => {
       const account = cloudflareAccountReady(env);
       const gateway =
         configuredProviderEgress(env).baseUrl("ai-gateway") !== null;
-      const stored = (await directory().listModelKeys()).length > 0;
+      const stored =
+        (await withDoorFailures(() => directory().listModelKeys())).length > 0;
       return {
         models: account || gateway || stored ? "ready" : "missing",
         media: account ? "ready" : "missing",
       };
     },
-    modelKeys: () => directory().listModelKeys(),
-    sealModelKey: (input) => directory().sealModelKey(input),
-    removeModelKey: (keyId) => directory().removeModelKey(keyId),
+    modelKeys: () => withDoorFailures(() => directory().listModelKeys()),
+    sealModelKey: (input) =>
+      withDoorFailures(() => directory().sealModelKey(input)),
+    removeModelKey: (keyId) =>
+      withDoorFailures(() => directory().removeModelKey(keyId)),
     vault: (command) => directory().vault(command),
-    policyStatus: async (agentId) => directory().policyStatus(agentId),
+    policyStatus: async (agentId) =>
+      withDoorFailures(() => directory().policyStatus(agentId)),
     appToolPolicy: (actor) =>
-      directory().appToolPolicy(actor, scope?.tenantId ?? defaultTenant),
-    policyRevision: (agentId) => directory().policyRevision(agentId),
+      withDoorFailures(() =>
+        directory().appToolPolicy(actor, scope?.tenantId ?? defaultTenant),
+      ),
+    policyRevision: (agentId) =>
+      withDoorFailures(() => directory().policyRevision(agentId)),
     approveAppToolPolicy: async (
       agentId,
       principal,
@@ -4392,35 +4579,44 @@ export function standaloneAgents(
       expectedRevision,
       actor,
     ) => {
-      if (!(await directory().has(agentId))) return { error: "not_found" };
-      const pinned = await env.AGENTS.getByName(agentId).policyDirectory();
+      if (!(await withDoorFailures(() => directory().has(agentId))))
+        return { error: "not_found" };
+      const pinned = await withDoorFailures(() =>
+        env.AGENTS.getByName(agentId).policyDirectory(),
+      );
       if (
         pinned?.directoryName !== directoryName ||
         pinned.tenantId !== (scope?.tenantId ?? defaultTenant)
       )
         return { error: "not_found" };
-      return directory().approveAppToolPolicy(
-        agentId,
-        principal,
-        level,
-        expectedRevision,
-        actor,
-        scope?.tenantId ?? defaultTenant,
+      return withDoorFailures(() =>
+        directory().approveAppToolPolicy(
+          agentId,
+          principal,
+          level,
+          expectedRevision,
+          actor,
+          scope?.tenantId ?? defaultTenant,
+        ),
       );
     },
     extensionAttachments: async (agentId) => {
-      if (!(await directory().has(agentId))) return null;
+      if (!(await withDoorFailures(() => directory().has(agentId))))
+        return null;
       return (
-        await directory().extensionAttachmentsFor(
-          agentId,
-          scope?.tenantId ?? defaultTenant,
+        await withDoorFailures(() =>
+          directory().extensionAttachmentsFor(
+            agentId,
+            scope?.tenantId ?? defaultTenant,
+          ),
         )
       ).map(({ installationId }) => ({ installationId }));
     },
     extensionChoices: async (agentId) => {
-      if (!(await directory().has(agentId))) return null;
+      if (!(await withDoorFailures(() => directory().has(agentId))))
+        return null;
       const agent = env.AGENTS.getByName(agentId);
-      const pinned = await agent.policyDirectory();
+      const pinned = await withDoorFailures(() => agent.policyDirectory());
       if (
         pinned?.directoryName !== directoryName ||
         pinned.tenantId !== (scope?.tenantId ?? defaultTenant)
@@ -4428,34 +4624,43 @@ export function standaloneAgents(
         return null;
       return extensionChoices(
         agentId,
-        await agent.extensionCandidates(),
-        await directory().extensionAttachmentsFor(
-          agentId,
-          scope?.tenantId ?? defaultTenant,
+        await withDoorFailures(() => agent.extensionCandidates()),
+        await withDoorFailures(() =>
+          directory().extensionAttachmentsFor(
+            agentId,
+            scope?.tenantId ?? defaultTenant,
+          ),
         ),
       );
     },
     attachExtension: async (agentId, installationId, principal) => {
       if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-      if (!(await directory().has(agentId))) return { error: "not_found" };
+      if (!(await withDoorFailures(() => directory().has(agentId))))
+        return { error: "not_found" };
       const agent = env.AGENTS.getByName(agentId);
-      const pinned = await agent.policyDirectory();
+      const pinned = await withDoorFailures(() => agent.policyDirectory());
       if (
         pinned?.directoryName !== directoryName ||
         pinned.tenantId !== (scope?.tenantId ?? defaultTenant)
       )
         return { error: "not_found" };
-      const target = await agent.extensionInstallation(installationId);
+      const target = await withDoorFailures(() =>
+        agent.extensionInstallation(installationId),
+      );
       if (target === null) return { error: "not_extension" };
-      return directory().attachExtension(
-        agentId,
-        target,
-        principal,
-        scope?.tenantId ?? defaultTenant,
+      return withDoorFailures(() =>
+        directory().attachExtension(
+          agentId,
+          target,
+          principal,
+          scope?.tenantId ?? defaultTenant,
+        ),
       );
     },
     detachExtension: (agentId, installationId, principal) =>
-      directory().detachExtension(agentId, installationId, principal),
+      withDoorFailures(() =>
+        directory().detachExtension(agentId, installationId, principal),
+      ),
     connections: () => directory().connections(),
     addConnection: (input) => directory().addConnection(input),
     grantConnection: (connectionId, agentId, access) =>
@@ -4469,7 +4674,7 @@ export function standaloneAgents(
     completeMcpConnection: (query) => directory().completeMcpConnection(query),
     mcpCallbackUrl: () => mcpCallbackUrl(env.OYSTER_ORIGIN),
     fetch: async (agentId, request) => {
-      const home = await directory().agentHome(agentId);
+      const home = await withDoorFailures(() => directory().agentHome(agentId));
       if (home?.kind === "machine") {
         const refusal = new MachineLinkRefused("actor_not_allowed");
         return Response.json({ error: refusal.reason }, { status: 409 });
@@ -4480,9 +4685,9 @@ export function standaloneAgents(
     },
     inbox: async () => {
       const [agents, visits, directoryRevision] = await Promise.all([
-        directory().list(),
-        directory().visits(),
-        directory().revision(),
+        withDoorFailures(() => directory().list()),
+        withDoorFailures(() => directory().visits()),
+        withDoorFailures(() => directory().revision()),
       ]);
       const visited = new Map(
         visits.map((visit) => [
@@ -4515,11 +4720,15 @@ export function standaloneAgents(
     },
     revision: async () => {
       const [agents, directoryRevision] = await Promise.all([
-        directory().list(),
-        directory().revision(),
+        withDoorFailures(() => directory().list()),
+        withDoorFailures(() => directory().revision()),
       ]);
       const revisions = await Promise.all(
-        agents.map((agent) => env.AGENTS.getByName(agent.agentId).revision()),
+        agents.map((agent) =>
+          withDoorFailures(() =>
+            env.AGENTS.getByName(agent.agentId).revision(),
+          ),
+        ),
       );
       return revisions.reduce(
         (total, revision) => total + revision,
@@ -4527,8 +4736,9 @@ export function standaloneAgents(
       );
     },
     visit: async (agentId, sessionId) => {
-      if (!(await directory().has(agentId))) return false;
-      await directory().visit(agentId, sessionId);
+      if (!(await withDoorFailures(() => directory().has(agentId))))
+        return false;
+      await withDoorFailures(() => directory().visit(agentId, sessionId));
       return true;
     },
   };
@@ -4722,9 +4932,12 @@ export async function dispatchAgentBinding(
           };
   } else if (props.binding === "INBOX" && method === "visit") {
     const [input] = agentBindingArgs.INBOX.visit.parse(args);
-    if (!(await directory.has(input.agentId))) throw new Error("No such agent");
+    if (!(await withDoorFailures(() => directory.has(input.agentId))))
+      throw new Error("No such agent");
     frame.signal.throwIfAborted();
-    await directory.visit(input.agentId, input.sessionId);
+    await withDoorFailures(() =>
+      directory.visit(input.agentId, input.sessionId),
+    );
     result = { visited: true };
   } else if (props.binding === "AGENTS" && method === "list") {
     agentBindingArgs.AGENTS.list.parse(args);
@@ -4735,14 +4948,17 @@ export async function dispatchAgentBinding(
       throw new AppInstanceError("binding_not_granted");
     const ceiling = agentCeiling(listable.resources);
     result = {
-      agents: (await directory.list())
+      agents: (await withDoorFailures(() => directory.list()))
         .filter(({ agentId }) => ceiling === "all" || ceiling.has(agentId))
         .map(({ agentId, name }) => ({ agentId, name })),
     };
   } else if (props.binding === "AGENTS" && method === "send") {
     const [input] = agentBindingArgs.AGENTS.send.parse(args);
-    if (!(await directory.has(input.agentId))) throw new Error("No such agent");
-    const home = await directory.agentHome(input.agentId);
+    if (!(await withDoorFailures(() => directory.has(input.agentId))))
+      throw new Error("No such agent");
+    const home = await withDoorFailures(() =>
+      directory.agentHome(input.agentId),
+    );
     if (home?.kind === "machine")
       throw new MachineLinkRefused("actor_not_allowed");
     if (home === null) throw new AppInstanceError("revoked");
@@ -4765,8 +4981,11 @@ export async function dispatchAgentBinding(
       method === "deleteSchedule")
   ) {
     const [input] = agentScheduleBindingArgs[method].parse(args);
-    if (!(await directory.has(input.agentId))) throw new Error("No such agent");
-    const home = await directory.agentHome(input.agentId);
+    if (!(await withDoorFailures(() => directory.has(input.agentId))))
+      throw new Error("No such agent");
+    const home = await withDoorFailures(() =>
+      directory.agentHome(input.agentId),
+    );
     if (home?.kind === "machine")
       throw new MachineLinkRefused("actor_not_allowed");
     if (home === null) throw new AppInstanceError("revoked");

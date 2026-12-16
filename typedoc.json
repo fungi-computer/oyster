@@ -9,6 +9,7 @@
     "src/host.ts",
     "src/keys.ts",
     "src/authorization.ts",
+    "src/door-errors.ts",
     "src/workers.ts",
     "src/pack.ts",
     "src/git.ts",

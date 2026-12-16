@@ -667,3 +667,76 @@ test("older Bonsai releases refuse scoped keys before invoking App code", async 
     }
   }
 });
+
+test("a newly narrowed key gets the named older-Release refusal during direct admission", async () => {
+  const principal = { actor: { kind: "team-key", keyId: "composer" } };
+  const source = await computerHost(principal, null, {
+    api: {
+      methods: {
+        context: {
+          description: "Older caller decoder",
+          input: { type: "object" },
+          output: { type: "object" },
+          effect: "read",
+          requires: [],
+        },
+      },
+    },
+  });
+  const installed = await source.installations.get("context-probe");
+  const installation = {
+    ...installed,
+    release: { ...installed.release, appId: "app_bonsai" },
+  };
+  let reads = 0;
+  const host = {
+    ...source,
+    keys: {
+      live: async () => ({
+        keyId: "composer",
+        owner: "owner",
+        grantVersion: 1,
+        grants: [
+          {
+            capability: "apps.use",
+            targets: { kind: "selected", ids: ["context-probe"] },
+          },
+          // The owner adds a repository restriction after route and metadata
+          // admission. The last live-key read must still protect the old decoder.
+          ...(++reads >= 2
+            ? [
+                {
+                  capability: "repos.use",
+                  targets: { kind: "selected", ids: ["context-probe/pond"] },
+                },
+              ]
+            : []),
+        ],
+      }),
+    },
+    installations: {
+      ...source.installations,
+      get: async () => installation,
+      list: async () => [installation],
+    },
+    instances: {
+      get: () => {
+        throw new Error("An older App must not execute for this scoped key");
+      },
+    },
+  };
+  const response = await createOyster(host).request(
+    "/apps/context-probe/methods/context",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    },
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {
+    error: "repository_scope_unsupported",
+    message:
+      "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.",
+  });
+});

@@ -1,5 +1,32 @@
 # @fungi.computer/oyster
 
+## 0.81.2
+
+### Patch Changes
+
+- Changes since 0.81.1:
+
+  - fix(oyster): hash workflow proof source inputs
+  - fix(parakeet): share effective selection and settings row controls
+  - fix(parakeet): resolve thinking from the effective runtime model
+  - fix(hub): finish the shared door failure consumer migration
+  - fix(oyster): share door failure transport between hosts
+  - fix(oyster): preserve repository key scope in workflow nodes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/braid@0.7.2
+  - @fungi.computer/caps@0.21.1
+  - @fungi.computer/parakeet@0.22.17
+  - @fungi.computer/session-wire@0.0.41
+  - @fungi.computer/shiitake@0.25.45
+  - @fungi.computer/workflows-wire@0.7.76
+  - @fungi.computer/shiitake-extensions@0.17.45
+  - @fungi.computer/zookeeper@0.1.45
+
 ## 0.81.1
 
 ### Patch Changes

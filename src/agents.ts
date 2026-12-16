@@ -1,3 +1,4 @@
+import { doorFailureHandler } from "./door-errors.js";
 import type { AppSetup } from "@fungi.computer/agar";
 /**
  * Agents for Apps on a standalone Oyster: one adapter shape and the routes
@@ -639,6 +640,7 @@ function ownerAgentRoutes<E extends Env>(
   via: "direct" | "direct-or-app",
 ): Routes<E> {
   return routes<E>()
+    .onError(doorFailureHandler)
     .post("/agents", owner(via), async (context, { principal }) => {
       const body = Schema.decodeUnknownOption(createSchema)(
         await context.req.json(),
@@ -675,6 +677,7 @@ function ownerAgentRoutes<E extends Env>(
 function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
   return (
     routes<CapabilityEnv>()
+      .onError(doorFailureHandler)
       .include(ownerAgentRoutes<CapabilityEnv>(agents, "direct-or-app"))
       // Standalone Agents choose no Computer at creation; the owner attaches one.
       .get("/agent-computers", owner("direct-or-app"), () =>
@@ -1084,6 +1087,7 @@ async function approvePolicy(
 export function agentApprovalRoutes(agents: OysterAgents): Routes<OysterEnv> {
   return (
     routes<OysterEnv>()
+      .onError(doorFailureHandler)
       // One owner read for the settings panel: every Agent with its model choice.
       .get("/api/agent-models", owner("direct"), async () => {
         const rows = await Promise.all(

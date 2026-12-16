@@ -17,6 +17,7 @@ import {
 import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
 import type { DeclaredOperations, Installation } from "./apps/installation.js";
 import {
+  keyCallerContext,
   admittedMethodCallerFacts,
   invocationCallerContext,
 } from "./invocation.js";
@@ -53,7 +54,7 @@ import {
   appToolAccess,
   keyRepositoryScope,
   repositoryScopeSupport,
-  repositoryScopeUnsupportedMessage,
+  AppMethodRefused,
   authorityOf,
   hostAuthorityPorts,
 } from "./authorization.js";
@@ -347,24 +348,6 @@ const toolFamilyCallIds = defineIdFamily({
 /** An installation ID as a guest binding name: `spawn-git` becomes `SPAWN_GIT`. */
 export function appBindingName(installationId: string): string {
   return installationId.replace(/[^A-Za-z0-9]+/gu, "_").toUpperCase();
-}
-
-/** Why an App method call from the MCP catalog was refused. */
-export class AppMethodRefused extends Error {
-  override readonly name = "AppMethodRefused";
-  /** `detail` is the App's own caller-facing refusal message, when it gave one. */
-  constructor(
-    readonly code: string,
-    detail?: string,
-  ) {
-    super(
-      code === "repository_scope_unsupported"
-        ? repositoryScopeUnsupportedMessage
-        : detail === undefined
-          ? `App method refused: ${code}`
-          : `App method refused: ${code}: ${detail}`,
-    );
-  }
 }
 
 /**
@@ -712,12 +695,17 @@ export async function oysterAppSnapshot(
 > {
   const limits = guestLimits(host.guestLimits);
   const generation = await host.installations.generation();
-  const caller = invocationCallerContext(
-    principal,
-    host.computerId ?? null,
-    host.tenantId,
-  );
+  // Approval reconstruction and discovery must seal the same current key
+  // scope, independent of which fields the authenticated principal carried.
   const { actor } = principal;
+  const key =
+    actor.kind === "team-key"
+      ? ((await host.keys?.live(actor.keyId)) ?? null)
+      : null;
+  const caller = keyCallerContext(
+    invocationCallerContext(principal, host.computerId ?? null, host.tenantId),
+    key,
+  );
   const modules: Record<string, ModuleRegistration> = {};
   const levels: Record<string, AppToolPolicy["level"]> = {};
   const fences: Record<string, string> = {};

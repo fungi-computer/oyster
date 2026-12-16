@@ -59,6 +59,14 @@ export function keyAppAccess(
   };
 }
 
+/** A Workflow borrows only its live key issuer's member ceiling. */
+export function keyGrantedBy(
+  key: LiveOysterKey | null,
+  memberId: string,
+): key is LiveOysterKey {
+  return key !== null && key.owner === memberId;
+}
+
 /** Repository grants only narrow App access; absence retains unscoped behavior. */
 export function keyRepositoryScope(
   key: Pick<LiveOysterKey, "grants">,
@@ -82,6 +90,24 @@ export function keyRepositoryScope(
 /** Plain cause shared by App and Git admission for a scoped key's older Release. */
 export const repositoryScopeUnsupportedMessage =
   "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.";
+
+/** Why an App method call from a host-admitted caller was refused. */
+export class AppMethodRefused extends Error {
+  override readonly name = "AppMethodRefused";
+  /** `detail` is the App's own caller-facing refusal message, when it gave one. */
+  constructor(
+    readonly code: string,
+    detail?: string,
+  ) {
+    super(
+      code === "repository_scope_unsupported"
+        ? repositoryScopeUnsupportedMessage
+        : detail === undefined
+          ? `App method refused: ${code}`
+          : `App method refused: ${code}: ${detail}`,
+    );
+  }
+}
 
 /** A verified Release must opt in before a scoped key may enter its Bonsai code. */
 export function repositoryScopeSupport(
