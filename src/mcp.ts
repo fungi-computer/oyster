@@ -15,6 +15,10 @@ import {
   isAgentExtensionWireMethod,
 } from "@fungi.computer/agar/backend-definition";
 import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
+import {
+  requiresHumanApproval,
+  type AppCapabilityId,
+} from "@fungi.computer/puffball";
 import type { DeclaredOperations, Installation } from "./apps/installation.js";
 import {
   keyCallerContext,
@@ -770,6 +774,8 @@ export async function oysterAppSnapshot(
       context: InvocationContext,
       declaredOutput: ReturnType<typeof appJsonSchema>,
       direct: () => Promise<OysterJson>,
+      /** The method's required capabilities; `undefined` means unknown, so a person decides. */
+      requires: readonly AppCapabilityId[] | undefined,
     ): Promise<OysterJson> => {
       if (mode === "direct" || effect === "read") return direct();
       // Approval cannot queue a scoped call into an older Bonsai Release.
@@ -798,6 +804,8 @@ export async function oysterAppSnapshot(
           operation: name,
           access: effect,
           authorityFence: fence,
+          requireHumanApproval:
+            requires === undefined || requiresHumanApproval(requires),
           idempotencyKey: await sha256(
             new TextEncoder().encode(
               JSON.stringify([
@@ -845,6 +853,7 @@ export async function oysterAppSnapshot(
             context,
             declaredOutput,
             () => callAppMethod(name, method.effect, input, context.signal),
+            method.requires,
           ),
       });
       return [name, appMethod] as const;
@@ -900,6 +909,7 @@ export async function oysterAppSnapshot(
                           context.signal,
                         );
                       },
+                      api.methods[compiled.call]?.requires,
                     ),
                 });
                 return [

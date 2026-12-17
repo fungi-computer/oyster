@@ -273,6 +273,9 @@ export function discordApprovalOutcome(record: ApprovalRecord) {
     record.state !== "outcome_unknown"
   )
     return null;
+  // A policy approved this without asking anyone, so its success is not news
+  // in the room; a failure or an unknown result still is.
+  if (record.state === "applied" && record.by?.kind === "policy") return null;
   const content =
     record.state === "outcome_unknown" || record.reason === "outcome-unknown"
       ? "Fungi could not confirm the operation's result. Check it in Fungi before retrying."

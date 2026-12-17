@@ -4,12 +4,16 @@ import {
   approvalPageSchema,
   approvalAnswerResultSchema,
   approvalPolicyResultSchema,
+  fullAccessResultSchema,
 } from "@fungi.computer/agar/approvals";
 import {
   ApprovalListInputSchema,
   ApprovalGetInputSchema,
   ApprovalAnswerInputSchema,
   AutoApproveInputSchema,
+  FullAccessGetInputSchema,
+  FullAccessSetInputSchema,
+  FullAccessStateSchema,
   ApprovalViewSchema,
   type Approvals,
 } from "@fungi.computer/approvals";
@@ -130,6 +134,26 @@ export class AppApprovalsHandle extends RpcTarget implements Approvals {
       "setAutoApprove",
       decode(AutoApproveInputSchema, input, "INVALID_ARGUMENT"),
       approvalPolicyResultSchema,
+    );
+  }
+  /** Read one Agent's Full access through the current host authority. */
+  async getFullAccess(
+    input: Parameters<Approvals["getFullAccess"]>[0],
+  ): ReturnType<Approvals["getFullAccess"]> {
+    return this.#call(
+      "getFullAccess",
+      decode(FullAccessGetInputSchema, input, "INVALID_ARGUMENT"),
+      FullAccessStateSchema,
+    );
+  }
+  /** Turn one Agent's Full access on or off; only the host decides who may. */
+  async setFullAccess(
+    input: Parameters<Approvals["setFullAccess"]>[0],
+  ): ReturnType<Approvals["setFullAccess"]> {
+    return this.#call(
+      "setFullAccess",
+      decode(FullAccessSetInputSchema, input, "INVALID_ARGUMENT"),
+      fullAccessResultSchema,
     );
   }
 }

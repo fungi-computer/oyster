@@ -862,6 +862,25 @@ it.each([
           return null;
         }),
       });
+      // Arming is a human-only capability under Full access too, so the Agent's
+      // call parks until its owner answers; the grant is then rechecked at apply.
+      const owner = approvals.capability({
+        kind: "member",
+        memberId: "arming-owner",
+      });
+      const approving = { on: true };
+      const approver = (async () => {
+        while (approving.on) {
+          const pending = await owner.list({ state: "pending" });
+          for (const view of pending.items)
+            await owner.answer({
+              recordId: view.record.recordId,
+              decision: "approve",
+              expectedRevision: view.record.revision,
+            });
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      })();
       const lease = await runtime.acquire();
       try {
         const call = await Effect.runPromise(
@@ -876,6 +895,8 @@ it.each([
         expect(results).toHaveLength(canArm ? 1 : 0);
         if (canArm) expect(results[0]).toMatchObject({ kind: "armed" });
       } finally {
+        approving.on = false;
+        await approver;
         await lease.release();
         await runtime.close();
       }

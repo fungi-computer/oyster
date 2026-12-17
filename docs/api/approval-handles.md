@@ -441,6 +441,99 @@ Change explicit family policy through the current host authority.
 Approvals.setAutoApprove;
 ```
 
+##### getFullAccess()
+
+```ts
+getFullAccess(input): Promise<{
+  agentId: string;
+  enabled: boolean;
+  exceptions: readonly object[];
+  canSet: boolean;
+}>;
+```
+
+Read one Agent's Full access through the current host authority.
+
+###### Parameters
+
+| Parameter       | Type                       |
+| --------------- | -------------------------- |
+| `input`         | \{ `agentId`: `string`; \} |
+| `input.agentId` | `string`                   |
+
+###### Returns
+
+`Promise`\<\{ `agentId`: `string`; `enabled`: `boolean`; `exceptions`: readonly
+`object`[]; `canSet`: `boolean`; \}\>
+
+###### Implementation of
+
+```ts
+Approvals.getFullAccess;
+```
+
+##### setFullAccess()
+
+```ts
+setFullAccess(input): Promise<
+  | Readonly<{
+  kind: "refused";
+  reason:   | "pending"
+     | "expired"
+     | "not-found"
+     | "not-eligible"
+     | "already-answered"
+     | "stale-revision"
+     | "declined"
+     | "fenced"
+     | "not-granted"
+     | "read-only"
+     | "not-executed"
+     | "in-flight"
+     | "outcome-unknown"
+     | "identity-conflict";
+  denialNote?: string;
+  refusalDetail?: string;
+  refusalCode?: "too_large";
+}>
+  | Readonly<{
+  kind: "updated";
+  state: {
+     agentId: string;
+     enabled: boolean;
+     exceptions: readonly object[];
+     canSet: boolean;
+  };
+}>>;
+```
+
+Turn one Agent's Full access on or off; only the host decides who may.
+
+###### Parameters
+
+| Parameter       | Type                                             |
+| --------------- | ------------------------------------------------ |
+| `input`         | \{ `agentId`: `string`; `enabled`: `boolean`; \} |
+| `input.agentId` | `string`                                         |
+| `input.enabled` | `boolean`                                        |
+
+###### Returns
+
+`Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"pending"` \|
+`"expired"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
+`"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
+`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
+`"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
+`refusalCode?`: `"too_large"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`;
+`state`: \{ `agentId`: `string`; `enabled`: `boolean`; `exceptions`: readonly
+`object`[]; `canSet`: `boolean`; \}; \}\>\>
+
+###### Implementation of
+
+```ts
+Approvals.setFullAccess;
+```
+
 ## Type Aliases
 
 ### ApprovalRequestPort

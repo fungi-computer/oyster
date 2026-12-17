@@ -1,5 +1,41 @@
 # @fungi.computer/oyster
 
+## 0.84.0
+
+### Minor Changes
+
+- Changes since 0.83.2:
+
+  - fix(oyster): skip the completion notice for policy-approved operations
+  - fix(approvals): keep Full access event builders private
+  - fix(approvals): everyday capabilities run unasked under Full access
+  - fix(approvals): required per-capability Full access decision, Oyster
+    human-only
+  - fix(approvals): truthful Full access, audit, human-only methods
+  - feat(approvals): per-Agent Full access on Hub and Oyster
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.45.0
+  - @fungi.computer/puffball@0.25.3
+  - @fungi.computer/braid@0.7.7
+  - @fungi.computer/computer@0.24.46
+  - @fungi.computer/darkroom@0.14.5
+  - @fungi.computer/nacre@0.16.29
+  - @fungi.computer/parakeet@0.22.22
+  - @fungi.computer/session-wire@0.0.46
+  - @fungi.computer/shiitake@0.25.50
+  - @fungi.computer/workflows-wire@0.7.81
+  - @fungi.computer/forage@0.8.14
+  - @fungi.computer/mycelium@0.6.16
+  - @fungi.computer/shiitake-extensions@0.17.50
+  - @fungi.computer/zookeeper@0.1.50
+  - @fungi.computer/knapsack@0.4.67
+  - @fungi.computer/veil@0.13.6
+  - @fungi.computer/computer-contract@0.6.46
+
 ## 0.83.2
 
 ### Patch Changes

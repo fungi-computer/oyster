@@ -256,6 +256,7 @@ test("cancellation pruning is bounded and cannot revive a delayed submit", async
     operation: "saveNote",
     access: "write",
     authorityFence: "fixture-fence",
+    requireHumanApproval: false,
     idempotencyKey,
     input: { text: "must not run" },
     deadlineAt,

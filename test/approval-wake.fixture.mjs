@@ -40,6 +40,7 @@ export class NativeApprovalRegistry extends OysterRegistry {
         operation: "saveNote",
         access: "write",
         authorityFence: "previously-admitted-native-target",
+        requireHumanApproval: false,
         idempotencyKey: "native-admission-wake",
         input: { text: "pending intent only" },
         deadlineAt: Date.now() + 30_000 + waitMs,

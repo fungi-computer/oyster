@@ -217,19 +217,20 @@ Trusted host RPC; an operation input cannot select actor, namespace or tenant.
 
 ###### Parameters
 
-| Parameter             | Type                                                                                                                                                                                                                                                                                                                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pin`                 | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                                                                                                                                                                                                       |
-| `call`                | \{ `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `installationId`: `string`; `sessionId`: `string` \| `null`; `operation`: `string`; `access`: `"write"` \| `"external"`; `authorityFence`: `string`; `idempotencyKey`: `string`; `input`: `JSONType`; `deadlineAt`: `number`; \} |
-| `call.actor`          | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                                                                                                                                                                                                               |
-| `call.installationId` | `string`                                                                                                                                                                                                                                                                                                                                                                                            |
-| `call.sessionId`      | `string` \| `null`                                                                                                                                                                                                                                                                                                                                                                                  |
-| `call.operation`      | `string`                                                                                                                                                                                                                                                                                                                                                                                            |
-| `call.access`         | `"write"` \| `"external"`                                                                                                                                                                                                                                                                                                                                                                           |
-| `call.authorityFence` | `string`                                                                                                                                                                                                                                                                                                                                                                                            |
-| `call.idempotencyKey` | `string`                                                                                                                                                                                                                                                                                                                                                                                            |
-| `call.input`          | `JSONType`                                                                                                                                                                                                                                                                                                                                                                                          |
-| `call.deadlineAt`     | `number`                                                                                                                                                                                                                                                                                                                                                                                            |
+| Parameter                   | Type                                                                                                                                                                                                                                                                                                                                                                                                                                   | Description                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `pin`                       | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                                                                                                                                                                                                                                          | -                                                                                      |
+| `call`                      | \{ `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `installationId`: `string`; `sessionId`: `string` \| `null`; `operation`: `string`; `access`: `"write"` \| `"external"`; `authorityFence`: `string`; `requireHumanApproval`: `boolean`; `idempotencyKey`: `string`; `input`: `JSONType`; `deadlineAt`: `number`; \} | -                                                                                      |
+| `call.actor`                | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                                                                                                                                                                                                                                                  | -                                                                                      |
+| `call.installationId`       | `string`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
+| `call.sessionId`            | `string` \| `null`                                                                                                                                                                                                                                                                                                                                                                                                                     | -                                                                                      |
+| `call.operation`            | `string`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
+| `call.access`               | `"write"` \| `"external"`                                                                                                                                                                                                                                                                                                                                                                                                              | -                                                                                      |
+| `call.authorityFence`       | `string`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
+| `call.requireHumanApproval` | `boolean`                                                                                                                                                                                                                                                                                                                                                                                                                              | The method requires a capability that always asks a person, whatever Full access says. |
+| `call.idempotencyKey`       | `string`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
+| `call.input`                | `JSONType`                                                                                                                                                                                                                                                                                                                                                                                                                             | -                                                                                      |
+| `call.deadlineAt`           | `number`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
 
 ###### Returns
 
@@ -245,19 +246,20 @@ Cancellation has the same trusted host identity as submission, never App input.
 
 ###### Parameters
 
-| Parameter             | Type                                                                                                                                                                                                                                                                                                                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pin`                 | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                                                                                                                                                                                                       |
-| `call`                | \{ `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `installationId`: `string`; `sessionId`: `string` \| `null`; `operation`: `string`; `access`: `"write"` \| `"external"`; `authorityFence`: `string`; `idempotencyKey`: `string`; `input`: `JSONType`; `deadlineAt`: `number`; \} |
-| `call.actor`          | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                                                                                                                                                                                                               |
-| `call.installationId` | `string`                                                                                                                                                                                                                                                                                                                                                                                            |
-| `call.sessionId`      | `string` \| `null`                                                                                                                                                                                                                                                                                                                                                                                  |
-| `call.operation`      | `string`                                                                                                                                                                                                                                                                                                                                                                                            |
-| `call.access`         | `"write"` \| `"external"`                                                                                                                                                                                                                                                                                                                                                                           |
-| `call.authorityFence` | `string`                                                                                                                                                                                                                                                                                                                                                                                            |
-| `call.idempotencyKey` | `string`                                                                                                                                                                                                                                                                                                                                                                                            |
-| `call.input`          | `JSONType`                                                                                                                                                                                                                                                                                                                                                                                          |
-| `call.deadlineAt`     | `number`                                                                                                                                                                                                                                                                                                                                                                                            |
+| Parameter                   | Type                                                                                                                                                                                                                                                                                                                                                                                                                                   | Description                                                                            |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `pin`                       | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                                                                                                                                                                                                                                          | -                                                                                      |
+| `call`                      | \{ `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `installationId`: `string`; `sessionId`: `string` \| `null`; `operation`: `string`; `access`: `"write"` \| `"external"`; `authorityFence`: `string`; `requireHumanApproval`: `boolean`; `idempotencyKey`: `string`; `input`: `JSONType`; `deadlineAt`: `number`; \} | -                                                                                      |
+| `call.actor`                | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                                                                                                                                                                                                                                                  | -                                                                                      |
+| `call.installationId`       | `string`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
+| `call.sessionId`            | `string` \| `null`                                                                                                                                                                                                                                                                                                                                                                                                                     | -                                                                                      |
+| `call.operation`            | `string`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
+| `call.access`               | `"write"` \| `"external"`                                                                                                                                                                                                                                                                                                                                                                                                              | -                                                                                      |
+| `call.authorityFence`       | `string`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
+| `call.requireHumanApproval` | `boolean`                                                                                                                                                                                                                                                                                                                                                                                                                              | The method requires a capability that always asks a person, whatever Full access says. |
+| `call.idempotencyKey`       | `string`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
+| `call.input`                | `JSONType`                                                                                                                                                                                                                                                                                                                                                                                                                             | -                                                                                      |
+| `call.deadlineAt`           | `number`                                                                                                                                                                                                                                                                                                                                                                                                                               | -                                                                                      |
 
 ###### Returns
 
@@ -660,6 +662,99 @@ it.
 `rule`: \{ `scope`: \{ `agentId`: `string` \| `null`; \}; `family`: \{ `module`:
 `string` \| `null`; `access`: `"write"` \| `"external"`; \}; `enabled`:
 `boolean`; \}; \}\>\>
+
+##### approvalGetFullAccess()
+
+```ts
+approvalGetFullAccess(
+   pin,
+   actor,
+   input
+): Promise<{
+  agentId: string;
+  enabled: boolean;
+  exceptions: readonly object[];
+  canSet: boolean;
+}>;
+```
+
+One Agent's Full access, read for the live Oyster owner.
+
+###### Parameters
+
+| Parameter       | Type                                                                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pin`           | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                         |
+| `actor`         | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \} |
+| `input`         | \{ `agentId`: `string`; \}                                                                                                                            |
+| `input.agentId` | `string`                                                                                                                                              |
+
+###### Returns
+
+`Promise`\<\{ `agentId`: `string`; `enabled`: `boolean`; `exceptions`: readonly
+`object`[]; `canSet`: `boolean`; \}\>
+
+##### approvalSetFullAccess()
+
+```ts
+approvalSetFullAccess(
+   pin,
+   actor,
+   input
+): Promise<
+  | Readonly<{
+  kind: "refused";
+  reason:   | "pending"
+     | "expired"
+     | "not-found"
+     | "not-eligible"
+     | "already-answered"
+     | "stale-revision"
+     | "declined"
+     | "fenced"
+     | "not-granted"
+     | "read-only"
+     | "not-executed"
+     | "in-flight"
+     | "outcome-unknown"
+     | "identity-conflict";
+  denialNote?: string;
+  refusalDetail?: string;
+  refusalCode?: "too_large";
+}>
+  | Readonly<{
+  kind: "updated";
+  state: {
+     agentId: string;
+     enabled: boolean;
+     exceptions: readonly object[];
+     canSet: boolean;
+  };
+}>>;
+```
+
+Only the live Oyster owner turns Full access on or off.
+
+###### Parameters
+
+| Parameter       | Type                                                                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pin`           | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                         |
+| `actor`         | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \} |
+| `input`         | \{ `agentId`: `string`; `enabled`: `boolean`; \}                                                                                                      |
+| `input.agentId` | `string`                                                                                                                                              |
+| `input.enabled` | `boolean`                                                                                                                                             |
+
+###### Returns
+
+`Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"pending"` \|
+`"expired"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
+`"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
+`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
+`"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
+`refusalCode?`: `"too_large"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`;
+`state`: \{ `agentId`: `string`; `enabled`: `boolean`; `exceptions`: readonly
+`object`[]; `canSet`: `boolean`; \}; \}\>\>
 
 ##### installationOperation()
 

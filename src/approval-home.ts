@@ -18,6 +18,7 @@ import {
   type ApprovalApplyHost,
   type ApprovalAdmission,
   type ApprovalHome,
+  type FullAccessChange,
   type Approvals,
   type ApprovalApplyResult,
 } from "@fungi.computer/approvals";
@@ -42,6 +43,8 @@ const callSchema = targetSchema.extend({
   operation: identity,
   access: z.enum(["write", "external"]),
   authorityFence: identity,
+  /** The method requires a capability that always asks a person, whatever Full access says. */
+  requireHumanApproval: z.boolean(),
   idempotencyKey: identity,
   input: z.json(),
   deadlineAt: z.number().int().nonnegative(),
@@ -92,6 +95,22 @@ const wakeRow = Schema.decodeUnknownSync(
   Schema.Struct({ at: Schema.NullOr(Schema.Number) }),
 );
 
+/** The Oyster event for one Full access change; the member id is the owner's own. */
+function oysterFullAccessEvent(tenantId: string, change: FullAccessChange) {
+  return {
+    event: "oyster_agent_full_access_changed",
+    level: "info",
+    tenantId,
+    agentId: change.agentId,
+    memberId: change.memberId,
+    enabled: change.enabled,
+    dropped: change.dropped.map(
+      (rule) =>
+        `${rule.module}:${rule.access}:${rule.enabled ? "allow" : "ask"}`,
+    ),
+  } as const;
+}
+
 /** The registry's durable App effect home. Mycelium still owns operation/schema invocation. */
 export class OysterApprovalHome {
   readonly ledger: ApprovalLedger;
@@ -139,7 +158,14 @@ export class OysterApprovalHome {
 
   private createLedger(persistIntent?: (record: ApprovalRecord) => undefined) {
     const home: ApprovalHome = { kind: "oyster", id: this.host.scope.tenantId };
-    const host = { owner: this.host.owner, home, now: Date.now };
+    const host = {
+      owner: this.host.owner,
+      home,
+      now: Date.now,
+      audit: (change: FullAccessChange) => {
+        console.info(JSON.stringify(oysterFullAccessEvent(home.id, change)));
+      },
+    };
     if (persistIntent === undefined) return new ApprovalLedger(host);
     return new ApprovalLedger({ ...host, persistIntent });
   }
@@ -267,6 +293,7 @@ export class OysterApprovalHome {
       reversibility:
         call.access === "external" ? "irreversible-external" : "reversible",
       authorityFence: call.authorityFence,
+      requireHumanApproval: call.requireHumanApproval,
       idempotencyKey: call.idempotencyKey,
       inputJson: JSON.stringify(call.input),
       expiresAt,

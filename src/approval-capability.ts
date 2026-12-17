@@ -7,6 +7,8 @@ import {
   ApprovalGetInputSchema,
   ApprovalAnswerInputSchema,
   AutoApproveInputSchema,
+  FullAccessGetInputSchema,
+  FullAccessSetInputSchema,
   type Approvals,
 } from "@fungi.computer/approvals";
 import type { HostActor } from "@fungi.computer/puffball/app";
@@ -78,6 +80,34 @@ export function approvalCapability(
         ),
       options,
     )
+    .post(
+      "/get-full-access",
+      eligible,
+      async (c, { principal }) =>
+        c.json(
+          await control(principal.actor).getFullAccess(
+            Schema.decodeUnknownSync(
+              FullAccessGetInputSchema,
+              strict,
+            )(await c.req.json()),
+          ),
+        ),
+      options,
+    )
+    .post(
+      "/set-full-access",
+      eligible,
+      async (c, { principal }) =>
+        c.json(
+          await control(principal.actor).setFullAccess(
+            Schema.decodeUnknownSync(
+              FullAccessSetInputSchema,
+              strict,
+            )(await c.req.json()),
+          ),
+        ),
+      options,
+    )
     .onError((cause, context) => {
       if (cause instanceof SyntaxError || cause instanceof Schema.SchemaError)
         return context.json({ error: "Invalid approval request" }, 400);
@@ -100,6 +130,16 @@ export function approvalCapability(
         kind: "json",
         method: "POST",
         path: "set-auto-approve",
+      },
+      getFullAccess: {
+        kind: "json",
+        method: "POST",
+        path: "get-full-access",
+      },
+      setFullAccess: {
+        kind: "json",
+        method: "POST",
+        path: "set-full-access",
       },
     },
   };

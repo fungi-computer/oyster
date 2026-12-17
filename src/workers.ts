@@ -469,6 +469,22 @@ export class OysterRegistry<
   ) {
     return this.approvalHome(pin).capability(actor).setAutoApprove(input);
   }
+  /** One Agent's Full access, read for the live Oyster owner. */
+  approvalGetFullAccess(
+    pin: Readonly<{ tenantId: string; origin: string }>,
+    actor: HostActor,
+    input: Parameters<Approvals["getFullAccess"]>[0],
+  ) {
+    return this.approvalHome(pin).capability(actor).getFullAccess(input);
+  }
+  /** Only the live Oyster owner turns Full access on or off. */
+  approvalSetFullAccess(
+    pin: Readonly<{ tenantId: string; origin: string }>,
+    actor: HostActor,
+    input: Parameters<Approvals["setFullAccess"]>[0],
+  ) {
+    return this.approvalHome(pin).capability(actor).setFullAccess(input);
+  }
 
   readonly #rootData: ReturnType<typeof createOysterRootData>;
   readonly #releases = releaseCache(r2ArtifactStore(this.env.RELEASES));
@@ -2525,6 +2541,10 @@ export function oysterWorkerHost(
     answer: (input) => registry().approvalAnswer(pin, actor, input),
     setAutoApprove: (input) =>
       registry().approvalSetAutoApprove(pin, actor, input),
+    getFullAccess: (input) =>
+      registry().approvalGetFullAccess(pin, actor, input),
+    setFullAccess: (input) =>
+      registry().approvalSetFullAccess(pin, actor, input),
   });
   let host: OysterHost = {
     tenantId: scope.tenantId,

@@ -419,6 +419,7 @@ test("Registry idle retention shares the consumed alarm with approvals and prese
     operation: "saveNote",
     access: "write",
     authorityFence: "historically-admitted-generation",
+    requireHumanApproval: false,
     idempotencyKey: "approval-before-retention",
     input: { text: "do not dispatch" },
     deadlineAt: Date.now() + 60_000,

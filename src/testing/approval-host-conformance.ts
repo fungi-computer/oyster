@@ -256,6 +256,33 @@ export const approvalHostConformance: readonly HostConformanceCase<ApprovalHostH
       },
     },
     {
+      name: "approvals Full access reads and changes one Agent through the native owner",
+      async run(h) {
+        const before = await h.page.getFullAccess({ agentId: "agent" });
+        assert.equal(before.canSet, true);
+        for (const enabled of [!before.enabled, before.enabled]) {
+          assert.deepEqual(
+            await h.page.setFullAccess({ agentId: "agent", enabled }),
+            {
+              kind: "updated",
+              state: {
+                agentId: "agent",
+                enabled,
+                exceptions: [],
+                canSet: true,
+              },
+            },
+          );
+          assert.equal(
+            (await h.page.getFullAccess({ agentId: "agent" })).enabled,
+            enabled,
+          );
+        }
+        const forged = { agentId: "agent", enabled: true, memberId: "forged" };
+        await assert.rejects(h.page.setFullAccess(forged));
+      },
+    },
+    {
       name: "approvals reject actor-bearing input before egress with a typed cause",
       async run(h) {
         const forged = {
