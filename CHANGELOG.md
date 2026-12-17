@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.83.2
+
+### Patch Changes
+
+- Changes since 0.83.1:
+
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Prints release.
+
 ## 0.83.1
 
 ### Patch Changes
