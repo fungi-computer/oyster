@@ -1,5 +1,53 @@
 # @fungi.computer/oyster
 
+## 0.83.0
+
+### Minor Changes
+
+- Changes since 0.82.1:
+
+  - fix(oyster): move the Discord approval host suites to Hub
+  - fix(oyster): keep Oyster's test task off Hub's build
+  - fix(oyster): serialize custody drains with a Semaphore
+  - fix(oyster): let a resent pending mail wait for the drain delivering it
+  - fix(oyster): wait for the running custody drain instead of answering Held
+  - fix(shiitake): keep settlement observation outside payload repair
+  - fix(agents): settle interrupted turns and show progress
+  - fix(discord): repair approval gate contracts and fixtures
+  - fix(discord): reserve guild quota for linked owners
+  - fix(discord): rate limit approvals through the shared owner
+  - feat(channels): share owner-only discord approval decisions
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/computer@0.24.44
+  - @fungi.computer/lantern@0.4.9
+  - @fungi.computer/parakeet@0.22.20
+  - @fungi.computer/shiitake@0.25.48
+  - @fungi.computer/watchdog@0.2.4
+  - @fungi.computer/knapsack@0.4.66
+  - @fungi.computer/mycelium@0.6.15
+  - @fungi.computer/nacre@0.16.27
+  - @fungi.computer/session-wire@0.0.44
+  - @fungi.computer/shiitake-extensions@0.17.48
+  - @fungi.computer/zookeeper@0.1.48
+  - @fungi.computer/agar@0.44.3
+  - @fungi.computer/bird-dog@0.3.17
+  - @fungi.computer/braid@0.7.5
+  - @fungi.computer/carrier@0.3.5
+  - @fungi.computer/puffball@0.25.2
+  - @fungi.computer/veil@0.13.5
+  - @fungi.computer/computer-contract@0.6.45
+  - @fungi.computer/workflows-wire@0.7.79
+  - @fungi.computer/seam@0.2.18
+  - @fungi.computer/darkroom@0.14.3
+  - @fungi.computer/forage@0.8.13
+
 ## 0.82.1
 
 ### Patch Changes

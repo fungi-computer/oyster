@@ -1,9 +1,20 @@
+import { ApprovalChannelRecords } from "./channels/approval-records.js";
+import {
+  answerDiscordApproval,
+  notifyDiscordApproval,
+  type DiscordApprovalNotificationPort,
+  type DiscordApprovalHomePort,
+  type DiscordApprovalInput,
+  type DiscordApprovalResult,
+} from "./channels/discord-approvals.js";
 import { z } from "zod";
 import * as Schema from "effect/Schema";
 import { hostActorSchema } from "@fungi.computer/puffball/app-method-runtime";
 import {
   ApprovalLedger,
   type ApprovalRecord,
+  type ApprovalAnswerer,
+  type ApprovalRequest,
   type ApprovalApplyHost,
   type ApprovalAdmission,
   type ApprovalHome,
@@ -84,6 +95,7 @@ const wakeRow = Schema.decodeUnknownSync(
 /** The registry's durable App effect home. Mycelium still owns operation/schema invocation. */
 export class OysterApprovalHome {
   readonly ledger: ApprovalLedger;
+  private readonly channels: ApprovalChannelRecords;
   private readonly active = new Map<string, AbortController>();
   private readonly waiting = new Map<string, () => void>();
   // The home's artifact store and capability configuration are fixed, unlike
@@ -94,6 +106,7 @@ export class OysterApprovalHome {
       owner: WatchdogSqliteOwner;
       scope: TenantScope;
       current: () => Promise<OysterHost>;
+      discord?: DiscordApprovalHomePort | undefined;
       /** Commit only intent state and its wake, never an App effect. */
       commit: <T>(
         write: () => Promise<T>,
@@ -112,6 +125,7 @@ export class OysterApprovalHome {
     host.owner.sql.exec(
       "CREATE INDEX IF NOT EXISTS oyster_approval_cancellations_expiry ON oyster_approval_cancellations (expires_at)",
     );
+    this.channels = new ApprovalChannelRecords(host.owner);
     this.pruneCancellations();
     this.ledger = this.createLedger();
     // A new native home represents boot, before any live call can claim work.
@@ -224,34 +238,71 @@ export class OysterApprovalHome {
       );
     });
 
+    let channel: Awaited<ReturnType<DiscordApprovalHomePort["channel"]>> = null;
+    if (actor.kind === "agent" && target.sessionId !== null) {
+      try {
+        channel =
+          (await this.host.discord?.channel(actor.agentId, target.sessionId)) ??
+          null;
+      } catch (cause) {
+        const reportCatchFailure = this.host.discord?.report;
+        reportCatchFailure?.("discord-approval.channel", cause);
+      }
+    }
+    const request: ApprovalRequest = {
+      requester: {
+        principalId,
+        agentId: actor.kind === "agent" ? actor.agentId : null,
+        sessionId: target.sessionId,
+        displayName:
+          actor.kind === "member"
+            ? actor.memberId
+            : actor.kind === "agent"
+              ? actor.agentId
+              : actor.keyId,
+      },
+      module: "oyster-app:" + target.installationId,
+      operation: call.operation,
+      access: call.access,
+      reversibility:
+        call.access === "external" ? "irreversible-external" : "reversible",
+      authorityFence: call.authorityFence,
+      idempotencyKey: call.idempotencyKey,
+      inputJson: JSON.stringify(call.input),
+      expiresAt,
+    };
+    const attested =
+      channel === null
+        ? request
+        : {
+            ...request,
+            source: { kind: "channel" as const, provider: "discord" },
+          };
     const staged = await this.host.commit(
       () =>
-        ledger.request({
-          requester: {
-            principalId,
-            agentId: actor.kind === "agent" ? actor.agentId : null,
-            sessionId: target.sessionId,
-            displayName:
-              actor.kind === "member"
-                ? actor.memberId
-                : actor.kind === "agent"
-                  ? actor.agentId
-                  : actor.keyId,
-          },
-          module: "oyster-app:" + target.installationId,
-          operation: call.operation,
-          access: call.access,
-          reversibility:
-            call.access === "external" ? "irreversible-external" : "reversible",
-          authorityFence: call.authorityFence,
-          idempotencyKey: call.idempotencyKey,
-          inputJson: JSON.stringify(call.input),
-          expiresAt,
+        ledger.request(attested, undefined, undefined, (record) => {
+          if (channel !== null && record.state === "pending")
+            this.channels.park(record.recordId, channel.bindingId, Date.now());
         }),
       () => this.nextWakeAt(),
     );
     if (staged.kind === "refused") return callOutcome(staged);
     const recordId = staged.record.recordId;
+    const discord = this.host.discord;
+    const notification: DiscordApprovalNotificationPort | undefined =
+      channel === null || discord === undefined
+        ? undefined
+        : {
+            linked: discord.linked,
+            send: (message) => discord.send(channel, message),
+            report: discord.report,
+          };
+    if (
+      staged.created &&
+      staged.record.state === "pending" &&
+      notification !== undefined
+    )
+      await notifyDiscordApproval(staged.record, notification, "request");
     try {
       if (ledger.get(recordId)?.state === "pending" && !cancelled())
         await new Promise<void>((resolve) => {
@@ -300,6 +351,12 @@ export class OysterApprovalHome {
       );
     } finally {
       ledger.withdraw(recordId);
+      if (notification !== undefined) {
+        const record = ledger.get(recordId);
+        if (record !== null)
+          await notifyDiscordApproval(record, notification, "outcome");
+        this.channels.finish(recordId);
+      }
     }
   }
 
@@ -307,32 +364,61 @@ export class OysterApprovalHome {
   capability(rawActor: HostActor): Approvals {
     const actor = hostActorSchema.parse(rawActor);
     return this.ledger.capability({
-      actor: async (record) => {
-        if (actor.kind === "agent") return { kind: "agent" };
-        if (actor.kind === "team-key") return { kind: "key" };
-        const host = await this.host.current();
-        const principal = await host.auth.resolve(actor);
-        if (
-          principal === null ||
-          !("role" in principal) ||
-          principal.actor.memberId !== actor.memberId
-        )
-          return null;
-        return {
-          kind: "human",
-          memberId: actor.memberId,
-          role: principal.role,
-          actingForAgent: false,
-          mayUseOperation:
-            record === null ||
-            (await this.resolve(record, actor)).kind === "authorized",
-        };
-      },
+      actor: (record) => this.answerer(actor, record),
       decision: (recordId) => {
         this.waiting.get(recordId)?.();
         return Promise.resolve();
       },
     });
+  }
+
+  private async answerer(
+    actor: HostActor,
+    record: ApprovalRecord | null,
+  ): Promise<ApprovalAnswerer | null> {
+    if (actor.kind === "agent") return { kind: "agent" };
+    if (actor.kind === "team-key") return { kind: "key" };
+    const host = await this.host.current();
+    const principal = await host.auth.resolve(actor);
+    if (
+      principal === null ||
+      !("role" in principal) ||
+      principal.actor.memberId !== actor.memberId
+    )
+      return null;
+    return {
+      kind: "human",
+      memberId: actor.memberId,
+      role: principal.role,
+      actingForAgent: false,
+      mayUseOperation:
+        record === null ||
+        (await this.resolve(record, actor)).kind === "authorized",
+    };
+  }
+
+  /** Signed channel input reaches the same owner and ledger as native approval controls. */
+  answerDiscord(input: DiscordApprovalInput): Promise<DiscordApprovalResult> {
+    const discord = this.host.discord;
+    if (discord === undefined)
+      return Promise.resolve({ kind: "refused", reason: "not-eligible" });
+    return answerDiscordApproval(
+      this.ledger,
+      {
+        owner: discord.owner,
+        guildLimiter: discord.guildLimiter,
+        binding: discord.binding,
+        provenance: (recordId) => this.channels.binding(recordId),
+        answerer: (memberId, record) =>
+          this.answerer({ kind: "member", memberId }, record),
+        wake: (recordId) => {
+          this.waiting.get(recordId)?.();
+          return Promise.resolve();
+        },
+        report: discord.report,
+      },
+      input,
+    );
   }
 
   /** Alarms expire records only. They never execute a former call's effect. */

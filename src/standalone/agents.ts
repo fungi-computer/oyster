@@ -1,3 +1,7 @@
+import { discordApprovalSqlLimiter } from "../channels/discord-approval-rate.js";
+import { discordBindingPlaceAllowed } from "../channels/discord-binding.js";
+import { discordConversationPlace } from "../channels/discord-interactions.js";
+import type { DiscordApprovalAddress } from "../channels/discord-approvals.js";
 import {
   verifyDiscordBinding,
   DiscordInstallError,
@@ -1070,6 +1074,8 @@ export abstract class StandaloneAgentBase<
           return "waiting";
         }
         return await this.discordDirectory().discordSend(reply.bindingId, {
+          applicationId: reply.ask.applicationId,
+          guildId: reply.ask.guildId,
           channelId: ask.channelId,
           content: index === 0 ? `<@${ask.userId}> ${content}` : content,
           withReply,
@@ -1167,6 +1173,25 @@ export abstract class StandaloneAgentBase<
       this.discordReplies().progress(reply.interactionId, done + 1);
     }
     return "delivered";
+  }
+
+  /** Host-only provenance for this actual Session; tool arguments cannot choose it. */
+  async approvalChannel(
+    sessionId: string,
+  ): Promise<DiscordApprovalAddress | null> {
+    const conversation =
+      this.channelConversations().sessionConversation(sessionId);
+    if (conversation === null) return null;
+    const binding = await this.loadChannelBinding(conversation.bindingId);
+    if (binding === null || !isDiscordBinding(binding)) return null;
+    const place = discordConversationPlace(conversation.conversation);
+    return place === null
+      ? null
+      : {
+          bindingId: binding.bindingId,
+          applicationId: binding.selector.applicationId,
+          ...place,
+        };
   }
 
   /** Owner read of one binding's conversations; the host admits the owner first. */
@@ -2469,7 +2494,18 @@ export abstract class StandaloneAgentBase<
               release: () => Promise.resolve(),
             },
     });
+    const observationScope = await this.policyDirectory();
     return {
+      observeTurn: (event) => {
+        console.info(
+          JSON.stringify({
+            event: "agent_turn_phase",
+            ...event,
+            teamId: observationScope?.directoryName,
+            agentId: this.ctx.id.name,
+          }),
+        );
+      },
       model: this.modelSource(),
       meta: { schema: FungiMessageMetaSchema },
       ...this.mail().host,
@@ -3763,19 +3799,34 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     return { registered, failed };
   }
 
+  /** Global durable click quotas, shared by every Agent and bot in this directory. */
+  discordApprovalLimit(kind: "user" | "guild", key: string) {
+    return discordApprovalSqlLimiter(this.ctx.storage)(kind, key);
+  }
+
   /**
    * Host-only: post one channel message as this binding's bot, for an answer
    * that outlived its interaction token. The sealed token stays inside this call.
    */
   async discordSend(
     bindingId: string,
-    message: Readonly<{
-      channelId: string;
-      content: string;
-      withReply: boolean;
-      mentionUserId: string | null;
-    }>,
+    message: Pick<
+      Parameters<typeof postChannelMessage>[1],
+      | "channelId"
+      | "content"
+      | "withReply"
+      | "mentionUserId"
+      | "components"
+      | "nonce"
+    > &
+      Readonly<{ applicationId: string; guildId: string }>,
   ): Promise<"delivered" | "gone" | "retry"> {
+    const binding = this.discords().read(bindingId);
+    if (
+      binding === null ||
+      !discordBindingPlaceAllowed(binding.selector, binding.lifecycle, message)
+    )
+      return "gone";
     const credentialId = this.discords().tokenCredentialId(bindingId);
     if (credentialId === null) return "gone";
     try {

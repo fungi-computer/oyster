@@ -79,8 +79,8 @@ List one bounded page for the current host-bound member.
 
 | Parameter       | Type                                                                                                                                                                                        |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
-| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"outcome_unknown"`                                                           |
+| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
+| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"outcome_unknown"`                                                           |
 | `input.cursor?` | `string`                                                                                                                                                                                    |
 | `input.limit?`  | `number`                                                                                                                                                                                    |
 
@@ -136,10 +136,10 @@ get(input): Promise<
      state:   | "denied"
         | "pending"
         | "expired"
-        | "applied"
         | "requested"
         | "approved"
         | "claimed"
+        | "applied"
         | "outcome_unknown";
      by:   | {
         kind: "human";
@@ -199,7 +199,7 @@ Read one record without accepting actor identity from the App.
 `string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
 readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
 \| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|
-`"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
+`"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \|
 `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
 \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|
 `"not-found"` \| `"not-eligible"` \| `"already-answered"` \| `"stale-revision"`
@@ -280,10 +280,10 @@ answer(input): Promise<
         state:   | "denied"
            | "pending"
            | "expired"
-           | "applied"
            | "requested"
            | "approved"
            | "claimed"
+           | "applied"
            | "outcome_unknown";
         by:   | {
            kind: "human";
@@ -353,7 +353,7 @@ Record one revision-pinned decision; native policy refusals remain data.
 `string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
 readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
 \| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|
-`"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
+`"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \|
 `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
 \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|
 `"not-found"` \| `"not-eligible"` \| `"already-answered"` \| `"stale-revision"`

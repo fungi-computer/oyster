@@ -1,3 +1,9 @@
+import { discordChannelAction } from "../channels/discord-interactions.js";
+import { bodyLimit } from "hono/body-limit";
+import { DISCORD_INTERACTION_BODY_LIMIT } from "../channels/discord-interactions.js";
+import { causeClass } from "../cause-class.js";
+import { discordApprovalInteraction } from "../channels/discord-approvals.js";
+import type { OysterWorkerEnv } from "../workers.js";
 import type { DiscordInstallError } from "../channels/discord-install.js";
 /**
  * The standalone Discord channel: the owner brings their own Discord
@@ -9,7 +15,6 @@ import type { DiscordInstallError } from "../channels/discord-install.js";
 import { Hono, type Context } from "hono";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { z } from "zod";
 import {
   CredentialError,
   type CredentialStore,
@@ -26,18 +31,12 @@ import {
   type UpdateDiscordInput,
 } from "../channels/discord-binding.js";
 import {
-  DISCORD_ASK_LIMIT,
-  ASK_COMMAND,
-  ASK_OPTION,
-  REPLY_ID,
-  REPLY_TEXT_ID,
   deferredResponse,
   discordDenial,
   discordDisplayName,
   ephemeralResponse,
   admitDiscordInteraction,
   pongResponse,
-  replyModalResponse,
   type DiscordAsk,
 } from "../channels/discord-interactions.js";
 import type { WebsiteTranscript } from "@fungi.computer/nacre/website-channels";
@@ -373,7 +372,8 @@ export function standaloneDiscordRoutes(
 type StandaloneDiscordEnv = Pick<
   StandaloneAgentsEnv,
   "AGENTS" | "AGENT_DIRECTORY" | "OYSTER_ORIGIN"
->;
+> &
+  Pick<OysterWorkerEnv, "REGISTRY">;
 
 /**
  * The public Discord door: one URL per bound application, which the owner
@@ -385,6 +385,10 @@ type StandaloneDiscordEnv = Pick<
 export function standaloneDiscordApp() {
   return new Hono<{ Bindings: StandaloneDiscordEnv }>().post(
     "/api/discord/interactions/:bindingId",
+    bodyLimit({
+      maxSize: DISCORD_INTERACTION_BODY_LIMIT,
+      onError: (context) => context.json({ error: "too_large" }, 413),
+    }),
     async (context) => {
       const { env } = context;
       const found = await agentDirectoryForScope(
@@ -415,49 +419,56 @@ export function standaloneDiscordApp() {
       if (admission.kind === "ephemeral")
         return context.json(ephemeralResponse(admission.text));
       const { interaction, userId, guildId, channelId } = admission;
-      const ask = async (text: string, echo?: string): Promise<Response> => {
-        const trimmed = text.trim();
-        if (trimmed.length === 0 || trimmed.length > DISCORD_ASK_LIMIT)
-          return context.json(
-            ephemeralResponse("Keep it between 1 and 1,000 characters."),
-          );
-        const question: DiscordAsk = {
-          interactionId: interaction.id,
-          applicationId: binding.selector.applicationId,
-          interactionToken: interaction.token,
-          guildId,
-          channelId,
-          userId,
-          text: trimmed,
-          displayName: discordDisplayName(interaction),
-          echo,
-        };
-        // Acknowledge only after the durable intake check. The answer follows by webhook.
-        const denied = await env.AGENTS.getByName(binding.agentId).askDiscord(
-          binding.bindingId,
-          question,
-        );
-        return context.json(
-          denied === null
-            ? deferredResponse
-            : ephemeralResponse(discordDenial[denied]),
-        );
+      const scope = tenantScope(defaultTenant, env.OYSTER_ORIGIN);
+      const approval = discordApprovalInteraction(admission, {
+        bindingId: binding.bindingId,
+        limiter: {
+          limit: ({ key }) =>
+            agentDirectoryForScope(env, scope).discordApprovalLimit(
+              "user",
+              key,
+            ),
+        },
+        waitUntil: (work) => {
+          context.executionCtx.waitUntil(work);
+        },
+        report: (operation, cause) => {
+          console.warn("discord_approval_failed", {
+            operation,
+            causeClass: causeClass(cause),
+          });
+        },
+        decide: (input) =>
+          env.REGISTRY.getByName(
+            scope.durableName("registry"),
+          ).approvalDiscordAnswer(
+            { tenantId: scope.tenantId, origin: scope.origin },
+            input,
+          ),
+      });
+      if (approval !== null) return context.json(approval);
+      const action = discordChannelAction(interaction);
+      if (action.kind === "response") return context.json(action.response);
+      const question: DiscordAsk = {
+        interactionId: interaction.id,
+        applicationId: interaction.application_id,
+        interactionToken: interaction.token,
+        userId,
+        guildId,
+        channelId,
+        text: action.text,
+        echo: action.echo,
+        displayName: discordDisplayName(interaction),
       };
-      if (interaction.type === 2) {
-        if (interaction.data.name !== ASK_COMMAND)
-          return context.json(ephemeralResponse("Unknown command."));
-        const option = interaction.data.options?.find(
-          ({ name }) => name === ASK_OPTION,
-        );
-        return ask(z.string().catch("").parse(option?.value));
-      }
-      if (interaction.data.custom_id !== REPLY_ID)
-        return context.json(ephemeralResponse("Unknown action."));
-      if (interaction.type === 3) return context.json(replyModalResponse);
-      const reply = interaction.data.components
-        .flatMap((row) => row.components)
-        .find(({ custom_id: id }) => id === REPLY_TEXT_ID);
-      return ask(reply?.value ?? "", reply?.value.trim());
+      const denied = await env.AGENTS.getByName(binding.agentId).askDiscord(
+        binding.bindingId,
+        question,
+      );
+      return context.json(
+        denied === null
+          ? deferredResponse
+          : ephemeralResponse(discordDenial[denied]),
+      );
     },
   );
 }

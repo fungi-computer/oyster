@@ -15,10 +15,13 @@ import {
 } from "./agent-do-state.fixture.js";
 import type { AgentEngine } from "../../src/standalone/agent-engine.js";
 
-/** The production Agent class, with only its root host and model door filled in. */
+/** The production Agent class, with its host, model and policy-scope ports filled in. */
 class ProbedAgent extends StandaloneAgentBase {
   protected hostFor(): never {
     return unavailable();
+  }
+  override policyDirectory(): Promise<null> {
+    return Promise.resolve(null);
   }
   protected override modelSource(): StandaloneModelSource {
     return {

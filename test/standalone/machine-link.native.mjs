@@ -9,7 +9,6 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { createServer as createTlsServer } from "node:https";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -28,6 +27,7 @@ import { createAppBuild } from "@fungi.computer/puffball/app";
 import { backendMediaType } from "@fungi.computer/puffball/backend";
 import { sha256 } from "@fungi.computer/oyster/host";
 import { seamHeader } from "@fungi.computer/seam";
+import { machineLinkProtocolVersion } from "@fungi.computer/seam/machine-link-protocol";
 import { appBackend as groveBackend } from "../../../../apps/grove/backend/methods.ts";
 import groveMetadata from "../../../../apps/grove/package.json" with { type: "json" };
 import {
@@ -71,19 +71,6 @@ async function until(label, read, timeoutMs = 30_000) {
     await delay(25);
   }
   throw new Error(`Timed out: ${label}`);
-}
-
-async function freePort() {
-  const server = createServer();
-  await new Promise((done, fail) => {
-    server.once("error", fail);
-    server.listen(0, "127.0.0.1", done);
-  });
-  const { port } = z.object({ port: z.number() }).parse(server.address());
-  await new Promise((done, fail) =>
-    server.close((error) => (error ? fail(error) : done())),
-  );
-  return port;
 }
 
 const json = (body, headers = {}) => ({
@@ -187,8 +174,9 @@ await test("standalone owner enrolls Local once; lost ACK preserves Accepted and
     assert.equal(connection.service.pid, child.pid);
     t.diagnostic("Real Local listener and Agent store opened");
 
-    const port = await freePort();
-    network = await meshNetwork(`http://127.0.0.1:${String(port)}`);
+    // Wrangler binds its own port on each start; the edge follows it.
+    let upstream;
+    network = await meshNetwork(() => upstream);
     const proxy = createProxyMiddleware({
       target: network.origin,
       on: {
@@ -305,7 +293,7 @@ export class StandaloneAgent extends ProductionAgent {
             "--ip",
             "127.0.0.1",
             "--port",
-            String(port),
+            "0",
             "--persist-to",
             resolve(work, "state"),
             "--local-upstream",
@@ -329,7 +317,7 @@ export class StandaloneAgent extends ProductionAgent {
           },
         );
         oysterClosed = once(oysterProcess, "close");
-        await waitForNativeWorker(oysterProcess, `${network.origin}/login`, {
+        upstream = await waitForNativeWorker(oysterProcess, "/login", {
           appendOutput: (chunk) => {
             processOutput += String(chunk);
           },
@@ -597,6 +585,7 @@ export class StandaloneAgent extends ProductionAgent {
       code,
       requestId,
       observeAfter = Promise.resolve(),
+      restarted = false,
     ) => {
       const accepted = parseAccepted(
         JSON.stringify(
@@ -616,6 +605,7 @@ export class StandaloneAgent extends ProductionAgent {
       // For the deliberately interrupted command, open a fresh ordinary
       // Session watch after process restart. The old HTTP stream dies with
       // that process; its liveness is not the persisted command's outcome.
+      // A restart settles the running turn failed with its stated cause.
       await observeAfter;
       const client = createSessionClient({
         baseUrl: `${network.origin}/agents/${creator.agentId}`,
@@ -637,6 +627,8 @@ export class StandaloneAgent extends ProductionAgent {
           snapshot.terminals.find(
             ({ commandId }) => commandId === accepted.commandId,
           ) ?? terminal;
+        if (restarted && terminal?.outcome === "failed")
+          return { result, diagnostic: terminal.diagnostic };
         if (terminal && terminal.outcome !== "completed")
           throw new Error(`Creator failed: ${terminal.outcome}`);
         return terminal?.outcome === "completed" ? result : undefined;
@@ -701,6 +693,7 @@ export class StandaloneAgent extends ProductionAgent {
         `return await agents.send(${JSON.stringify(task)});`,
         `send-${String(sequence++)}`,
         observeAfter,
+        observeAfter !== undefined,
       );
     network.holdReplies();
     const sending = send(restarted.promise);
@@ -726,8 +719,9 @@ export class StandaloneAgent extends ProductionAgent {
     assert.equal(delivered.length, 1);
     const commandId = z.string().min(1).parse(delivered[0]?.commandId);
     const upgrades = network.upgrades();
-    // Same-process creator and receiver: restart interrupts execute. Retain the
-    // exact warning from the real model runtime instead of inventing an ACK.
+    // Same-process creator and receiver: restart interrupts execute. The
+    // restarted host settles that turn failed with its stated cause instead
+    // of inventing an ACK (wiki: agent runtime, restart settlement).
     await worker.stop();
     network.disconnect();
     await worker.start();
@@ -735,24 +729,27 @@ export class StandaloneAgent extends ProductionAgent {
     diagnostic("Captured old signed dial refused with HTTP 403 after restart");
     await until(
       "fresh automatic reconnect",
-      () => network.upgrades() > upgrades,
+      // A counted upgrade can close again; the resend needs a live link.
+      () => network.upgrades() > upgrades && network.connections() > 0,
     );
     restarted.resolve();
     const interrupted = await sending;
-    assert.equal(interrupted.isError, true);
-    assert.deepEqual(interrupted.content, [
-      {
-        type: "text",
-        text: "Interrupted by a restart; it may or may not have completed; check before retrying.",
-      },
-    ]);
-    const first = payload(await send());
-    assert.equal(first.status, "accepted");
-    assert.equal(first.commandId, commandId);
-    assert.deepEqual(payload(await send()), first);
-    diagnostic(
-      `Lost-ACK replay preserved original Accepted commandId ${commandId}`,
+    assert.equal(
+      interrupted.diagnostic,
+      "The Agent restarted mid-task. Ask it to continue.",
     );
+    assert.equal(interrupted.result?.isError, true);
+    // A resend after the lost ACK is idempotent: it answers the recorded
+    // outcome. Held is correct when it lands before Local redials; Accepted
+    // must keep the original commandId. Either way there is no second row.
+    const first = payload(await send());
+    assert.ok(
+      first.status === "held" ||
+        (first.status === "accepted" && first.commandId === commandId),
+      JSON.stringify(first),
+    );
+    assert.deepEqual(payload(await send()), first);
+    diagnostic(`Lost-ACK resend answered its recorded ${first.status} outcome`);
     await writeFile(release, "finish");
     await until("settlement wakes the creator", async () => {
       const snapshot = await readSnapshot();
@@ -785,6 +782,11 @@ export class StandaloneAgent extends ProductionAgent {
     const finished = await connection.client
       .session(localSession.sessionId)
       .read();
+    // Once Local redialed, the task was delivered exactly once.
+    assert.equal(
+      finished.messages.filter(({ value }) => value.role === "user").length,
+      1,
+    );
     assert.equal(
       finished.terminals.filter(({ outcome: value }) => value === "completed")
         .length,
@@ -827,7 +829,8 @@ export class StandaloneAgent extends ProductionAgent {
     for (const dial of dials) {
       assert.equal(
         dial.path,
-        `/api/teams/${encodeURIComponent(enrolled.scopeId)}/local/mesh/${encodeURIComponent(joined.deviceId)}/connect`,
+        // The signed dial names its one supported wire version.
+        `/api/teams/${encodeURIComponent(enrolled.scopeId)}/local/mesh/${encodeURIComponent(joined.deviceId)}/connect?version=${machineLinkProtocolVersion}`,
       );
       assert.equal(
         dial.bearer,

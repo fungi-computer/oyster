@@ -523,6 +523,134 @@ await test("accepted duplicate mail after host reconstruction returns the origin
   }
 });
 
+await test("live mail waits for the drain an immediate alarm started, not a Held receipt", async () => {
+  installAutoResponsePair();
+  const database = new DatabaseSync(":memory:");
+  const owner = fromNodeSqlite(database);
+  const socket = new FakeWebSocket();
+  socket.accept();
+  // A Durable Object alarm set for now can run while deliver() still awaits;
+  // its drain then owns the job when deliver's own drain ticks. Like the
+  // runtime, one alarm runs at a time and starts on a later turn.
+  let alarm: Promise<void> | undefined;
+  const relay: MachineLinkHost = new MachineLinkHost(context([socket]), owner, {
+    teamId: "team",
+    // The real directory read is I/O; the alarm starts while it awaits.
+    directory: () =>
+      new Promise((done) => {
+        setTimeout(() => {
+          done([]);
+        }, 10);
+      }),
+    authorize: () => Promise.resolve(device),
+    receive: () => Promise.resolve("accepted"),
+    disposition: () => Promise.resolve("accepted"),
+    replay: () =>
+      Promise.resolve(createLocalBackendReplayStore(owner, "machine-link")),
+    scheduleWake: (at) => {
+      if (at <= Date.now() && alarm === undefined)
+        alarm = new Promise<void>((done) => setImmediate(done))
+          .then(() => relay.alarm())
+          .finally(() => {
+            alarm = undefined;
+          });
+      return Promise.resolve();
+    },
+    report: (operation, cause) => {
+      throw new Error(operation, { cause });
+    },
+  });
+  const receipt: PostDeliveryResult = {
+    status: "accepted",
+    receipt: { status: "accepted", commandId: "live-command" },
+  };
+  let acknowledge = (): void => undefined;
+  const acknowledged = new Promise<void>((done) => {
+    acknowledge = done;
+  });
+  const machine = createMachineLinkPostChannel({
+    limits,
+    send: (frame) => {
+      void relay.message(socket, frame);
+    },
+    receive: async () => {
+      await acknowledged;
+      return receipt;
+    },
+  });
+  socket.sendFrameWith((frame) => {
+    void machine.receive(frame);
+  });
+  try {
+    await relay.connected(socket, device.deviceId);
+    await alarm;
+    let settled = false;
+    const delivering = relay
+      .deliver(device.deviceId, envelope("live-held-ack", "agent-a"))
+      .finally(() => {
+        settled = true;
+      });
+    await new Promise((done) => setTimeout(done, 50));
+    assert.equal(settled, false, "the device has not acknowledged yet");
+    acknowledge();
+    assert.deepEqual(await delivering, receipt);
+    await alarm;
+  } finally {
+    machine.close();
+    database.close();
+  }
+});
+
+await test("a resent pending mail waits for the reconnect drain delivering it", async () => {
+  installAutoResponsePair();
+  const database = new DatabaseSync(":memory:");
+  const owner = fromNodeSqlite(database);
+  const message = envelope("resent-during-redial", "agent-a");
+  assert.deepEqual(await host(owner).deliver(device.deviceId, message), held);
+
+  const socket = new FakeWebSocket();
+  socket.accept();
+  const relay = host(owner, [socket]);
+  const receipt: PostDeliveryResult = {
+    status: "accepted",
+    receipt: { status: "accepted", commandId: "original-command" },
+  };
+  let acknowledge = (): void => undefined;
+  const acknowledged = new Promise<void>((done) => {
+    acknowledge = done;
+  });
+  const machine = createMachineLinkPostChannel({
+    limits,
+    send: (frame) => {
+      void relay.message(socket, frame);
+    },
+    receive: async (incoming) => {
+      if (incoming.kind === "agentMail") await acknowledged;
+      return receipt;
+    },
+  });
+  socket.sendFrameWith((frame) => {
+    void machine.receive(frame);
+  });
+  try {
+    // The redial's drain is redelivering the held row when the sender retries.
+    const redialed = relay.connected(socket, device.deviceId);
+    await new Promise((done) => setTimeout(done, 20));
+    let settled = false;
+    const resent = relay.deliver(device.deviceId, message).finally(() => {
+      settled = true;
+    });
+    await new Promise((done) => setTimeout(done, 50));
+    assert.equal(settled, false, "the device has not acknowledged yet");
+    acknowledge();
+    assert.deepEqual(await resent, receipt);
+    await redialed;
+  } finally {
+    machine.close();
+    database.close();
+  }
+});
+
 await test("offline mail remains in Carrier custody for seven days, then stages one reply", async () => {
   installAutoResponsePair();
   const database = new DatabaseSync(":memory:");

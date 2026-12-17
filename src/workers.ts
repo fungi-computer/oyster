@@ -1,3 +1,12 @@
+export type { DiscordApprovalRateRefusal } from "./channels/discord-approval-rate.js";
+export type {
+  DiscordApprovalInput,
+  DiscordApprovalResult,
+} from "./channels/discord-approvals.js";
+import type {
+  DiscordApprovalHomePort,
+  DiscordApprovalInput,
+} from "./channels/discord-approvals.js";
 import type { FilePreview } from "@fungi.computer/darkroom/file-preview";
 import { serveRequest } from "./request-failure.js";
 import { loadLazily } from "./lazy-import.js";
@@ -248,6 +257,8 @@ export type OysterWorkerEnv = Readonly<{
   OYSTER_OWNER_KEY: string;
   /** The single-tenant owner's identity, also recorded by the existing fleet creator. */
   OYSTER_OWNER_NAME?: string;
+  /** Explicit approval identity chosen by the standalone owner; never inferred from a bot. */
+  OYSTER_OWNER_DISCORD_ID?: string;
   /** Optional existing fleet owner; absence grants no Agent storage authority. */
   AGENT_DIRECTORY?: OysterStorageAgentDirectory;
   /** Canonical configured origin; requests cannot choose the owner tenant. */
@@ -349,6 +360,19 @@ export class OysterRegistry<
     return this.approvalHome(pin).cancel(call);
   }
 
+  /** Hosts without Agent channels expose only their existing native approval surface. */
+  protected discordApprovalPort?: (
+    scope: TenantScope,
+  ) => DiscordApprovalHomePort | undefined;
+
+  /** Internal provider edge: the common owner still checks identity, provenance and live authority. */
+  approvalDiscordAnswer(
+    pin: Readonly<{ tenantId: string; origin: string }>,
+    input: DiscordApprovalInput,
+  ) {
+    return this.approvalHome(pin).answerDiscord(input);
+  }
+
   private approvalHome(pin: Readonly<{ tenantId: string; origin: string }>) {
     const scope = tenantScope(
       Schema.decodeUnknownSync(tenantIdSchema)(pin.tenantId),
@@ -382,6 +406,7 @@ export class OysterRegistry<
       },
       scope,
       current: () => this.hostFor(scope),
+      discord: this.discordApprovalPort?.(scope),
       commit: (write, nextWakeAt) =>
         this.ctx.storage.transaction(async (transaction) => {
           const result = await write();

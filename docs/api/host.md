@@ -668,7 +668,7 @@ type InstallationOperations = Readonly<{
         }>;
      };
      state: "unconfirmed";
-     outcome: "cancelled" | "outcome_unknown" | "interrupted";
+     outcome: "cancelled" | "interrupted" | "outcome_unknown";
    }
      | {
      requestId: string;
@@ -827,7 +827,7 @@ type InstallationOperations = Readonly<{
         }>;
      };
      state: "unconfirmed";
-     outcome: "cancelled" | "outcome_unknown" | "interrupted";
+     outcome: "cancelled" | "interrupted" | "outcome_unknown";
    }
      | {
      requestId: string;
@@ -987,7 +987,7 @@ type InstallationOperations = Readonly<{
         }>;
      };
      state: "unconfirmed";
-     outcome: "cancelled" | "outcome_unknown" | "interrupted";
+     outcome: "cancelled" | "interrupted" | "outcome_unknown";
    }
      | {
      requestId: string;

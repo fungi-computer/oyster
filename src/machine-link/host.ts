@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import { correlationKey } from "@fungi.computer/cairn";
 import {
   createMachineLinkPostChannel,
@@ -126,6 +128,7 @@ export class MachineLinkHost {
       >
     | undefined;
   private readonly receipts = new Map<string, PostDeliveryResult>();
+  private readonly drainLock = Semaphore.makeUnsafe(1);
 
   constructor(
     private readonly context: Pick<
@@ -379,7 +382,13 @@ export class MachineLinkHost {
       this.owner.transactionSync(() => {
         post.send(envelope);
       });
-      return previousCustodyReceipt(existing);
+      // A pending row may be in a running drain right now (a reconnect
+      // redelivering it): with a live device, wait for custody, then answer.
+      if (existing.state !== "pending" || socket === undefined)
+        return previousCustodyReceipt(existing);
+      await this.drainCustody();
+      this.receipts.delete(envelope.key);
+      return previousCustodyReceipt(post.read(envelope.key) ?? existing);
     }
     const duplicate = this.owner.transactionSync(() => {
       if (post.read(envelope.key) !== undefined) return true;
@@ -570,7 +579,25 @@ export class MachineLinkHost {
     } while (cursor !== undefined);
   }
 
-  private async drainCustody(): Promise<void> {
+  /**
+   * One drain at a time. An alarm can start a drain while deliver() awaits;
+   * Watchdog answers a second concurrent tick "busy", which would end that
+   * drain before the job it holds settles and lose the receipt. Callers wait
+   * for the running drain, then drain again for anything it left.
+   */
+  private drainCustody(): Promise<void> {
+    // The permit is released on failure too; the caller still gets the cause.
+    return Effect.runPromise(
+      this.drainLock.withPermits(1)(
+        Effect.tryPromise({
+          try: () => this.drainCustodyOnce(),
+          catch: (cause) => cause,
+        }),
+      ),
+    );
+  }
+
+  private async drainCustodyOnce(): Promise<void> {
     const { watchdog } = await this.custody();
     for (let count = 0; count < 64; count += 1) {
       const tick = await watchdog.tick();

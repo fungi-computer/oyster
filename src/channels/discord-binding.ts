@@ -114,7 +114,10 @@ export function isDiscordBinding(
  * the owner's allowlist is not this Agent's to answer.
  */
 export function discordPlaceAllowed(
-  selector: DiscordSelector,
+  selector: Readonly<{
+    guildIds: readonly string[];
+    channelIds: readonly string[];
+  }>,
   place: Readonly<{ guildId: string; channelId: string }>,
 ): boolean {
   return (
@@ -321,3 +324,21 @@ export function createDiscordBindings(
 }
 /** The standalone Discord binding owner. */
 export type DiscordBindings = ReturnType<typeof createDiscordBindings>;
+
+/** Current app/place admission, reused by approval and ordinary host delivery. */
+export function discordBindingPlaceAllowed(
+  selector: Parameters<typeof discordPlaceAllowed>[0] &
+    Pick<DiscordSelector, "applicationId">,
+  lifecycle: "active" | "suspended",
+  place: Readonly<{
+    applicationId: string;
+    guildId: string;
+    channelId: string;
+  }>,
+): boolean {
+  return (
+    lifecycle === "active" &&
+    selector.applicationId === place.applicationId &&
+    discordPlaceAllowed(selector, place)
+  );
+}

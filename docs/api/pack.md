@@ -265,8 +265,8 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
   state: ZodLiteral<"unconfirmed">;
   outcome: ZodEnum<{
      cancelled: "cancelled";
-     outcome_unknown: "outcome_unknown";
      interrupted: "interrupted";
+     outcome_unknown: "outcome_unknown";
   }>;
 }, $strict>], "state">;
 ```

@@ -681,3 +681,63 @@ export async function verifyDiscordApplication(
     return "provider_unavailable";
   }
 }
+
+/** The stored Discord conversation key is produced by the channel intake owner. */
+export function discordConversationPlace(conversation: string) {
+  const parsed = z
+    .tuple([
+      discordSnowflakeSchema,
+      discordSnowflakeSchema,
+      discordSnowflakeSchema,
+    ])
+    .safeParse(conversation.split(":"));
+  return parsed.success
+    ? { guildId: parsed.data[0], channelId: parsed.data[1] }
+    : null;
+}
+
+/** Both HTTP hosts bound the same signed interaction representation before verification. */
+export const DISCORD_INTERACTION_BODY_LIMIT = 100_000;
+
+/** Both hosts interpret the same signed command/modal contract, after approval components are handled. */
+export function discordChannelAction(
+  interaction: Exclude<DiscordInteraction, { type: 1 }>,
+) {
+  let text: string;
+  let echo: string | undefined;
+  if (interaction.type === 2) {
+    if (interaction.data.name !== ASK_COMMAND)
+      return {
+        kind: "response",
+        response: ephemeralResponse("Unknown command."),
+      } as const;
+    text = z
+      .string()
+      .catch("")
+      .parse(
+        interaction.data.options?.find((option) => option.name === ASK_OPTION)
+          ?.value,
+      )
+      .trim();
+  } else {
+    if (interaction.data.custom_id !== REPLY_ID)
+      return {
+        kind: "response",
+        response: ephemeralResponse("Unknown action."),
+      } as const;
+    if (interaction.type === 3)
+      return { kind: "response", response: replyModalResponse } as const;
+    text =
+      interaction.data.components
+        .flatMap((row) => row.components)
+        .find((field) => field.custom_id === REPLY_TEXT_ID)
+        ?.value.trim() ?? "";
+    echo = text;
+  }
+  if (text.length === 0 || text.length > DISCORD_ASK_LIMIT)
+    return {
+      kind: "response",
+      response: ephemeralResponse("Write a question of 1 to 1,000 characters."),
+    } as const;
+  return { kind: "question", text, echo } as const;
+}

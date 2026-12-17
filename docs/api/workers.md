@@ -263,6 +263,26 @@ Cancellation has the same trusted host identity as submission, never App input.
 
 `Promise`\<`void`\>
 
+##### approvalDiscordAnswer()
+
+```ts
+approvalDiscordAnswer(pin, input): Promise<DiscordApprovalResult>;
+```
+
+Internal provider edge: the common owner still checks identity, provenance and
+live authority.
+
+###### Parameters
+
+| Parameter | Type                                                          |
+| --------- | ------------------------------------------------------------- |
+| `pin`     | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\> |
+| `input`   | [`DiscordApprovalInput`](#discordapprovalinput)               |
+
+###### Returns
+
+`Promise`\<[`DiscordApprovalResult`](#discordapprovalresult)\>
+
 ##### approvalList()
 
 ```ts
@@ -284,8 +304,8 @@ Read a bounded page for the current member of the pinned native home.
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pin`           | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                               |
 | `actor`         | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                       |
-| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
-| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"outcome_unknown"`                                                           |
+| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
+| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"outcome_unknown"`                                                           |
 | `input.cursor?` | `string`                                                                                                                                                                                    |
 | `input.limit?`  | `number`                                                                                                                                                                                    |
 
@@ -339,10 +359,10 @@ approvalGet(
      state:   | "denied"
         | "pending"
         | "expired"
-        | "applied"
         | "requested"
         | "approved"
         | "claimed"
+        | "applied"
         | "outcome_unknown";
      by:   | {
         kind: "human";
@@ -404,7 +424,7 @@ Read one member-scoped view; the native home resolves membership again.
 `string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
 readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
 \| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|
-`"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
+`"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \|
 `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
 \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|
 `"not-found"` \| `"not-eligible"` \| `"already-answered"` \| `"stale-revision"`
@@ -483,10 +503,10 @@ approvalAnswer(
         state:   | "denied"
            | "pending"
            | "expired"
-           | "applied"
            | "requested"
            | "approved"
            | "claimed"
+           | "applied"
            | "outcome_unknown";
         by:   | {
            kind: "human";
@@ -558,7 +578,7 @@ Persist an eligible answer and attempt its native decision work once.
 `string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
 readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
 \| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|
-`"expired"` \| `"applied"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
+`"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \|
 `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
 \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|
 `"not-found"` \| `"not-eligible"` \| `"already-answered"` \| `"stale-revision"`
@@ -752,7 +772,7 @@ installationOperation(input): Promise<
         };
      };
      state: "unconfirmed";
-     outcome: "cancelled" | "outcome_unknown" | "interrupted";
+     outcome: "cancelled" | "interrupted" | "outcome_unknown";
    }
      | {
      requestId: string;
@@ -1126,7 +1146,7 @@ command for the caller's tenant scope.
 `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{
 `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`;
 `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `state`: `"unconfirmed"`;
-`outcome`: `"cancelled"` \| `"outcome_unknown"` \| `"interrupted"`; \} \| \{
+`outcome`: `"cancelled"` \| `"interrupted"` \| `"outcome_unknown"`; \} \| \{
 `requestId`: `string`; `requestedInstallationId`: `string`; `installationId`:
 `string`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`:
 \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`:
@@ -1888,19 +1908,20 @@ The plain Oyster Worker's guest binding entrypoint.
 - `WorkerEntrypoint`\<`Readonly`\<\{ `OYSTER_HOME_INSTALLATION?`: `string`;
   `BROWSER?`: `Readonly`\<\{ `fetch`: [`HttpFetch`](browser.md#httpfetch); \}\>;
   `OYSTER_OWNER_KEY`: `string`; `OYSTER_OWNER_NAME?`: `string`;
-  `AGENT_DIRECTORY?`: `Readonly`\<\{ `getByName`: `Readonly`\<\{ `readCreator`:
-  `Promise`\<... \| ...\>; \}\>; \}\>; `OYSTER_ORIGIN`: `string`; `MCP`:
+  `OYSTER_OWNER_DISCORD_ID?`: `string`; `AGENT_DIRECTORY?`: `Readonly`\<\{
+  `getByName`: `Readonly`\<\{ `readCreator`: `Promise`\<... \| ...\>; \}\>;
+  \}\>; `OYSTER_ORIGIN`: `string`; `MCP`:
   `DurableObjectNamespace`\<[`OysterMcpOwner`](#oystermcpowner)\<`Readonly`\<\{
   `LOADER`: `WorkerLoader`; \}\>\>\>; `RELEASES`: `R2Bucket`; `REGISTRY`:
   `DurableObjectNamespace`\<[`OysterRegistry`](#oysterregistry)\<`Readonly`\<\{
   OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{
   fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string;
-  OYSTER\_OWNER\_NAME?: string \| undefined; ... 6 more ...; LOADER:
+  OYSTER\_OWNER\_NAME?: string \| undefined; ... 7 more ...; LOADER:
   WorkerLoader; \}\>\>\>; `INSTANCES`:
   `DurableObjectNamespace`\<[`OysterInstance`](#oysterinstance)\<`Readonly`\<\{
   OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{
   fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string;
-  OYSTER\_OWNER\_NAME?: string \| undefined; ... 6 more ...; LOADER:
+  OYSTER\_OWNER\_NAME?: string \| undefined; ... 7 more ...; LOADER:
   WorkerLoader; \}\>\>\>; `LOADER`: `WorkerLoader`; \}\>, `Readonly`\<\{
   `instanceId`: `string`; `binding`: \| `"BACKGROUND"` \| `"GIT"` \| `"EVENTS"`
   \| `"APPS"` \| `"WORKFLOWS"` \| `"APP_STORAGE"` \| `"MEDIA"` \| `"COMPUTER"`
@@ -2923,20 +2944,20 @@ The non-git standalone root's MCP owner.
 - [`OysterMcpOwner`](#oystermcpowner)\<`Readonly`\<\{
   `OYSTER_HOME_INSTALLATION?`: `string`; `BROWSER?`: `Readonly`\<\{ `fetch`:
   [`HttpFetch`](browser.md#httpfetch); \}\>; `OYSTER_OWNER_KEY`: `string`;
-  `OYSTER_OWNER_NAME?`: `string`; `AGENT_DIRECTORY?`: `Readonly`\<\{
-  `getByName`: `Readonly`\<\{ `readCreator`: `Promise`\<... \| ...\>; \}\>;
-  \}\>; `OYSTER_ORIGIN`: `string`; `MCP`:
+  `OYSTER_OWNER_NAME?`: `string`; `OYSTER_OWNER_DISCORD_ID?`: `string`;
+  `AGENT_DIRECTORY?`: `Readonly`\<\{ `getByName`: `Readonly`\<\{ `readCreator`:
+  `Promise`\<... \| ...\>; \}\>; \}\>; `OYSTER_ORIGIN`: `string`; `MCP`:
   `DurableObjectNamespace`\<[`OysterMcpOwner`](#oystermcpowner)\<`Readonly`\<\{
   `LOADER`: `WorkerLoader`; \}\>\>\>; `RELEASES`: `R2Bucket`; `REGISTRY`:
   `DurableObjectNamespace`\<[`OysterRegistry`](#oysterregistry)\<`Readonly`\<\{
   OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{
   fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string;
-  OYSTER\_OWNER\_NAME?: string \| undefined; ... 6 more ...; LOADER:
+  OYSTER\_OWNER\_NAME?: string \| undefined; ... 7 more ...; LOADER:
   WorkerLoader; \}\>\>\>; `INSTANCES`:
   `DurableObjectNamespace`\<[`OysterInstance`](#oysterinstance)\<`Readonly`\<\{
   OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{
   fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string;
-  OYSTER\_OWNER\_NAME?: string \| undefined; ... 6 more ...; LOADER:
+  OYSTER\_OWNER\_NAME?: string \| undefined; ... 7 more ...; LOADER:
   WorkerLoader; \}\>\>\>; `LOADER`: `WorkerLoader`; \}\>, `this`\>
 
 #### Constructors
@@ -2998,19 +3019,20 @@ Ordinary Worker execution; REGISTRY receives references and receipts only.
 - `WorkerEntrypoint`\<`Readonly`\<\{ `OYSTER_HOME_INSTALLATION?`: `string`;
   `BROWSER?`: `Readonly`\<\{ `fetch`: [`HttpFetch`](browser.md#httpfetch); \}\>;
   `OYSTER_OWNER_KEY`: `string`; `OYSTER_OWNER_NAME?`: `string`;
-  `AGENT_DIRECTORY?`: `Readonly`\<\{ `getByName`: `Readonly`\<\{ `readCreator`:
-  `Promise`\<...\>; \}\>; \}\>; `OYSTER_ORIGIN`: `string`; `MCP`:
+  `OYSTER_OWNER_DISCORD_ID?`: `string`; `AGENT_DIRECTORY?`: `Readonly`\<\{
+  `getByName`: `Readonly`\<\{ `readCreator`: `Promise`\<...\>; \}\>; \}\>;
+  `OYSTER_ORIGIN`: `string`; `MCP`:
   `DurableObjectNamespace`\<[`OysterMcpOwner`](#oystermcpowner)\<`Readonly`\<\{
   `LOADER`: `WorkerLoader`; \}\>\>\>; `RELEASES`: `R2Bucket`; `REGISTRY`:
   `DurableObjectNamespace`\<[`OysterRegistry`](#oysterregistry)\<`Readonly`\<\{
   OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{
   fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string;
-  OYSTER\_OWNER\_NAME?: string \| undefined; ... 6 more ...; LOADER:
+  OYSTER\_OWNER\_NAME?: string \| undefined; ... 7 more ...; LOADER:
   WorkerLoader; \}\>\>\>; `INSTANCES`:
   `DurableObjectNamespace`\<[`OysterInstance`](#oysterinstance)\<`Readonly`\<\{
   OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{
   fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string;
-  OYSTER\_OWNER\_NAME?: string \| undefined; ... 6 more ...; LOADER:
+  OYSTER\_OWNER\_NAME?: string \| undefined; ... 7 more ...; LOADER:
   WorkerLoader; \}\>\>\>; `LOADER`: `WorkerLoader`; \}\>, `unknown`, `this`\> &
   `object`
 
@@ -3178,7 +3200,7 @@ run(): Promise<
 }
   | {
   state: "unconfirmed";
-  outcome: "cancelled" | "outcome_unknown" | "interrupted";
+  outcome: "cancelled" | "interrupted" | "outcome_unknown";
 }>;
 ```
 
@@ -3226,7 +3248,7 @@ readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`,
 `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \|
 `"ui_check_not_run_on_host"`; \} \| `null`; \} \| \{ `state`: `"refused"`;
 `status`: `number`; `code`: `string`; \} \| \{ `state`: `"unconfirmed"`;
-`outcome`: `"cancelled"` \| `"outcome_unknown"` \| `"interrupted"`; \}\>
+`outcome`: `"cancelled"` \| `"interrupted"` \| `"outcome_unknown"`; \}\>
 
 ###### Inherited from
 
@@ -3237,6 +3259,55 @@ installationWorkerEntrypoint<OysterWorkerEnv>((env, scope) =>
 ```
 
 ## Type Aliases
+
+### DiscordApprovalRateRefusal
+
+```ts
+type DiscordApprovalRateRefusal = Readonly<{
+  kind: "refused";
+  reason: "user-rate-limited" | "guild-rate-limited" | "rate-limit-unavailable";
+}>;
+```
+
+A click refused before native approval work because its quota is exhausted or
+unavailable.
+
+---
+
+### DiscordApprovalInput
+
+```ts
+type DiscordApprovalInput = Readonly<{
+  bindingId: string;
+  userId: string;
+  customId: string;
+  applicationId: string;
+  guildId: string;
+  channelId: string;
+}>;
+```
+
+Verified routing facts, supplied only after the provider's signature and place
+admission.
+
+---
+
+### DiscordApprovalResult
+
+```ts
+type DiscordApprovalResult =
+  | ApprovalRefusal
+  | DiscordApprovalRateRefusal
+  | Readonly<{
+      kind: "answered";
+      decision: "approve" | "deny";
+      scheduling: "requested" | "delayed";
+    }>;
+```
+
+Recording a decision and dispatching its effect are separate facts.
+
+---
 
 ### OysterMcpOwnerEnv
 
@@ -3320,6 +3391,7 @@ type OysterWorkerEnv = Readonly<{
   BROWSER?: BrowserBinding;
   OYSTER_OWNER_KEY: string;
   OYSTER_OWNER_NAME?: string;
+  OYSTER_OWNER_DISCORD_ID?: string;
   AGENT_DIRECTORY?: OysterStorageAgentDirectory;
   OYSTER_ORIGIN: string;
   MCP: DurableObjectNamespace<OysterMcpOwner>;
@@ -3575,9 +3647,9 @@ which serves it from the same table.
 
 #### Type Parameters
 
-| Type Parameter                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Env` _extends_ `Readonly`\<\{ `OYSTER_HOME_INSTALLATION?`: `string`; `BROWSER?`: `Readonly`\<\{ `fetch`: [`HttpFetch`](browser.md#httpfetch); \}\>; `OYSTER_OWNER_KEY`: `string`; `OYSTER_OWNER_NAME?`: `string`; `AGENT_DIRECTORY?`: `Readonly`\<\{ `getByName`: `Readonly`\<\{ `readCreator`: `Promise`\<`string` \| `null`\>; \}\>; \}\>; `OYSTER_ORIGIN`: `string`; `MCP`: `DurableObjectNamespace`\<[`OysterMcpOwner`](#oystermcpowner)\<`Readonly`\<\{ `LOADER`: `WorkerLoader`; \}\>\>\>; `RELEASES`: `R2Bucket`; `REGISTRY`: `DurableObjectNamespace`\<[`OysterRegistry`](#oysterregistry)\<`Readonly`\<\{ OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{ fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string; OYSTER\_OWNER\_NAME?: string \| undefined; ... 6 more ...; LOADER: WorkerLoader; \}\>\>\>; `INSTANCES`: `DurableObjectNamespace`\<[`OysterInstance`](#oysterinstance)\<`Readonly`\<\{ OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{ fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string; OYSTER\_OWNER\_NAME?: string \| undefined; ... 6 more ...; LOADER: WorkerLoader; \}\>\>\>; `LOADER`: `WorkerLoader`; \}\> |
+| Type Parameter                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Env` _extends_ `Readonly`\<\{ `OYSTER_HOME_INSTALLATION?`: `string`; `BROWSER?`: `Readonly`\<\{ `fetch`: [`HttpFetch`](browser.md#httpfetch); \}\>; `OYSTER_OWNER_KEY`: `string`; `OYSTER_OWNER_NAME?`: `string`; `OYSTER_OWNER_DISCORD_ID?`: `string`; `AGENT_DIRECTORY?`: `Readonly`\<\{ `getByName`: `Readonly`\<\{ `readCreator`: `Promise`\<`string` \| `null`\>; \}\>; \}\>; `OYSTER_ORIGIN`: `string`; `MCP`: `DurableObjectNamespace`\<[`OysterMcpOwner`](#oystermcpowner)\<`Readonly`\<\{ `LOADER`: `WorkerLoader`; \}\>\>\>; `RELEASES`: `R2Bucket`; `REGISTRY`: `DurableObjectNamespace`\<[`OysterRegistry`](#oysterregistry)\<`Readonly`\<\{ OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{ fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string; OYSTER\_OWNER\_NAME?: string \| undefined; ... 7 more ...; LOADER: WorkerLoader; \}\>\>\>; `INSTANCES`: `DurableObjectNamespace`\<[`OysterInstance`](#oysterinstance)\<`Readonly`\<\{ OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{ fetch: HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string; OYSTER\_OWNER\_NAME?: string \| undefined; ... 7 more ...; LOADER: WorkerLoader; \}\>\>\>; `LOADER`: `WorkerLoader`; \}\> |
 
 #### Parameters
 
@@ -3670,6 +3742,7 @@ function createOysterWorker(options?): ExportedHandler<Readonly<{
   }>;
   OYSTER_OWNER_KEY: string;
   OYSTER_OWNER_NAME?: string;
+  OYSTER_OWNER_DISCORD_ID?: string;
   AGENT_DIRECTORY?: Readonly<{
      getByName: Readonly<{
         readCreator: Promise<string | null>;
@@ -3680,8 +3753,8 @@ function createOysterWorker(options?): ExportedHandler<Readonly<{
      LOADER: WorkerLoader;
   }>>>;
   RELEASES: R2Bucket;
-  REGISTRY: DurableObjectNamespace<OysterRegistry<Readonly<{ OYSTER_HOME_INSTALLATION?: string | undefined; BROWSER?: Readonly<{ fetch: HttpFetch; }> | undefined; OYSTER_OWNER_KEY: string; OYSTER_OWNER_NAME?: string | undefined; ... 6 more ...; LOADER: WorkerLoader; }>>>;
-  INSTANCES: DurableObjectNamespace<OysterInstance<Readonly<{ OYSTER_HOME_INSTALLATION?: string | undefined; BROWSER?: Readonly<{ fetch: HttpFetch; }> | undefined; OYSTER_OWNER_KEY: string; OYSTER_OWNER_NAME?: string | undefined; ... 6 more ...; LOADER: WorkerLoader; }>>>;
+  REGISTRY: DurableObjectNamespace<OysterRegistry<Readonly<{ OYSTER_HOME_INSTALLATION?: string | undefined; BROWSER?: Readonly<{ fetch: HttpFetch; }> | undefined; OYSTER_OWNER_KEY: string; OYSTER_OWNER_NAME?: string | undefined; ... 7 more ...; LOADER: WorkerLoader; }>>>;
+  INSTANCES: DurableObjectNamespace<OysterInstance<Readonly<{ OYSTER_HOME_INSTALLATION?: string | undefined; BROWSER?: Readonly<{ fetch: HttpFetch; }> | undefined; OYSTER_OWNER_KEY: string; OYSTER_OWNER_NAME?: string | undefined; ... 7 more ...; LOADER: WorkerLoader; }>>>;
   LOADER: WorkerLoader;
 }>>;
 ```
@@ -3700,19 +3773,20 @@ transports belong to the tenant Durable Object, independent of that cache.
 `ExportedHandler`\<`Readonly`\<\{ `OYSTER_HOME_INSTALLATION?`: `string`;
 `BROWSER?`: `Readonly`\<\{ `fetch`: [`HttpFetch`](browser.md#httpfetch); \}\>;
 `OYSTER_OWNER_KEY`: `string`; `OYSTER_OWNER_NAME?`: `string`;
-`AGENT_DIRECTORY?`: `Readonly`\<\{ `getByName`: `Readonly`\<\{ `readCreator`:
-`Promise`\<`string` \| `null`\>; \}\>; \}\>; `OYSTER_ORIGIN`: `string`; `MCP`:
+`OYSTER_OWNER_DISCORD_ID?`: `string`; `AGENT_DIRECTORY?`: `Readonly`\<\{
+`getByName`: `Readonly`\<\{ `readCreator`: `Promise`\<`string` \| `null`\>;
+\}\>; \}\>; `OYSTER_ORIGIN`: `string`; `MCP`:
 `DurableObjectNamespace`\<[`OysterMcpOwner`](#oystermcpowner)\<`Readonly`\<\{
 `LOADER`: `WorkerLoader`; \}\>\>\>; `RELEASES`: `R2Bucket`; `REGISTRY`:
 `DurableObjectNamespace`\<[`OysterRegistry`](#oysterregistry)\<`Readonly`\<\{
 OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{ fetch:
 HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string; OYSTER\_OWNER\_NAME?:
-string \| undefined; ... 6 more ...; LOADER: WorkerLoader; \}\>\>\>;
+string \| undefined; ... 7 more ...; LOADER: WorkerLoader; \}\>\>\>;
 `INSTANCES`:
 `DurableObjectNamespace`\<[`OysterInstance`](#oysterinstance)\<`Readonly`\<\{
 OYSTER\_HOME\_INSTALLATION?: string \| undefined; BROWSER?: Readonly\<\{ fetch:
 HttpFetch; \}\> \| undefined; OYSTER\_OWNER\_KEY: string; OYSTER\_OWNER\_NAME?:
-string \| undefined; ... 6 more ...; LOADER: WorkerLoader; \}\>\>\>; `LOADER`:
+string \| undefined; ... 7 more ...; LOADER: WorkerLoader; \}\>\>\>; `LOADER`:
 `WorkerLoader`; \}\>\>
 
 ## References

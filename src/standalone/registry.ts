@@ -1,3 +1,12 @@
+import { agentDirectoryForScope } from "./agent-directory.js";
+import type { StandaloneAgentsEnv } from "./agents.js";
+import { causeClass } from "../cause-class.js";
+import { discordSnowflakeSchema } from "../channels/binding.js";
+import {
+  isDiscordBinding,
+  discordBindingPlaceAllowed,
+} from "../channels/discord-binding.js";
+import type { DiscordApprovalHomePort } from "../channels/discord-approvals.js";
 import { loadLazily } from "../lazy-import.js";
 import { canonicalJson } from "@fungi.computer/braid";
 import type { Release } from "@fungi.computer/puffball";
@@ -63,6 +72,7 @@ import {
 
 /** What the registry needs to build Apps on the standalone's one Computer. */
 export type StandaloneRegistryEnv = OysterWorkerEnv &
+  Pick<StandaloneAgentsEnv, "AGENTS" | "AGENT_DIRECTORY"> &
   Pick<ComputerEnv, "COMPUTER_VM_DEFAULT_HOST"> &
   StandaloneTenancyEnv &
   OysterGitEnv &
@@ -478,6 +488,69 @@ export abstract class StandaloneRegistry
       this.#computers.read(computerId) !== null
     );
   }
+
+  /** Adapt the explicit owner identity and existing Agent directory to the shared approval owner. */
+  protected override discordApprovalPort = (
+    scope: TenantScope,
+  ): DiscordApprovalHomePort | undefined => {
+    const configured = discordSnowflakeSchema.safeParse(
+      this.#env.OYSTER_OWNER_DISCORD_ID,
+    );
+    if (!configured.success) return undefined;
+    const directory = () => agentDirectoryForScope(this.#env, scope);
+    const linkedOwner = async () => {
+      const tenancy = await standaloneTenancy(this.#env);
+      return tenancy.tenantId === scope.tenantId ? tenancy.owner() : null;
+    };
+    return {
+      guildLimiter: {
+        limit: ({ key }) => directory().discordApprovalLimit("guild", key),
+      },
+      owner: async (id) =>
+        id === configured.data
+          ? ((await linkedOwner())?.actor.memberId ?? null)
+          : null,
+      linked: async () => (await linkedOwner()) !== null,
+      channel: (agentId, sessionId) =>
+        this.#env.AGENTS.getByName(agentId).approvalChannel(sessionId),
+      binding: async (bindingId) => {
+        const binding = await directory().channelBinding(bindingId);
+        if (binding === null || !isDiscordBinding(binding)) return null;
+        return {
+          agentId: binding.agentId,
+          lifecycle: binding.lifecycle,
+          applicationId: binding.selector.applicationId,
+          guildIds: binding.selector.guildIds,
+          channelIds: binding.selector.channelIds,
+        };
+      },
+      send: async (address, message) => {
+        const binding = await directory().channelBinding(address.bindingId);
+        if (
+          binding === null ||
+          !isDiscordBinding(binding) ||
+          !discordBindingPlaceAllowed(
+            binding.selector,
+            binding.lifecycle,
+            address,
+          )
+        )
+          return "gone";
+        return directory().discordSend(address.bindingId, {
+          ...message,
+          applicationId: address.applicationId,
+          guildId: address.guildId,
+          channelId: address.channelId,
+        });
+      },
+      report: (operation, cause) => {
+        console.warn("discord_approval_failed", {
+          operation,
+          causeClass: causeClass(cause),
+        });
+      },
+    };
+  };
 
   /** One atomic registry admission proves the stored creator is still the owner. */
   protected override async currentOwner(

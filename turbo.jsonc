@@ -6,6 +6,35 @@
     "lint": {
       "dependsOn": ["build"],
     },
+    // The merge tier's native machine-link proof runs the standalone host on
+    // celld with the same built Apps; a native proof is never cached.
+    "test:merge": {
+      "cache": false,
+      "dependsOn": [
+        "build",
+        "@fungi.computer/shed#build",
+        "@fungi.computer/grove#build",
+        "@fungi.computer/inkcap#build",
+        "@fungi.computer/prints#build",
+        "@fungi.computer/trellis#build",
+        "@fungi.computer/truffle#build",
+      ],
+    },
+    // The whole package run: the batch partition, then the merge proof.
+    "test": {
+      "cache": false,
+      "env": ["CI", "NODE_ENV", "TZ"],
+      "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"],
+      "dependsOn": [
+        "build",
+        "@fungi.computer/shed#build",
+        "@fungi.computer/grove#build",
+        "@fungi.computer/inkcap#build",
+        "@fungi.computer/prints#build",
+        "@fungi.computer/trellis#build",
+        "@fungi.computer/truffle#build",
+      ],
+    },
     "test:nightly": {
       "inputs": [
         "$TURBO_EXTENDS$",
@@ -15,7 +44,7 @@
     // The standalone host's tests install the starter Apps from their sources
     // and read their built pages, and its worker tests load the celld runtime
     // adapters.
-    "test": {
+    "test:unit": {
       "dependsOn": [
         "build",
         "@fungi.computer/shed#build",
@@ -27,6 +56,8 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
+        // The machine-link proof reuses Hub's mesh fixtures as source; no Hub build.
+        "$TURBO_ROOT$/apps/hub/test/{mesh-network.fixture,mesh-task-local.fixture,native-worker-ready}.mjs",
         "$TURBO_ROOT$/tooling/proof-runner/agar-v2-app.fixture.mjs",
         "$TURBO_ROOT$/tooling/repository/scripts/{test-file-pool,proof-budget}.{mjs,d.mts}",
         "$TURBO_ROOT$/tooling/repository/scripts/run-test-legs.mjs",
