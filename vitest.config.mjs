@@ -22,6 +22,7 @@ export default defineConfig({
       "test/template-repository.test.ts",
       "test/app-sources.test.ts",
       "test/template-push.test.ts",
+      "test/template-seed-commit.test.ts",
       "test/turnstile.test.ts",
       "test/app-builds.test.ts",
       "test/release-cache.test.ts",

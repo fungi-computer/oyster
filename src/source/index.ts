@@ -25,7 +25,12 @@ export {
   parseTemplateSeedClaim,
   recordTemplateSeed,
   templateSeedClaimSchema,
+  TemplateSeedUnavailableError,
   TEMPLATE_SEED_CLAIM_MAX_BYTES,
   type TemplateSeedClaim,
 } from "./template-seed.js";
+export {
+  isTemplateSeedHistory,
+  type TemplateSeedCommit,
+} from "./template-seed-commit.js";
 export { forkAppSource, type AppSourceForkResult } from "./fork.js";

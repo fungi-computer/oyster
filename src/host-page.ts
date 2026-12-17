@@ -42,6 +42,9 @@ export type HostPageState =
   | "access-denied"
   | "desktop-missing";
 
+/** The states that are an absence in a pane, not a help card. */
+type PaneState = "empty" | "not-found" | "desktop-missing";
+
 const copy = {
   preview: ["Preview", "Oyster · Preview", "Opening preview…"],
   permissions: [
@@ -55,9 +58,9 @@ const copy = {
     "Open an installed App, or return to your desktop. These Apps belong to this Oyster.",
   ],
   empty: [
-    "A little room to grow.",
-    "No Apps installed yet.",
-    "Your Oyster is running. Install an App to give it something to open.",
+    "No Apps installed",
+    "Oyster · App directory",
+    "Install an App and it opens from here.",
   ],
   login: [
     "Welcome.",
@@ -85,9 +88,9 @@ const copy = {
     "An App asked to open a port on your Computer, signed in as you. Nothing opens until you choose Open preview.",
   ],
   "not-found": [
-    "Nothing growing here.",
+    "Page not found",
     "404",
-    "This address doesn’t point to an available page. Your desktop is a good place to start again.",
+    "This address doesn’t point to an available page.",
   ],
   "server-error": [
     "That didn’t go through.",
@@ -100,9 +103,9 @@ const copy = {
     "The current sign-in cannot open this App. Ask its owner for access, or return to your desktop.",
   ],
   "desktop-missing": [
-    "Your desktop needs a hand.",
+    "Your desktop can’t open",
     "Desktop · unavailable",
-    "Oyster is running, but your selected desktop is missing, disabled or awaiting approval. See the terminal for the build error if local setup failed.",
+    "It is missing, disabled or awaiting approval. The terminal shows the build error if local setup failed.",
   ],
 } satisfies Record<HostPageState, readonly [string, string, string]>;
 
@@ -124,12 +127,6 @@ const abilities = {
     "Open an installed App.",
     "Review access if needed.",
     "Read the quickstart to install.",
-  ],
-  empty: [
-    "Install your first App",
-    "Follow the quickstart.",
-    "Build and install an App.",
-    "Return when it is installed.",
   ],
   login: [
     "Unlock this Oyster",
@@ -161,12 +158,6 @@ const abilities = {
     "Choose Open preview.",
     "Unexpected? Close this tab.",
   ],
-  "not-found": [
-    "Find an available page",
-    "Return to your Oyster.",
-    "Choose an installed App.",
-    "Check docs for an old address.",
-  ],
   "server-error": [
     "Check before retrying",
     "Check that Oyster is running.",
@@ -179,13 +170,10 @@ const abilities = {
     "Ask the owner for App access.",
     "Switch sign-in or return home.",
   ],
-  "desktop-missing": [
-    "Repair your desktop",
-    "Read the terminal’s build error.",
-    "Review desktop App access.",
-    "Fix it, then retry the same trial.",
-  ],
-} satisfies Record<HostPageState, readonly [string, string, string, string]>;
+} satisfies Record<
+  Exclude<HostPageState, PaneState>,
+  readonly [string, string, string, string]
+>;
 
 export type HostPageOptions = Readonly<{
   state: HostPageState;
@@ -487,16 +475,6 @@ function pageContent(options: HostPageOptions, url: (path: string) => string) {
           "This update reset your installed Apps. Reinstall them with npx @fungi.computer/oyster install-apps.",
         ),
       );
-    if (state === "empty")
-      content.push(
-        h(
-          "p",
-          { className: "detail" },
-          "Install Apps with ",
-          h("code", null, "npx @fungi.computer/oyster install-apps"),
-          ". Follow the quickstart for your local or hosted Oyster.",
-        ),
-      );
     if ((options.apps?.length ?? 0) > 0)
       content.push(
         h(
@@ -597,8 +575,200 @@ function pageContent(options: HostPageOptions, url: (path: string) => string) {
   return { content, actions };
 }
 
+function isPaneState(state: HostPageState): state is PaneState {
+  return (
+    state === "empty" || state === "not-found" || state === "desktop-missing"
+  );
+}
+
+type PaneRow = Readonly<
+  | {
+      kind: "link";
+      label: string;
+      href: string;
+      meta?: string;
+      icon: readonly string[];
+    }
+  | {
+      kind: "post";
+      label: string;
+      action: string;
+      icon: readonly string[];
+      everywhere?: boolean;
+    }
+>;
+
+/** 16px line glyphs, drawn inline: the page ships no icon font and no script. */
+const glyph = {
+  book: [
+    "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z",
+    "M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z",
+  ],
+  back: ["m12 19-7-7 7-7", "M19 12H5"],
+  install: [
+    "M12 15V3",
+    "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+    "m7 10 5 5 5-5",
+  ],
+  out: [
+    "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4",
+    "m16 17 5-5-5-5",
+    "M21 12H9",
+  ],
+} as const;
+
+function glyphIcon(paths: readonly string[]): ReactNode {
+  return h(
+    "svg",
+    {
+      className: "pane-icon",
+      viewBox: "0 0 24 24",
+      width: 16,
+      height: 16,
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.75,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": true,
+    },
+    ...paths.map((d) => h("path", { key: d, d })),
+  );
+}
+
+/**
+ * The same pane form as Caps' list EmptyState, for the server-rendered host
+ * pages: a fact, one line on how, then ghost rows that are real links or
+ * forms. The tokens live in host-page/styles.css (`.pane-*`).
+ */
+function paneRows(
+  options: HostPageOptions,
+  url: (path: string) => string,
+): readonly PaneRow[] {
+  const signOut: PaneRow = {
+    kind: "post",
+    label: "Sign out",
+    action: url("/logout"),
+    icon: glyph.out,
+  };
+  const everywhere: readonly PaneRow[] = options.canSignOutEverywhere
+    ? [
+        {
+          kind: "post",
+          label: "Sign out everywhere",
+          action: url("/logout/everywhere"),
+          icon: glyph.out,
+          everywhere: true,
+        },
+      ]
+    : [];
+  if (options.state === "not-found")
+    return [
+      {
+        kind: "link",
+        label: "Back to desktop",
+        href: url("/"),
+        icon: glyph.back,
+      },
+      {
+        kind: "link",
+        label: "Open the docs",
+        href: docs,
+        meta: "docs",
+        icon: glyph.book,
+      },
+    ];
+  return [
+    {
+      kind: "link",
+      label: "Read the quickstart",
+      href: `${docs}/oyster-quickstart`,
+      meta: "docs",
+      icon: glyph.book,
+    },
+    ...(options.state === "empty"
+      ? ([
+          {
+            kind: "link",
+            label: "Install an App",
+            href: `${docs}/agents/build-an-app.md`,
+            meta: "docs",
+            icon: glyph.install,
+          },
+        ] as const)
+      : []),
+    signOut,
+    ...everywhere,
+  ];
+}
+
+function paneMain(
+  options: HostPageOptions,
+  url: (path: string) => string,
+  heading: string,
+  description: string,
+): ReactNode {
+  const { state } = options;
+  const appCards = pageContent(options, url).content;
+  const rows = paneRows(options, url);
+  return h(
+    "main",
+    { className: "stage pane" },
+    h(
+      "section",
+      { className: "pane-block", "aria-labelledby": "page-heading" },
+      h("h1", { className: "pane-title", id: "page-heading" }, heading),
+      h("p", { className: "pane-how" }, description),
+      state === "empty"
+        ? h(
+            "p",
+            { className: "pane-how" },
+            "Run ",
+            h("code", null, "npx @fungi.computer/oyster install-apps"),
+            ".",
+          )
+        : null,
+      h(
+        "ul",
+        { className: "pane-rows" },
+        ...rows.map((row) =>
+          h(
+            "li",
+            { key: row.label },
+            row.kind === "link"
+              ? h(
+                  "a",
+                  { className: "pane-row", href: row.href },
+                  glyphIcon(row.icon),
+                  h("span", { className: "pane-label" }, row.label),
+                  row.meta
+                    ? h("span", { className: "pane-meta" }, row.meta)
+                    : null,
+                )
+              : h(
+                  "form",
+                  {
+                    method: "post",
+                    action: row.action,
+                    "data-sign-out-everywhere": row.everywhere ? "" : undefined,
+                  },
+                  h(
+                    "button",
+                    { className: "pane-row", type: "submit" },
+                    glyphIcon(row.icon),
+                    h("span", { className: "pane-label" }, row.label),
+                  ),
+                ),
+          ),
+        ),
+      ),
+      ...appCards,
+    ),
+  );
+}
+
 function illustration(
-  state: HostPageState,
+  state: Exclude<HostPageState, PaneState>,
   assetUrl: (name: string) => string | undefined,
 ): ReactNode {
   const eyebrow = copy[state][1];
@@ -612,17 +782,9 @@ function illustration(
     "open-preview",
     "access-denied",
   ].includes(state);
-  const art = keyArt
-    ? "key"
-    : state === "not-found"
-      ? "offline"
-      : "desktop-build";
+  const art = keyArt ? "key" : "desktop-build";
   return h(TradingCard, {
-    name: keyArt
-      ? "A little help"
-      : art === "offline"
-        ? "Page not found"
-        : "Room to grow",
+    name: keyArt ? "A little help" : "Room to grow",
     stage: "OYSTER",
     stat: "✦",
     finish: "holo",
@@ -650,7 +812,7 @@ function illustration(
       ),
       h("div", { className: "ink-live" }),
     ),
-    typeLine: state === "not-found" ? "Off the map" : eyebrow,
+    typeLine: eyebrow,
     move: {
       name: ability,
       children: h(
@@ -751,51 +913,51 @@ export async function hostPage(options: HostPageOptions): Promise<Response> {
             h("a", { href: docs }, "Help & docs"),
           ),
         ),
-        h(
-          "main",
-          { className: "stage" },
-          state === "preview"
-            ? null
-            : h(
-                "div",
-                { className: "card-holder" },
-                illustration(state, assetUrl),
-              ),
-          h(
-            "section",
-            { className: "copy", "aria-labelledby": "page-heading" },
-            h("p", { className: "eyebrow" }, eyebrow),
-            h("h1", { className: "heading", id: "page-heading" }, heading),
-            h(
-              "p",
-              { className: "description" },
+        isPaneState(state)
+          ? paneMain(options, url, heading, description)
+          : h(
+              "main",
+              { className: "stage" },
               state === "preview"
-                ? options.preview?.appName
-                  ? `Preview this change to ${options.preview.appName} before you merge it.`
-                  : "Opening preview…"
-                : description,
+                ? null
+                : h(
+                    "div",
+                    { className: "card-holder" },
+                    illustration(state, assetUrl),
+                  ),
+              h(
+                "section",
+                { className: "copy", "aria-labelledby": "page-heading" },
+                h("p", { className: "eyebrow" }, eyebrow),
+                h("h1", { className: "heading", id: "page-heading" }, heading),
+                h(
+                  "p",
+                  { className: "description" },
+                  state === "preview"
+                    ? options.preview?.appName
+                      ? `Preview this change to ${options.preview.appName} before you merge it.`
+                      : "Opening preview…"
+                    : description,
+                ),
+                ...content,
+                actions.length
+                  ? h("div", { className: "actions" }, ...actions)
+                  : null,
+                h(
+                  "p",
+                  { className: "helper" },
+                  state === "login" || state === "login-invalid"
+                    ? "Your key is sent only to this Oyster."
+                    : state === "open-preview" || state === "preview"
+                      ? null
+                      : h(
+                          "a",
+                          { href: `${docs}/agents/index.md` },
+                          "Hand your LLM the setup guide →",
+                        ),
+                ),
+              ),
             ),
-            ...content,
-            actions.length
-              ? h("div", { className: "actions" }, ...actions)
-              : null,
-            h(
-              "p",
-              { className: "helper" },
-              state === "login" || state === "login-invalid"
-                ? "Your key is sent only to this Oyster."
-                : state === "not-found" ||
-                    state === "open-preview" ||
-                    state === "preview"
-                  ? null
-                  : h(
-                      "a",
-                      { href: `${docs}/agents/index.md` },
-                      "Hand your LLM the setup guide →",
-                    ),
-            ),
-          ),
-        ),
         h(
           "footer",
           { className: "page-footer" },

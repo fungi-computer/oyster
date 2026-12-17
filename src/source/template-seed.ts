@@ -1,7 +1,6 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Artifacts } from "@fungi.computer/burrow";
-import { parseAppId } from "@fungi.computer/puffball";
 import {
   appIdSchema,
   sha256DigestSchema,
@@ -52,11 +51,36 @@ function logEvent(operation: string, cause: unknown): void {
   );
 }
 
+/** Which read or write of a seed claim failed, with what it threw. */
+export class TemplateSeedUnavailableError extends Error {
+  override readonly name = "TemplateSeedUnavailableError";
+
+  constructor(
+    readonly step: "read_head" | "read_receipt" | "record_receipt",
+    override readonly cause: unknown,
+  ) {
+    super("Template seed could not be recorded");
+  }
+}
+
+async function seedStep<Result>(
+  step: TemplateSeedUnavailableError["step"],
+  run: () => Promise<Result>,
+): Promise<Result> {
+  try {
+    return await run();
+  } catch (cause) {
+    logEvent("operator.template.record", cause);
+    throw new TemplateSeedUnavailableError(step, cause);
+  }
+}
+
 /**
  * Record the seed receipt for a template the operator already pushed. The
  * template's current `main` must be exactly the claimed seed commit, whose
  * hash pins its tree and history; the recipe digest is computed here; an
- * existing receipt for that commit must carry the same provenance.
+ * existing receipt for that commit must carry the same provenance. A failed
+ * read or write throws `TemplateSeedUnavailableError`.
  */
 export async function recordTemplateSeed(
   receipts: PublisherTemplateSeedReceipts,
@@ -65,44 +89,43 @@ export async function recordTemplateSeed(
   claim: TemplateSeedClaim,
   naming: TemplateNaming,
 ) {
-  try {
-    const appId = parseAppId(rawAppId);
-    if (claim.appId !== appId) return { kind: "conflict" } as const;
-    const repository = naming.repositoryForApp(appId);
-    const head = await artifacts.readDefaultBranchHead(repository);
-    if (head === null || `git:${head}` !== claim.seedRevision)
-      return { kind: "conflict" } as const;
-    const receipt = {
+  const { appId } = claim;
+  if (appId !== rawAppId) return { kind: "conflict" } as const;
+  const repository = naming.repositoryForApp(appId);
+  const head = await seedStep("read_head", () =>
+    artifacts.readDefaultBranchHead(repository),
+  );
+  if (head === null || `git:${head}` !== claim.seedRevision)
+    return { kind: "conflict" } as const;
+  const receipt = {
+    appId,
+    sourceRevision: claim.sourceRevision,
+    sourceTreeDigest: claim.sourceTreeDigest,
+    seedRevision: claim.seedRevision,
+    recipe: claim.recipe,
+    buildRecipeDigest: digestPinnedRecipe(claim.recipe),
+  };
+  const existing = await seedStep("read_receipt", () =>
+    receipts.read(appId, claim.seedRevision),
+  );
+  if (
+    existing !== null &&
+    (existing.sourceRevision !== receipt.sourceRevision ||
+      existing.sourceTreeDigest !== receipt.sourceTreeDigest ||
+      existing.buildRecipeDigest !== receipt.buildRecipeDigest)
+  )
+    return { kind: "conflict" } as const;
+  // The write-once, digest-checked receipt owner records it.
+  await seedStep("record_receipt", () => receipts.record(receipt));
+  return {
+    kind: existing === null ? "recorded" : "existing",
+    receipt: {
       appId,
-      sourceRevision: claim.sourceRevision,
-      sourceTreeDigest: claim.sourceTreeDigest,
-      seedRevision: claim.seedRevision,
-      recipe: claim.recipe,
-      buildRecipeDigest: digestPinnedRecipe(claim.recipe),
-    };
-    const existing = await receipts.read(appId, claim.seedRevision);
-    if (
-      existing !== null &&
-      (existing.sourceRevision !== receipt.sourceRevision ||
-        existing.sourceTreeDigest !== receipt.sourceTreeDigest ||
-        existing.buildRecipeDigest !== receipt.buildRecipeDigest)
-    )
-      return { kind: "conflict" } as const;
-    // The write-once, digest-checked receipt owner records it.
-    await receipts.record(receipt);
-    return {
-      kind: existing === null ? "recorded" : "existing",
-      receipt: {
-        appId,
-        repository,
-        sourceRevision: receipt.sourceRevision,
-        sourceTreeDigest: receipt.sourceTreeDigest,
-        seedRevision: receipt.seedRevision,
-        buildRecipeDigest: receipt.buildRecipeDigest,
-      },
-    } as const;
-  } catch (cause) {
-    logEvent("operator.template.record", cause);
-    return { kind: "unavailable" } as const;
-  }
+      repository,
+      sourceRevision: receipt.sourceRevision,
+      sourceTreeDigest: receipt.sourceTreeDigest,
+      seedRevision: receipt.seedRevision,
+      buildRecipeDigest: receipt.buildRecipeDigest,
+    },
+  } as const;
 }

@@ -11,6 +11,10 @@ import {
   authenticatedGitEnvironment,
   repositoryEnvironment,
 } from "../build/git-environment.js";
+import {
+  templateSeedIdentity,
+  templateSeedMessage,
+} from "./template-seed-commit.js";
 
 /** One projected source tree, as `createFirstPartyAppSourceDistribution` returns it. */
 export type TemplateSourceFiles = readonly Readonly<{
@@ -28,11 +32,11 @@ export type TemplatePushResult = Readonly<{
 /** The fixed identity of every seed commit, so a retry of the same tree on
  * the same parent is the same commit. */
 const seedIdentity = {
-  GIT_AUTHOR_NAME: "Botanical App Source",
-  GIT_AUTHOR_EMAIL: "app-source@botanical.invalid",
+  GIT_AUTHOR_NAME: templateSeedIdentity.name,
+  GIT_AUTHOR_EMAIL: templateSeedIdentity.email,
   GIT_AUTHOR_DATE: "@0 +0000",
-  GIT_COMMITTER_NAME: "Botanical App Source",
-  GIT_COMMITTER_EMAIL: "app-source@botanical.invalid",
+  GIT_COMMITTER_NAME: templateSeedIdentity.name,
+  GIT_COMMITTER_EMAIL: templateSeedIdentity.email,
   GIT_COMMITTER_DATE: "@0 +0000",
 };
 
@@ -272,7 +276,7 @@ export async function pushTemplateSource(
           tree,
           ...parents,
           "-m",
-          `Seed ${appId} from ${sourceRevision}`,
+          templateSeedMessage(appId, sourceRevision),
         ],
         { ...local, ...seedIdentity },
         signal,

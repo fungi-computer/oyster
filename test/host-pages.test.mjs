@@ -138,6 +138,13 @@ test("the sign-in page welcomes a first visit, welcomes a returning browser back
   ).text();
   assert.match(missing, /Page not found/);
   assert.doesNotMatch(missing, /We’ll reconnect/);
+  // An absence is a pane: a fact, one line, ghost rows. No mascot card,
+  // display headline, ability steps or cute copy.
+  assert.match(missing, /class="pane-title"[^>]*>Page not found</);
+  assert.match(missing, /class="pane-row"[^>]*href="\/"/);
+  assert.doesNotMatch(missing, /caps-trading-card|ability-steps|card-holder/);
+  assert.doesNotMatch(missing, /class="[^"]*\bheading\b/);
+  assert.doesNotMatch(missing, /Nothing growing here|Off the map/);
 });
 
 test("document 404s and failures are designed, while API and App asset bodies keep their contracts", async () => {
@@ -149,7 +156,7 @@ test("document 404s and failures are designed, while API and App asset bodies ke
   for (const path of ["/missing", "/apps/missing/", "/apps/%ZZ/"]) {
     const response = await app.request(path, { headers: documentHeaders });
     assert.equal(response.status, 404);
-    assert.match(await response.text(), /Nothing growing here/);
+    assert.match(await response.text(), /Page not found/);
   }
   for (const path of [
     "/api/missing",
@@ -162,10 +169,7 @@ test("document 404s and failures are designed, while API and App asset bodies ke
       (response.headers.get("Content-Type") ?? "").includes("text/html"),
       false,
     );
-    assert.equal(
-      (await response.text()).includes("Nothing growing here"),
-      false,
-    );
+    assert.equal((await response.text()).includes("Page not found"), false);
   }
   for (const accept of [
     "application/json, text/html;q=0.5",
@@ -225,7 +229,9 @@ test("approved shells redirect; ordinary, missing, disabled and unapproved homes
   assert.match(await ordinaryRoot.text(), /App access/);
   const missing = createOyster({ ...host, homeInstallationId: "missing" });
   const body = await (await missing.request("/")).text();
-  assert.match(body, /Your desktop needs a hand/);
+  assert.match(body, /Your desktop can’t open/);
+  assert.doesNotMatch(body, /needs a hand|caps-trading-card/);
+  assert.match(body, /class="pane-row"/);
   assert.match(body, /context-probe/);
   assert.match(body, /App access/);
   assert.equal(body.includes("rel_contextprobe"), false);
@@ -243,7 +249,7 @@ test("approved shells redirect; ordinary, missing, disabled and unapproved homes
   });
   assert.match(
     await (await disabled.request("/")).text(),
-    /Your desktop needs a hand/,
+    /Your desktop can’t open/,
   );
   const unapproved = await homePageFixture({
     shellModule: true,

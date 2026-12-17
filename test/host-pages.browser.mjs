@@ -29,15 +29,15 @@ const cases = [
     "Choose what this App can do.",
   ],
   ["root", "/", "Your Apps, all together."],
-  ["empty", "/", "A little room to grow."],
+  ["empty", "/", "No Apps installed"],
   ["login", "/login", "Welcome."],
   ["login-invalid", "/login", "That key didn’t open it."],
   ["key-help", "/login/key-help", "Let’s find your key."],
   ["signing-in", null, "Opening your Oyster…"],
-  ["not-found", "/missing", "Nothing growing here."],
+  ["not-found", "/missing", "Page not found"],
   ["server-error", "/apps/context-probe/", "That didn’t go through."],
   ["access-denied", "/apps/context-probe/", "This App is out of reach."],
-  ["desktop-missing", "/", "Your desktop needs a hand."],
+  ["desktop-missing", "/", "Your desktop can’t open"],
 ];
 
 test(
@@ -179,30 +179,75 @@ test(
             try {
               const { page } = session;
               assert.equal(await page.locator("h1").innerText(), heading);
-              assert.ok(await page.locator(".caps-trading-card").isVisible());
-              // The help card hugs its content instead of a fixed 5:7 plate.
-              const card = await page
-                .locator(".caps-trading-card")
-                .evaluate((element) => ({
-                  content: element.scrollHeight,
-                  height: element.clientHeight,
-                }));
-              assert.ok(
-                card.content <= card.height,
-                "the full card shows all of its content",
+              const pane = ["empty", "not-found", "desktop-missing"].includes(
+                state,
               );
-              assert.equal(await page.locator(".ability-steps li").count(), 3);
+              if (pane) {
+                // An absence in a pane: no card, a 16px fact, rows at most 32px,
+                // and the block centred in the page on both axes.
+                assert.equal(
+                  await page.locator(".caps-trading-card").count(),
+                  0,
+                );
+                const placed = await page.evaluate(() => {
+                  const block = document
+                    .querySelector(".pane-block")
+                    .getBoundingClientRect();
+                  const stage = document
+                    .querySelector(".stage")
+                    .getBoundingClientRect();
+                  const rows = [...document.querySelectorAll(".pane-row")].map(
+                    (row) => row.getBoundingClientRect().height,
+                  );
+                  return {
+                    title: getComputedStyle(document.querySelector("h1"))
+                      .fontSize,
+                    rows,
+                    horizontal: block.left + block.width / 2 - innerWidth / 2,
+                    vertical:
+                      block.top +
+                      block.height / 2 -
+                      (stage.top + stage.height / 2),
+                  };
+                });
+                assert.equal(placed.title, "16px");
+                assert.ok(placed.rows.length >= 1);
+                assert.ok(placed.rows.every((height) => height <= 32));
+                assert.ok(Math.abs(placed.horizontal) <= 2, "centred across");
+                assert.ok(Math.abs(placed.vertical) <= 2, "centred down");
+              } else {
+                assert.ok(await page.locator(".caps-trading-card").isVisible());
+                // The help card hugs its content instead of a fixed 5:7 plate.
+                const card = await page
+                  .locator(".caps-trading-card")
+                  .evaluate((element) => ({
+                    content: element.scrollHeight,
+                    height: element.clientHeight,
+                  }));
+                assert.ok(
+                  card.content <= card.height,
+                  "the full card shows all of its content",
+                );
+                assert.equal(
+                  await page.locator(".ability-steps li").count(),
+                  3,
+                );
+              }
               assert.ok(
                 await page
                   .locator(
                     state === "permissions"
                       ? "#oyster-consent a"
-                      : ".actions a, .actions button",
+                      : pane
+                        ? ".pane-row"
+                        : ".actions a, .actions button",
                   )
                   .first()
                   .isVisible(),
               );
-              if (state !== "signing-in")
+              if (pane) {
+                // No decorative art on a pane.
+              } else if (state !== "signing-in")
                 await page.locator(".ink-art[data-ready]").waitFor();
               else
                 assert.ok(
@@ -213,13 +258,15 @@ test(
               const metrics = await page.evaluate(() => ({
                 headingFont: getComputedStyle(document.querySelector("h1"))
                   .fontFamily,
-                monoFont: getComputedStyle(document.querySelector(".eyebrow"))
-                  .fontFamily,
+                monoFont: getComputedStyle(
+                  document.querySelector(".eyebrow, .pane-meta, code") ??
+                    document.body,
+                ).fontFamily,
                 background: getComputedStyle(document.body).backgroundColor,
                 overflow: document.documentElement.scrollWidth > innerWidth,
               }));
               assert.match(metrics.headingFont, /Nunito/u);
-              assert.match(metrics.monoFont, /Maple Mono/u);
+              assert.match(metrics.monoFont, pane ? /./u : /Maple Mono/u);
               assert.notEqual(metrics.background, "rgba(0, 0, 0, 0)");
               assert.equal(metrics.overflow, false);
               const file = `${state}-${width === 390 ? "mobile" : "desktop"}.png`;
@@ -375,7 +422,9 @@ test(
       for (const state of ["key-help", "desktop-missing", "not-found"])
         for (const scheme of ["dark", "light"])
           await t.test(
-            `${state} keeps its ${scheme} plate without JS`,
+            state === "key-help"
+              ? `${state} keeps its ${scheme} plate without JS`
+              : `${state} renders as plain text in ${scheme} without JS`,
             async () => {
               const entry = cases.find((item) => item[0] === state);
               const session = await visit(state, entry[1], {
@@ -389,15 +438,19 @@ test(
                   entry[2],
                 );
                 const image = session.page.locator(".ink-fallback");
-                assert.ok(
-                  await image.evaluate(
-                    (img) => img.complete && img.naturalWidth > 0,
-                  ),
-                );
-                assert.match(
-                  await image.evaluate((img) => img.currentSrc),
-                  new RegExp(`-${scheme}\\.avif$`, "u"),
-                );
+                if (state === "key-help") {
+                  assert.ok(
+                    await image.evaluate(
+                      (img) => img.complete && img.naturalWidth > 0,
+                    ),
+                  );
+                  assert.match(
+                    await image.evaluate((img) => img.currentSrc),
+                    new RegExp(`-${scheme}\\.avif$`, "u"),
+                  );
+                } else {
+                  assert.equal(await image.count(), 0, "no mascot plate");
+                }
                 await session.page.screenshot({
                   path: join(shots, `${state}-no-js-${scheme}.png`),
                   fullPage: true,

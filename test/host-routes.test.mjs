@@ -417,11 +417,9 @@ test("the empty home names the scoped Oyster command to install Apps", async () 
     installations: { ...host.installations, list: async () => [] },
   });
   const html = await (await app.request("/")).text();
-  assert.match(html, /No Apps installed yet\./);
+  assert.match(html, /class="pane-title"[^>]*>No Apps installed</);
   assert.ok(
-    html.includes(
-      "Install Apps with <code>npx @fungi.computer/oyster install-apps</code>",
-    ),
+    html.includes("Run <code>npx @fungi.computer/oyster install-apps</code>"),
   );
 });
 

@@ -25,18 +25,6 @@
     {
       "file": "key.json",
       "reviewedSha256": "774f450881a6ab85eecb7006bc357b4c25e877e881c486123baa510e2edfbcb2"
-    },
-    {
-      "file": "offline-dark-800.avif",
-      "reviewedSha256": "3b38543f004759b4ace2cc6f570cb211c40301a4ecbac1a67c7ddf030a39be11"
-    },
-    {
-      "file": "offline-light-800.avif",
-      "reviewedSha256": "dd71c922f9220f781cf6913ec2bea9a59f864f78d23605fc926acaf264974f5c"
-    },
-    {
-      "file": "offline.json",
-      "reviewedSha256": "9024145345dedb6dc4f504970a3dae7dd2c39bf27a255e40543cdfed97a4c66c"
     }
   ]
 }

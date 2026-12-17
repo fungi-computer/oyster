@@ -25,6 +25,7 @@ import { artifactsOf, type OysterGitEnv } from "../workers-git.js";
 import {
   forkAppSource,
   recordTemplateSeed,
+  TemplateSeedUnavailableError,
   selfHostTemplateNaming,
   templateRepositoryForApp,
   type AppSourceForkResult,
@@ -604,7 +605,11 @@ export abstract class StandaloneRegistry
       rawAppId,
       claim,
       selfHostTemplateNaming,
-    );
+    ).catch((cause: unknown) => {
+      if (cause instanceof TemplateSeedUnavailableError)
+        return { kind: "unavailable" as const };
+      throw cause;
+    });
     if (result.kind === "recorded" || result.kind === "existing") {
       const appId = parseAppId(rawAppId);
       const registered = await this.appRegistrations.register({

@@ -91,6 +91,7 @@
         "$TURBO_ROOT$/apps/tourtois/src/**",
         "$TURBO_ROOT$/cutover/schemas/*.schema.json",
         "$TURBO_ROOT$/tooling/proof-containers/proof-janitor.mjs",
+        "$TURBO_ROOT$/tooling/proof-containers/proof-owner.mjs",
         "$TURBO_ROOT$/tooling/repository/src/artifacts/{public-closure,stranger}.ts",
         "$TURBO_ROOT$/tooling/repository/src/core/{command-runner,fs-errors,types}.ts",
         "$TURBO_ROOT$/tooling/repository/src/cutover/{boundary,manifest,validator}.ts",

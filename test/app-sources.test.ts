@@ -324,6 +324,40 @@ it("records a pushed seed only when the template's main is that commit", async (
   }
 });
 
+it("names the step of a seed claim that could not be recorded", async () => {
+  const fixtures = fixture();
+  const { receipts, artifacts } = fixtures;
+  const broken = () => Promise.reject(new Error("storage"));
+  const record = (
+    brokenReceipts: Partial<typeof receipts>,
+    brokenArtifacts: Partial<typeof artifacts> = {},
+  ) =>
+    recordTemplateSeed(
+      { ...receipts, ...brokenReceipts },
+      { ...artifacts, ...brokenArtifacts },
+      platformAppId,
+      seedClaim(),
+      selfHostTemplateNaming,
+    );
+  try {
+    await expect(
+      record({}, { readDefaultBranchHead: broken }),
+    ).rejects.toMatchObject({
+      name: "TemplateSeedUnavailableError",
+      step: "read_head",
+      cause: new Error("storage"),
+    });
+    await expect(record({ read: broken })).rejects.toMatchObject({
+      step: "read_receipt",
+    });
+    await expect(record({ record: broken })).rejects.toMatchObject({
+      step: "record_receipt",
+    });
+  } finally {
+    fixtures.database.close();
+  }
+});
+
 it("refuses a seed claim for a template with no main head", async () => {
   const fixtures = fixture();
   try {

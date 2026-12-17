@@ -348,7 +348,7 @@ addHostAsset(
   Buffer.from(hostPageStyles.text),
   "text/css; charset=utf-8",
 );
-for (const name of ["desktop-build", "key", "offline"]) {
+for (const name of ["desktop-build", "key"]) {
   addHostAsset(
     `${name}.json`,
     Buffer.from(

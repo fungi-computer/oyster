@@ -1,5 +1,39 @@
 # @fungi.computer/oyster
 
+## 0.85.0
+
+### Minor Changes
+
+- Changes since 0.84.2:
+
+  - fix(app-publisher): settle the template review
+  - fix(app-publisher): take back templates it seeded itself
+  - fix(tooling): keep proof containers and folders owned in another pid
+    namespace
+  - feat(oyster): quiet host pages for no Apps, 404 and a missing desktop
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.23.0
+  - @fungi.computer/computer@0.24.48
+  - @fungi.computer/nacre@0.16.31
+  - @fungi.computer/parakeet@0.23.0
+  - @fungi.computer/shiitake@0.25.52
+  - @fungi.computer/knapsack@0.4.68
+  - @fungi.computer/mycelium@0.6.17
+  - @fungi.computer/session-wire@0.0.48
+  - @fungi.computer/shiitake-extensions@0.17.52
+  - @fungi.computer/zookeeper@0.1.52
+  - @fungi.computer/computer-contract@0.6.48
+  - @fungi.computer/braid@0.7.9
+  - @fungi.computer/veil@0.13.7
+  - @fungi.computer/workflows-wire@0.7.83
+
 ## 0.84.2
 
 ### Patch Changes

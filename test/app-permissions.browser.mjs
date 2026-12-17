@@ -210,7 +210,8 @@ async function appPermissionsProof(t, control = {}) {
       const heading = page.locator(".tourtois-settings-app-heading").filter({
         hasText: "Tourtois",
       });
-      await heading.waitFor();
+      // On a phone the App picker above already names the App.
+      await heading.waitFor({ state: width === 390 ? "hidden" : "visible" });
       assert.equal(await heading.locator('[data-sigil="tourtois"]').count(), 1);
       const nav = page.getByRole("navigation", {
         name: "Settings categories",

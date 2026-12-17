@@ -218,6 +218,110 @@ code {
   }
 }
 
+/* An absence in a pane: the server-rendered twin of Caps' EmptyState
+   variant="list". A fact, one line on how, then 28px ghost rows (32px on
+   touch), centred in the page on both axes. No art, card or filled button. */
+body:has(.pane) {
+  display: flex;
+  flex-direction: column;
+}
+.stage.pane {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, min(100%, 22rem));
+  justify-content: center;
+  align-content: center;
+  gap: 0;
+  padding: 2rem 1rem;
+}
+.pane-block {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.pane-title {
+  margin: 0;
+  font: 600 1rem/1.4 var(--font-sans);
+  letter-spacing: -0.005em;
+}
+.pane-how {
+  margin: 0;
+  color: var(--stipe-fg-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.pane-how code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+.pane-rows {
+  display: grid;
+  margin: 0.75rem -0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.pane-rows form {
+  margin: 0;
+}
+.pane-row {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  height: 1.75rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--color-base-content);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.pane-row:hover {
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.pane-row:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.pane-icon {
+  color: var(--stipe-fg-muted);
+}
+.pane-rows > li:first-child .pane-icon {
+  color: var(--color-primary);
+}
+.pane-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-meta {
+  color: var(--stipe-fg-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}
+.pane-block > .detail,
+.pane-block > .app-grid {
+  margin-top: 1rem;
+}
+.pane-block > .detail {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+@media (pointer: coarse), (max-width: 700px) {
+  .pane-row {
+    height: 2rem;
+  }
+}
+
 /* Private previews use the same Oyster type, palette and Caps controls. */
 .preview-entry .page-header,
 .preview-entry .page-footer {
