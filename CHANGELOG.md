@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.84.2
+
+### Patch Changes
+
+- Changes since 0.84.1:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Bonsai release.
+  - Updated starter Apps for the Agar release.
+  - Updated starter Apps for the Agar-browser release.
+  - Updated starter Apps for the Computer release.
+  - Updated starter Apps for the Computer-contract release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.45.1
+  - @fungi.computer/computer-contract@0.6.47
+  - @fungi.computer/computer@0.24.47
+  - @fungi.computer/braid@0.7.8
+  - @fungi.computer/darkroom@0.14.6
+  - @fungi.computer/nacre@0.16.30
+  - @fungi.computer/parakeet@0.22.24
+  - @fungi.computer/session-wire@0.0.47
+  - @fungi.computer/shiitake@0.25.51
+  - @fungi.computer/workflows-wire@0.7.82
+  - @fungi.computer/shiitake-extensions@0.17.51
+  - @fungi.computer/zookeeper@0.1.51
+
 ## 0.84.1
 
 ### Patch Changes
