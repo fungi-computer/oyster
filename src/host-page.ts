@@ -115,39 +115,39 @@ const abilities = {
   ],
   permissions: [
     "You choose the access",
-    "Check the App and Release below.",
-    "Review each permission before saving.",
-    "Leave unchanged if you are unsure.",
+    "Check the App and Release.",
+    "Review each permission.",
+    "Leave unchanged if unsure.",
   ],
   root: [
     "Choose your next App",
-    "Open an App from the directory.",
-    "Review App access if approval is needed.",
-    "Read the quickstart to install another.",
+    "Open an installed App.",
+    "Review access if needed.",
+    "Read the quickstart to install.",
   ],
   empty: [
     "Install your first App",
-    "Follow the quickstart for this host.",
-    "Build and install your first App.",
-    "Return here after installation succeeds.",
+    "Follow the quickstart.",
+    "Build and install an App.",
+    "Return when it is installed.",
   ],
   login: [
     "Unlock this Oyster",
-    "Open .oyster-owner in your project.",
+    "Open your project’s .oyster-owner.",
     "Paste the key into sign-in.",
     "Keep the key out of shared links.",
   ],
   "login-invalid": [
     "Check the owner key",
     "Use this Oyster’s owner key.",
-    "Copy the full key without extra spaces.",
+    "Copy the whole key.",
     "Try again or find your key.",
   ],
   "key-help": [
     "Recover owner access",
-    "Check your project’s .oyster-owner file.",
+    "Open your project’s .oyster-owner.",
     "Paste its key into sign-in.",
-    "If it is gone, read recovery steps.",
+    "Key gone? Read recovery steps.",
   ],
   "signing-in": [
     "Finish signing in",
@@ -157,9 +157,9 @@ const abilities = {
   ],
   "open-preview": [
     "You choose what opens",
-    "Check this is the preview you expected.",
-    "Choose Open preview to continue.",
-    "Close this tab if you did not ask for it.",
+    "Check the Computer and port.",
+    "Choose Open preview.",
+    "Unexpected? Close this tab.",
   ],
   "not-found": [
     "Find an available page",
@@ -171,11 +171,11 @@ const abilities = {
     "Check before retrying",
     "Check that Oyster is running.",
     "Read the terminal’s diagnostic.",
-    "Confirm the result before retrying.",
+    "Confirm the result, then retry.",
   ],
   "access-denied": [
     "Find the right access",
-    "Check which sign-in you are using.",
+    "Check your current sign-in.",
     "Ask the owner for App access.",
     "Switch sign-in or return home.",
   ],
@@ -183,7 +183,7 @@ const abilities = {
     "Repair your desktop",
     "Read the terminal’s build error.",
     "Review desktop App access.",
-    "Retry the same trial after fixing it.",
+    "Fix it, then retry the same trial.",
   ],
 } satisfies Record<HostPageState, readonly [string, string, string, string]>;
 
@@ -626,7 +626,6 @@ function illustration(
     stage: "OYSTER",
     stat: "✦",
     finish: "holo",
-    style: { aspectRatio: "auto" },
     art: h(
       "div",
       {

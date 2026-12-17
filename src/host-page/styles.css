@@ -55,11 +55,12 @@ body {
   max-width: 400px;
 }
 .ability-steps {
-  margin: 12px 0 0;
+  margin: 8px 0 0;
   padding-inline-start: 20px;
   list-style: decimal;
   display: grid;
-  gap: 8px;
+  gap: 4px;
+  line-height: 1.4;
 }
 .copy {
   max-width: 570px;
@@ -153,7 +154,7 @@ code {
 }
 .ink-art {
   position: relative;
-  aspect-ratio: 16/9;
+  height: 100%;
   width: 100%;
   background: var(--oyster-art-paper);
 }

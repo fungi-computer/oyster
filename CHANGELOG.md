@@ -1,5 +1,22 @@
 # @fungi.computer/oyster
 
+## 0.84.1
+
+### Patch Changes
+
+- Changes since 0.84.0:
+
+  - fix(tourtois): line up the App update rows in Settings
+  - fix(publisher): start hosted app templates again under template-v3 names
+  - fix(oyster): let turbo own host workbench preparation
+  - fix(oyster): declare host-page workbench dependency
+  - fix(caps): own trading-card art and responsive type
+  - fix(oyster): preserve host-page playing-card proportions
+
+- Updated dependencies
+  - @fungi.computer/caps@0.22.0
+  - @fungi.computer/parakeet@0.22.23
+
 ## 0.84.0
 
 ### Minor Changes

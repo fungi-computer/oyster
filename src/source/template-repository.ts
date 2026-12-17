@@ -38,10 +38,14 @@ function templateNaming(prefix: string): TemplateNaming {
  * these names, so it never changes. */
 export const selfHostTemplateNaming = templateNaming("template-");
 
-/** The hosted Publisher's scheme: `template-v2-<app>`. Staging's hosted
- * `template-inkcap` answers ALREADY_EXISTS to create and NOT_FOUND to get, so
- * the hosted Artifacts namespace starts again under a new prefix. */
-export const hostedTemplateNaming = templateNaming("template-v2-");
+/** The hosted Publisher's scheme: `template-v3-<app>`. The repositories live in
+ * the Artifacts provider, outside the Hub's store, so they outlive a store that
+ * is replaced: create then answers ALREADY_EXISTS for a repository the new store
+ * has no record of. Staging's `template-v2-*` were left that way on 2026-12-17
+ * and its `template-inkcap` before them, so the hosted names start again under a
+ * new prefix. A store holding registrations under an older prefix must not move:
+ * they are write-once, and registration answers conflict. */
+export const hostedTemplateNaming = templateNaming("template-v3-");
 
 /** Derive the private editable source repository from its validated App identity
  * under the self-host scheme. */

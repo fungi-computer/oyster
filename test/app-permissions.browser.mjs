@@ -747,6 +747,14 @@ test(
           commandLeft !== undefined && Math.abs(helpLeft - commandLeft) < 1,
           "reinstall help aligns with the list text",
         );
+        for (const [row, box] of [
+          ["skipped App name", await name.boundingBox()],
+          ["build hint", await buildHint.boundingBox()],
+        ])
+          assert.ok(
+            box && Math.abs(helpLeft - box.x) < 1,
+            `the ${row} aligns with the reinstall help`,
+          );
         assert.equal(
           await page
             .locator(".tourtois-app-reinstall-help")

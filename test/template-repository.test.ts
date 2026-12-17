@@ -45,12 +45,12 @@ it("keeps the self-host and hosted schemes apart", () => {
     "template-shed",
   );
   expect(hostedTemplateNaming.repositoryForApp("app_shed")).toBe(
-    "template-v2-shed",
+    "template-v3-shed",
   );
   // Neither scheme reads the other's names as a template.
   expect(hostedTemplateNaming.appForRepository("template-shed")).toBeNull();
   expect(
-    selfHostTemplateNaming.appForRepository("template-v2-shed"),
+    selfHostTemplateNaming.appForRepository("template-v3-shed"),
   ).toBeNull();
   for (const naming of [selfHostTemplateNaming, hostedTemplateNaming])
     expect(naming.appForRepository(naming.repositoryForApp("app_shed"))).toBe(
