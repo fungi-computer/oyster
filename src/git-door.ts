@@ -1,3 +1,8 @@
+import {
+  parseReceivePack,
+  receivePackRefusal,
+} from "@fungi.computer/agar/git-wire";
+import { AppGitStorageFullError } from "@fungi.computer/agar/errors";
 /** Smart-HTTP routing; all writes enter the same admitted Git path. */
 import { z } from "zod";
 import type { GitWriter } from "@fungi.computer/agar/git";
@@ -127,19 +132,42 @@ export function createGitDoor(host: GitDoorHost): GitDoor {
       headers,
       body,
     };
-    const response = writing
-      ? await git.push(writer, repository, request)
-      : await git.read(writer, repository, request);
-    return new Response(new Uint8Array(response.body), {
-      status: response.status,
-      headers: response.headers,
-    });
+    try {
+      const response = writing
+        ? await git.push(writer, repository, request)
+        : await git.read(writer, repository, request);
+      return new Response(new Uint8Array(response.body), {
+        status: response.status,
+        headers: response.headers,
+      });
+    } catch (cause) {
+      if (
+        !(cause instanceof AppGitStorageFullError) ||
+        !writing ||
+        advertise ||
+        body === null
+      )
+        throw cause;
+      const push = parseReceivePack(body);
+      if (push.kind !== "ok") throw cause;
+      const refusal = receivePackRefusal(
+        cause.message,
+        push.updates,
+        push.capabilities,
+      );
+      return new Response(new Uint8Array(refusal.body), {
+        status: refusal.status,
+        headers: refusal.headers,
+      });
+    }
   };
   return {
     fetch: async (request) => {
       try {
         return await smartHttp(request);
       } catch (error) {
+        if (error instanceof AppGitStorageFullError)
+          return text(error.message, 413);
         if (error instanceof GitGrantRefused)
           return text(
             error.reason === "unsupported_release"

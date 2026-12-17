@@ -20,8 +20,14 @@
  *   `AppStorageError` codes.
  */
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
+import { createHash } from "node:crypto";
+import { advertiseNoThin } from "@fungi.computer/agar/git-wire";
+import type { GitRefUpdate } from "@fungi.computer/agar/git";
+import { AppGitStorageFullError } from "@fungi.computer/agar/errors";
 import * as Schema from "effect/Schema";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
+import { AppStorageFullError } from "@fungi.computer/agar/errors";
 import { appStorageScopes, type AppStorageKey } from "@fungi.computer/puffball";
 
 import * as Stream from "effect/Stream";
@@ -147,8 +153,468 @@ const storedLayer = Schema.Struct({
 });
 const usageSchema = Schema.Struct({ bytes: Schema.Int, app_bytes: Schema.Int });
 const clockSchema = Schema.Struct({ revision });
-const appQuotaBytes = 1024 * 1024;
-const teamQuotaBytes = 16 * appQuotaBytes;
+/** Durable App storage policy, shared by KV and the admitted exec facet. */
+export const appStorageLimits = {
+  appBytes: 1024 * 1024,
+  gitBytes: 8 * 1024 * 1024,
+  gitInflatedObjectBytes: 8 * 1024 * 1024,
+  gitInflatedBytes: 32 * 1024 * 1024,
+  gitObjectCount: 65536,
+  gitDeltaDepth: 32,
+  gitDeltaOperations: 65536,
+  postReceiptBytes: 1024 * 1024,
+  teamBytes: 16 * 1024 * 1024,
+  sqlitePageBytes: 4096,
+  sqliteMaxPages: 4294967294,
+} as const;
+
+// One unfunded pack decode at a time in this isolate. Repository gates let
+// pushes to different repositories run together, and every Team host in an
+// isolate shares its memory limit, so each decode keeps its bounded peak alone.
+const decodePermit = Semaphore.makeUnsafe(1);
+
+/** Run `work` holding one permit; its own failure is rethrown unchanged. */
+async function withPermit<A>(
+  lock: ReturnType<typeof Semaphore.makeUnsafe>,
+  work: () => Promise<A>,
+): Promise<A> {
+  const result = await Effect.runPromise(
+    Effect.result(
+      lock.withPermits(1)(
+        Effect.tryPromise({ try: work, catch: (cause) => cause }),
+      ),
+    ),
+  );
+  if (result._tag === "Failure") throw result.failure;
+  return result.success;
+}
+
+/** Funding lifts the free facet allowance, including a cap persisted before funding. */
+export function appSqliteMaxPages(fundingClass: "funded" | "unfunded"): number {
+  return fundingClass === "funded"
+    ? appStorageLimits.sqliteMaxPages
+    : appStorageLimits.appBytes / appStorageLimits.sqlitePageBytes;
+}
+
+/** Admit durable facts inside their owner's transaction; funded Teams lift the free byte allowance. */
+export function requireAppStorageCapacity(
+  fundingClass: "funded" | "unfunded",
+  readUsage: () => Readonly<{
+    store: "event_facts" | "git";
+    usedBytes: number;
+    writeBytes: number;
+  }>,
+): void {
+  if (fundingClass === "funded") return;
+  const usage = readUsage();
+  const limitBytes =
+    usage.store === "git"
+      ? appStorageLimits.gitBytes
+      : appStorageLimits.appBytes;
+  if (usage.usedBytes + usage.writeBytes > limitBytes) {
+    if (usage.store === "git")
+      throw new AppGitStorageFullError({
+        usedBytes: usage.usedBytes,
+        writeBytes: usage.writeBytes,
+        limitBytes,
+      });
+    throw new AppStorageFullError({
+      ...usage,
+      limitBytes,
+    });
+  }
+}
+
+/** Native funded maximum and self-hosted startup lift the receipt allowance. */
+export function appPostReceiptLimit(
+  sqliteMaxPages: number | undefined,
+): number | null {
+  return sqliteMaxPages === undefined ||
+    sqliteMaxPages === appStorageLimits.sqliteMaxPages
+    ? null
+    : appStorageLimits.postReceiptBytes;
+}
+
+/** Keep the newest receipt keys within the admitted byte allowance, never refusing a delivery. */
+export function pruneAppPostReceipts(
+  sql: WatchdogSqliteOwner["sql"],
+  limitBytes: number | null,
+): void {
+  if (limitBytes === null) return;
+  sql.exec(
+    `DELETE FROM app_instance_post_receipts WHERE rowid IN (
+      SELECT rowid FROM (
+        SELECT rowid, SUM(length(CAST(key AS BLOB))) OVER (ORDER BY rowid DESC) AS bytes
+        FROM app_instance_post_receipts
+      ) WHERE bytes > ?
+    )`,
+    limitBytes,
+  );
+}
+
+/** Canonical ref records are UTF-8 Git packed-ref lines, without transport framing. */
+export type AppGitStorageRef = Readonly<{ name: string; hash: string }>;
+/** Canonical pack evidence; provider bytes stay with the Git provider. */
+export type AppGitStoragePack = Readonly<{
+  digest: string;
+  byteLength: number;
+}>;
+
+/** Measure an opaque provider pack without retaining or inflating its bytes. */
+export async function measureAppGitPack(
+  chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+): Promise<AppGitStoragePack> {
+  const hash = createHash("sha256");
+  let byteLength = 0;
+  for await (const chunk of chunks) {
+    hash.update(chunk);
+    byteLength += chunk.byteLength;
+  }
+  return { digest: hash.digest("hex"), byteLength };
+}
+
+/** One shared byte ledger and mutation gate for a host's installation repositories. */
+export type AppGitStorageOwner = Readonly<{
+  /** Serialize one repository’s provider mutations; other repositories never wait on its provider. */
+  exclusive<A>(repository: string, work: () => Promise<A>): Promise<A>;
+  /** Register an existing funded repository without pretending its baseline is empty. */
+  observe(installationId: string, repository: string): void;
+  /** Whether this exact provider incarnation has a canonical baseline. */
+  has(repository: string): boolean;
+  /** Retained ref evidence, including the main head pinned for fork retries. */
+  storedRefs(repository: string): readonly AppGitStorageRef[];
+  /** Import one existing all-ref snapshot, or establish an empty new repository. */
+  initialize(
+    installationId: string,
+    repository: string,
+    pack: AppGitStoragePack,
+    refs: readonly AppGitStorageRef[],
+  ): void;
+  /** Advertise self-contained ingress whenever the unfunded byte allowance applies. */
+  advertisement(
+    fundingClass: "funded" | "unfunded",
+    body: Uint8Array,
+  ): Uint8Array;
+  /**
+   * Validate and atomically admit pack evidence and provisional refs before ingress.
+   * Funding is read again just before the committing transaction: a Team whose
+   * funding lapsed while a pack decoded is admitted as unfunded.
+   */
+  reserve(
+    readFunding: () => Promise<"funded" | "unfunded">,
+    installationId: string,
+    repository: string,
+    pack: Uint8Array,
+    updates: readonly GitRefUpdate[],
+  ): Promise<void>;
+  /** Replace provisional refs with the provider-confirmed ref set. */
+  refs(repository: string, refs: readonly AppGitStorageRef[]): void;
+  /** Release canonical data only after the provider confirms repository deletion. */
+  remove(repository: string): void;
+  /** Total known pack-length and UTF-8 ref evidence; an unmeasured funded baseline is not admitted to the unfunded allowance. */
+  usage(installationId: string): number;
+}>;
+
+/**
+ * Own pack digest/length evidence and refs, transactionally reserved before provider ingress.
+ * Only digest/length evidence is retained. The maintained Git indexer validates
+ * self-contained unfunded ingress in a disposable, isolated object store.
+ * Identical packs deduplicate within a repository; other retained packs, including
+ * failed/uncertain ref updates, stay charged until that repository is deleted.
+ */
+export function createAppGitStorage(
+  owner: WatchdogSqliteOwner,
+): AppGitStorageOwner {
+  const { sql } = owner;
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS app_git_storage_repositories (repository TEXT PRIMARY KEY, installation_id TEXT NOT NULL) STRICT",
+  );
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS app_git_storage_packs (repository TEXT NOT NULL, digest TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(repository,digest)) STRICT",
+  );
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS app_git_storage_refs (repository TEXT NOT NULL, name TEXT NOT NULL, hash TEXT NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(repository,name)) STRICT",
+  );
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS app_git_storage_unmeasured (repository TEXT PRIMARY KEY) STRICT",
+  );
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS app_git_storage_validated_packs (repository TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(repository,digest)) STRICT",
+  );
+  const locks = new Map<
+    string,
+    { lock: ReturnType<typeof Semaphore.makeUnsafe>; users: number }
+  >();
+  const has = (repository: string) =>
+    sql
+      .exec(
+        "SELECT repository FROM app_git_storage_repositories WHERE repository=? AND NOT EXISTS(SELECT 1 FROM app_git_storage_unmeasured WHERE app_git_storage_unmeasured.repository=app_git_storage_repositories.repository)",
+        repository,
+      )
+      .toArray().length === 1;
+  const usage = (installationId: string, measuredOnly = false) =>
+    Schema.decodeUnknownSync(Schema.Struct({ bytes: Schema.Int }))(
+      sql
+        .exec(
+          `SELECT
+    COALESCE((SELECT SUM(bytes) FROM app_git_storage_packs JOIN app_git_storage_repositories USING(repository) WHERE installation_id=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM app_git_storage_unmeasured u WHERE u.repository=app_git_storage_repositories.repository))),0)
+    + COALESCE((SELECT SUM(bytes) FROM app_git_storage_refs JOIN app_git_storage_repositories USING(repository) WHERE installation_id=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM app_git_storage_unmeasured u WHERE u.repository=app_git_storage_repositories.repository))),0) AS bytes`,
+          installationId,
+          measuredOnly ? 1 : 0,
+          installationId,
+          measuredOnly ? 1 : 0,
+        )
+        .toArray()[0],
+    ).bytes;
+  const putPack = (repository: string, pack: AppGitStoragePack) => {
+    if (pack.byteLength === 0) return;
+    sql.exec(
+      "INSERT OR IGNORE INTO app_git_storage_packs VALUES(?,?,?)",
+      repository,
+      pack.digest,
+      pack.byteLength,
+    );
+  };
+  const refBytes = (ref: AppGitStorageRef) =>
+    new TextEncoder().encode(`${ref.hash} ${ref.name}\n`).byteLength;
+  const putRef = (repository: string, ref: AppGitStorageRef) =>
+    sql.exec(
+      "INSERT INTO app_git_storage_refs VALUES(?,?,?,?) ON CONFLICT(repository,name) DO UPDATE SET hash=excluded.hash,bytes=excluded.bytes",
+      repository,
+      ref.name,
+      ref.hash,
+      refBytes(ref),
+    );
+  const refs = (repository: string, values: readonly AppGitStorageRef[]) => {
+    sql.exec("DELETE FROM app_git_storage_refs WHERE repository=?", repository);
+    for (const ref of values) putRef(repository, ref);
+  };
+  return {
+    async exclusive(repository, work) {
+      let entry = locks.get(repository);
+      if (entry === undefined) {
+        entry = { lock: Semaphore.makeUnsafe(1), users: 0 };
+        locks.set(repository, entry);
+      }
+      entry.users++;
+      try {
+        return await withPermit(entry.lock, work);
+      } finally {
+        entry.users--;
+        if (entry.users === 0) locks.delete(repository);
+      }
+    },
+    observe(installationId, repository) {
+      owner.transactionSync(() => {
+        sql.exec(
+          "INSERT OR IGNORE INTO app_git_storage_repositories VALUES(?,?)",
+          repository,
+          installationId,
+        );
+        sql.exec(
+          "INSERT OR IGNORE INTO app_git_storage_unmeasured VALUES(?)",
+          repository,
+        );
+      });
+    },
+    has,
+    storedRefs(repository) {
+      return Schema.decodeUnknownSync(
+        Schema.Array(
+          Schema.Struct({ name: Schema.String, hash: Schema.String }),
+        ),
+      )(
+        sql
+          .exec(
+            "SELECT name,hash FROM app_git_storage_refs WHERE repository=? ORDER BY name",
+            repository,
+          )
+          .toArray(),
+      );
+    },
+    usage: (installationId) => usage(installationId),
+    initialize(installationId, repository, pack, values) {
+      owner.transactionSync(() => {
+        if (has(repository)) return;
+        sql.exec(
+          "INSERT OR IGNORE INTO app_git_storage_repositories VALUES(?,?)",
+          repository,
+          installationId,
+        );
+        const baseline =
+          pack.byteLength + values.reduce((n, ref) => n + refBytes(ref), 0);
+        requireAppStorageCapacity("unfunded", () => ({
+          store: "git",
+          usedBytes: usage(installationId, true) + baseline,
+          writeBytes: 0,
+        }));
+        sql.exec(
+          "DELETE FROM app_git_storage_validated_packs WHERE repository=?",
+          repository,
+        );
+        sql.exec(
+          "DELETE FROM app_git_storage_packs WHERE repository=?",
+          repository,
+        );
+        putPack(repository, pack);
+        refs(repository, values);
+        sql.exec(
+          "DELETE FROM app_git_storage_unmeasured WHERE repository=?",
+          repository,
+        );
+      });
+    },
+    advertisement: (fundingClass, body) =>
+      fundingClass === "funded" ? body : advertiseNoThin(body),
+    async reserve(readFunding, installationId, repository, pack, updates) {
+      const checkCapacity = (fundingClass: "funded" | "unfunded") => {
+        const identity = Schema.decodeUnknownSync(
+          Schema.Struct({ installation_id: Schema.String }),
+        )(
+          sql
+            .exec(
+              "SELECT installation_id FROM app_git_storage_repositories WHERE repository=?",
+              repository,
+            )
+            .toArray()[0],
+        );
+        if (identity.installation_id !== installationId)
+          throw new Error("Git storage installation changed");
+        const before = usage(installationId, true);
+        const digest = createHash("sha256").update(pack).digest("hex");
+        const knownPack =
+          sql
+            .exec(
+              "SELECT digest FROM app_git_storage_packs WHERE repository=? AND digest=?",
+              repository,
+              digest,
+            )
+            .toArray().length > 0;
+        let writeBytes =
+          pack.byteLength === 0 || knownPack ? 0 : pack.byteLength;
+        const added = new Set<string>();
+        for (const update of updates) {
+          if (update.after === "0".repeat(40) || added.has(update.ref))
+            continue;
+          added.add(update.ref);
+          if (
+            sql
+              .exec(
+                "SELECT name FROM app_git_storage_refs WHERE repository=? AND name=?",
+                repository,
+                update.ref,
+              )
+              .toArray().length === 0
+          )
+            writeBytes += refBytes({ hash: update.after, name: update.ref });
+        }
+        requireAppStorageCapacity(fundingClass, () => ({
+          store: "git",
+          usedBytes: before,
+          writeBytes,
+        }));
+        return {
+          digest,
+          validated:
+            knownPack &&
+            sql
+              .exec(
+                "SELECT digest FROM app_git_storage_validated_packs WHERE repository=? AND digest=?",
+                repository,
+                digest,
+              )
+              .toArray().length > 0,
+        };
+      };
+      const admitUnfunded = async () => {
+        // Reject compressed bytes before loading or invoking the indexer. A
+        // concurrent reservation can change usage while decoding: recheck in
+        // the committing transaction below.
+        const admission = owner.transactionSync(() =>
+          checkCapacity("unfunded"),
+        );
+        // Only a digest already bounded by this admission needs no second
+        // decode. Funded data and imported snapshots are not validation.
+        if (admission.validated || pack.byteLength === 0) return;
+        requireAppStorageCapacity("unfunded", () => ({
+          store: "git",
+          usedBytes: usage(installationId, true),
+          writeBytes: pack.byteLength,
+        }));
+        await withPermit(decodePermit, async () => {
+          const { requireSelfContainedGitPack } =
+            await import("@fungi.computer/agar/git-pack-admission");
+          await requireSelfContainedGitPack(pack, {
+            maxObjectBytes: appStorageLimits.gitInflatedObjectBytes,
+            maxInflatedBytes: appStorageLimits.gitInflatedBytes,
+            maxObjects: appStorageLimits.gitObjectCount,
+            maxDepth: appStorageLimits.gitDeltaDepth,
+            maxDeltaOperations: appStorageLimits.gitDeltaOperations,
+          });
+        });
+      };
+      let admitted = false;
+      if ((await readFunding()) === "unfunded") {
+        await admitUnfunded();
+        admitted = true;
+      }
+      // Read funding again for the commit. A Team whose funding lapsed while
+      // this push waited is decoded and admitted as unfunded; a stale read
+      // after that late decode can only be stricter than current funding.
+      const fundingClass = await readFunding();
+      if (fundingClass === "unfunded" && !admitted) await admitUnfunded();
+      owner.transactionSync(() => {
+        const { digest } = checkCapacity(fundingClass);
+        putPack(repository, { digest, byteLength: pack.byteLength });
+        if (fundingClass === "unfunded" && pack.byteLength > 0)
+          sql.exec(
+            "INSERT OR IGNORE INTO app_git_storage_validated_packs VALUES(?,?)",
+            repository,
+            digest,
+          );
+        if (fundingClass === "funded")
+          sql.exec(
+            "INSERT OR IGNORE INTO app_git_storage_unmeasured VALUES(?)",
+            repository,
+          );
+        // Do not credit deletes before the provider confirms them: Git can unpack
+        // successfully while refusing some or all ref updates.
+        for (const update of updates)
+          if (update.after !== "0".repeat(40))
+            putRef(repository, { name: update.ref, hash: update.after });
+      });
+    },
+    refs(repository, values) {
+      owner.transactionSync(() => {
+        refs(repository, values);
+      });
+    },
+    remove(repository) {
+      owner.transactionSync(() => {
+        sql.exec(
+          "DELETE FROM app_git_storage_unmeasured WHERE repository=?",
+          repository,
+        );
+        sql.exec(
+          "DELETE FROM app_git_storage_validated_packs WHERE repository=?",
+          repository,
+        );
+        sql.exec(
+          "DELETE FROM app_git_storage_packs WHERE repository=?",
+          repository,
+        );
+        sql.exec(
+          "DELETE FROM app_git_storage_refs WHERE repository=?",
+          repository,
+        );
+        sql.exec(
+          "DELETE FROM app_git_storage_repositories WHERE repository=?",
+          repository,
+        );
+      });
+    },
+  };
+}
 
 const isJsonPrimitive = Schema.is(
   Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Null]),
@@ -303,8 +769,8 @@ export function createAppStorage(options: {
     );
     const delta = bytes - (current?.bytes ?? 0);
     if (
-      usage.bytes + delta > teamQuotaBytes ||
-      usage.app_bytes + delta > appQuotaBytes
+      usage.bytes + delta > appStorageLimits.teamBytes ||
+      usage.app_bytes + delta > appStorageLimits.appBytes
     )
       throw new AppStorageError("quota_exceeded");
     consumeWrite(admission);

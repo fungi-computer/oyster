@@ -100,6 +100,56 @@ type AppStorageInstallationAdmission = Pick<
 Trusted installation lifecycle admission, with no member identity or private
 layer.
 
+---
+
+### AppGitStorageRef
+
+```ts
+type AppGitStorageRef = Readonly<{
+  name: string;
+  hash: string;
+}>;
+```
+
+Canonical ref records are UTF-8 Git packed-ref lines, without transport framing.
+
+---
+
+### AppGitStoragePack
+
+```ts
+type AppGitStoragePack = Readonly<{
+  digest: string;
+  byteLength: number;
+}>;
+```
+
+Canonical pack evidence; provider bytes stay with the Git provider.
+
+---
+
+### AppGitStorageOwner
+
+```ts
+type AppGitStorageOwner = Readonly<{
+  exclusive: Promise<A>;
+  observe: void;
+  has: boolean;
+  storedRefs: readonly Readonly<{
+    name: string;
+    hash: string;
+  }>[];
+  initialize: void;
+  advertisement: Uint8Array;
+  reserve: Promise<void>;
+  refs: void;
+  remove: void;
+  usage: number;
+}>;
+```
+
+One shared byte ledger and mutation gate for a host's installation repositories.
+
 ## Variables
 
 ### appStorageSchemaStatements
@@ -115,6 +165,32 @@ const appStorageSchemaStatements: readonly [
 ```
 
 SQLite tables, indexes and initial revision state used by the App storage owner.
+
+---
+
+### appStorageLimits
+
+```ts
+const appStorageLimits: object;
+```
+
+Durable App storage policy, shared by KV and the admitted exec facet.
+
+#### Type Declaration
+
+| Name                                                                  | Type         | Default value |
+| --------------------------------------------------------------------- | ------------ | ------------- |
+| <a id="property-appbytes"></a> `appBytes`                             | `number`     | -             |
+| <a id="property-gitbytes"></a> `gitBytes`                             | `number`     | -             |
+| <a id="property-gitinflatedobjectbytes"></a> `gitInflatedObjectBytes` | `number`     | -             |
+| <a id="property-gitinflatedbytes"></a> `gitInflatedBytes`             | `number`     | -             |
+| <a id="property-gitobjectcount"></a> `gitObjectCount`                 | `65536`      | `65536`       |
+| <a id="property-gitdeltadepth"></a> `gitDeltaDepth`                   | `32`         | `32`          |
+| <a id="property-gitdeltaoperations"></a> `gitDeltaOperations`         | `65536`      | `65536`       |
+| <a id="property-postreceiptbytes"></a> `postReceiptBytes`             | `number`     | -             |
+| <a id="property-teambytes"></a> `teamBytes`                           | `number`     | -             |
+| <a id="property-sqlitepagebytes"></a> `sqlitePageBytes`               | `4096`       | `4096`        |
+| <a id="property-sqlitemaxpages"></a> `sqliteMaxPages`                 | `4294967294` | `4294967294`  |
 
 ## Functions
 
@@ -179,6 +255,141 @@ Called only inside the membership owner's removal transaction.
 #### Returns
 
 `void`
+
+---
+
+### appSqliteMaxPages()
+
+```ts
+function appSqliteMaxPages(fundingClass): number;
+```
+
+Funding lifts the free facet allowance, including a cap persisted before
+funding.
+
+#### Parameters
+
+| Parameter      | Type                       |
+| -------------- | -------------------------- |
+| `fundingClass` | `"funded"` \| `"unfunded"` |
+
+#### Returns
+
+`number`
+
+---
+
+### requireAppStorageCapacity()
+
+```ts
+function requireAppStorageCapacity(fundingClass, readUsage): void;
+```
+
+Admit durable facts inside their owner's transaction; funded Teams lift the free
+byte allowance.
+
+#### Parameters
+
+| Parameter      | Type                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------- |
+| `fundingClass` | `"funded"` \| `"unfunded"`                                                                                    |
+| `readUsage`    | () => `Readonly`\<\{ `store`: `"event_facts"` \| `"git"`; `usedBytes`: `number`; `writeBytes`: `number`; \}\> |
+
+#### Returns
+
+`void`
+
+---
+
+### appPostReceiptLimit()
+
+```ts
+function appPostReceiptLimit(sqliteMaxPages): number | null;
+```
+
+Native funded maximum and self-hosted startup lift the receipt allowance.
+
+#### Parameters
+
+| Parameter        | Type                    |
+| ---------------- | ----------------------- |
+| `sqliteMaxPages` | `number` \| `undefined` |
+
+#### Returns
+
+`number` \| `null`
+
+---
+
+### pruneAppPostReceipts()
+
+```ts
+function pruneAppPostReceipts(sql, limitBytes): void;
+```
+
+Keep the newest receipt keys within the admitted byte allowance, never refusing
+a delivery.
+
+#### Parameters
+
+| Parameter    | Type                                                                                |
+| ------------ | ----------------------------------------------------------------------------------- |
+| `sql`        | `Readonly`\<\{ `exec`: (`statement`, ...`bindings`) => `WatchdogSqliteCursor`; \}\> |
+| `limitBytes` | `number` \| `null`                                                                  |
+
+#### Returns
+
+`void`
+
+---
+
+### measureAppGitPack()
+
+```ts
+function measureAppGitPack(chunks): Promise<
+  Readonly<{
+    digest: string;
+    byteLength: number;
+  }>
+>;
+```
+
+Measure an opaque provider pack without retaining or inflating its bytes.
+
+#### Parameters
+
+| Parameter | Type                                                                                                                                   |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `chunks`  | \| `AsyncIterable`\<`Uint8Array`\<`ArrayBufferLike`\>, `any`, `any`\> \| `Iterable`\<`Uint8Array`\<`ArrayBufferLike`\>, `any`, `any`\> |
+
+#### Returns
+
+`Promise`\<`Readonly`\<\{ `digest`: `string`; `byteLength`: `number`; \}\>\>
+
+---
+
+### createAppGitStorage()
+
+```ts
+function createAppGitStorage(owner): AppGitStorageOwner;
+```
+
+Own pack digest/length evidence and refs, transactionally reserved before
+provider ingress. Only digest/length evidence is retained. The maintained Git
+indexer validates self-contained unfunded ingress in a disposable, isolated
+object store. Identical packs deduplicate within a repository; other retained
+packs, including failed/uncertain ref updates, stay charged until that
+repository is deleted.
+
+#### Parameters
+
+| Parameter | Type                  |
+| --------- | --------------------- |
+| `owner`   | `WatchdogSqliteOwner` |
+
+#### Returns
+
+[`AppGitStorageOwner`](#appgitstorageowner)
 
 ---
 

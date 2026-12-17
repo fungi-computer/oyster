@@ -1,5 +1,37 @@
 # @fungi.computer/oyster
 
+## 0.83.1
+
+### Patch Changes
+
+- Changes since 0.83.0:
+
+  - fix(apps): serialize unfunded pack decoding and recheck funding
+  - fix(apps): close unfunded git refusal checks
+  - fix(apps): bound git inflation before unfunded admission
+  - fix(apps): refuse thin packs before unfunded git ingress
+  - fix(apps): reconcile git quota evidence and report push refusals
+  - fix(apps): recover pending git storage reservations
+  - fix(apps): cap canonical installation git storage
+  - fix(apps): roll post receipts and preserve billing read failures
+  - fix(apps): cap unfunded App event facts
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.44.4
+  - @fungi.computer/burrow@0.3.1
+  - @fungi.computer/computer@0.24.45
+  - @fungi.computer/braid@0.7.6
+  - @fungi.computer/darkroom@0.14.4
+  - @fungi.computer/nacre@0.16.28
+  - @fungi.computer/parakeet@0.22.21
+  - @fungi.computer/session-wire@0.0.45
+  - @fungi.computer/shiitake@0.25.49
+  - @fungi.computer/workflows-wire@0.7.80
+  - @fungi.computer/shiitake-extensions@0.17.49
+  - @fungi.computer/zookeeper@0.1.49
+
 ## 0.83.0
 
 ### Minor Changes
