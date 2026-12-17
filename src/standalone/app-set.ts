@@ -312,8 +312,15 @@ export async function installStandaloneAppSet(
     appId: string,
     seedRevision: string,
   ) => {
-    const budget = AbortSignal.timeout(options.waitMs ?? appBuildWaitMs);
+    const waitMs = options.waitMs ?? appBuildWaitMs;
+    const budget = AbortSignal.timeout(waitMs);
     let jobId: string | null = null;
+    let step = "requesting a build";
+    const since = performance.now();
+    const progress = setInterval(() => {
+      const elapsed = Math.floor((performance.now() - since) / 1000);
+      options.report(`${name} ${step} (${String(elapsed)}s elapsed)`);
+    }, 30_000);
     try {
       const started = await owner(
         "POST",
@@ -327,6 +334,10 @@ export async function installStandaloneAppSet(
       jobId = build.jobId;
       options.report(`Building ${name} on the Computer (${build.jobId})`);
       while (build.status === "running") {
+        step =
+          build.detail === null
+            ? "building on the Computer"
+            : `— ${build.detail}`;
         const read = await owner(
           "GET",
           `/api/builds/${encodeURIComponent(build.jobId)}`,
@@ -344,12 +355,14 @@ export async function installStandaloneAppSet(
     } catch (cause) {
       if (budget.aborted)
         throw new Error(
-          `${name} build did not finish (${jobId ?? "not started"})`,
+          `${name} build timed out after ${String(waitMs / 1000)} seconds (${jobId ?? "not started"})`,
           {
             cause,
           },
         );
       throw cause;
+    } finally {
+      clearInterval(progress);
     }
   };
   const publish =

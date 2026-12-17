@@ -178,12 +178,12 @@ Register one GET route.
 
 ###### Parameters
 
-| Parameter     | Type                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `path`        | `P`                                                                                         |
-| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                        |
-| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                      |
-| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; \}\> |
+| Parameter     | Type                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`        | `P`                                                                                                                                                                                           |
+| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                                                                                                                          |
+| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                                                                                                                        |
+| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; `origin?`: `Readonly`\<\{ `requireOrigin?`: `boolean`; `requireUserActivation?`: `boolean`; \}\>; \}\> |
 
 ###### Returns
 
@@ -211,12 +211,12 @@ Register one POST route.
 
 ###### Parameters
 
-| Parameter     | Type                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `path`        | `P`                                                                                         |
-| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                        |
-| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                      |
-| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; \}\> |
+| Parameter     | Type                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`        | `P`                                                                                                                                                                                           |
+| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                                                                                                                          |
+| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                                                                                                                        |
+| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; `origin?`: `Readonly`\<\{ `requireOrigin?`: `boolean`; `requireUserActivation?`: `boolean`; \}\>; \}\> |
 
 ###### Returns
 
@@ -244,12 +244,12 @@ Register one PUT route.
 
 ###### Parameters
 
-| Parameter     | Type                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `path`        | `P`                                                                                         |
-| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                        |
-| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                      |
-| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; \}\> |
+| Parameter     | Type                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`        | `P`                                                                                                                                                                                           |
+| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                                                                                                                          |
+| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                                                                                                                        |
+| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; `origin?`: `Readonly`\<\{ `requireOrigin?`: `boolean`; `requireUserActivation?`: `boolean`; \}\>; \}\> |
 
 ###### Returns
 
@@ -277,12 +277,12 @@ Register one DELETE route.
 
 ###### Parameters
 
-| Parameter     | Type                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `path`        | `P`                                                                                         |
-| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                        |
-| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                      |
-| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; \}\> |
+| Parameter     | Type                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`        | `P`                                                                                                                                                                                           |
+| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                                                                                                                          |
+| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                                                                                                                        |
+| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; `origin?`: `Readonly`\<\{ `requireOrigin?`: `boolean`; `requireUserActivation?`: `boolean`; \}\>; \}\> |
 
 ###### Returns
 
@@ -310,12 +310,12 @@ Register one route for every method.
 
 ###### Parameters
 
-| Parameter     | Type                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `path`        | `P`                                                                                         |
-| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                        |
-| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                      |
-| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; \}\> |
+| Parameter     | Type                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`        | `P`                                                                                                                                                                                           |
+| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                                                                                                                          |
+| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                                                                                                                        |
+| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; `origin?`: `Readonly`\<\{ `requireOrigin?`: `boolean`; `requireUserActivation?`: `boolean`; \}\>; \}\> |
 
 ###### Returns
 
@@ -344,13 +344,13 @@ Register one route for several methods.
 
 ###### Parameters
 
-| Parameter     | Type                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `methods`     | readonly [`Method`](#method)[]                                                              |
-| `path`        | `P`                                                                                         |
-| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                        |
-| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                      |
-| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; \}\> |
+| Parameter     | Type                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `methods`     | readonly [`Method`](#method)[]                                                                                                                                                                |
+| `path`        | `P`                                                                                                                                                                                           |
+| `requirement` | [`Requirement`](#requirement)\<`A`\>                                                                                                                                                          |
+| `handler`     | [`Handler`](#handler)\<`E`, `P`, `A`\>                                                                                                                                                        |
+| `options?`    | `Readonly`\<\{ `middleware?`: readonly `MiddlewareHandler`\<`E`, `NoInfer`\<`P`\>\>[]; `origin?`: `Readonly`\<\{ `requireOrigin?`: `boolean`; `requireUserActivation?`: `boolean`; \}\>; \}\> |
 
 ###### Returns
 
@@ -507,6 +507,7 @@ type AuthorityPorts = Readonly<{
     actor,
   ) => AppToolPolicy | null | Promise<AppToolPolicy | null>;
   computerId?: string | null;
+  publicOrigin?: string | null;
 }>;
 ```
 
@@ -755,6 +756,10 @@ A handler receives the request and exactly what its requirement admitted.
 ```ts
 type RouteOptions<E, P> = Readonly<{
   middleware?: readonly MiddlewareHandler<E, P>[];
+  origin?: Readonly<{
+    requireOrigin?: boolean;
+    requireUserActivation?: boolean;
+  }>;
 }>;
 ```
 
@@ -1095,9 +1100,9 @@ Computer.
 
 #### Parameters
 
-| Parameter | Type                                                                                          |
-| --------- | --------------------------------------------------------------------------------------------- |
-| `host`    | `Pick`\<[`OysterHost`](host.md#oysterhost), `"keys"` \| `"appToolPolicy"` \| `"computerId"`\> |
+| Parameter | Type                                                                                                              |
+| --------- | ----------------------------------------------------------------------------------------------------------------- |
+| `host`    | `Pick`\<[`OysterHost`](host.md#oysterhost), `"keys"` \| `"appToolPolicy"` \| `"computerId"` \| `"publicOrigin"`\> |
 
 #### Returns
 

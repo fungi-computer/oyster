@@ -232,10 +232,9 @@ test("sign out everywhere revokes existing owner sessions and preserves other st
     const crossSite = await signOut(cookies[0], "https://attacker.example");
     assert.equal(crossSite.status, 403);
     // The page decodes this exact body, so the real server names its cause.
-    assert.deepEqual(
-      signOutRefusalSchema.parse(await crossSite.json()),
-      originMismatchRefusal,
-    );
+    const refusal = await crossSite.json();
+    assert.deepEqual(refusal, originMismatchRefusal);
+    assert.equal(signOutRefusalSchema.parse(refusal).error, "origin_mismatch");
     assert.equal((await signOut("")).status, 401);
     assert.equal((await signOut("oyster_session=unknown")).status, 401);
     for (const cookie of cookies)

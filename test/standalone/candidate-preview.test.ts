@@ -55,7 +55,7 @@ it("requires same-origin owner-direct admission before minting a candidate grant
   ]) {
     const refused = await app.request(entry, { method: "POST", headers });
     expect(refused.status).toBe(403);
-    expect(refused.headers.get("cache-control")).toBe("private, no-store");
+    expect(refused.headers.get("cache-control")).toBe("no-store");
   }
   const sameOrigin = await app.request(entry, {
     method: "POST",

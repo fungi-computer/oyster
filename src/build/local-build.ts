@@ -12,6 +12,7 @@ import {
   frozenSnapshotInstallArguments,
   packageScriptArguments,
 } from "./snapshot-package-store.js";
+import { createScratch, removeAbandonedScratch } from "./scratch.js";
 import { isInsideSnapshot } from "./snapshot-programs/snapshot-path.js";
 import { sharedTypeScriptCompiler } from "./shared-workspace.js";
 import {
@@ -341,7 +342,8 @@ function scopedSourceCapture(
     capture: () =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          const scratch = mkdtempSync(join(tmpdir(), "app-publisher-"));
+          void removeAbandonedScratch();
+          const scratch = createScratch();
           try {
             // Canonical paths also work when macOS tmpdir is a symlink.
             return realpathSync(scratch);

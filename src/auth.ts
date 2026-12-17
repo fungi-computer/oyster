@@ -6,7 +6,7 @@ import type { OysterAuth, OysterAuthResult } from "./host.js";
 import { presentedGitKey } from "./git-auth.js";
 import { sha256 } from "./release.js";
 import { originMismatchRefusal } from "./owner-sign-out.js";
-import { sameOriginRequest } from "./request-origin.js";
+import { sameOriginChange } from "./request-origin.js";
 import { isLoopbackHttp } from "./tenancy/registry-record.js";
 import type { OysterKeyStore } from "./keys.js";
 import {
@@ -123,6 +123,8 @@ export function ownerKeyAuth(
   ownerKey: string,
   ownerId: string,
   sessions: OwnerSessions,
+  /** The configured public origin (`OYSTER_ORIGIN`): set behind a proxy that rewrites the Host. */
+  publicOrigin?: string,
 ): OysterAuth {
   if (ownerKey.length < 24)
     throw new Error("OYSTER_OWNER_KEY must be at least 24 characters");
@@ -193,7 +195,7 @@ export function ownerKeyAuth(
     },
     async logout(request) {
       // A cross-site form must not be able to sign the owner out.
-      if (!sameOriginRequest(request))
+      if (!sameOriginChange(request, publicOrigin, { requireOrigin: true }))
         return new Response("Same origin required", {
           status: 403,
           headers: { "Cache-Control": "no-store" },
@@ -204,7 +206,7 @@ export function ownerKeyAuth(
       return signedOutResponse(request);
     },
     async logoutEverywhere(request) {
-      if (!sameOriginRequest(request))
+      if (!sameOriginChange(request, publicOrigin, { requireOrigin: true }))
         return Response.json(originMismatchRefusal, {
           status: 403,
           headers: { "Cache-Control": "no-store" },
@@ -231,8 +233,9 @@ export function ownerOrKeyAuth(
   ownerId: string,
   sessions: OwnerSessions,
   keys: () => Pick<OysterKeyStore, "verify" | "touch">,
+  publicOrigin?: string,
 ): OysterAuth {
-  const owner = ownerKeyAuth(ownerKey, ownerId, sessions);
+  const owner = ownerKeyAuth(ownerKey, ownerId, sessions, publicOrigin);
   // When this isolate last tried to stamp each key. A key's "Last used" is
   // accurate to `lastUsedGranularityMs`, so a burst of calls costs one write.
   const lastStamp = new Map<string, number>();

@@ -2615,6 +2615,7 @@ export function oysterWorkerHost(
       ...host,
       backgroundOriginKey: () => backgroundOriginKey(originSecret.value),
     };
+  host = { ...host, publicOrigin: scope.origin };
   if (options.workspace !== undefined)
     host = {
       ...host,
@@ -2654,6 +2655,7 @@ function ownerKeyRootHost(
       registryOwnerSessions(() =>
         env.REGISTRY.getByName(scope.durableName("registry")),
       ),
+      scope.origin,
     ),
     options,
   );

@@ -1,15 +1,17 @@
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createServer } from "node:net";
-import * as z from "zod";
 import { expect, it, vi } from "vitest";
-import { unstable_startWorker } from "wrangler";
 import {
   createTrialOwner,
   prepareTrialPrivateState,
 } from "../../src/standalone/try-custody.js";
-import { trialWorkerConfiguration } from "../../src/standalone/try-worker.js";
+import {
+  startTrialWorker,
+  TrialWorkerPortError,
+  trialWorkerConfiguration,
+} from "../../src/standalone/try-worker.js";
+import { holdPort, startOnFreePort } from "./free-port.js";
 
 it("delivers active and retained wrapping keys as private Worker bindings", () => {
   const configuration = trialWorkerConfiguration({
@@ -57,18 +59,7 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
   const directory = await mkdtemp(join(tmpdir(), "oyster-trial-worker-"));
   const previousCwd = process.cwd();
   vi.stubEnv("HOME", join(directory, "home"));
-  const reservation = createServer();
-  await new Promise<void>((resolve) =>
-    reservation.listen(0, "127.0.0.1", resolve),
-  );
-  const { port } = z.object({ port: z.number() }).parse(reservation.address());
-  await new Promise<void>((resolve, reject) =>
-    reservation.close((cause) => {
-      if (cause) reject(cause);
-      else resolve();
-    }),
-  );
-  let worker: Awaited<ReturnType<typeof unstable_startWorker>> | undefined;
+  let worker: Awaited<ReturnType<typeof startTrialWorker>> | undefined;
   try {
     // A standalone trial owns its working directory. Running local Artifacts
     // from Botanical's checkout instead makes its private Git initialization
@@ -97,21 +88,23 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
     );
     await createTrialOwner(directory, "synthetic-owner");
     await prepareTrialPrivateState(directory);
-    worker = await unstable_startWorker({
-      ...trialWorkerConfiguration({
-        directory,
-        port,
-        key: "synthetic-owner",
-        credentialKeyring: {
-          activeKeyId: "local",
-          keys: { local: "A".repeat(43) },
+    let url = "";
+    worker = await startOnFreePort((port) => {
+      url = `http://127.0.0.1:${String(port)}`;
+      return startTrialWorker(
+        {
+          directory,
+          port,
+          key: "synthetic-owner",
+          credentialKeyring: {
+            activeKeyId: "local",
+            keys: { local: "A".repeat(43) },
+          },
         },
-      }),
-      // This lifecycle fixture supplies its own handler to observe private bindings.
-      entrypoint: join(directory, "worker.js"),
+        // This lifecycle fixture supplies its own handler to observe private bindings.
+        { entrypoint: join(directory, "worker.js") },
+      );
     });
-    await worker.ready;
-    const url = `http://127.0.0.1:${String(port)}`;
     expect(
       await (await fetch(url, { signal: AbortSignal.timeout(5000) })).json(),
     ).toMatchObject({ admitted: false });
@@ -142,6 +135,54 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
     ).rejects.toThrow();
   } finally {
     await worker?.dispose();
+    process.chdir(previousCwd);
+    await rm(directory, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  }
+}, 30_000);
+
+it("names a taken port, or a Worker that cannot load, instead of waiting forever", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "oyster-trial-refused-"));
+  const previousCwd = process.cwd();
+  vi.stubEnv("HOME", join(directory, "home"));
+  try {
+    process.chdir(directory);
+    await writeFile(
+      join(directory, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "trial-refused-fixture",
+        main: "worker.js",
+        compatibility_date: "2026-09-04",
+      }),
+    );
+    const entrypoint = join(directory, "worker.js");
+    const start = (port: number) =>
+      startTrialWorker(
+        {
+          directory,
+          port,
+          key: "synthetic-owner",
+          credentialKeyring: {
+            activeKeyId: "local",
+            keys: { local: "A".repeat(43) },
+          },
+        },
+        { entrypoint },
+      );
+    await writeFile(entrypoint, "export default { fetch() {} };");
+    await using held = await holdPort();
+    const refused = start(held.port);
+    await expect(refused).rejects.toBeInstanceOf(TrialWorkerPortError);
+    await expect(refused).rejects.toThrow(
+      `Port ${String(held.port)} on 127.0.0.1 is already in use`,
+    );
+    await writeFile(entrypoint, "throw new Error('cannot load');");
+    await expect(startOnFreePort(start)).rejects.toThrow(
+      "The local Worker runtime failed to start.",
+    );
+    await rm(entrypoint);
+    await expect(startOnFreePort(start)).rejects.toThrow();
+  } finally {
     process.chdir(previousCwd);
     await rm(directory, { recursive: true, force: true });
     vi.unstubAllEnvs();

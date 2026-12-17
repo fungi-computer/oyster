@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
-import { unstable_startWorker } from "wrangler";
+import { unstable_DevEnv, type unstable_startWorker } from "wrangler";
 import * as z from "zod";
 import type { CredentialKeyring } from "@fungi.computer/veil/credential-store";
 
@@ -36,6 +36,21 @@ class TrialWorkerBundleError extends Error {
     );
     this.name = "TrialWorkerBundleError";
     this.code = missing ? "worker_bundle_missing" : "worker_bundle_unreadable";
+  }
+}
+
+/** Another program took a port the trial needs before the Worker could use it. */
+export class TrialWorkerPortError extends Error {
+  readonly code = "worker_port_in_use";
+
+  constructor(event: TrialStartFailure, port: number) {
+    super(
+      event.source === "ProxyController"
+        ? `Port ${String(port)} on 127.0.0.1 is already in use. Stop the program that uses it, or choose another port with --port.`
+        : "Another program took a local port that Oyster needs while it was starting. Run the command again.",
+      { cause: event.cause },
+    );
+    this.name = "TrialWorkerPortError";
   }
 }
 
@@ -80,6 +95,84 @@ export function trialWorkerConfiguration(input: {
   };
 }
 
+export type TrialWorker = Awaited<ReturnType<typeof unstable_startWorker>>;
+export type TrialStartFailure = Extract<
+  Parameters<unstable_DevEnv["dispatch"]>[0],
+  { type: "error" }
+>;
+
+/**
+ * Wrangler reports a failed start only as an `error` event. Its `ready` promise
+ * can then stay pending forever, and so can `dispose()`, which waits for it.
+ * This owner settles `loaded` from those events instead.
+ */
+class TrialDevEnv extends unstable_DevEnv {
+  readonly #loaded = Promise.withResolvers<undefined>();
+  readonly #port: number;
+  #reported: TrialStartFailure | undefined;
+
+  constructor(port: number) {
+    super();
+    this.#port = port;
+    // The proxy can be ready while the Worker behind it failed to start.
+    this.once("reloadComplete", () => {
+      this.#loaded.resolve(undefined);
+    });
+    // Wrangler emits only the errors that stop a start, without their codes.
+    for (const stopped of ["error", "buildFailed"])
+      this.on(stopped, () => {
+        this.#loaded.reject(this.#failure());
+      });
+  }
+
+  override dispatch(event: Parameters<unstable_DevEnv["dispatch"]>[0]) {
+    if (event.type === "error") this.#reported = event;
+    super.dispatch(event);
+  }
+
+  async start(
+    configuration: ReturnType<typeof trialWorkerConfiguration>,
+  ): Promise<TrialWorker> {
+    const ready = async () => {
+      const worker = await this.startWorker(configuration);
+      await worker.ready;
+      return worker;
+    };
+    try {
+      const [worker] = await Promise.all([ready(), this.#loaded.promise]);
+      return worker;
+    } catch (cause) {
+      // Teardown repeats a failed start's own error; the first cause is the report.
+      await Promise.allSettled([this.teardown()]);
+      throw cause;
+    }
+  }
+
+  #failure() {
+    const event = this.#reported;
+    if (event === undefined)
+      return new Error("The local Worker runtime failed to start.");
+    const { cause } = event;
+    return "code" in cause && cause.code === "ERR_ADDRESS_IN_USE"
+      ? new TrialWorkerPortError(event, this.#port)
+      : new Error("The local Worker runtime failed to start.", { cause });
+  }
+}
+
+/** Start the trial's Worker, or fail with the cause that stopped it. */
+export function startTrialWorker(
+  input: Parameters<typeof trialWorkerConfiguration>[0],
+  overrides: Pick<
+    ReturnType<typeof trialWorkerConfiguration>,
+    "entrypoint"
+  > = {},
+): Promise<TrialWorker> {
+  return new TrialDevEnv(input.port).start({
+    ...trialWorkerConfiguration(input),
+    ...overrides,
+  });
+}
+
 async function main() {
   const stopped = Promise.withResolvers<undefined>();
   const stop = () => {
@@ -99,11 +192,8 @@ async function main() {
     } catch (cause) {
       throw new TrialWorkerBundleError(cause);
     }
-    const worker = await unstable_startWorker(
-      trialWorkerConfiguration(inputSchema.parse(JSON.parse(text))),
-    );
+    const worker = await startTrialWorker(inputSchema.parse(JSON.parse(text)));
     try {
-      await worker.ready;
       await stopped.promise;
     } finally {
       await worker.dispose();
@@ -118,7 +208,8 @@ if (import.meta.main) {
   main().catch((cause: unknown) => {
     // A provider or configuration error can contain credentials.
     process.stderr.write(
-      cause instanceof TrialWorkerBundleError
+      cause instanceof TrialWorkerBundleError ||
+        cause instanceof TrialWorkerPortError
         ? `[ERROR] ${cause.code}: ${cause.message}\n`
         : "[ERROR] The local Oyster worker could not start.\n",
     );

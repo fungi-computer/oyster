@@ -93,7 +93,31 @@ import {
 /** A Computer's whole-build budget: a cold build on a 6 GiB Computer measured 185-270 s. */
 export const oysterAppBuildTimeoutMs = 900_000;
 /** The job, its clone admission and its upload grant end together. */
-const jobTtlMs = oysterAppBuildTimeoutMs + 5 * 60_000;
+const jobTtlMs = oysterAppBuildTimeoutMs + 2 * 60_000;
+const unresponsiveComputer =
+  "The Computer stopped responding during the build.";
+
+/** Leave time for the Computer to drop its session before the registry stops
+ * waiting for the RPC. Neither deadline depends on a reply from the guest. */
+export const buildSessionTimeoutMs = oysterAppBuildTimeoutMs + 60_000;
+
+export async function awaitBuildReply<T>(
+  work: Promise<T>,
+  waitMs: number,
+): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(undefined);
+    }, waitMs);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Host names the Computer's egress serves for a build; never public hosts. */
 export const oysterBuildGitHost = "git.team.internal";
 export const oysterBuildReportHost = "build.team.internal";
@@ -366,17 +390,15 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
   const objectOwner = contentObjectOwner(options.tenantId);
   // A job outlives the owner instance that started it: the Computer keeps
   // building and its own reports (objects, candidate, status) settle the
-  // job, so an owner restart must not fail it. A job that reaches its expiry
-  // without a result can never settle, so it is interrupted instead of reading
-  // as running for as long as anyone asks.
+  // job. Persist the deadline so a restart cannot extend the reporting window.
   const failedInstallation = `CASE WHEN installation IS NULL THEN NULL ELSE
     json_object('kind', 'failed', 'installationId', json_extract(installation, '$.installationId'),
       'detail', COALESCE(?, 'Build did not succeed')) END`;
   const expire = () =>
     owner.sql.exec(
-      `UPDATE oyster_build_jobs SET installation=${failedInstallation}, status='interrupted', detail=? WHERE status='running' AND expires_at<=?`,
-      "Build expired without a result",
-      "Build expired without a result",
+      `UPDATE oyster_build_jobs SET installation=${failedInstallation}, status='failed', detail=? WHERE status='running' AND expires_at<=?`,
+      unresponsiveComputer,
+      unresponsiveComputer,
       now(),
     );
   expire();
@@ -529,11 +551,23 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
         // The Computer's connection may close without a terminal execution
         // reply. A missing output is not an exit; a rejected RPC carrying an
         // Error (including an admission refusal) remains a definite failure.
-        const result = await options.computer.port.runBuild({
-          jobId: input.jobId,
-          command: input.command,
-          timeoutMs: input.timeoutMs,
-        });
+        const result = await awaitBuildReply(
+          options.computer.port.runBuild({
+            jobId: input.jobId,
+            command: input.command,
+            timeoutMs: input.timeoutMs,
+          }),
+          required(input.jobId).expires_at - now(),
+        );
+        if (result === undefined) throw new BuildOutcomeUnknown();
+        if (result.output === null) {
+          // A disconnected builder can still submit a Release through egress.
+          owner.sql.exec(
+            "UPDATE oyster_build_jobs SET detail=? WHERE job_id=? AND status='running'",
+            "Connection lost. Waiting for the build's own report.",
+            input.jobId,
+          );
+        }
         await options.artifacts.put(
           logRef(input.jobId),
           new TextEncoder().encode(
@@ -566,10 +600,8 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
         timeoutMs: oysterAppBuildTimeoutMs,
       });
     } catch (cause) {
-      // An unknown output can belong to a live builder. Its reports can
-      // still succeed; the existing build expiry interrupts it if abandoned.
-      if (!(cause instanceof BuildOutcomeUnknown))
-        await settle(jobId, "failed", candidateFailureDiagnostic(cause));
+      if (cause instanceof BuildOutcomeUnknown) expire();
+      else await settle(jobId, "failed", candidateFailureDiagnostic(cause));
     }
     return view(required(jobId));
   };
@@ -1181,6 +1213,8 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
         );
         return new Response(null, { status: 422 });
       }
+      // Verification awaited storage. A failure may have won meanwhile.
+      if (!live(readJob(jobId))) return new Response(null, { status: 403 });
       owner.transactionSync(() => {
         owner.sql.exec(
           "INSERT INTO oyster_build_releases(release_id, job_id, release) VALUES(?, ?, ?)",

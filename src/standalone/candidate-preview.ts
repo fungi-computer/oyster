@@ -156,116 +156,114 @@ export function standaloneCandidatePreview(options: CandidatePreviewOptions) {
     publicRoute("styled arrival without candidate metadata"),
     (context) => landing(context.req.path),
   );
-  table.post(path, owner("direct"), async (context, { principal }) => {
-    const requestOrigin = context.req.header("Origin");
-    if (
-      new URL(context.req.url).origin !== options.scope.origin ||
-      (context.req.header("Sec-Fetch-Site") !== "same-origin" &&
-        requestOrigin !== options.scope.origin)
-    )
-      return unavailable(403, "Same-origin owner request required");
-    try {
-      let preparing = false;
-      if (context.req.raw.body !== null) {
-        const fields = await context.req.raw
-          .formData()
-          .catch((cause: unknown) => {
-            if (cause instanceof TypeError) return null;
-            throw cause;
-          });
-        if (fields === null)
-          return unavailable(
-            403,
-            "Could not open this preview. Reload to try again.",
-          );
-        preparing = fields.get("intent") === "prepare";
-      }
-      const current = await candidate(
-        context.req.param("jobId"),
-        principal.actor.memberId,
-      );
-      if (current === null) return unavailable();
-      const { build, release, ui, appName } = current;
-      const claims = claimsSchema.parse({
-        tenantId: options.scope.tenantId,
-        ownerId: principal.actor.memberId,
-        origin: options.scope.origin,
-        jobId: build.jobId,
-        appId: build.appId,
-        releaseId: build.releaseId,
-        digest: release.artifact.artifactDigest,
-        sourceRevision: build.sourceRevision,
-      });
-      if (preparing) {
+  table.post(
+    path,
+    owner("direct"),
+    async (context, { principal }) => {
+      try {
+        let preparing = false;
+        if (context.req.raw.body !== null) {
+          const fields = await context.req.raw
+            .formData()
+            .catch((cause: unknown) => {
+              if (cause instanceof TypeError) return null;
+              throw cause;
+            });
+          if (fields === null)
+            return unavailable(
+              403,
+              "Could not open this preview. Reload to try again.",
+            );
+          preparing = fields.get("intent") === "prepare";
+        }
+        const current = await candidate(
+          context.req.param("jobId"),
+          principal.actor.memberId,
+        );
+        if (current === null) return unavailable();
+        const { build, release, ui, appName } = current;
+        const claims = claimsSchema.parse({
+          tenantId: options.scope.tenantId,
+          ownerId: principal.actor.memberId,
+          origin: options.scope.origin,
+          jobId: build.jobId,
+          appId: build.appId,
+          releaseId: build.releaseId,
+          digest: release.artifact.artifactDigest,
+          sourceRevision: build.sourceRevision,
+        });
+        if (preparing) {
+          if (!(await stillCurrent(claims))) return unavailable();
+          return await landing(context.req.path, appName);
+        }
+        const proposal = await options.readProposal?.(build);
         if (!(await stillCurrent(claims))) return unavailable();
-        return await landing(context.req.path, appName);
-      }
-      const proposal = await options.readProposal?.(build);
-      if (!(await stillCurrent(claims))) return unavailable();
-      const now = Math.floor(Date.now() / 1000);
-      const grant = await new SignJWT(claims)
-        .setProtectedHeader({ alg: "HS256", typ: "JWT" })
-        .setIssuer(issuer)
-        .setAudience(audience)
-        .setSubject(claims.ownerId)
-        .setIssuedAt(now)
-        .setExpirationTime(now + lifetimeSeconds)
-        .sign(await signingKey());
-      const root = new URL(
-        `/private-builds/${encodeURIComponent(grant)}/`,
-        options.scope.origin,
-      );
-      const prefix = new URL("candidate/", root).href;
-      candidateAssetUrls(ui, prefix);
-      const identity = {
-        ...ui.identity,
-        surfaceId: `preview:${build.releaseId}`,
-      };
-      const freshness =
-        proposal === undefined || proposal === null
-          ? "This build was not checked against the latest proposal."
-          : proposal.headRevision !== build.sourceRevision ||
-              proposal.baseRevision !== proposal.buildBaseRevision
-            ? "The proposal changed after this build. Open a new preview before merging."
-            : "The proposal matched when this preview opened. Check it again in Bonsai before merging.";
-      const notice = {
-        appName,
-        revision: build.sourceRevision.slice(4, 11),
-        status:
+        const now = Math.floor(Date.now() / 1000);
+        const grant = await new SignJWT(claims)
+          .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+          .setIssuer(issuer)
+          .setAudience(audience)
+          .setSubject(claims.ownerId)
+          .setIssuedAt(now)
+          .setExpirationTime(now + lifetimeSeconds)
+          .sign(await signingKey());
+        const root = new URL(
+          `/private-builds/${encodeURIComponent(grant)}/`,
+          options.scope.origin,
+        );
+        const prefix = new URL("candidate/", root).href;
+        candidateAssetUrls(ui, prefix);
+        const identity = {
+          ...ui.identity,
+          surfaceId: `preview:${build.releaseId}`,
+        };
+        const freshness =
           proposal === undefined || proposal === null
-            ? "not checked"
+            ? "This build was not checked against the latest proposal."
             : proposal.headRevision !== build.sourceRevision ||
                 proposal.baseRevision !== proposal.buildBaseRevision
-              ? "changed"
-              : "checked",
-        explanation: freshness,
-        expiresAt: (now + lifetimeSeconds) * 1000,
-        entry: context.req.path,
-      };
-      return new Response(
-        await bootParentDocument(
-          identity,
-          bootAssetUrl(prefix, ui.base, "/index.html"),
+              ? "The proposal changed after this build. Open a new preview before merging."
+              : "The proposal matched when this preview opened. Check it again in Bonsai before merging.";
+        const notice = {
+          appName,
+          revision: build.sourceRevision.slice(4, 11),
+          status:
+            proposal === undefined || proposal === null
+              ? "not checked"
+              : proposal.headRevision !== build.sourceRevision ||
+                  proposal.baseRevision !== proposal.buildBaseRevision
+                ? "changed"
+                : "checked",
+          explanation: freshness,
+          expiresAt: (now + lifetimeSeconds) * 1000,
+          entry: context.req.path,
+        };
+        return new Response(
+          await bootParentDocument(
+            identity,
+            bootAssetUrl(prefix, ui.base, "/index.html"),
+            {
+              bridge: new URL("bridge.js", root).href,
+              sandbox: candidateSandbox,
+              notice,
+            },
+          ),
           {
-            bridge: new URL("bridge.js", root).href,
-            sandbox: candidateSandbox,
-            notice,
+            headers: {
+              ...parentSecurityHeaders(prefix),
+              ...privateHeaders,
+              "content-security-policy": `${parentSecurityHeaders(prefix)["content-security-policy"]}; font-src data:; frame-ancestors 'none'`,
+              "content-type": "text/html; charset=utf-8",
+            },
           },
-        ),
-        {
-          headers: {
-            ...parentSecurityHeaders(prefix),
-            ...privateHeaders,
-            "content-security-policy": `${parentSecurityHeaders(prefix)["content-security-policy"]}; font-src data:; frame-ancestors 'none'`,
-            "content-type": "text/html; charset=utf-8",
-          },
-        },
-      );
-    } catch (cause) {
-      if (cause instanceof ReleaseError) return unavailable();
-      throw cause;
-    }
-  });
+        );
+      } catch (cause) {
+        if (cause instanceof ReleaseError) return unavailable();
+        throw cause;
+      }
+    },
+    { origin: { requireOrigin: true } },
+  );
   table.get(
     "/private-builds/:grant/*",
     door(

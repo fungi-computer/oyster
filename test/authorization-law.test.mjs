@@ -696,7 +696,10 @@ test("the real host refuses App-mediated requests to direct owner custody", asyn
     for (const method of methods) {
       const response = await app.request(`https://oyster.test${path}`, {
         method,
-        headers: { "X-Oyster-Installation": "context-probe" },
+        headers: {
+          "X-Oyster-Installation": "context-probe",
+          Origin: "https://oyster.test",
+        },
       });
       assert.equal(response.status, 403, `${method} ${route.path}`);
       assert.deepEqual(
@@ -916,11 +919,51 @@ test("every host /api route refuses anyone but the owner", async () => {
       ]) {
         const response = await app.request(`https://oyster.test${path}`, {
           method,
-          headers: { "x-who": who },
+          headers: { "x-who": who, Origin: "https://oyster.test" },
         });
         assert.equal(response.status, status, `${who} ${method} ${route.path}`);
       }
   }
+});
+
+test("every declared change another page sends is refused with one typed body", async () => {
+  const table = await composedHost();
+  const app = table.serve();
+  let checked = 0;
+  for (const route of table.declarations()) {
+    if (
+      route.requirement.kind === "public" ||
+      route.requirement.kind === "door"
+    )
+      continue;
+    const methods = route.methods === "ALL" ? ["POST"] : route.methods;
+    for (const method of methods) {
+      if (method === "GET" || method === "HEAD") continue;
+      const path = route.path
+        .replaceAll(/:[A-Za-z]+\{[^}]*\}/gu, "info/refs")
+        .replaceAll(/:[A-Za-z]+/gu, "probe");
+      const response = await app.request(`https://oyster.test${path}`, {
+        method,
+        headers: {
+          Origin: "https://elsewhere.test",
+          "sec-fetch-site": "cross-site",
+        },
+      });
+      const label = `${method} ${route.path}`;
+      assert.equal(response.status, 403, label);
+      assert.equal(response.headers.get("cache-control"), "no-store", label);
+      assert.deepEqual(
+        await response.json(),
+        {
+          error: "origin_mismatch",
+          message: "This request didn't come from your Oyster's page.",
+        },
+        label,
+      );
+      checked += 1;
+    }
+  }
+  assert.ok(checked >= 30, "the host declares its changes");
 });
 
 // Oyster is owner-only (Levi 10-28): an anonymous request reaches only
@@ -962,7 +1005,11 @@ test("no requirement admits an anonymous request outside sign-in, robots.txt and
       for (const accept of ["application/json", "text/html"]) {
         const response = await app.request(`https://oyster.test${path}`, {
           method,
-          headers: { "x-who": "anonymous", Accept: accept },
+          headers: {
+            "x-who": "anonymous",
+            Accept: accept,
+            Origin: "https://oyster.test",
+          },
         });
         const browserPage = method === "GET" && accept === "text/html";
         assert.equal(

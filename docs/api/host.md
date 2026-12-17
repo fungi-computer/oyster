@@ -501,6 +501,7 @@ type OysterHost = Readonly<{
   installations: InstallationStore;
   instances: InstanceDirectory;
   bootUi: (release) => Promise<UiBootCheckOutcome>;
+  publicOrigin?: string;
   computerId?: string;
   computerName?: string | null;
   computer?: (principal) => KnapsackComputer | null | Promise<KnapsackComputer | null>;

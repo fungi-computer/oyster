@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as Schema from "effect/Schema";
 import { mintComputerRequestId } from "@fungi.computer/computer-contract";
 import { serveHost } from "../../src/authorization.js";
+import { originMismatchRefusal } from "../../src/owner-sign-out.js";
 import { standaloneComputerApiRoutes } from "../../src/standalone/computer-api.js";
 import {
   computerApiInputs,
@@ -381,7 +382,7 @@ describe("Computer REST admission and contract", () => {
           input === undefined ? undefined : JSON.stringify(input),
         );
         expect(response.status, JSON.stringify(headers)).toBe(403);
-        expect(await response.json()).toEqual({ error: "cross_origin" });
+        expect(await response.json()).toEqual(originMismatchRefusal);
         expect(f.calls).toEqual([]);
         expect(f.admissions).toEqual([]);
       }
@@ -405,7 +406,7 @@ describe("Computer REST admission and contract", () => {
       for (const headers of foreign) {
         const refused = await read(headers);
         expect(refused.status).toBe(403);
-        expect(await refused.json()).toEqual({ error: "cross_origin" });
+        expect(await refused.json()).toEqual(originMismatchRefusal);
       }
       expect(f.calls).toHaveLength(2);
     }

@@ -28,6 +28,11 @@ import type { AppToolPolicy } from "./apps/tools.js";
 import { oysterKeyVocabulary, type LiveOysterKey } from "./keys.js";
 import type { CapabilityEnv, OysterAuthResult, OysterHost } from "./host.js";
 import type { TenantPrincipal } from "./tenant.js";
+import { sameOriginChange } from "./request-origin.js";
+import {
+  confirmationRefusal,
+  originMismatchRefusal,
+} from "./owner-sign-out.js";
 
 /**
  * One live key's access to one installation: `write` when its grants admit
@@ -253,16 +258,22 @@ export type AuthorityPorts = Readonly<{
    * then only a key granted every Computer passes a Computer requirement.
    */
   computerId?: string | null;
+  /** The Oyster's configured public origin, when it has one: a proxy may rewrite the Host the Worker sees. */
+  publicOrigin?: string | null;
 }>;
 
 /** A host's own ports: its key store's liveness, its Agents' tool policy and its Computer. */
 export function hostAuthorityPorts(
-  host: Pick<OysterHost, "keys" | "appToolPolicy" | "computerId">,
+  host: Pick<
+    OysterHost,
+    "keys" | "appToolPolicy" | "computerId" | "publicOrigin"
+  >,
 ): AuthorityPorts {
   return {
     liveKey: async (keyId) => (await host.keys?.live(keyId)) ?? null,
     appToolPolicy: async (actor) => (await host.appToolPolicy?.(actor)) ?? null,
     computerId: host.computerId ?? null,
+    publicOrigin: host.publicOrigin ?? null,
   };
 }
 
@@ -748,7 +759,56 @@ export type Handler<E extends Env, P extends string, Admitted> = (
 /** Per-route options; middleware runs after the requirement admits. */
 export type RouteOptions<E extends Env, P extends string> = Readonly<{
   middleware?: readonly MiddlewareHandler<E, P>[];
+  /**
+   * Stricter provenance for this route's changes. Every route that is not
+   * `publicRoute` or `door` already refuses a change another page sent; these
+   * ask for more.
+   */
+  origin?: Readonly<{
+    /** Refuse a change that names no Origin (only a page may make it). */
+    requireOrigin?: boolean;
+    /** Also refuse a change the person did not make with their own click. */
+    requireUserActivation?: boolean;
+  }>;
 }>;
+
+const noStore = { "Cache-Control": "no-store" } as const;
+
+/**
+ * The one provenance rule for changes. A route answers a request that is not a
+ * read only if it came from the page this Oyster served; a route that verifies
+ * its own credential (`publicRoute`, `door`) decides that itself.
+ */
+function foreignChange(
+  request: Request,
+  kind: string,
+  publicOrigin: string | null | undefined,
+  options: RouteOptions<Env, string>["origin"],
+): Response | null {
+  const method = request.method;
+  if (
+    method === "GET" ||
+    method === "HEAD" ||
+    method === "OPTIONS" ||
+    kind === "public" ||
+    kind === "door"
+  )
+    return null;
+  if (!sameOriginChange(request, publicOrigin, options))
+    return Response.json(originMismatchRefusal, {
+      status: 403,
+      headers: noStore,
+    });
+  if (
+    options?.requireUserActivation === true &&
+    request.headers.get("sec-fetch-user") !== "?1"
+  )
+    return Response.json(confirmationRefusal, {
+      status: 403,
+      headers: noStore,
+    });
+  return null;
+}
 
 type Entry<E extends Env> =
   | Readonly<{
@@ -912,6 +972,13 @@ export class Routes<E extends Env> {
         // One admission per request, shared down the middleware chain.
         const admittedFor = new WeakMap<object, Readonly<{ value: A }>>();
         const gate: MiddlewareHandler<E, P> = async (context, next) => {
+          const foreign = foreignChange(
+            context.req.raw,
+            record.declared.kind,
+            ports.publicOrigin,
+            options.origin,
+          );
+          if (foreign !== null) return foreign;
           const admitted = await record.admit({
             request: context.req.raw,
             param: (name) => context.req.param(name),

@@ -1171,7 +1171,11 @@ it.each([
     const calls = oyster((appId) =>
       appId === "app_bonsai" ? kind : "succeeded",
     );
-    const results = await install([], 1);
+    const messages: string[] = [];
+    const results = await install([], 1, undefined, (line) =>
+      messages.push(line),
+    );
+    expect(messages).toContain(`Failed bonsai: ${message}`);
     expect(results.failed).toEqual([
       { installationId: "bonsai", reason: message },
     ]);
@@ -1210,6 +1214,61 @@ it("shows the older-store refusal instead of a bare publish failure", async () =
   });
 });
 
+it("reports the App, current step and elapsed time even during a stalled status read", async () => {
+  const messages: string[] = [];
+  const registry = starterRegistry();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  let reads = 0;
+  try {
+    vi.stubGlobal("fetch", (url: URL, init: RequestInit) => {
+      if (url.pathname === "/api/builds")
+        return Promise.resolve(
+          Response.json(
+            { jobId: "job", status: "running", detail: null, release: null },
+            { status: 202 },
+          ),
+        );
+      if (url.pathname === "/api/builds/job") {
+        vi.advanceTimersByTime(30_000);
+        if (++reads === 1)
+          return Promise.resolve(
+            Response.json({
+              jobId: "job",
+              status: "running",
+              detail: "Connection lost. Waiting for the build's own report.",
+              release: null,
+            }),
+          );
+        return Promise.resolve(
+          Response.json({
+            jobId: "job",
+            status: "failed",
+            detail: "The Computer stopped responding during the build.",
+            release: null,
+          }),
+        );
+      }
+      return Promise.resolve(registry.route(url, init));
+    });
+    await install([], 1, undefined, (line) => messages.push(line), [
+      "tourtois",
+    ]);
+    vi.advanceTimersByTime(30_000);
+    expect(timeout).toHaveBeenCalledWith(20 * 60_000);
+    expect(messages.filter((line) => line.includes("elapsed"))).toEqual([
+      "tourtois building on the Computer (30s elapsed)",
+      "tourtois — Connection lost. Waiting for the build's own report. (60s elapsed)",
+    ]);
+    expect(messages.at(-1)).toContain(
+      "The Computer stopped responding during the build.",
+    );
+  } finally {
+    timeout.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it("gives up on a build that does not finish within its wait", async () => {
   oyster(() => "succeeded");
   const result = await installStandaloneAppSet({
@@ -1232,7 +1291,7 @@ it("gives up on a build that does not finish within its wait", async () => {
     pollMs: 1,
     waitMs: 0,
   });
-  expect(result.failed[0]?.reason).toContain("tourtois build did not finish");
+  expect(result.failed[0]?.reason).toContain("tourtois build timed out");
 });
 
 it("cancels a build status read that hangs, within the build budget", async () => {
@@ -1287,7 +1346,7 @@ it("cancels a build status read that hangs, within the build budget", async () =
     waitMs: 200,
   });
   expect(result.failed[0]?.reason).toContain(
-    "tourtois build did not finish (build_0)",
+    "tourtois build timed out after 0.2 seconds (build_0)",
   );
   expect(reads).toHaveLength(standaloneAppSet.length);
   expect(Date.now() - started).toBeLessThan(5_000);

@@ -363,7 +363,7 @@ describe("Oyster private port previews", () => {
       });
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({
-      error: "same_origin_required",
+      error: "origin_mismatch",
     });
     expect(f.issueCount()).toBe(0);
   });

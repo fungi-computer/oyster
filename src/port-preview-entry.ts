@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { computerPortInputSchema } from "@fungi.computer/computer-contract";
+import {
+  confirmationRefusal,
+  originMismatchRefusal,
+} from "./owner-sign-out.js";
 
 // no-referrer turns a native form's Origin into null. Keep confirmation
 // provenance; the issued-ticket redirect separately uses no-referrer.
@@ -25,7 +29,7 @@ export type PortPreviewIssue = z.infer<typeof portPreviewIssueSchema>;
 const portPreviewRefusalSchema = z.enum([
   ...issueRefusal.options,
   "confirmation_required",
-  "same_origin_required",
+  "origin_mismatch",
   "computer_not_found",
   "invalid_port",
   "unavailable",
@@ -47,10 +51,8 @@ const messages = {
     "This port is no longer exposed. Expose it in Shed, then try again.",
   capacity:
     "Too many preview links are waiting to open. Wait a few minutes, then try again.",
-  confirmation_required:
-    "This request didn't include your confirmation. Choose Open preview in your Oyster.",
-  same_origin_required:
-    "This preview request came from another site. Open it from your Oyster.",
+  confirmation_required: confirmationRefusal.message,
+  origin_mismatch: originMismatchRefusal.message,
   computer_not_found: "That Computer doesn't belong to this Oyster.",
   invalid_port: "That preview link doesn't contain a valid port number.",
   unavailable: "The Computer couldn't create a preview right now. Try again.",
@@ -68,7 +70,7 @@ export const portPreviewRefusalStatus = {
   unexposed: 404,
   capacity: 429,
   confirmation_required: 403,
-  same_origin_required: 403,
+  origin_mismatch: 403,
   computer_not_found: 404,
   invalid_port: 404,
   unavailable: 503,

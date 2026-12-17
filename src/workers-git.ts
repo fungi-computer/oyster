@@ -1751,6 +1751,7 @@ export function ownerOrKeyTenancy(env: OysterGitWorkerEnv): OysterTenancy {
         env.REGISTRY.getByName(scope.durableName("registry")),
       ),
       () => env.KEYS.getByName(scope.durableName("keys")),
+      scope.origin,
     ),
   );
 }

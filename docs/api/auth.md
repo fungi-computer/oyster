@@ -110,7 +110,7 @@ Basic-auth password. `absent` means it carries neither.
 ### ownerKeyAuth()
 
 ```ts
-function ownerKeyAuth(ownerKey, ownerId, sessions): OysterAuth;
+function ownerKeyAuth(ownerKey, ownerId, sessions, publicOrigin?): OysterAuth;
 ```
 
 Single-owner sign-in: a bearer token, a Git Basic-auth password, or a browser
@@ -119,11 +119,12 @@ owner and expiry, and logging out revokes it.
 
 #### Parameters
 
-| Parameter  | Type                              |
-| ---------- | --------------------------------- |
-| `ownerKey` | `string`                          |
-| `ownerId`  | `string`                          |
-| `sessions` | [`OwnerSessions`](#ownersessions) |
+| Parameter       | Type                              | Description                                                                                |
+| --------------- | --------------------------------- | ------------------------------------------------------------------------------------------ |
+| `ownerKey`      | `string`                          | -                                                                                          |
+| `ownerId`       | `string`                          | -                                                                                          |
+| `sessions`      | [`OwnerSessions`](#ownersessions) | -                                                                                          |
+| `publicOrigin?` | `string`                          | The configured public origin (`OYSTER_ORIGIN`): set behind a proxy that rewrites the Host. |
 
 #### Returns
 
@@ -134,19 +135,26 @@ owner and expiry, and logging out revokes it.
 ### ownerOrKeyAuth()
 
 ```ts
-function ownerOrKeyAuth(ownerKey, ownerId, sessions, keys): OysterAuth;
+function ownerOrKeyAuth(
+  ownerKey,
+  ownerId,
+  sessions,
+  keys,
+  publicOrigin?,
+): OysterAuth;
 ```
 
 The owner key, or a named key admitted as its canonical Team-key actor.
 
 #### Parameters
 
-| Parameter  | Type                                                                                |
-| ---------- | ----------------------------------------------------------------------------------- |
-| `ownerKey` | `string`                                                                            |
-| `ownerId`  | `string`                                                                            |
-| `sessions` | [`OwnerSessions`](#ownersessions)                                                   |
-| `keys`     | () => `Pick`\<[`OysterKeyStore`](keys.md#oysterkeystore), `"verify"` \| `"touch"`\> |
+| Parameter       | Type                                                                                |
+| --------------- | ----------------------------------------------------------------------------------- |
+| `ownerKey`      | `string`                                                                            |
+| `ownerId`       | `string`                                                                            |
+| `sessions`      | [`OwnerSessions`](#ownersessions)                                                   |
+| `keys`          | () => `Pick`\<[`OysterKeyStore`](keys.md#oysterkeystore), `"verify"` \| `"touch"`\> |
+| `publicOrigin?` | `string`                                                                            |
 
 #### Returns
 

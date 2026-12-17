@@ -1,5 +1,24 @@
 # @fungi.computer/oyster
 
+## 0.85.1
+
+### Patch Changes
+
+- Changes since 0.85.0:
+
+  - fix(oyster): apply the same-origin check to every Git request
+  - fix(oyster): keep uploads open after a build disconnects
+  - fix(oyster): name the cause when a trial's local worker cannot start
+  - fix(oyster): report when the computer stops responding during an app build
+  - fix(oyster): never make a build wait for old folders
+  - fix(oyster): refuse a change another page sends to the git door before
+    reading a credential
+  - fix(oyster): prove the proxy cases and keep the route table's options inline
+  - fix(oyster): answer changes only from the oyster's own page
+  - fix(oyster): remove the folders that killed builds leave behind
+  - fix(oyster): decide owner changes on Sec-Fetch-Site, then Origin
+  - fix(oyster): answer owner changes only from the Oyster's own page
+
 ## 0.85.0
 
 ### Minor Changes

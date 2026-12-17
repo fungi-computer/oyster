@@ -6,7 +6,6 @@ import { sha256DigestSchema } from "@fungi.computer/puffball/effect";
 import { computerPortInputSchema } from "@fungi.computer/computer-contract";
 import { owner, routes } from "../authorization.js";
 import type { OysterEnv } from "../host.js";
-import { sameOriginRequest } from "../request-origin.js";
 import {
   parsePortPreviewPort,
   portPreviewIssueSchema,
@@ -282,13 +281,6 @@ export function standalonePortEntryRoutes(
           { error: reason, message: portPreviewRefusalMessage(reason) },
           portPreviewRefusalStatus[reason],
         );
-      // Activation alone does not prove origin: a clicked sibling-site form
-      // can carry both user activation and the owner's Strict cookie.
-      if (!sameOriginRequest(context.req.raw))
-        return refuse("same_origin_required");
-      // Require a user-activated navigation, never an automatic entry submit.
-      if (context.req.header("Sec-Fetch-User") !== "?1")
-        return refuse("confirmation_required");
       const computerId = context.req.param("computerId");
       const portParam = context.req.param("port");
       const port = parsePortPreviewPort(portParam);
@@ -302,5 +294,8 @@ export function standalonePortEntryRoutes(
       context.header("Referrer-Policy", "no-referrer");
       return context.redirect(issued.previewUrl, 302);
     },
+    // Activation alone does not prove origin: a clicked sibling-site form can
+    // carry both. A preview needs the person's own click on this page.
+    { origin: { requireOrigin: true, requireUserActivation: true } },
   );
 }

@@ -38,7 +38,8 @@ import {
   appTestCopyDiscardFormSchema,
   installationRecoveryPage,
 } from "./installation-recovery-page.js";
-import { sameOriginReadRequest, sameOriginRequest } from "./request-origin.js";
+import { sameOriginChange, sameOriginReadRequest } from "./request-origin.js";
+import { originMismatchRefusal } from "./owner-sign-out.js";
 import {
   appTestCopySchema,
   type AppTestCopy,
@@ -479,6 +480,13 @@ export type OysterHost = Readonly<{
   instances: InstanceDirectory;
   /** Report-only host UI check; backend construction remains Instance-owned and blocking. */
   bootUi: (release: Release) => Promise<UiBootCheckOutcome>;
+  /**
+   * The configured public origin of this Oyster; a bare local host has none.
+   * Set it when a proxy sits in front: a browser change is accepted only from
+   * this origin or the request's own, and a proxy that rewrites the Host would
+   * otherwise refuse the Oyster's own page.
+   */
+  publicOrigin?: string;
   /** Fixed Computer selected by the host; request input never selects it. */
   computerId?: string;
   /** The selected Computer's name from its owner; never derived from its ID. */
@@ -1234,7 +1242,19 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     table.all(
       "/git/*",
       door("Git passes and keys; a key's reach is checked per installation"),
-      (context) => gitDoor.fetch(context.req.raw),
+      (context) => {
+        // Before any credential is read: a browser resends a remembered Basic
+        // login (and the session cookie) on requests another page starts, so
+        // another page is refused whatever it carries. Reads too: their 401
+        // would let that page make the browser ask for the owner's key. The git
+        // command line sends neither Origin nor Sec-Fetch-Site and is unaffected.
+        if (!sameOriginChange(context.req.raw, host.publicOrigin))
+          return Response.json(originMismatchRefusal, {
+            status: 403,
+            headers: { "Cache-Control": "no-store" },
+          });
+        return gitDoor.fetch(context.req.raw);
+      },
     );
   }
   const capabilityRoutes = (host.capabilities ?? []).flatMap((capability) =>
@@ -1781,8 +1801,6 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     "/recovery/:installationId/rollback",
     owner("direct"),
     async (context, { principal }) => {
-      if (!sameOriginRequest(context.req.raw))
-        return noStoreRefusal(403, "Same origin required");
       const id = installationIdSchema.safeParse(
         context.req.param("installationId"),
       );
@@ -1824,6 +1842,8 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       }
     },
     {
+      // A recovery change names its page; a bare request is not one.
+      origin: { requireOrigin: true },
       middleware: [
         bodyLimit({
           maxSize: 64 * 1024,
@@ -1838,11 +1858,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     principal: OwnerPrincipal,
   ) => {
     // Provenance first: no installation or copy state answers a foreign page.
-    if (
-      context.req.method === "GET"
-        ? !sameOriginReadRequest(context.req.raw)
-        : !sameOriginRequest(context.req.raw)
-    )
+    if (context.req.method === "GET" && !sameOriginReadRequest(context.req.raw))
       return noStoreRefusal(403, "Same origin required");
     const id = installationIdSchema.safeParse(
       context.req.param("installationId"),
@@ -1878,6 +1894,8 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     }
   };
   const copyBodyLimit = {
+    // A copy change names its page; a bare request is not one.
+    origin: { requireOrigin: true },
     middleware: [
       bodyLimit({
         maxSize: 64 * 1024,
@@ -2054,8 +2072,6 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     "/api/installations/:installationId/rollback",
     owner("direct"),
     async (context, { principal }) => {
-      if (!sameOriginReadRequest(context.req.raw))
-        return refusal(403, "Cross-origin recovery refused");
       const id = installationIdSchema.safeParse(
         context.req.param("installationId"),
       );

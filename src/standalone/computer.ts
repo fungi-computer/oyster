@@ -164,6 +164,8 @@ import type {
 } from "../workers.js";
 import type { OysterKeys, OysterKeysLivePort } from "../workers-git.js";
 import {
+  awaitBuildReply,
+  buildSessionTimeoutMs,
   oysterAppBuildTimeoutMs,
   type OysterBuildBackend,
 } from "../app-builds.js";
@@ -853,25 +855,35 @@ export class ComputerDO
     ).admitBuildExecution(input.jobId, this.state.id.toString());
     if (!admitted) throw new AppInstanceError("revoked");
     const log = await createBuildJobLog();
-    const result = await this.executeOperationAfterAcceptance(
-      {
-        command: input.command,
-        cwd: "/workspace",
-        timeoutMs: input.timeoutMs,
-        requestId: mintComputerRequestId(),
-      },
-      () => undefined,
-      "hosted",
-      { maximumTimeMs: oysterAppBuildTimeoutMs },
-      undefined,
-      undefined,
-      {
-        onEvent(event) {
-          if (event.name === "stdout" || event.name === "stderr")
-            log.append(event.value);
+    const workspace = this.workspace();
+    const result = await awaitBuildReply(
+      this.executeOperationAfterAcceptance(
+        {
+          command: input.command,
+          cwd: "/workspace",
+          timeoutMs: input.timeoutMs,
+          requestId: mintComputerRequestId(),
         },
-      },
+        () => undefined,
+        "hosted",
+        { maximumTimeMs: oysterAppBuildTimeoutMs },
+        undefined,
+        undefined,
+        {
+          onEvent(event) {
+            if (event.name === "stdout" || event.name === "stderr")
+              log.append(event.value);
+          },
+        },
+      ),
+      buildSessionTimeoutMs,
     );
+    if (result === undefined) {
+      // Workspace drops its cached connections synchronously before closing
+      // them. Never wait for the unresponsive transport to acknowledge close.
+      this.state.waitUntil(workspace.close());
+      return { output: null, log: log.finish() };
+    }
     const output = z
       .object({ exitCode: z.number().nullable(), stderr: z.string() })
       .safeParse(result.output);

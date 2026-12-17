@@ -7,7 +7,7 @@ import { fileURLToPath, URL } from "node:url";
 import * as Effect from "effect/Effect";
 import { base64url } from "jose";
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import * as Schema from "effect/Schema";
 import {
@@ -1592,79 +1592,105 @@ it("fails a definite RPC refusal with its bounded reason and permits retry", asy
   expect(retry.build.jobId).not.toBe(build.jobId);
 });
 
-it("keeps a build running when the Computer loses its result, and completes it from the reports", async () => {
-  // Live: Prints's build kept running after the Computer's connection to its
-  // container dropped. Its object uploads must remain authorized.
-  const store = memoryStore();
-  let command = "";
-  const builds = createOysterAppBuilds({
-    owner: fromNodeSqlite(new DatabaseSync(":memory:")),
-    tenantId: "tenant-1",
-    computer: {
-      name: "workspace",
-      objectId: computerObjectId,
-      port: {
-        buildBackend: () => Promise.resolve({ kind: "hosted" }),
-        runBuild: async (input) => {
-          command = input.command;
-          return {
-            output: null,
-            log: (await createBuildJobLog()).finish(),
-          };
-        },
+for (const late of [false, true]) {
+  it(`a dropped socket leaves uploads open for minutes and ${late ? "refuses success at expiry" : "accepts success before expiry"}`, async () => {
+    const clock = { now: Date.now() };
+    // Prints kept building and uploading after its container connection dropped.
+    const { create, store, commands } = restartedOwners(clock, true);
+    const builds = create();
+    builds.registerSource({
+      appId: parseAppId(appId),
+      location: {
+        kind: "installation",
+        installationId: "bonsai",
+        repository: "my-fixture",
       },
-    },
-    artifacts: store,
-    templates: { read: () => Promise.resolve(null) },
-  });
-  builds.registerSource({
-    appId: parseAppId(appId),
-    location: {
-      kind: "installation",
-      installationId: "bonsai",
-      repository: "my-fixture",
-    },
-    recipe: normalized.recipe,
-    buildRecipeDigest: normalized.buildRecipeDigest,
-  });
-  const { build, run } = await builds.start({
-    appId,
-    sourceRevision,
-    requestedBy: "owner-1",
-  });
-  expect((await run()).status).toBe("running");
-  const credentialId =
-    builds.admitBuild(build.jobId, computerObjectId)?.credentialId ?? "";
-  expect(
-    await builds.admitObjectUpload(
-      build.jobId,
-      computerObjectId,
-      grantOf(command),
-    ),
-  ).not.toBeNull();
-  await upload(store);
-  expect(
-    (
-      await builds.submitCandidate(
+      recipe: normalized.recipe,
+      buildRecipeDigest: normalized.buildRecipeDigest,
+    });
+    const { build, run } = await builds.start({
+      appId,
+      sourceRevision,
+      requestedBy: "owner-1",
+    });
+    expect((await run()).status).toBe("running");
+    clock.now += 4 * 60_000;
+    const command = commands[0] ?? "";
+    const credentialId =
+      builds.admitBuild(build.jobId, computerObjectId)?.credentialId ?? "";
+    expect(
+      await builds.admitObjectUpload(
         build.jobId,
-        received(built, normalized),
+        computerObjectId,
         grantOf(command),
-        credentialId,
-      )
-    ).status,
-  ).toBe(200);
-  await builds.record({
-    kind: "build-status",
-    jobId: build.jobId,
-    credentialId,
-    status: "succeeded",
-    detail: null,
+      ),
+    ).not.toBeNull();
+    await upload(store);
+    expect(
+      (
+        await builds.submitCandidate(
+          build.jobId,
+          received(built, normalized),
+          grantOf(command),
+          credentialId,
+        )
+      ).status,
+    ).toBe(200);
+    if (late) {
+      clock.now += 13 * 60_000;
+      expect(builds.read(build.jobId)?.status).toBe("failed");
+    }
+    await builds.record({
+      kind: "build-status",
+      jobId: build.jobId,
+      credentialId,
+      status: "succeeded",
+      detail: null,
+    });
+    if (late) {
+      expect(builds.read(build.jobId)?.status).toBe("failed");
+      return;
+    }
+    clock.now += 60_000;
+    await builds.record({
+      kind: "build-status",
+      jobId: build.jobId,
+      credentialId,
+      status: "failed",
+      detail: "Late failure",
+    });
+    expect(builds.read(build.jobId)?.status).toBe("succeeded");
   });
-  expect(builds.read(build.jobId)?.status).toBe("succeeded");
+}
+it("ends a runBuild RPC that never settles before the installer stops", async () => {
+  vi.useFakeTimers();
+  try {
+    const { builds } = fixture(
+      () => new Promise<never>(() => undefined),
+      normalized,
+      undefined,
+      null,
+    );
+    const { build, run } = await builds.start({
+      appId,
+      sourceRevision,
+      requestedBy: "owner-1",
+    });
+    const running = run();
+    await vi.advanceTimersByTimeAsync(oysterAppBuildTimeoutMs);
+    expect(builds.read(build.jobId)?.status).toBe("running");
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    expect(await Promise.race([running, Promise.resolve(null)])).toMatchObject({
+      status: "failed",
+      detail: "The Computer stopped responding during the build.",
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 for (const missingOutput of [false, true]) {
-  it(`interrupts a build that reaches its expiry ${missingOutput ? "after a dropped socket" : "without a result"}, and refuses its late reports`, async () => {
+  it(`fails an unanswered build before the installer stops ${missingOutput ? "after a dropped socket" : "without a result"}, and refuses its late reports`, async () => {
     const clock = { now: Date.now() };
     const { create, commands } = restartedOwners(clock, missingOutput);
     const before = create();
@@ -1690,15 +1716,28 @@ for (const missingOutput of [false, true]) {
       before.admitBuild(build.jobId, computerObjectId)?.credentialId ?? "";
     const after = create();
     expect(after.read(build.jobId)?.status).toBe("running");
-    // Past the build timeout and the job's grace, no result can arrive.
-    clock.now += oysterAppBuildTimeoutMs + 5 * 60_000;
+    clock.now += 17 * 60_000 - 1;
+    expect(after.read(build.jobId)?.status).toBe("running");
+    if (missingOutput)
+      expect(after.read(build.jobId)?.detail).toBe(
+        "Connection lost. Waiting for the build's own report.",
+      );
+    clock.now += 1;
+    expect(after.read(build.jobId)?.status).toBe("failed");
+    await after.record({
+      kind: "build-status",
+      jobId: build.jobId,
+      credentialId,
+      status: "succeeded",
+      detail: null,
+    });
     expect(after.read(build.jobId)).toMatchObject({
-      status: "interrupted",
-      detail: "Build expired without a result",
+      status: "failed",
+      detail: "The Computer stopped responding during the build.",
       release: null,
     });
     expect(await after.observe("bonsai", build.jobId, 0)).toMatchObject({
-      run: { state: "failed", reason: "interrupted" },
+      run: { state: "failed" },
     });
     expect(after.admitBuild(build.jobId, computerObjectId)).toBeNull();
     expect(

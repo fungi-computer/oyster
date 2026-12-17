@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { URL } from "node:url";
 import { withBackendConstruction } from "../boot-construction.fixture.ts";
 import { fauxModel } from "@fungi.computer/mule/testing";
@@ -4535,6 +4536,92 @@ test("the Computer owner refuses a tool call whose grant does not admit it", asy
   } finally {
     database.close();
   }
+});
+
+test("a silent App build drops its session and a fresh session can build for fifteen minutes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const database = new DatabaseSync(":memory:");
+  t.after(() => database.close());
+  let sessions = 0;
+  let connected = false;
+  const dispatched = [Promise.withResolvers(), Promise.withResolvers()];
+  const listening = Promise.withResolvers();
+  const disconnected = Promise.withResolvers();
+  let dropped = false;
+  const workspace = {
+    close: async () => {
+      connected = false;
+    },
+    runtime: {
+      exec: async () => {
+        if (!connected) {
+          sessions++;
+          connected = true;
+        }
+        if (dropped) {
+          return {
+            [Symbol.dispose]: () => undefined,
+            result: () => {
+              listening.resolve();
+              return disconnected.promise;
+            },
+          };
+        }
+        dispatched[sessions - 1].resolve();
+        if (sessions === 1) return new Promise(() => undefined);
+        return {
+          [Symbol.dispose]: () => undefined,
+          result: async () => ({
+            status: "completed",
+            exitCode: 0,
+            stdout: "",
+            stderr: "",
+            sync: { status: "complete" },
+          }),
+        };
+      },
+    },
+  };
+  class BuildComputer extends ComputerDO {
+    workspace() {
+      return workspace;
+    }
+    async readyWorkspace() {
+      return workspace;
+    }
+  }
+  const computer = new BuildComputer(
+    {
+      id: { name: "workspace", toString: () => "build-object" },
+      waitUntil: (task) => t.after(() => task),
+      storage: fromNodeSqlite(database),
+    },
+    {
+      REGISTRY: {
+        getByName: () => ({ admitBuildExecution: async () => true }),
+      },
+    },
+  );
+  const build = (jobId) =>
+    computer.runBuild({ jobId, command: "true", timeoutMs: 900_000 });
+  const first = build("first");
+  await dispatched[0].promise;
+  t.mock.timers.tick(16 * 60_000);
+  await nextTurn();
+  assert.equal(connected, false);
+  assert.equal((await first).output, null);
+  const retry = build("retry");
+  await dispatched[1].promise;
+  t.mock.timers.tick(15 * 60_000);
+  assert.equal((await retry).output.exitCode, 0);
+  assert.equal(sessions, 2);
+  dropped = true;
+  const lost = build("lost");
+  await listening.promise;
+  disconnected.reject(
+    new Error("WebSocket closed during Computer backend RPC"),
+  );
+  assert.equal((await lost).output, null);
 });
 
 test("App build preflight reports typed no_backend for a local-only Computer", async () => {

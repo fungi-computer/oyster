@@ -359,9 +359,9 @@ it("signs out all current-owner browsers through the tenancy route", async () =>
   current.owners = tenant.owners;
   const crossSite = await signOut("https://attacker.example");
   expect(crossSite.status).toBe(403);
-  expect(signOutRefusalSchema.parse(await crossSite.json())).toEqual(
-    originMismatchRefusal,
-  );
+  const refusal: unknown = await crossSite.json();
+  expect(refusal).toEqual(originMismatchRefusal);
+  expect(signOutRefusalSchema.parse(refusal).error).toBe("origin_mismatch");
   expect(
     (
       await adapter.authenticate(

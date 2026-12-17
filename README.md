@@ -299,7 +299,9 @@ When you need more, add one layer at a time:
 - `@fungi.computer/oyster/pack`: `packRelease` and `installRelease` build an App
   from an exact commit and install it over HTTP.
 - `@fungi.computer/oyster/host`: `createOyster(host)` is the same server over
-  your own adapters, for a host that is not a Worker.
+  your own adapters, for a host that is not a Worker. Behind a proxy, set the
+  host's `publicOrigin` to your public address, or the proxy's own address will
+  be the only origin it accepts changes from.
 
 The [API reference](docs/api/README.md) explains each layer and the parts they
 are made of.

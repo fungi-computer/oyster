@@ -9,7 +9,8 @@ import {
   computerApiRequestSchema,
 } from "../computer-api.js";
 import { owner, routes, type Routes } from "../authorization.js";
-import { sameOriginReadRequest, sameOriginRequest } from "../request-origin.js";
+import { originMismatchRefusal } from "../owner-sign-out.js";
+import { sameOriginReadRequest } from "../request-origin.js";
 import type { OysterEnv } from "../host.js";
 import type { StandaloneRegistryRpc } from "./registry.js";
 import type { ComputerDO } from "./computer.js";
@@ -54,17 +55,15 @@ export function standaloneComputerApiRoutes(
       owner("direct"),
       async (context, { principal }) => {
         context.header("Cache-Control", "no-store");
-        // The owner cookie is the only credential, so the request must prove
-        // where it came from and say it is JSON before anything is admitted: a
-        // page on a sibling site can otherwise post a text/plain form whose
-        // body is valid JSON. A reading route needs only no foreign provenance.
-        const mutates = operation.method !== "get";
+        // A change's provenance is the route table's one rule; it must also
+        // say it is JSON before anything is admitted, or a sibling site could
+        // post a text/plain form whose body is valid JSON. A reading route
+        // needs only no foreign provenance.
         if (
-          !(mutates
-            ? sameOriginRequest(context.req.raw)
-            : sameOriginReadRequest(context.req.raw))
+          operation.method === "get" &&
+          !sameOriginReadRequest(context.req.raw)
         )
-          return context.json({ error: "cross_origin" }, 403);
+          return context.json(originMismatchRefusal, 403);
         if (
           (operation.method === "post" || operation.method === "put") &&
           !isJsonBody(context.req.header("content-type"))
@@ -154,6 +153,8 @@ export function standaloneComputerApiRoutes(
         }
       },
       {
+        // The owner cookie is the only credential: a change must name its page.
+        origin: { requireOrigin: true },
         middleware: [
           bodyLimit({
             maxSize: computerApiBodyBytes,

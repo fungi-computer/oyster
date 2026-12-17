@@ -8,7 +8,6 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import process from "node:process";
@@ -16,8 +15,8 @@ import { tmpdir } from "node:os";
 import { parse } from "jsonc-parser";
 import { expect, it, vi } from "vitest";
 import * as z from "zod";
-import { unstable_startWorker } from "wrangler";
-import { trialWorkerConfiguration } from "../../src/standalone/try-worker.js";
+import { startTrialWorker } from "../../src/standalone/try-worker.js";
+import { holdPort, startOnFreePort } from "./free-port.js";
 
 const oyster = fileURLToPath(new URL("../../", import.meta.url));
 const settings = {
@@ -27,10 +26,28 @@ const settings = {
   credentialKeyring: { activeKeyId: "local", keys: { local: "A".repeat(43) } },
 };
 
+/** The scaffold's own bindings, without its container image or source entry. */
+async function writeScaffoldConfiguration(directory: string) {
+  const config = z
+    .record(z.string(), z.unknown())
+    .parse(
+      parse(
+        await readFile(
+          join(oyster, "examples/standalone/wrangler.jsonc"),
+          "utf8",
+        ),
+      ),
+    );
+  config.name = "prebuilt-worker-proof";
+  config.main = "scaffold-source-does-not-exist.ts";
+  delete config.containers;
+  await writeFile(join(directory, "wrangler.jsonc"), JSON.stringify(config));
+}
+
 it("runs the built Worker with bundling disabled and no scaffold source", async () => {
   const directory = await mkdtemp(join(tmpdir(), "oyster-prebuilt-runtime-"));
   const previousCwd = process.cwd();
-  let worker: Awaited<ReturnType<typeof unstable_startWorker>> | undefined;
+  let worker: Awaited<ReturnType<typeof startTrialWorker>> | undefined;
   try {
     const bundle = join(oyster, "dist/standalone/prebuilt");
     const sourceMap = z
@@ -44,43 +61,16 @@ it("runs the built Worker with bundling disabled and no scaffold source", async 
     expect(sourceMap.sources.length).toBeGreaterThan(0);
     expect(sourceMap.mappings.length).toBeGreaterThan(0);
     expect(sourceMap.sourcesContent).toBeUndefined();
-    const config = z
-      .record(z.string(), z.unknown())
-      .parse(
-        parse(
-          await readFile(
-            join(oyster, "examples/standalone/wrangler.jsonc"),
-            "utf8",
-          ),
-        ),
-      );
-    config.name = "prebuilt-worker-proof";
-    config.main = "scaffold-source-does-not-exist.ts";
-    delete config.containers;
-    await writeFile(join(directory, "wrangler.jsonc"), JSON.stringify(config));
-    const reservation = createServer();
-    await new Promise<void>((done) => reservation.listen(0, "127.0.0.1", done));
-    const { port } = z
-      .object({ port: z.number() })
-      .parse(reservation.address());
-    await new Promise<void>((done, fail) =>
-      reservation.close((cause) => {
-        if (cause) fail(cause);
-        else done();
-      }),
-    );
+    await writeScaffoldConfiguration(directory);
     vi.stubEnv("HOME", join(directory, "home"));
     process.chdir(directory);
-    const configuration = trialWorkerConfiguration({
-      ...settings,
-      directory,
-      port,
+    let origin = "";
+    worker = await startOnFreePort((port) => {
+      origin = `http://127.0.0.1:${String(port)}`;
+      return startTrialWorker({ ...settings, directory, port });
     });
-    expect(configuration.build?.bundle).toBe(false);
-    worker = await unstable_startWorker(configuration);
-    await worker.ready;
     expect(worker.config.build.bundle).toBe(false);
-    const response = await fetch(`http://127.0.0.1:${String(port)}/login`, {
+    const response = await fetch(`${origin}/login`, {
       signal: AbortSignal.timeout(10_000),
     });
     expect(response.status).toBe(200);
@@ -126,6 +116,32 @@ it("names a missing or unreadable shipped bundle without printing startup creden
         settings.credentialKeyring.keys.local,
       );
     }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it("exits with the taken port named when another program holds it", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "oyster-prebuilt-port-"));
+  try {
+    await writeScaffoldConfiguration(directory);
+    await using held = await holdPort();
+    const result = spawnSync(
+      process.execPath,
+      [join(oyster, "dist/standalone/try-worker.js")],
+      {
+        cwd: directory,
+        env: { ...process.env, HOME: join(directory, "home") },
+        input: JSON.stringify({ ...settings, directory, port: held.port }),
+        encoding: "utf8",
+        timeout: 20_000,
+      },
+    );
+    expect(result.stderr).toContain(
+      `[ERROR] worker_port_in_use: Port ${String(held.port)} on 127.0.0.1 is already in use.`,
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr + result.stdout).not.toContain(settings.key);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
