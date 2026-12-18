@@ -1,3 +1,8 @@
+import {
+  DurableWakes,
+  type DurableWakeSource,
+  type DurableWakeStorage,
+} from "@fungi.computer/watchdog/cloudflare";
 import { defineIdFamily } from "@fungi.computer/cairn/id";
 import * as z from "zod";
 import { AppInstanceError } from "./index.js";
@@ -428,4 +433,37 @@ export function isAppRegionSocket(
   socket: WebSocket,
 ): boolean {
   return ctx.getTags(socket).includes(regionSocketTag);
+}
+
+/**
+ * Compose Region and additional Instance wake sources on Hub and Oyster.
+ * Native delivery drains every source, then repairs or clears their shared alarm.
+ */
+export function createDurableAppRegion(
+  ctx: AppRegionDurableState & { readonly storage: DurableWakeStorage },
+  deliver: AppRegionDeliver,
+  sources: readonly DurableWakeSource[] = [],
+) {
+  const native = durableAppRegionNative(ctx, (at) => wakes.poke(at));
+  const region = createAppRegion(native, deliver);
+  const wakes = new DurableWakes({
+    storage: ctx.storage,
+    sources: [
+      {
+        next: () => {
+          const due = native.readWake();
+          return due === null ? null : { owner: "app-region", due };
+        },
+        drain: () => region.alarm(),
+      },
+      ...sources,
+    ],
+  });
+  return {
+    ...region,
+    /** Drain the Instance owners and repair their shared native alarm. */
+    alarm: () => wakes.fire(),
+    /** Bring an Instance owner's persisted wake intent forward. */
+    scheduleWake: (at: number) => wakes.poke(at),
+  };
 }

@@ -5,6 +5,8 @@
 // the steps from the distribution's package graph alone.
 import assert from "node:assert/strict";
 import console from "node:console";
+import { channel } from "node:diagnostics_channel";
+import process from "node:process";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -105,6 +107,23 @@ for (const name of selected) {
     continue;
   }
   const template = await mkdtemp(join(tmpdir(), `oyster-${name}-source-`));
+  // Observe the actual captured build. The frozen install prepares the tree.
+  // Running a fixed compiler should not start the package manager again.
+  const children = channel("child_process");
+  const compilers = [];
+  const observe = ({ process: child }) => {
+    child.once("spawn", () => {
+      if (
+        child.spawnargs.some(
+          (arg) =>
+            arg.endsWith("/.publisher-build.mjs") ||
+            arg.endsWith("/.publisher-dependencies.mjs"),
+        )
+      )
+        compilers.push(child.spawnfile);
+    });
+  };
+  children.subscribe(observe);
   try {
     for (const file of distribution.files) {
       const target = join(template, file.path);
@@ -141,6 +160,13 @@ for (const name of selected) {
         }).prepareCandidate(parseReleaseId(`rel_${name}source`)),
       ),
     );
+    assert.ok(compilers.length > 0, "observed the captured UI compiler");
+    for (const command of compilers)
+      assert.equal(
+        command,
+        process.execPath,
+        "launch fixed compilers directly with Node",
+      );
     assert.notEqual(prepared.output.kind, "backend");
     const ui = prepared.output.ui.content;
     const decoder = new TextDecoder();
@@ -171,6 +197,7 @@ for (const name of selected) {
       `PASS ${name}: ${distribution.files.length} source files, ${assetCount} assets, ${Math.round((Date.now() - started) / 1000)}s`,
     );
   } finally {
+    children.unsubscribe(observe);
     await rm(template, { recursive: true, force: true });
   }
 }

@@ -244,5 +244,16 @@ export function createAppTestCopies(ports: AppTestCopyPorts) {
         if (record !== null && record.phase !== "closed") yield* close(record);
       }),
     );
-  return { open, inspect, withCopy, discard, expire, revoke };
+  const nextWake = () =>
+    read.pipe(
+      Effect.map((record) =>
+        record === null || record.phase === "closed"
+          ? null
+          : record.phase === "active"
+            ? record.expiresAt
+            : // An interrupted clone or purge needs a cleanup retry.
+              ports.now() + 1_000,
+      ),
+    );
+  return { open, inspect, withCopy, discard, expire, revoke, nextWake };
 }

@@ -43,6 +43,8 @@ function state(database) {
     id: { name: "registry" },
     storage: {
       ...storage,
+      transaction: async (body) => body(),
+      deleteAlarm: async () => undefined,
       getAlarm: async () => null,
       setAlarm: () => Promise.resolve(),
       get: async (key) => {

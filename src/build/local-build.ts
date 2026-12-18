@@ -1114,6 +1114,16 @@ function rebuildViteSnapshot(
         catch: (error) => error,
       }),
     );
+    // The fixed programs already sit beside the App's frozen dependencies.
+    // Node resolves imports there without another package manager startup.
+    const compile = (args: readonly string[]) =>
+      runHtmlCommand(
+        args,
+        appDirectory,
+        env,
+        process.execPath,
+        options.onOutput,
+      );
     // Keep the derived order and every diagnostic/emit check. Consecutive
     // projects share one warmed compiler; stylesheet steps stay separate.
     // A shared pass compiles each TypeScript config once: an earlier App
@@ -1147,43 +1157,29 @@ function rebuildViteSnapshot(
         yield* run([...packageScriptArguments, step.script], directory);
         continue;
       }
-      yield* run(
-        [
-          // The frozen install above is the only install, whatever the
-          // captured pnpm settings ask `exec` to verify first.
-          "--config.verify-deps-before-run=false",
-          "exec",
-          "node",
-          dependencies,
-          sourceSnapshotPath,
-          html.directory,
-          recipe.format,
-          JSON.stringify(group),
-          tailwindToolchainDirectory(html),
-        ],
-        appDirectory,
-      );
+      yield* compile([
+        dependencies,
+        sourceSnapshotPath,
+        html.directory,
+        recipe.format,
+        JSON.stringify(group),
+        tailwindToolchainDirectory(html),
+      ]);
       for (const compiled of group)
         if (compiled.kind === "typescript")
           shared?.compiled.add(compiled.config);
     }
-    yield* run(
-      [
-        "--config.verify-deps-before-run=false",
-        "exec",
-        "node",
-        program,
-        sourceSnapshotPath,
-        String(recipe.maxOutputBytes),
-        html.directory,
-        recipe.format,
-        recipe.assetBase ?? "/",
-        dirname(recipe.entry),
-        String(html.react),
-        html.shellEntry ?? "",
-      ],
-      appDirectory,
-    );
+    yield* compile([
+      program,
+      sourceSnapshotPath,
+      String(recipe.maxOutputBytes),
+      html.directory,
+      recipe.format,
+      recipe.assetBase ?? "/",
+      dirname(recipe.entry),
+      String(html.react),
+      html.shellEntry ?? "",
+    ]);
     options.onPhase?.("build", performance.now() - buildStarted);
     return yield* readHtmlBuildOutput(sourceSnapshotPath, recipe);
   });

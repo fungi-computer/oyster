@@ -2273,11 +2273,13 @@ for (const failing of ["journal", "expiry"]) {
     const { env } = fixture(t, source.artifacts);
     const instance = env.INSTANCES.getByName(initial.instanceId);
     const ran = [];
+    const failure = new Error(`${failing} failed`);
     instance.gitJournal = Promise.resolve({
+      nextWake: () => null,
       alarm: () => {
         ran.push("journal");
         return failing === "journal"
-          ? Promise.reject(new Error("journal failed"))
+          ? Promise.reject(failure)
           : Promise.resolve();
       },
     });
@@ -2285,15 +2287,20 @@ for (const failing of ["journal", "expiry"]) {
       ...instance.testCopies,
       expire: () => {
         ran.push("expiry");
-        return failing === "expiry"
-          ? Effect.fail(new Error("expiry failed"))
-          : Effect.void;
+        return failing === "expiry" ? Effect.fail(failure) : Effect.void;
       },
     };
-    await assert.rejects(() => instance.alarm(), {
-      message: `${failing} failed`,
-    });
-    assert.deepEqual([...ran].sort(), ["expiry", "journal"]);
+    await assert.rejects(
+      () => instance.alarm(),
+      (error) => {
+        assert.deepEqual([...ran].sort(), ["expiry", "journal"]);
+        assert.equal(error.cause, "wake_unavailable");
+        assert.ok(error.underlying instanceof AggregateError);
+        assert.equal(error.underlying.errors.length, 1);
+        assert.equal(error.underlying.errors[0].underlying, failure);
+        return true;
+      },
+    );
   });
 }
 

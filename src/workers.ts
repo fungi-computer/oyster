@@ -160,12 +160,7 @@ import {
   type FrameBindingProps,
 } from "./cloudflare.js";
 import type { AppTestCopy, AppTestCopyAuthority } from "./app-test-copies.js";
-import {
-  createAppRegion,
-  durableAppRegionNative,
-  isAppRegionSocket,
-  type AppRegion,
-} from "./app-region.js";
+import { createDurableAppRegion, isAppRegionSocket } from "./app-region.js";
 import {
   invocationFactsSchema,
   invocationCaller,
@@ -1386,7 +1381,7 @@ export class OysterInstance<
     Awaited<ReturnType<typeof createGitPushJournal>>
   >;
   /** A `region` Release's sockets and wake, supervised natively here. */
-  private readonly region: AppRegion;
+  private readonly region: ReturnType<typeof createDurableAppRegion>;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec(
@@ -1411,13 +1406,29 @@ export class OysterInstance<
       (frame) => this.closeBackground(frame),
       this.guest,
     );
-    this.region = createAppRegion(
-      durableAppRegionNative(ctx, (at) => this.scheduleWake(at)),
+    this.region = createDurableAppRegion(
+      ctx,
       // A connect only ever runs in its admitting frame, never from here.
       (event) =>
         event.kind === "connect"
           ? Promise.reject(new AppInstanceError("invalid_invocation_facts"))
           : this.regionEvent(event),
+      [
+        {
+          next: async () => {
+            const due = (await this.gitJournal).nextWake();
+            return due === null ? null : { owner: "app-git", due };
+          },
+          drain: async () => (await this.gitJournal).alarm(),
+        },
+        {
+          next: async () => {
+            const due = await Effect.runPromise(this.testCopies.nextWake());
+            return due === null ? null : { owner: "app-test-copy", due };
+          },
+          drain: () => Effect.runPromise(this.testCopies.expire()),
+        },
+      ],
     );
     this.testCopies = createCloudflareAppTestCopies(ctx, env.LOADER, {
       limits: () => this.limits,
@@ -1513,10 +1524,7 @@ export class OysterInstance<
   }
   /** Every wake owner shares the native alarm; none may postpone another. */
   private scheduleWake(at: number): Promise<void> {
-    return this.ctx.storage.transaction(async (transaction) => {
-      const current = await transaction.getAlarm();
-      if (current === null || at < current) await transaction.setAlarm(at);
-    });
+    return this.region.scheduleWake(at);
   }
   /** Open only under the existing Instance serialization and pinned tenant. */
   openTestCopy(
@@ -1868,14 +1876,7 @@ export class OysterInstance<
   }
   /** Carrier owns retries, dead letters and retained delivery receipts. */
   async alarm(): Promise<void> {
-    // Neither duty may mask the other; the first failure still surfaces.
-    const settled = await Promise.allSettled([
-      this.gitJournal.then((journal) => journal.alarm()),
-      Effect.runPromise(this.testCopies.expire()),
-      this.region.alarm(),
-    ]);
-    const failed = settled.find((outcome) => outcome.status === "rejected");
-    if (failed !== undefined) throw failed.reason;
+    await this.region.alarm();
   }
   /** Installation changes end guest work; a Workflow cancel targets only its run. */
   async revoke(

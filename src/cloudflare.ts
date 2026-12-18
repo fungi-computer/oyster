@@ -89,6 +89,7 @@ import {
 export { checkBackendConstruction } from "./boot-construction.js";
 export {
   createAppRegion,
+  createDurableAppRegion,
   durableAppRegionNative,
   isAppRegionSocket,
   type AppRegion,
@@ -713,6 +714,8 @@ export function createCloudflareAppTestCopies<FacetClass>(
     discard: copies.discard,
     /** Shared native alarm cleanup; incomplete phases need no source service. */
     expire: copies.expire,
+    /** The retained copy deadline, including cleanup interrupted before expiry. */
+    nextWake: copies.nextWake,
     /** Retire the sibling when its owning installation loses authority. */
     revoke: copies.revoke,
     /** Run ordinary backend HTTP with bounded bodies and no live bindings. */

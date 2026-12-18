@@ -12,10 +12,13 @@ import { signalProcessGroup } from "../../../../tooling/proof-runner/process-gro
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createInterface } from "node:readline";
+import { performance } from "node:perf_hooks";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { clearTimeout, setTimeout } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright/test";
 
@@ -38,7 +41,37 @@ const freePort = () =>
 const work = await mkdtemp(join(tmpdir(), "oyster-try-hello-"));
 const port = await freePort();
 const project = join(work, "project");
-let output = "";
+// Timestamp the CLI's actual progress boundaries. Keep only fixed labels:
+// output may contain a one-time sign-in link.
+const phases = new Map([
+  ["banner", "your own Apps, running on this machine"],
+  ["serverStart", "Starting Oyster"],
+  ["serverReady", "Starting Oyster · done in"],
+  ["helloStart", "Installing Hello"],
+  ["helloUpload", "Installing Hello · uploading and installing"],
+  ["helloReady", "Installing Hello · done in"],
+  ["desktopStart", "Installing Tourtois"],
+  ["desktopBuild", "Installing Tourtois · building Tourtois"],
+  ["desktopUpload", "Installing Tourtois · uploading and installing"],
+  ["desktopReady", "Installing Tourtois · done in"],
+  ["computerStart", "Starting the local Computer"],
+  ["waiting", "Starting the local Computer · waiting for Hello and Tourtois"],
+  [
+    "attaching",
+    "Starting the local Computer · attaching to the installed Apps",
+  ],
+  ["online", "Starting the local Computer · done in"],
+  ["running", "Oyster is running"],
+]);
+const marks = new Map();
+const browser = await chromium.launch({ args: ["--no-sandbox"] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+const started = performance.now();
+const mark = (name) => {
+  if (!marks.has(name))
+    marks.set(name, Math.round(performance.now() - started));
+};
+const ready = Promise.withResolvers();
 const child = spawn(
   "npx",
   [
@@ -61,10 +94,15 @@ const child = spawn(
     stdio: ["ignore", "pipe", "pipe"],
   },
 );
-for (const stream of [child.stdout, child.stderr])
-  stream.on("data", (chunk) => {
-    output += chunk;
+for (const input of [child.stdout, child.stderr])
+  createInterface({ input }).on("line", (line) => {
+    for (const [name, text] of phases) if (line.includes(text)) mark(name);
+    if (marks.has("running")) ready.resolve();
   });
+child.once("exit", () =>
+  ready.reject(new Error("oyster try exited before readiness")),
+);
+child.once("error", ready.reject);
 // A group that already exited is the goal, not a failure.
 const stopGroup = (signal) => {
   try {
@@ -73,26 +111,34 @@ const stopGroup = (signal) => {
     if (cause?.code !== "ESRCH") throw cause;
   }
 };
-let browser;
+const timeout = setTimeout(
+  () => ready.reject(new Error("oyster try never started")),
+  600_000,
+);
 try {
-  const deadline = Date.now() + 600_000;
-  while (!output.includes("Oyster is running")) {
-    assert.equal(child.exitCode, null, `oyster try exited early:\n${output}`);
-    assert.ok(Date.now() < deadline, `oyster try never started:\n${output}`);
-    await delay(500);
-  }
+  await ready.promise;
+  clearTimeout(timeout);
   const origin = `http://127.0.0.1:${String(port)}`;
   const key = (await readFile(join(project, ".oyster-owner"), "utf8")).trim();
-  browser = await chromium.launch({ args: ["--no-sandbox"] });
-  const page = await browser.newPage({
-    viewport: { width: 1440, height: 1000 },
-  });
   const signedIn = await page.context().request.post(`${origin}/login`, {
     form: { key },
     maxRedirects: 0,
   });
   assert.equal(signedIn.status(), 303, "the owner key signs in");
-  await page.goto(`${origin}/apps/tourtois/`);
+  await page.goto(`${origin}/apps/tourtois/`, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.getByRole("button", { name: "Apps", exact: true }).waitFor();
+  mark("apps");
+  for (const name of phases.keys())
+    assert.ok(marks.has(name), `Missing trial phase: ${name}`);
+  process.stdout.write(
+    JSON.stringify({
+      elapsedMs: Object.fromEntries(marks),
+      attachmentWaitMs: marks.get("attaching") - marks.get("waiting"),
+      bannerToRunningMs: marks.get("running") - marks.get("banner"),
+    }) + "\n",
+  );
   await page
     .getByText("Hello", { exact: true })
     .locator("visible=true")
@@ -113,9 +159,7 @@ try {
   while (!(await shown())) {
     if (Date.now() > until) {
       if (shot) await page.screenshot({ path: shot });
-      throw new Error(
-        `Hello never became visible: ${await page.locator("body").innerText()}`,
-      );
+      throw new Error("Hello never became visible");
     }
     await delay(250);
   }
@@ -142,15 +186,18 @@ try {
     },
   );
   const said = `${installApps.stdout}${installApps.stderr}`;
-  assert.equal(installApps.status, 1, `install-apps must refuse:\n${said}`);
-  assert.match(
-    said,
-    /no hosted App build backend/u,
-    `install-apps names the missing hosted build backend:\n${said}`,
+  assert.equal(installApps.status, 1, "install-apps must refuse");
+  assert.ok(
+    /no hosted App build backend/u.test(said),
+    "install-apps names the missing hosted build backend",
   );
-  assert.doesNotMatch(said, /\b500\b|Internal Server Error/u, said);
+  assert.ok(
+    !/\b500\b|Internal Server Error/u.test(said),
+    "install-apps reports a domain refusal",
+  );
 } finally {
-  await browser?.close();
+  clearTimeout(timeout);
+  await browser.close();
   stopGroup("SIGTERM");
   await delay(3000);
   stopGroup("SIGKILL");

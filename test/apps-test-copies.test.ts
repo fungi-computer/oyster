@@ -347,6 +347,7 @@ it("finishes interrupted discard after its SQLite owner reopens without source I
     f.purge(true);
     f.source(null);
     const reopened = f.copies();
+    expect(await Effect.runPromise(reopened.nextWake())).toBe(11_000);
     await Effect.runPromise(reopened.expire());
     expect(f.effects.purges).toBe(1);
     expect(f.sourceReads()).toBe(reads);

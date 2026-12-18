@@ -1,5 +1,42 @@
 # @fungi.computer/oyster
 
+## 0.86.2
+
+### Patch Changes
+
+- Changes since 0.86.1:
+
+  - perf(oyster): launch captured app compilers directly with node
+  - fix(watchdog): back off failing wake sources and repair joined deliveries
+  - fix: complete shared wake contracts and native fixture ports
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/carrier@0.3.7
+  - @fungi.computer/darkroom@0.14.8
+  - @fungi.computer/shiitake@0.25.55
+  - @fungi.computer/watchdog@0.2.6
+  - @fungi.computer/seam@0.2.20
+  - @fungi.computer/parakeet@0.23.3
+  - @fungi.computer/shiitake-extensions@0.17.55
+  - @fungi.computer/zookeeper@0.1.55
+  - @fungi.computer/agar@0.45.3
+  - @fungi.computer/approvals@0.6.2
+  - @fungi.computer/bird-dog@0.3.19
+  - @fungi.computer/braid@0.8.2
+  - @fungi.computer/computer@0.25.2
+  - @fungi.computer/puffball@0.26.1
+  - @fungi.computer/veil@0.14.2
+  - @fungi.computer/workflows-wire@0.7.86
+  - @fungi.computer/forage@0.8.16
+  - @fungi.computer/mycelium@0.6.20
+  - @fungi.computer/nacre@0.17.2
+  - @fungi.computer/session-wire@0.0.51
+  - @fungi.computer/knapsack@0.4.71
+  - @fungi.computer/computer-contract@0.6.51
+
 ## 0.86.1
 
 ### Patch Changes
