@@ -121,6 +121,7 @@ get(input): Promise<
          };
         title: string;
         subject?: {
+           origin: "host" | "app";
            displayName: string;
            operationLabel: string;
         };
@@ -165,7 +166,7 @@ get(input): Promise<
         | "identity-conflict"
         | null;
      refusalDetail?: string;
-     refusalCode?: "too_large";
+     refusalCode?: "too_large" | "channel_approval_limit";
      denialNote?: string;
      requestedAt: number;
      expiresAt: number;
@@ -194,22 +195,22 @@ Read one record without accepting actor identity from the App.
 `null`; `displayName`: `string`; \}; `module`: `string`; `operation`: `string`;
 `access`: `"write"` \| `"external"`; `description`: \{ `source?`: \| \{ `kind`:
 `"session"`; \} \| \{ `kind`: `"channel"`; `provider`: `string`; \}; `title`:
-`string`; `subject?`: \{ `displayName`: `string`; `operationLabel`: `string`;
-\}; `fields?`: readonly `object`[]; `omittedFields?`: `number`; `summary?`:
-`string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
-readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
-\| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|
-`"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \|
-`"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
-\{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|
-`"not-found"` \| `"not-eligible"` \| `"already-answered"` \| `"stale-revision"`
-\| `"declined"` \| `"fenced"` \| `"not-granted"` \| `"read-only"` \|
-`"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
-`"identity-conflict"` \| `null`; `refusalDetail?`: `string`; `refusalCode?`:
-`"too_large"`; `denialNote?`: `string`; `requestedAt`: `number`; `expiresAt`:
-`number`; `updatedAt`: `number`; `revision`: `number`; \}; `inputJson`: `string`
-\| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \} \|
-`null`\>
+`string`; `subject?`: \{ `origin`: `"host"` \| `"app"`; `displayName`: `string`;
+`operationLabel`: `string`; \}; `fields?`: readonly `object`[];
+`omittedFields?`: `number`; `summary?`: `string`; `inputBytes`: `number`;
+`inputSha256`: `string`; \}; `evidence?`: readonly `object`[]; `authorityFence`:
+`string`; `reversibility`: `"reversible"` \| `"irreversible-external"`; `state`:
+\| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \|
+`"claimed"` \| `"applied"` \| `"outcome_unknown"`; `by`: \| \{ `kind`:
+`"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \| `null`;
+`reason`: \| `"pending"` \| `"expired"` \| `"not-found"` \| `"not-eligible"` \|
+`"already-answered"` \| `"stale-revision"` \| `"declined"` \| `"fenced"` \|
+`"not-granted"` \| `"read-only"` \| `"not-executed"` \| `"in-flight"` \|
+`"outcome-unknown"` \| `"identity-conflict"` \| `null`; `refusalDetail?`:
+`string`; `refusalCode?`: `"too_large"` \| `"channel_approval_limit"`;
+`denialNote?`: `string`; `requestedAt`: `number`; `expiresAt`: `number`;
+`updatedAt`: `number`; `revision`: `number`; \}; `inputJson`: `string` \|
+`null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \} \| `null`\>
 
 ###### Implementation of
 
@@ -239,7 +240,7 @@ answer(input): Promise<
      | "identity-conflict";
   denialNote?: string;
   refusalDetail?: string;
-  refusalCode?: "too_large";
+  refusalCode?: "too_large" | "channel_approval_limit";
 }>
   | Readonly<{
   kind: "answered";
@@ -265,6 +266,7 @@ answer(input): Promise<
             };
            title: string;
            subject?: {
+              origin: "host" | "app";
               displayName: string;
               operationLabel: string;
            };
@@ -309,7 +311,7 @@ answer(input): Promise<
            | "identity-conflict"
            | null;
         refusalDetail?: string;
-        refusalCode?: "too_large";
+        refusalCode?: "too_large" | "channel_approval_limit";
         denialNote?: string;
         requestedAt: number;
         expiresAt: number;
@@ -342,27 +344,29 @@ Record one revision-pinned decision; native policy refusals remain data.
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
 `"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
 `"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
-`refusalCode?`: `"too_large"`; \}\> \| `Readonly`\<\{ `kind`: `"answered"`;
-`view`: \{ `record`: \{ `recordId`: `string`; `requester`: \{ `principalId`:
-`string`; `agentId`: `string` \| `null`; `sessionId`: `string` \| `null`;
-`displayName`: `string`; \}; `module`: `string`; `operation`: `string`;
-`access`: `"write"` \| `"external"`; `description`: \{ `source?`: \| \{ `kind`:
-`"session"`; \} \| \{ `kind`: `"channel"`; `provider`: `string`; \}; `title`:
-`string`; `subject?`: \{ `displayName`: `string`; `operationLabel`: `string`;
-\}; `fields?`: readonly `object`[]; `omittedFields?`: `number`; `summary?`:
-`string`; `inputBytes`: `number`; `inputSha256`: `string`; \}; `evidence?`:
-readonly `object`[]; `authorityFence`: `string`; `reversibility`: `"reversible"`
-\| `"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \|
-`"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \|
-`"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
-\{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"` \|
-`"not-found"` \| `"not-eligible"` \| `"already-answered"` \| `"stale-revision"`
-\| `"declined"` \| `"fenced"` \| `"not-granted"` \| `"read-only"` \|
-`"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
+`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; \}\> \|
+`Readonly`\<\{ `kind`: `"answered"`; `view`: \{ `record`: \{ `recordId`:
+`string`; `requester`: \{ `principalId`: `string`; `agentId`: `string` \|
+`null`; `sessionId`: `string` \| `null`; `displayName`: `string`; \}; `module`:
+`string`; `operation`: `string`; `access`: `"write"` \| `"external"`;
+`description`: \{ `source?`: \| \{ `kind`: `"session"`; \} \| \{ `kind`:
+`"channel"`; `provider`: `string`; \}; `title`: `string`; `subject?`: \{
+`origin`: `"host"` \| `"app"`; `displayName`: `string`; `operationLabel`:
+`string`; \}; `fields?`: readonly `object`[]; `omittedFields?`: `number`;
+`summary?`: `string`; `inputBytes`: `number`; `inputSha256`: `string`; \};
+`evidence?`: readonly `object`[]; `authorityFence`: `string`; `reversibility`:
+`"reversible"` \| `"irreversible-external"`; `state`: \| `"denied"` \|
+`"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
+`"applied"` \| `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`:
+`string`; \} \| \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \|
+`"expired"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
+`"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
+`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
 `"identity-conflict"` \| `null`; `refusalDetail?`: `string`; `refusalCode?`:
-`"too_large"`; `denialNote?`: `string`; `requestedAt`: `number`; `expiresAt`:
-`number`; `updatedAt`: `number`; `revision`: `number`; \}; `inputJson`: `string`
-\| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \}; \}\>\>
+`"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
+`requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
+`revision`: `number`; \}; `inputJson`: `string` \| `null`; `canAnswer`:
+`boolean`; `canSetAutoApprove`: `boolean`; \}; \}\>\>
 
 ###### Implementation of
 
@@ -392,7 +396,7 @@ setAutoApprove(input): Promise<
      | "identity-conflict";
   denialNote?: string;
   refusalDetail?: string;
-  refusalCode?: "too_large";
+  refusalCode?: "too_large" | "channel_approval_limit";
 }>
   | Readonly<{
   kind: "updated";
@@ -430,10 +434,10 @@ Change explicit family policy through the current host authority.
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
 `"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
 `"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
-`refusalCode?`: `"too_large"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`;
-`rule`: \{ `scope`: \{ `agentId`: `string` \| `null`; \}; `family`: \{ `module`:
-`string` \| `null`; `access`: `"write"` \| `"external"`; \}; `enabled`:
-`boolean`; \}; \}\>\>
+`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; \}\> \|
+`Readonly`\<\{ `kind`: `"updated"`; `rule`: \{ `scope`: \{ `agentId`: `string`
+\| `null`; \}; `family`: \{ `module`: `string` \| `null`; `access`: `"write"` \|
+`"external"`; \}; `enabled`: `boolean`; \}; \}\>\>
 
 ###### Implementation of
 
@@ -494,7 +498,7 @@ setFullAccess(input): Promise<
      | "identity-conflict";
   denialNote?: string;
   refusalDetail?: string;
-  refusalCode?: "too_large";
+  refusalCode?: "too_large" | "channel_approval_limit";
 }>
   | Readonly<{
   kind: "updated";
@@ -524,9 +528,9 @@ Turn one Agent's Full access on or off; only the host decides who may.
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
 `"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
 `"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
-`refusalCode?`: `"too_large"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`;
-`state`: \{ `agentId`: `string`; `enabled`: `boolean`; `exceptions`: readonly
-`object`[]; `canSet`: `boolean`; \}; \}\>\>
+`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; \}\> \|
+`Readonly`\<\{ `kind`: `"updated"`; `state`: \{ `agentId`: `string`; `enabled`:
+`boolean`; `exceptions`: readonly `object`[]; `canSet`: `boolean`; \}; \}\>\>
 
 ###### Implementation of
 

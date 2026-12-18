@@ -1,3 +1,4 @@
+import manifest from "../../../package.json" with { type: "json" };
 // Fixed HTML build program. Oyster bundles this file into a string and writes
 // it beside the selected App's captured, declared dependencies, so `vite` and
 // its plugins resolve from that App alone. No config discovery, repository
@@ -12,6 +13,7 @@ import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, version } from "vite";
 import { isInsideSnapshot } from "./snapshot-path.js";
+import { requireSupportedNode, supportedNodeRange } from "../node-runtime.js";
 
 function programArguments() {
   const [
@@ -96,8 +98,7 @@ const singleFilePlugins = splitAssets
       }),
     ];
 const maxBytes = Number(maximum);
-if (process.versions.node !== "24.20.0")
-  throw new Error("Publisher requires Node 24.20.0");
+requireSupportedNode(process.versions.node, supportedNodeRange(manifest));
 if (version !== "8.2.2")
   throw new Error("Captured Vite version differs from the recipe");
 const result = await build({

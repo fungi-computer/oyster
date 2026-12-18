@@ -15,6 +15,7 @@
 //  4. Detach closes the live socket and the host rejects a signed redial.
 //
 // Run: node test/standalone/local-backend.native.mjs
+import { installPackedTrial, packTrialTree } from "./try-proof-bootstrap.mjs";
 import { startTrialComputer } from "../../dist/standalone/trial-computer.js";
 import { nativeMcpConnector } from "../native-mcp-client.fixture.mjs";
 import assert from "node:assert/strict";
@@ -306,8 +307,13 @@ try {
   // The actual try owner attaches the configured workspace without inventing
   // an inventory creation receipt, and owns a single daemon through shutdown.
   const trialDirectory = join(work, "trial");
-  const runtimeCli = fileURLToPath(
-    new URL("../../../../runtimes/local/dist/computer-cli.js", import.meta.url),
+  const bootstrap = join(work, "trial-bootstrap");
+  const tarballs = join(bootstrap, "tarballs");
+  await mkdir(tarballs, { recursive: true });
+  await installPackedTrial(bootstrap, await packTrialTree(tarballs));
+  const runtimeCli = join(
+    bootstrap,
+    "node_modules/@fungi.computer/oyster/dist/local-computer/dist/computer-cli.js",
   );
   await chmod(runtimeCli, 0o755);
   process.env.FUNGI_LOCAL_COMPUTER = runtimeCli;
@@ -381,7 +387,7 @@ try {
           mediaType: "text/html; charset=utf-8",
         },
         declaration: {
-          capabilities: ["computer.execute"],
+          capabilities: ["computer.execute", "computer.writeFile"],
           handlers: [],
           roles: [],
         },
@@ -789,6 +795,47 @@ try {
     "from the folder v2\n",
   );
 
+  // 2b. Create and save never replace what the machine holds and the
+  // Computer has not seen yet: each pulls the machine first.
+  const files = (path, init) => {
+    const target = new URL(path, direct);
+    target.searchParams.set("computerId", computerId);
+    return ownerFetch(`${target.pathname}${target.search}`, {
+      ...init,
+      headers: { "X-Oyster-Installation": "probe", ...init.headers },
+    });
+  };
+  const create = (name, content) =>
+    files(`/files/content?path=/workspace/${name}&exclusive=true`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: content,
+    });
+  const save = (name, expectedContent, content) =>
+    files("/files/replace", {
+      method: "POST",
+      body: JSON.stringify({
+        path: `/workspace/${name}`,
+        expectedContent,
+        content,
+      }),
+    });
+  await writeFile(join(folder, "made-here.txt"), "the machine's own\n");
+  const taken = await create("made-here.txt", "the Computer's\n");
+  assert.equal(taken.status, 409, await taken.clone().text());
+  assert.equal(await folderText("made-here.txt"), "the machine's own\n");
+  await writeComputer("/workspace/edited-here.txt", "base\n");
+  assert.match((await bash("true", backendId)).text, /succeeded/u);
+  assert.equal(await folderText("edited-here.txt"), "base\n");
+  await writeFile(join(folder, "edited-here.txt"), "edited on the machine\n");
+  const stale = await save("edited-here.txt", "base\n", "saved over it\n");
+  assert.equal(stale.status, 409, await stale.clone().text());
+  assert.deepEqual(await stale.json(), { error: "conflict" });
+  assert.equal(await folderText("edited-here.txt"), "edited on the machine\n");
+  console.log(
+    "PASS create and save see the attached machine's newer file and replace nothing",
+  );
+
   // 3. The network drops (the daemon and Local keep running). Files both
   // sides hold before the machine goes away.
   const syncBoth = async (names) => {
@@ -806,6 +853,27 @@ try {
       "offline",
   );
   await refusedExec("touch ran-offline.txt", backendId);
+  // The refusal names the offline machine by the label it attached with.
+  const unsynced = {
+    error: "unsynced",
+    reason:
+      "a machine attached to this Computer is offline, so saving could overwrite its newer changes",
+    machine: "proof-laptop",
+  };
+  const awayCreate = await create("away.txt", "x\n");
+  assert.equal(awayCreate.status, 400, await awayCreate.clone().text());
+  assert.deepEqual(await awayCreate.json(), unsynced);
+  const awaySave = await save(
+    "edited-here.txt",
+    "edited on the machine\n",
+    "while away\n",
+  );
+  assert.equal(awaySave.status, 400, await awaySave.clone().text());
+  assert.deepEqual(await awaySave.json(), unsynced);
+  assert.equal(await readComputer("/workspace/away.txt"), undefined);
+  console.log(
+    "PASS while the machine is away, create and save refuse and name why",
+  );
   assert.equal(
     await inFolder("ran-offline.txt"),
     false,

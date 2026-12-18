@@ -61,6 +61,7 @@ export const descriptors = fileCapabilities({
   read: () => Promise.resolve(null),
   readStream: () => Promise.resolve(null),
   write: () => Promise.resolve(),
+  create: () => Promise.resolve("created"),
   delete: () => Promise.resolve(),
   mkdir: () => Promise.resolve(),
   replace: () => Promise.resolve({ kind: "conflict" }),

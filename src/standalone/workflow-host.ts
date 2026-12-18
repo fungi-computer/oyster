@@ -62,7 +62,10 @@ import {
   type WorkflowRunPreparation,
   type WorkflowRunDelivery,
 } from "@fungi.computer/braid/runtime";
-import { appMethodCallContextSchema } from "@fungi.computer/puffball/app";
+import {
+  appMethodCallContextSchema,
+  appDisplayName,
+} from "@fungi.computer/puffball/app";
 import {
   appEventFactSchema,
   type AppEventFact,
@@ -556,7 +559,7 @@ export function createStandaloneWorkflowHost(
       value = {
         ...(await catalogMethods(verified.api.methods)),
         displayName:
-          verified.declaration?.displayName ?? installation.installationId,
+          appDisplayName(verified.declaration) ?? installation.installationId,
         capabilities: verified.declaration?.capabilities ?? [],
       };
       if (verified.api.events !== undefined)

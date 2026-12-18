@@ -135,6 +135,24 @@ readonly read(appKey): Promise<
         }>[];
      };
   };
+  update:   | {
+     releaseId: string;
+     declaredOperationsDigest: Sha256Digest;
+     asksDigest: Sha256Digest;
+     state: "declined" | "waiting";
+     followsDefault?: true;
+     asks: readonly Readonly<{
+        label: string;
+        description: string;
+        warning: string | null;
+        details: readonly string[];
+        calls: readonly Readonly<{
+           appId: ...;
+           method: ...;
+        }>[];
+     }>[];
+   }
+     | null;
   canEdit: boolean;
   resources: object[];
 }>;
@@ -186,8 +204,13 @@ readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`,
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"`; `operations`: readonly `string`[]; `fingerprints`:
-`Readonly`\<`Record`\<`string`, `string`\>\>; \}\>[]; \}; \}; `canEdit`:
-`boolean`; `resources`: `object`[]; \}\>
+`Readonly`\<`Record`\<`string`, `string`\>\>; \}\>[]; \}; \}; `update`: \| \{
+`releaseId`: `string`; `declaredOperationsDigest`: `Sha256Digest`; `asksDigest`:
+`Sha256Digest`; `state`: `"declined"` \| `"waiting"`; `followsDefault?`: `true`;
+`asks`: readonly `Readonly`\<\{ `label`: `string`; `description`: `string`;
+`warning`: `string` \| `null`; `details`: readonly `string`[]; `calls`: readonly
+`Readonly`\<\{ `appId`: ...; `method`: ...; \}\>[]; \}\>[]; \} \| `null`;
+`canEdit`: `boolean`; `resources`: `object`[]; \}\>
 
 ##### submit()
 
@@ -196,13 +219,7 @@ readonly submit(
    appKey,
    pins,
    changes
-): Promise<
-  | "stale"
-  | "unavailable"
-  | "refused"
-  | "owner_required"
-  | "accepted"
-| "unconfirmed">;
+): Promise<PermissionSubmission>;
 ```
 
 Submit edited grants with the store generation, authority version and artifact
@@ -222,8 +239,41 @@ digest. The host checks authorization and freshness before saving.
 
 ###### Returns
 
-`Promise`\< \| `"stale"` \| `"unavailable"` \| `"refused"` \| `"owner_required"`
-\| `"accepted"` \| `"unconfirmed"`\>
+`Promise`\<[`PermissionSubmission`](#permissionsubmission)\>
+
+##### decide()
+
+```ts
+readonly decide(
+   appKey,
+   pins,
+   decision
+): Promise<Readonly<{
+  result: PermissionSubmission;
+  reason: string | null;
+}>>;
+```
+
+Accept or decline the update `read` returned, fenced to what it showed. `reason`
+is the host's own words for why an accepted update did not apply.
+
+###### Parameters
+
+| Parameter                       | Type                                                                                                                                           | Description                                                                                      |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `appKey`                        | `string`                                                                                                                                       | -                                                                                                |
+| `pins`                          | \{ `storeGeneration`: `string`; `authorityVersion`: `number`; `artifactDigest`: `Sha256Digest`; `declaredOperationsDigest`: `Sha256Digest`; \} | -                                                                                                |
+| `pins.storeGeneration`          | `string`                                                                                                                                       | -                                                                                                |
+| `pins.authorityVersion`         | `number`                                                                                                                                       | -                                                                                                |
+| `pins.artifactDigest`           | `Sha256Digest`                                                                                                                                 | -                                                                                                |
+| `pins.declaredOperationsDigest` | `Sha256Digest`                                                                                                                                 | The declared-operations digest the owner saw; a save against a changed host snapshot is refused. |
+| `decision`                      | [`UpdateDecision`](#updatedecision)                                                                                                            | -                                                                                                |
+
+###### Returns
+
+`Promise`\<`Readonly`\<\{ `result`:
+[`PermissionSubmission`](#permissionsubmission); `reason`: `string` \| `null`;
+\}\>\>
 
 ## Type Aliases
 
@@ -357,6 +407,45 @@ admission.
 
 ---
 
+### HeldUpdate
+
+```ts
+type HeldUpdate = Readonly<{
+  releaseId: string;
+  target: string;
+  state: "waiting" | "declined";
+}>;
+```
+
+One update kept back for a decision.
+
+---
+
+### AnsweredUpdate
+
+```ts
+type AnsweredUpdate = Pick<HeldUpdate, "releaseId" | "state">;
+```
+
+The held update an answer was given to, as the person saw it.
+
+---
+
+### UpdateDecision
+
+```ts
+type UpdateDecision = AnsweredUpdate &
+  Readonly<{
+    decision: "accept" | "decline";
+    declaredOperationsDigest: DeclaredOperations["digest"];
+    asksDigest: DeclaredOperations["digest"];
+  }>;
+```
+
+A person's answer to the one held update they were shown.
+
+---
+
 ### InstallConfirmationLine
 
 ```ts
@@ -468,11 +557,27 @@ type GrantContext = Readonly<{
   declaredOperations: DeclaredOperations;
   now: number;
   builtInShell?: boolean;
+  accepts?: UpdateAcceptance;
 }>;
 ```
 
 Installation records and pure admission rules; tenant state and commits stay
 host-owned.
+
+---
+
+### UpdateAcceptance
+
+```ts
+type UpdateAcceptance = Readonly<{
+  running: DeclaredOperations | null;
+  accepts: (ask) => boolean;
+}>;
+```
+
+The only way a Release selection adds access. A person accepts every ask they
+were shown; the platform accepts for a Default App it configures and updates
+itself. Host-supplied; never a manifest, App or command field.
 
 ---
 
@@ -492,6 +597,21 @@ type GrantRefusal = Readonly<{
 
 Installation records and pure admission rules; tenant state and commits stay
 host-owned.
+
+---
+
+### UpdateAsk
+
+```ts
+type UpdateAsk = Readonly<{
+  capability: ApprovedGrant["capability"];
+  operations: readonly string[];
+  added: boolean;
+}>;
+```
+
+Access one capability of a new Release asks for beyond what the owner was
+already asked.
 
 ---
 
@@ -557,6 +677,7 @@ type InstallationContext = Readonly<{
   now: number;
   identity: Pick<Installation, "installationId" | "instanceId">;
   builtInShell?: boolean;
+  accepts?: UpdateAcceptance;
 }>;
 ```
 
@@ -913,6 +1034,35 @@ A host's live authority and resource directory, never browser-minted grants.
 
 ---
 
+### PermissionSubmission
+
+```ts
+type PermissionSubmission =
+  | "accepted"
+  | "stale"
+  | "refused"
+  | "owner_required"
+  | "unavailable"
+  | "unconfirmed";
+```
+
+How a host answered one permission save or update decision.
+
+---
+
+### UpdateAnswer
+
+```ts
+type UpdateAnswer = Readonly<{
+  result: PermissionSubmission;
+  reason: string | null;
+}>;
+```
+
+How a host answered an update decision, and its own reason when it has one.
+
+---
+
 ### AppToolPolicy
 
 ```ts
@@ -947,6 +1097,21 @@ type AppToolEntry = Readonly<{
 
 Pre-read entries: the catalog never resolves installations or calls back into a
 host.
+
+---
+
+### DescribedUpdate
+
+```ts
+type DescribedUpdate = Readonly<{
+  running: DeclaredOperations | null;
+  asks: readonly UpdateAsk[];
+  view: HeldUpdateView;
+}>;
+```
+
+One update described against the running version: the card and the answer both
+read this.
 
 ## Variables
 
@@ -1196,6 +1361,30 @@ Ordered, closed refusal vocabulary; external methods always require approval.
 
 ---
 
+### heldUpdatesSchemaStatements
+
+```ts
+const heldUpdatesSchemaStatements: readonly [
+  "CREATE TABLE IF NOT EXISTS app_held_updates (\n    installation_id TEXT PRIMARY KEY,\n    release_id TEXT NOT NULL,\n    target TEXT NOT NULL,\n    running_release_id TEXT NOT NULL,\n    offered_at INTEGER NOT NULL\n  ) STRICT",
+  "CREATE TABLE IF NOT EXISTS app_declined_updates (\n    installation_id TEXT NOT NULL,\n    release_id TEXT NOT NULL,\n    PRIMARY KEY (installation_id, release_id)\n  ) STRICT",
+];
+```
+
+Updates that wait for a person. A Release that asks for more than the running
+one is kept here, beside the installation row and never in it: the running
+Release, its approvals and its Instance are untouched until someone accepts.
+Both hosts' stores use these tables and these transitions; `target` is the
+host's own description of what accepting selects.
+
+`running_release_id` is the Release the update was offered to replace. A host
+version without these tables can move the App without touching them, so an
+update offered against another running Release is no longer an offer.
+
+A decline is a fact about a Release, not about the row that asked: it outlives
+whatever else was offered since.
+
+---
+
 ### installationIdSchema
 
 ```ts
@@ -1271,17 +1460,17 @@ const approvedGrantSchema: ZodReadonly<ZodObject<{
 Consent approves capabilities, with explicit operation and resource ceilings. A
 Release adding a method that requires an already-approved capability needs no
 new consent; a new capability does. Release selection intersects stored
-operations instead of adding approvals: an operation carries only when its name
-and its fingerprint (the host descriptor method entry, or the binding operation,
-that defines what it does) both match the approval, so a same-named operation
-whose behavior changed needs approval again, as a new operation does. Each
-Worker call is still restricted to that method's declared requires, never the
-App's complete capability set. Only an approved install or change-grants command
-mints capabilityApproved. Empty operation rows retain that consent; removing the
-capability revokes it. route:app.methods rows record approval detail, not a
-method allowlist: narrowing them in change-grants does not restrict methods
-using an approved capability. Exact operation rows are enforced for capability
-routes and backend bindings.
+operations; only the asks a person or the platform accepted (`accepts`) add to
+them. An operation carries only when its name and its fingerprint (the host
+descriptor method entry, or the binding operation, that defines what it does)
+both match the approval, so a same-named operation whose behavior changed needs
+approval again, as a new operation does. Each Worker call is still restricted to
+that method's declared requires, never the App's complete capability set. Only
+an approved install or change-grants command mints capabilityApproved. Empty
+operation rows retain that consent; removing the capability revokes it.
+route:app.methods rows record approval detail, not a method allowlist: narrowing
+them in change-grants does not restrict methods using an approved capability.
+Exact operation rows are enforced for capability routes and backend bindings.
 
 ---
 
@@ -1738,6 +1927,23 @@ const appPermissionPageSchema: ZodObject<{
         capabilities: ZodReadonly<ZodArray<ZodReadonly<ZodObject<..., ...>>>>;
      }, $strict>>;
   }, $strict>;
+  update: ZodNullable<ZodObject<{
+     releaseId: ZodString;
+     declaredOperationsDigest: ZodCustom<Sha256Digest, Sha256Digest>;
+     asksDigest: ZodCustom<Sha256Digest, Sha256Digest>;
+     state: ZodEnum<{
+        waiting: "waiting";
+        declined: "declined";
+     }>;
+     followsDefault: ZodOptional<ZodLiteral<true>>;
+     asks: ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
+        label: ZodString;
+        description: ZodString;
+        warning: ZodNullable<...>;
+        details: ZodReadonly<...>;
+        calls: ZodReadonly<...>;
+     }, $strict>>>>;
+  }, $strict>>;
   canEdit: ZodBoolean;
   resources: ZodArray<ZodObject<{
      kind: ZodString;
@@ -2005,6 +2211,55 @@ readonly (`"files"` \| `"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \|
 
 ---
 
+### createHeldUpdates()
+
+```ts
+function createHeldUpdates(sql): object;
+```
+
+Callers run each write inside their own store transaction.
+
+#### Parameters
+
+| Parameter | Type                                                                                |
+| --------- | ----------------------------------------------------------------------------------- |
+| `sql`     | `Readonly`\<\{ `exec`: (`statement`, ...`bindings`) => `WatchdogSqliteCursor`; \}\> |
+
+#### Returns
+
+| Name          | Type                                                                                                                                                        | Description                                                                                                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read()`      | (`installationId`, `runningReleaseId`) => \| `Readonly`\<\{ `releaseId`: `string`; `target`: `string`; `state`: `"declined"` \| `"waiting"`; \}\> \| `null` | The update this installation keeps back from its running Release, if any.                                                                                                                       |
+| `isCurrent()` | (`installationId`, `runningReleaseId`, `answered`) => `boolean`                                                                                             | Whether exactly the update a person answered is still the one kept.                                                                                                                             |
+| `offer()`     | ( `installationId`, `runningReleaseId`, `update`, `offeredAt` ) => [`HeldUpdate`](#heldupdate)                                                              | Keep one update per installation. A different Release replaces the one waiting. A Release the person declined never asks again, and never takes the place of another that still waits for them. |
+| `decline()`   | ( `installationId`, `runningReleaseId`, `answered` ) => `boolean`                                                                                           | Keep the running version; false when the update is not as it was read.                                                                                                                          |
+| `choose()`    | (`installationId`, `releaseId`) => `void`                                                                                                                   | A person chose this version, so nothing waits and it is not declined.                                                                                                                           |
+| `follow()`    | ( `installationId`, `previousReleaseId`, `runningReleaseId` ) => `void`                                                                                     | The host itself moved the running version; what waited over the previous one still waits. A row bound to any other version stays void.                                                          |
+| `forget()`    | (`installationId`) => `void`                                                                                                                                | The installation is gone, and every question about it.                                                                                                                                          |
+
+---
+
+### quotedAppName()
+
+```ts
+function quotedAppName(name): string;
+```
+
+An App's own name inside a sentence of ours: always in quotes it cannot close,
+on one line and bounded, so it never reads as the host speaking.
+
+#### Parameters
+
+| Parameter | Type     |
+| --------- | -------- |
+| `name`    | `string` |
+
+#### Returns
+
+`string`
+
+---
+
 ### installConfirmation()
 
 ```ts
@@ -2023,6 +2278,87 @@ Merge any number of Apps into one combined, once-per-permission list.
 #### Returns
 
 [`InstallConfirmation`](#installconfirmation)
+
+---
+
+### updateAsks()
+
+```ts
+function updateAsks(
+  approvedGrants,
+  running,
+  next,
+): readonly Readonly<{
+  capability:
+    | "computer.list"
+    | "computer.readFile"
+    | "computer.writeFile"
+    | "computer.execute"
+    | "approvals"
+    | "team.issue-index.read"
+    | "agent.list"
+    | "agent.manage"
+    | "agent.rename"
+    | "agent.avatar"
+    | "agent.instructions"
+    | "agent.toolPolicy"
+    | "agent.extensions"
+    | "agent.stop"
+    | "agent.read"
+    | "agent.send"
+    | "computer.create"
+    | "llm.generation"
+    | "media.generation"
+    | "media.share"
+    | "games:servers"
+    | "git.repository"
+    | "apps.open"
+    | "apps.call"
+    | "app.storage"
+    | "app.events.emit"
+    | "team.shell"
+    | "marketplace.browse"
+    | "marketplace.purchase"
+    | "workflow.run"
+    | "workflow.publish"
+    | "workflow.arm"
+    | "world"
+    | "channels.read"
+    | "channels.personal.manage";
+  operations: readonly string[];
+  added: boolean;
+}>[];
+```
+
+What a Release asks for that the running one did not: a capability it did not
+declare, or a new or changed operation inside an approved capability. Access the
+running Release declared and the owner withheld was already asked, so it is not
+asked again. With no readable running declaration everything that does not carry
+is asked.
+
+#### Parameters
+
+| Parameter        | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `approvedGrants` | readonly `Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>[] |
+| `running`        | \| `Readonly`\<\{ `artifactDigest`: `Sha256Digest`; `digest`: `Sha256Digest`; `capabilities`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; \}\>[]; \}\> \| `null`                                     |
+| `next`           | [`DeclaredOperations`](#declaredoperations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+#### Returns
+
+readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \|
+`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
+`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
+\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
+`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
+`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
+`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
+`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
+`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"`; `operations`: readonly `string`[]; `added`:
+`boolean`; \}\>[]
 
 ---
 
@@ -2114,7 +2450,7 @@ function applyGrantCommand(
 >;
 ```
 
-One host-independent approval policy; selection only intersects existing grants.
+One host-independent approval policy; selection adds only accepted asks.
 
 #### Parameters
 
@@ -2614,3 +2950,187 @@ The directory's display name for an App-call target, else the shared plain copy.
 #### Returns
 
 `string`
+
+---
+
+### describeUpdate()
+
+```ts
+function describeUpdate(
+   held,
+   approvedGrants,
+   running,
+   next
+): Promise<Readonly<{
+  running:   | Readonly<{
+     artifactDigest: Sha256Digest;
+     digest: Sha256Digest;
+     capabilities: readonly Readonly<{
+        capability:   | "computer.list"
+           | "computer.readFile"
+           | "computer.writeFile"
+           | "computer.execute"
+           | "approvals"
+           | "team.issue-index.read"
+           | "agent.list"
+           | "agent.manage"
+           | "agent.rename"
+           | "agent.avatar"
+           | "agent.instructions"
+           | "agent.toolPolicy"
+           | "agent.extensions"
+           | "agent.stop"
+           | "agent.read"
+           | "agent.send"
+           | "computer.create"
+           | "llm.generation"
+           | "media.generation"
+           | "media.share"
+           | "games:servers"
+           | "git.repository"
+           | "apps.open"
+           | "apps.call"
+           | "app.storage"
+           | "app.events.emit"
+           | "team.shell"
+           | "marketplace.browse"
+           | "marketplace.purchase"
+           | "workflow.run"
+           | "workflow.publish"
+           | "workflow.arm"
+           | "world"
+           | "channels.read"
+           | "channels.personal.manage";
+        operations: readonly string[];
+        fingerprints: Readonly<Record<..., ...>>;
+     }>[];
+   }>
+     | null;
+  asks: readonly Readonly<{
+     capability:   | "computer.list"
+        | "computer.readFile"
+        | "computer.writeFile"
+        | "computer.execute"
+        | "approvals"
+        | "team.issue-index.read"
+        | "agent.list"
+        | "agent.manage"
+        | "agent.rename"
+        | "agent.avatar"
+        | "agent.instructions"
+        | "agent.toolPolicy"
+        | "agent.extensions"
+        | "agent.stop"
+        | "agent.read"
+        | "agent.send"
+        | "computer.create"
+        | "llm.generation"
+        | "media.generation"
+        | "media.share"
+        | "games:servers"
+        | "git.repository"
+        | "apps.open"
+        | "apps.call"
+        | "app.storage"
+        | "app.events.emit"
+        | "team.shell"
+        | "marketplace.browse"
+        | "marketplace.purchase"
+        | "workflow.run"
+        | "workflow.publish"
+        | "workflow.arm"
+        | "world"
+        | "channels.read"
+        | "channels.personal.manage";
+     operations: readonly string[];
+     added: boolean;
+  }>[];
+  view: {
+     releaseId: string;
+     declaredOperationsDigest: Sha256Digest;
+     asksDigest: Sha256Digest;
+     state: "declined" | "waiting";
+     followsDefault?: true;
+     asks: readonly Readonly<{
+        label: string;
+        description: string;
+        warning: string | null;
+        details: readonly string[];
+        calls: readonly Readonly<{
+           appId: string;
+           method: string;
+        }>[];
+     }>[];
+  };
+}>>;
+```
+
+What a held update adds and how a person reads it. A host describes it again
+when the answer arrives; [answersUpdate](#answersupdate) then refuses an answer
+to anything but this exact list.
+
+#### Parameters
+
+| Parameter        | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `held`           | [`AnsweredUpdate`](#answeredupdate)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `approvedGrants` | readonly `Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>[] |
+| `running`        | \| `Readonly`\<\{ `artifactDigest`: `Sha256Digest`; `digest`: `Sha256Digest`; `capabilities`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; \}\>[]; \}\> \| `null`                                     |
+| `next`           | [`DeclaredOperations`](#declaredoperations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+#### Returns
+
+`Promise`\<`Readonly`\<\{ `running`: \| `Readonly`\<\{ `artifactDigest`:
+`Sha256Digest`; `digest`: `Sha256Digest`; `capabilities`: readonly
+`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
+`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
+`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
+`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
+`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
+`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
+`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"`; `operations`: readonly `string`[]; `fingerprints`:
+`Readonly`\<`Record`\<..., ...\>\>; \}\>[]; \}\> \| `null`; `asks`: readonly
+`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
+`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
+`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
+`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
+`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
+`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
+`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"`; `operations`: readonly `string`[]; `added`:
+`boolean`; \}\>[]; `view`: \{ `releaseId`: `string`; `declaredOperationsDigest`:
+`Sha256Digest`; `asksDigest`: `Sha256Digest`; `state`: `"declined"` \|
+`"waiting"`; `followsDefault?`: `true`; `asks`: readonly `Readonly`\<\{ `label`:
+`string`; `description`: `string`; `warning`: `string` \| `null`; `details`:
+readonly `string`[]; `calls`: readonly `Readonly`\<\{ `appId`: `string`;
+`method`: `string`; \}\>[]; \}\>[]; \}; \}\>\>
+
+---
+
+### answersUpdate()
+
+```ts
+function answersUpdate(decision, __namedParameters): boolean;
+```
+
+Whether a person's answer is to this update exactly as it is now.
+
+#### Parameters
+
+| Parameter           | Type                                                        |
+| ------------------- | ----------------------------------------------------------- |
+| `decision`          | `Omit`\<[`UpdateDecision`](#updatedecision), `"decision"`\> |
+| `__namedParameters` | [`DescribedUpdate`](#describedupdate)                       |
+
+#### Returns
+
+`boolean`

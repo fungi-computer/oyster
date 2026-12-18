@@ -1,4 +1,5 @@
 import { endTime, startTime } from "hono/timing";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
@@ -22,10 +23,18 @@ import type {
   OysterKeysLivePort,
   OysterWorkspaceCaller,
 } from "../workers-git.js";
+import { sameOriginChange } from "../request-origin.js";
 import type { StandaloneRegistry } from "./registry.js";
 
 /** Fleet controls never accept an actor from the request body. */
 const fleetComputerId = z.string().min(1).max(256);
+/** A restart request is one small JSON object; nothing larger is read. */
+const restartRequestBytes = 1024;
+const restartRequest = z.strictObject({
+  operation: z.literal("restart"),
+  runtimeId: z.string().min(1).max(128),
+  confirmUnsavedFileLoss: z.boolean().default(false),
+});
 export const standaloneFleetRequestSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("create"),
@@ -42,6 +51,10 @@ export const standaloneFleetRequestSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.enum(["read", "resolve", "state", "start", "stop", "select"]),
     computerId: fleetComputerId,
+  }),
+  restartRequest.extend({
+    computerId: fleetComputerId,
+    confirmUnsavedFileLoss: z.literal(true),
   }),
   z.strictObject({
     operation: z.literal("backends"),
@@ -87,6 +100,7 @@ export function fleetStatus(
       case "invalid":
       case "not_enabled":
         return 400;
+      case "computer_unresponsive":
       case "no_runtime":
       case "partial_init":
         return 503;
@@ -193,6 +207,7 @@ export async function standaloneComputerSelection(
 /** Tenant-owner management controls over the same durable fleet as Hub. */
 export function standaloneComputerFleetRoutes(
   registryFor: () => DurableObjectStub<StandaloneRegistry>,
+  publicOrigin?: string | null,
 ): Routes<OysterEnv> {
   const routes = routeTable<OysterEnv>();
   // Fleet controls are the owner's own (Tourtois calls them directly); an
@@ -271,6 +286,37 @@ export function standaloneComputerFleetRoutes(
     "/api/computers/:computerId/start",
     owner,
     async (context, { principal }) => {
+      // Ordinary Start never replaces a running Computer. A destructive
+      // restart requires a direct owner's explicit, generation-bound request.
+      // A browser's plain Start still carries a body, an empty one, so the
+      // body's content decides, never whether a body stream exists.
+      const sent = await context.req.text();
+      if (sent !== "") {
+        if (
+          !sameOriginChange(context.req.raw, publicOrigin, {
+            requireOrigin: true,
+          })
+        )
+          return context.json({ error: "cross_origin" }, 403);
+        const confirmation = restartRequest.parse(JSON.parse(sent));
+        if (!confirmation.confirmUnsavedFileLoss)
+          return context.json(
+            {
+              error: "confirmation_required",
+              message:
+                "Unsaved files may be lost. Confirm that you want to restart this Computer.",
+            },
+            409,
+          );
+        return fleetResponse(
+          await registryFor().computerFleet(principal.actor.memberId, {
+            operation: "restart",
+            computerId: context.req.param("computerId"),
+            runtimeId: confirmation.runtimeId,
+            confirmUnsavedFileLoss: true,
+          }),
+        );
+      }
       const result = await registryFor().computerFleet(
         principal.actor.memberId,
         {
@@ -279,6 +325,14 @@ export function standaloneComputerFleetRoutes(
         },
       );
       return fleetResponse(result);
+    },
+    {
+      middleware: [
+        bodyLimit({
+          maxSize: restartRequestBytes,
+          onError: (context) => context.json({ error: "too_large" }, 413),
+        }),
+      ],
     },
   );
   routes.get(

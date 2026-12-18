@@ -7,15 +7,14 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, URL } from "node:url";
 import test from "node:test";
-import { installRelease, packRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
-import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
+import { installRelease } from "@fungi.computer/oyster/pack";
 import { createSessionClient } from "@fungi.computer/session-wire";
 import {
   nativeAppClient,
   nativeWorkflowRoot,
   until,
 } from "./workflow-native.fixture.mjs";
+import { starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -37,22 +36,10 @@ await test("an Agent's attached Computers are independent, explicit and revocabl
     await host.ready();
     // Grove is the installed App whose owner-approved capability carries the
     // Agent's Session transport; the Computers themselves need no App.
-    const grove = standaloneAppSet.find(
-      (app) => app.installationId === "grove",
-    );
-    assert.ok(grove, "the maintained App set includes Grove");
-    const directory = `${host.work}/grove-release`;
-    await packRelease({
-      appId: grove.appId,
-      releaseId: "rel_pairedgrove",
-      sourceDirectory: repository,
-      sourceRevision,
-      packageStoreDirectory: execFileSync("pnpm", ["store", "path"], {
-        cwd: repository,
-        encoding: "utf8",
-      }).trim(),
-      recipe: committedAppRecipe(repository, grove, sourceRevision.slice(4)),
-      outDirectory: directory,
+    const directory = await starterRelease({
+      repository,
+      installationId: "grove",
+      revision: sourceRevision.slice("git:".length),
     });
     const installed = await installRelease({
       directory,

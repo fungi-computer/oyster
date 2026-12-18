@@ -1,5 +1,176 @@
 # @fungi.computer/oyster
 
+## 0.86.0
+
+### Minor Changes
+
+- Changes since 0.85.2:
+
+  - fix(apps): cancel refused uploads and enforce both size limits
+  - fix(hub): report unavailable app build upload policy
+  - fix(agents): bind descriptor transports to page lifetime and validate agent
+    data
+  - fix(spore): follow the oyster custody notice callback
+  - fix(repository): hash the process group helper for six test tasks and brace
+    helper test arrows
+  - fix(agents): share page handles and restore granted oyster actions
+  - fix(oyster): accept byte unit casing and reject multiple video ranges
+  - fix(repository): close the group-kill rule's bypasses and pin its owners by
+    exact path
+  - fix(repository): let the owned session signal and the Computer test kill by
+    integer pid
+  - fix(oyster): start a Computer when the browser sends an empty body
+  - fix(hub): keep the starter's request ids for the starter's own create
+  - fix(oyster): print an approval subject on a public card only when an App
+    wrote it
+  - fix(oyster): count the hashed chunks from a fresh pack
+  - fix(hub): retry an unreadable starter owner and finish an earlier owner's
+    starter
+  - fix(oyster): list the package's chunks after the status bar's menu
+  - feat(repository): match hashed bundler output by pattern and exact count in
+    the stranger proof
+  - fix(oyster): keep React's store shim real in the package bundle
+  - fix(hub): set up a new Team's first Agent and default Apps from the Team
+    alarm
+  - fix(oyster): complete an earlier fork the publisher registered before the
+    hub did
+  - fix(oyster): escape brackets and number signs in names on public approval
+    cards
+  - fix(nacre): open Apps where the browser has no activation API
+  - fix(computer): retain the team slot and require a stalled runtime for
+    restart
+  - fix(caps): keep a status menu's actions apart from its choices
+  - fix(oyster): keep the Worker build's banner off the pack output
+  - fix(packages): list the packed files that drifted from the stranger
+    inventories
+  - fix(hub): keep forks recorded in the earlier hub fork receipt table
+  - fix(caps): make every option of a status picker menu a choice
+  - fix(oyster): keep Agent and App names from forging text on public approval
+    cards
+  - fix(oyster): preserve stored recipes and check node before loading each
+    command
+  - fix(oyster): build the held update list without an untyped array
+  - fix(nacre): ask before a save without proof while another App is open
+  - fix(oyster): show the focus ring on the save question's Cancel
+  - fix(oyster): report the build error or terminating signal after warnings
+  - fix(oyster): let any later host failure replace a not-offered binding
+  - fix(computer): preserve running guests and process history across upgrades
+  - fix(oyster): verify the worker before opening a local trial
+  - fix(computer): delete, sync and save without losing linked or newer files
+  - fix(computer): name why a save was refused
+  - fix(oyster): log a guest-thrown instance code as reportedCode
+  - fix(oyster): report a not-offered binding only when the app let it escape
+  - fix(computer): retry cold launches and preserve restart identity
+  - fix(oyster): check node before loading the cli and bundle the app runtime
+    range
+  - fix(agar): an App copies in its own frame and proves the press behind a save
+  - fix(computer): preserve running containers when readiness checks fail
+  - fix(oyster): keep Site and repository names off public Discord approval
+    cards
+  - fix(hub): type the card flag and measure permission rows by their cells
+  - fix(hub): keep an installed app on its version until a person moves it
+  - fix(caps): keep a permission row's scope on one line on a phone
+  - fix(approvals): refuse a denied origin, name the App on its card, regenerate
+    Agar docs
+  - fix(repository): signal process groups in packages and apps only through
+    guarded helpers
+  - fix(oyster): keep an app's own name and a lost answer clear on the update
+    page
+  - fix(apps): keep a voided update void and ask before an installed app moves
+  - fix(oyster): count only the questions an App puts to its owner
+  - fix(oyster): keep an App from shaping its own permission question
+  - fix(puffball): keep hidden and direction characters out of App names
+  - fix(apps): accept only the access an update's card listed
+  - fix(approvals): cap App writes from a channel and skip the cap for
+    policy-approved ones
+  - fix(oyster): show an App's status bar on its own page
+  - fix(oyster): let an App ask for access on its own page
+  - fix(oyster): serve the git changes read to Apps
+  - fix(oyster): draw an App's header on its own page
+  - fix(oyster): guard the supported node range on every runtime
+  - fix(apps): hold an update that asks for more access until a person accepts
+    it
+  - fix(repository): run and report every nightly proof step
+  - fix(oyster): keep the Worker build's output out of pack json
+  - fix(computer): delete folders whole and create files without replacing
+  - fix(repository): hash shared process tree reads in batch tasks
+  - fix(approvals): derive guidance and defer sqlite decoders
+  - fix(oyster): accept the supported node runtime range
+  - fix(apps): keep fork source private and recheck copy provenance
+  - fix(apps): validate fork privacy and release provenance
+  - feat(apps): fork installed apps through one source owner
+  - fix(apps): attest shipped approvals and retain owner decisions
+  - fix(oyster): separate builder origin from starter trust
+  - fix(apps): derive default approval from release provenance
+  - fix(oyster): preserve handled guest response failures
+  - fix(oyster): explain each preview configuration refusal
+  - fix(oyster): serve git changes through shared computer owner
+  - fix(shed): explain disabled oyster previews
+  - fix(apps): carry default app approval across upgrades
+  - fix(oyster): retain the bundled computer command
+  - fix(oyster): cancel deferred computer attachment on child failure
+  - perf(oyster): prepare trials concurrently without a project install
+  - fix(oyster): expose the lazy trial import to analysis
+  - fix(oyster): share package staging and preserve setup failures
+  - fix(oyster): track public package producer inputs
+  - fix(oyster): preserve bundled runtime resources
+  - fix(oyster): preserve bundled runtime resources
+  - fix(oyster): preserve bundled runtime resources
+  - perf(oyster): cut first-run installation work
+  - fix(oyster): share the trial workerd runtime
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.45.2
+  - @fungi.computer/approvals@0.6.1
+  - @fungi.computer/braid@0.8.0
+  - @fungi.computer/caps@0.23.1
+  - @fungi.computer/computer-contract@0.6.49
+  - @fungi.computer/computer@0.25.0
+  - @fungi.computer/cordyceps@0.5.1
+  - @fungi.computer/ear-tag@0.3.3
+  - @fungi.computer/gills@0.4.1
+  - @fungi.computer/knapsack@0.4.69
+  - @fungi.computer/lantern@0.4.10
+  - @fungi.computer/nacre@0.17.0
+  - @fungi.computer/parakeet@0.23.1
+  - @fungi.computer/puffball@0.26.0
+  - @fungi.computer/seam@0.2.19
+  - @fungi.computer/session-wire@0.0.49
+  - @fungi.computer/shiitake-extensions@0.17.53
+  - @fungi.computer/shiitake@0.25.53
+  - @fungi.computer/sigils@0.3.4
+  - @fungi.computer/veil@0.14.0
+  - @fungi.computer/workflows-wire@0.7.84
+  - @fungi.computer/darkroom@0.14.7
+  - @fungi.computer/carrier@0.3.6
+  - @fungi.computer/watchdog@0.2.5
+  - @fungi.computer/mycelium@0.6.18
+  - @fungi.computer/forage@0.8.15
+  - @fungi.computer/zookeeper@0.1.53
+  - @fungi.computer/bird-dog@0.3.18
+
 ## 0.85.2
 
 ### Patch Changes

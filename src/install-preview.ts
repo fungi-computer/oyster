@@ -24,7 +24,7 @@ const lines = (rows: InstallConfirmation["granted"]) =>
 
 /**
  * The one list an owner confirms: a fresh install grants by the shared rule;
- * an update keeps its current grants, so it lists only what newly waits.
+ * an update that asks for more waits, and lists what the owner would approve.
  */
 export function installPreviewNotes(
   previews: readonly InstallPreview[],
@@ -59,7 +59,7 @@ export function installPreviewNotes(
                 update.needsApproval.length === 0
                   ? ["Nothing new is requested."]
                   : [
-                      "Newly requested, waiting for approval in Settings > Permissions:",
+                      "It asks for more access, so the current version keeps running until you approve the update in Oyster:",
                       ...update.needsApproval.map(
                         (capability) => permissionCatalog[capability].label,
                       ),

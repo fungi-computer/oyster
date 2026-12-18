@@ -1,20 +1,12 @@
-import {
-  mkdtemp,
-  mkdir,
-  writeFile,
-  readFile,
-  rm,
-  symlink,
-} from "node:fs/promises";
+import { z } from "zod";
+import { createServer } from "node:http";
+import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { watch, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
-import { Cli } from "@fungi.computer/lantern";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   tryEffects,
-  tryOyster,
   type TrialKeychain,
 } from "../../src/standalone/try-cli.js";
 
@@ -34,40 +26,24 @@ function memoryKeychain(): TrialKeychain {
 let directory: string;
 let home: string;
 const executable = process.execPath;
+// Exercise the real child owner directly: no scaffold installer or App build
+// substitutes are needed to prove native spawn/exit/log/cancellation failures.
+function startServer(signal = new AbortController().signal) {
+  return tryEffects(memoryKeychain()).startServer({
+    directory,
+    port: 18983,
+    key: "test-owner",
+    verbose: false,
+    signal,
+  });
+}
+
 beforeEach(async () => {
   const scratch = fileURLToPath(new URL("../../.botanical/", import.meta.url));
   await mkdir(scratch, { recursive: true });
   directory = await mkdtemp(join(scratch, "oyster-server-failure-"));
   home = await mkdtemp(join(scratch, "oyster-server-home-"));
   vi.stubEnv("HOME", home);
-  // Let the real CLI write its current generated files, stopping at install.
-  const controller = new AbortController();
-  const unexpected = () => {
-    throw new Error("fixture went beyond installation");
-  };
-  await tryOyster(
-    [directory, "--no-open"],
-    {
-      installDependencies: () => {
-        controller.abort();
-        return Promise.resolve();
-      },
-      portFree: () => Promise.resolve(true),
-      startServer: unexpected,
-      installHello: unexpected,
-      installDesktop: unexpected,
-      installStarter: unexpected,
-      reportStarters: unexpected,
-      takeRetries: unexpected,
-      startComputer: unexpected,
-      modelSetup: unexpected,
-      signInLink: unexpected,
-      open: unexpected,
-    },
-    new Cli({ brand: "fungi", output: new PassThrough(), interactive: false }),
-    controller.signal,
-  );
-  await rm(join(directory, ".oyster/install.pending"));
   await mkdir(join(directory, "node_modules/wrangler/bin"), {
     recursive: true,
   });
@@ -75,11 +51,15 @@ beforeEach(async () => {
     join(directory, "node_modules/@fungi.computer/oyster/dist/standalone"),
     { recursive: true },
   );
-  await symlink(
-    join(import.meta.dirname, "../../node_modules/@fungi.computer/computer"),
-    join(directory, "node_modules/@fungi.computer/computer"),
-  );
   await writeFile(join(directory, ".oyster-owner"), "test-owner");
+  await writeFile(
+    join(directory, "wrangler.jsonc"),
+    JSON.stringify({
+      name: "server-failure-proof",
+      main: "worker.ts",
+      compatibility_date: "2026-09-04",
+    }),
+  );
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -87,6 +67,54 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
   await rm(home, { recursive: true, force: true });
 });
+it.each([
+  { status: 200, marker: undefined },
+  { status: 200, marker: "another-launch" },
+  { status: 302, marker: undefined },
+  { status: 404, marker: undefined },
+])(
+  "rejects another program answering $status on /login after the port check ($marker)",
+  async ({ status, marker }) => {
+    const paths: string[] = [];
+    const listener = createServer((request, response) => {
+      paths.push(request.url ?? "");
+      response.statusCode = status;
+      if (marker) response.setHeader("X-Oyster-Launch", marker);
+      if (status === 302) response.setHeader("Location", "/elsewhere");
+      response.end("Another program");
+    });
+    await new Promise<void>((resolve) =>
+      listener.listen(0, "127.0.0.1", resolve),
+    );
+    try {
+      const address = z.object({ port: z.number() }).parse(listener.address());
+      await writeFile(
+        join(
+          directory,
+          "node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
+        ),
+        "process.stdin.resume(); setInterval(() => {}, 1000);",
+      );
+      const started = tryEffects(memoryKeychain()).startServer({
+        directory,
+        key: "test-owner",
+        port: address.port,
+        verbose: false,
+        signal: AbortSignal.timeout(5_000),
+      });
+      try {
+        await expect(started).rejects.toThrow(/another program.*port.*--port/i);
+        expect(paths).toEqual(["/login"]);
+      } finally {
+        const [result] = await Promise.allSettled([started]);
+        if (result.status === "fulfilled") await result.value.stop();
+      }
+    } finally {
+      listener.close();
+    }
+  },
+);
+
 it.each(["signal", "exit", "spawn-error"] as const)(
   "reports real child %s before readiness without waiting for timeout",
   async (kind) => {
@@ -106,18 +134,7 @@ process.stdin.on('end', () => {
     );
     if (kind === "spawn-error")
       process.execPath = join(directory, "missing-node");
-    const ui = new Cli({
-      brand: "fungi",
-      output: new PassThrough(),
-      interactive: false,
-    });
-    await expect(
-      tryOyster(
-        [directory, "--port", "18983", "--no-open"],
-        tryEffects(memoryKeychain()),
-        ui,
-      ),
-    ).rejects.toThrow(
+    await expect(startServer()).rejects.toThrow(
       kind === "signal"
         ? "signal SIGTERM"
         : kind === "exit"
@@ -141,18 +158,7 @@ it("preserves an early log-stream failure through cancellation and child cleanup
     if (event === "change" && name === "child.pid") entered.resolve(undefined);
   });
   const controller = new AbortController();
-  const output = new PassThrough();
-  let transcript = "";
-  output.on("data", (bytes: Buffer) => {
-    transcript += bytes.toString();
-  });
-  const ui = new Cli({ brand: "fungi", output, interactive: false });
-  const running = tryOyster(
-    [directory, "--port", "18983", "--no-open"],
-    tryEffects(memoryKeychain()),
-    ui,
-    controller.signal,
-  ).then(
+  const running = startServer(controller.signal).then(
     () => undefined,
     (cause: unknown) => cause,
   );
@@ -167,7 +173,6 @@ it("preserves an early log-stream failure through cancellation and child cleanup
     expect(pid).toBeGreaterThan(0);
     controller.abort();
     expect(String(await running)).toContain("EISDIR");
-    expect(transcript).not.toContain("Stopped.");
     expect(() => process.kill(pid, 0)).toThrow();
   } finally {
     watcher.close();
@@ -213,17 +218,7 @@ it("retains the startup diagnosis when signaling its own child group is refused"
       return kill(pid, signal);
     });
   try {
-    await expect(
-      tryOyster(
-        [directory, "--port", "18983", "--no-open"],
-        tryEffects(memoryKeychain()),
-        new Cli({
-          brand: "fungi",
-          output: new PassThrough(),
-          interactive: false,
-        }),
-      ),
-    ).rejects.toThrow(
+    await expect(startServer()).rejects.toThrow(
       /Tenant origin must be HTTPS.*Cleanup also failed: kill EPERM/u,
     );
   } finally {

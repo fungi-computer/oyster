@@ -171,6 +171,25 @@ export function parseRelease(value: unknown): Release {
   }
 }
 
+/** Read and decode one Release's root: what it declares, without its UI or backend. */
+export async function readAppBuild(
+  store: ArtifactStore,
+  release: Release,
+): Promise<AppBuild> {
+  const bytes = await readVerified(
+    store,
+    release.artifact.artifactRef,
+    release.artifact.artifactDigest,
+  );
+  try {
+    return Schema.decodeUnknownSync(appBuildJsonSchema)(decodeText(bytes), {
+      onExcessProperty: "error",
+    });
+  } catch (cause) {
+    throw new ReleaseError("invalid_release", "Invalid App root", { cause });
+  }
+}
+
 /**
  * Read a Release root and verify its UI build and backend descriptor.
  * `readAssets` verifies UI object bodies when true. When false, it reads the
@@ -184,24 +203,7 @@ export async function verifyRelease(
   /** Read and check every UI object now. Serving verifies each on demand. */
   readAssets = true,
 ): Promise<VerifiedRelease> {
-  const rootBytes = await readVerified(
-    store,
-    release.artifact.artifactRef,
-    release.artifact.artifactDigest,
-  );
-  let build: AppBuild;
-  try {
-    build = Schema.decodeUnknownSync(appBuildJsonSchema)(
-      decodeText(rootBytes),
-      {
-        onExcessProperty: "error",
-      },
-    );
-  } catch (cause) {
-    throw new ReleaseError("invalid_release", "Invalid App root", {
-      cause,
-    });
-  }
+  const build = await readAppBuild(store, release);
   let ui: VerifiedRelease["ui"] = null;
   if ("ui" in build) {
     const bytes =
@@ -351,24 +353,7 @@ export async function resolveBackend(
   backend: DurableBackend;
   declaration: AppDeclaration | null;
 }> | null> {
-  const rootBytes = await readVerified(
-    store,
-    release.artifact.artifactRef,
-    release.artifact.artifactDigest,
-  );
-  let build: AppBuild;
-  try {
-    build = Schema.decodeUnknownSync(appBuildJsonSchema)(
-      decodeText(rootBytes),
-      {
-        onExcessProperty: "error",
-      },
-    );
-  } catch (cause) {
-    throw new ReleaseError("invalid_release", "Invalid App root", {
-      cause,
-    });
-  }
+  const build = await readAppBuild(store, release);
   if (!("backend" in build)) return null;
   return {
     digest: build.backend.digest,

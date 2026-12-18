@@ -156,13 +156,46 @@ export async function answerDiscordApproval(
   };
 }
 
+/**
+ * A name or label is data from an Agent or an App. Control, format and line or
+ * paragraph separator characters become spaces, so it stays on one line and
+ * cannot reorder what is read; the Discord markdown it could still open is
+ * escaped.
+ */
+function publicText(text: string, limit: number): string {
+  const escaped = escapeMarkdown(
+    Array.from(text)
+      .slice(0, limit)
+      .join("")
+      .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " "),
+    { heading: true, bulletedList: true, numberedList: true, maskedLink: true },
+  );
+  // Brackets, angle brackets and `#` open links, quotes, subtext, headings and
+  // mention, channel or timestamp pills, including across the two names on one
+  // card. Each must carry an odd number of backslashes, whatever escapeMarkdown
+  // already added.
+  return escaped.replace(
+    /(\\*)([[\]<>#])/gu,
+    (match, slashes: string, mark: string) =>
+      slashes.length % 2 === 1 ? match : `${slashes}\\${mark}`,
+  );
+}
+
 /** Public rooms receive only the Agent and operation label. Input and detailed fields stay in Fungi. */
 export function discordApprovalCard(record: ApprovalRecord) {
-  const agent = escapeMarkdown(
-    Array.from(record.requester.displayName).slice(0, 100).join(""),
-  );
-  const operation = escapeMarkdown(
-    Array.from(record.description.title).slice(0, 160).join(""),
+  const agent = publicText(record.requester.displayName, 100);
+  // An App's write names the App and the action. Host-written copy (a
+  // publication or build) may name a private Site or repository, and a record
+  // that does not say who wrote it is treated the same, so both keep the title.
+  const subject =
+    record.description.subject?.origin === "app"
+      ? record.description.subject
+      : undefined;
+  const operation = publicText(
+    subject === undefined
+      ? record.description.title
+      : `${subject.displayName}: ${subject.operationLabel}`,
+    160,
   );
   return {
     content: `${agent} requests ${operation}.\nOnly the linked owner can answer. Open Fungi for details.`,

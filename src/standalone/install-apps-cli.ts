@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { handoffTrialPackage } from "./trial-package.js";
+import { reportTryFailure } from "./try-error.js";
 // `oyster try` starts a local Oyster; `oyster install-apps`: seed, build on the Oyster's own Computer, and install
 // the seven starter Apps (Tourtois, Bonsai, Shed, Inkcap, Trellis, Prints,
 // and Grove). Each comes from its own public repository by default,
@@ -306,10 +308,15 @@ export async function runInstallAppsCli(
     process.stderr.write(`${usage}\n`);
     process.exitCode = 2;
   } else if (command === "try") {
-    const { createTryCli, reportTryFailure, tryOyster } =
-      await import("./try-cli.js");
+    const { createTryCli, tryOyster } = await import("./try-cli.js");
     const ui = createTryCli(rest);
-    await tryOyster(rest, undefined, ui).catch((cause: unknown) => {
+    await (async () => {
+      const selected = await handoffTrialPackage(rest, {
+        packageDirectory: join(import.meta.dirname, "../.."),
+      });
+      if (selected.kind === "handed-off") process.exitCode = selected.exitCode;
+      else await tryOyster(rest, undefined, ui);
+    })().catch((cause: unknown) => {
       reportTryFailure(cause, ui);
       process.exitCode = 1;
     });

@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as z from "zod";
+import type { PortPreviewSetupReason } from "@fungi.computer/agar/computer";
 import { ComputerPortAccess } from "@fungi.computer/computer/port-access";
 import { AppInstanceError, selectionSchema } from "../index.js";
 import { sha256DigestSchema } from "@fungi.computer/puffball/effect";
@@ -59,14 +60,22 @@ async function registrableSite(): Promise<(url: URL) => string | null> {
   return (url) => getDomain(url.hostname, { allowPrivateDomains: true });
 }
 
+const previewDomainSchema = z
+  .string()
+  .transform((domain) => ({ domain, url: `https://${domain}` }))
+  .pipe(
+    z
+      .object({ domain: z.string(), url: originSchema })
+      .refine(({ domain, url }) => url.hostname === domain && !url.port),
+  )
+  .transform(({ url }) => url);
+
+// This match is only a traffic fence, including the retired path origin.
+// previewOrigins alone decides whether the configuration may serve previews.
 function configuredPreview(env: StandalonePreviewEnv) {
   if (env.OYSTER_PREVIEW_DOMAIN !== undefined) {
-    const parsed = originSchema.safeParse(
-      `https://${env.OYSTER_PREVIEW_DOMAIN}`,
-    );
-    return parsed.success &&
-      parsed.data.hostname === env.OYSTER_PREVIEW_DOMAIN &&
-      !parsed.data.port
+    const parsed = previewDomainSchema.safeParse(env.OYSTER_PREVIEW_DOMAIN);
+    return parsed.success
       ? { preview: parsed.data, mode: "host" as const }
       : null;
   }
@@ -75,26 +84,57 @@ function configuredPreview(env: StandalonePreviewEnv) {
     ? { preview: parsed.data, mode: "path" as const }
     : null;
 }
+
+export class PreviewConfigurationError extends Error {
+  constructor(
+    readonly reason: PortPreviewSetupReason,
+    options?: ErrorOptions,
+  ) {
+    super(`Port preview configuration: ${reason}`, options);
+    this.name = "PreviewConfigurationError";
+  }
+}
+
+/** One owner for preview configuration and site isolation, with operator diagnosis. */
 export async function previewOrigins(
   env: StandalonePreviewEnv,
-): Promise<PreviewOrigins | null> {
+): Promise<PreviewOrigins | PreviewConfigurationError> {
+  if (env.OYSTER_ORIGIN === undefined)
+    return new PreviewConfigurationError("owner_origin_missing");
   const owner = originSchema.safeParse(env.OYSTER_ORIGIN);
-  const configured = configuredPreview(env);
-  if (!owner.success || configured?.mode !== "host") return null;
+  if (!owner.success)
+    return new PreviewConfigurationError("owner_origin_invalid", {
+      cause: owner.error,
+    });
+  if (env.OYSTER_PREVIEW_DOMAIN === undefined)
+    return new PreviewConfigurationError(
+      env.OYSTER_PREVIEW_ORIGIN === undefined
+        ? "preview_domain_missing"
+        : "preview_origin_retired",
+    );
+  const preview = previewDomainSchema.safeParse(env.OYSTER_PREVIEW_DOMAIN);
+  if (!preview.success)
+    return new PreviewConfigurationError("preview_domain_invalid", {
+      cause: preview.error,
+    });
   const site = await registrableSite();
   const ownerSite = site(owner.data);
-  const previewSite = site(configured.preview);
-  if (ownerSite === null || previewSite === null || ownerSite === previewSite)
-    return null;
-  return {
-    owner: owner.data.origin,
-    preview: configured.preview.origin,
-  };
+  const previewSite = site(preview.data);
+  if (ownerSite === null)
+    return new PreviewConfigurationError("owner_site_invalid");
+  if (previewSite === null)
+    return new PreviewConfigurationError("preview_site_invalid");
+  if (ownerSite === previewSite)
+    return new PreviewConfigurationError("same_site");
+  return { owner: owner.data.origin, preview: preview.data.origin };
 }
 
 export class PreviewRefused extends Error {
-  constructor(readonly reason: PortPreviewIssueRefusal) {
-    super(`Port preview ${reason}`);
+  constructor(
+    readonly reason: PortPreviewIssueRefusal,
+    options?: ErrorOptions,
+  ) {
+    super(`Port preview ${reason}`, options);
   }
 }
 
@@ -228,7 +268,7 @@ export async function standalonePreviewRequest(
   if (!matches) return null;
   const origins = await previewOrigins(env);
   if (
-    origins === null ||
+    origins instanceof PreviewConfigurationError ||
     incoming.protocol !== "https:" ||
     incoming.port !== configured.preview.port
   )

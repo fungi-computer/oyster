@@ -1,8 +1,7 @@
-import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import { grantDeclaredAppCapabilities } from "./owner-grants.fixture.mjs";
 // The production standalone Oyster + real Bonsai release; local real Git provider.
 import assert from "node:assert/strict";
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -14,15 +13,15 @@ import process from "node:process";
 import { parse } from "jsonc-parser";
 import * as z from "zod";
 import { chromium, expect } from "playwright/test";
-import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
+import { installRelease } from "@fungi.computer/oyster/pack";
 import { commitPage } from "@fungi.computer/agar/roles/files";
-import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
 import { seedDemo } from "../../../../apps/bonsai/scripts/seed-demo.mjs";
 import { bonsaiReadmeShots } from "./bonsai-readme-shots.mjs";
 import { approvedOwnerMerge } from "./approved-owner-merge.native.mjs";
 import { proveMcpFork } from "./mcp-fork.browser.mjs";
 import {
+  changeDetail,
   changeRecord,
   repoDetail,
   repoPage,
@@ -33,13 +32,12 @@ import {
   launchIsolatedChromium,
   portsOf,
 } from "../../../../tooling/proof-runner/isolated-chromium.mjs";
+import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
 await mkdir(`${root}.botanical`, { recursive: true });
 const work = await mkdtemp(`${root}.botanical/demo-seed-`);
-const shots = `${work}/shots`;
-await mkdir(shots);
 const key = randomBytes(24).toString("hex");
 const keyFile = `${work}/owner-key`;
 await writeFile(keyFile, key, { mode: 0o600 });
@@ -54,35 +52,12 @@ const origin = `http://127.0.0.1:${port}`;
 // requests to the Worker at that origin, as TLS termination does in production.
 const tenantHost = "oyster.test";
 const tenantOrigin = `https://${tenantHost}`;
-const revision = execFileSync("git", ["rev-parse", "HEAD"], {
-  cwd: repository,
-  encoding: "utf8",
-}).trim();
-const bonsai = standaloneAppSet.find((app) => app.installationId === "bonsai");
-assert.ok(bonsai);
-const releaseDirectory = process.env.BONSAI_SEED_RELEASE ?? `${work}/release`;
-if (process.env.BONSAI_SEED_RELEASE) {
-  const release = JSON.parse(
-    await readFile(`${releaseDirectory}/release.json`, "utf8"),
-  );
-  assert.equal(
-    release.artifact.provenance.sourceRevision,
-    `git:${revision}`,
-    "Cached release must match committed source",
-  );
-} else {
-  await packRelease({
-    appId: bonsai.appId,
-    sourceDirectory: repository,
-    sourceRevision: `git:${revision}`,
-    packageStoreDirectory: execFileSync("pnpm", ["store", "path"], {
-      cwd: repository,
-      encoding: "utf8",
-    }).trim(),
-    recipe: committedAppRecipe(repository, bonsai, revision),
-    outDirectory: releaseDirectory,
-  });
-}
+const revision = headRevision(repository);
+const releaseDirectory = await starterRelease({
+  repository,
+  installationId: "bonsai",
+  revision,
+});
 const provider = await workflowGitProvider();
 const config = parse(
   await readFile(`${root}deploy/wrangler.celld.jsonc`, "utf8"),
@@ -129,13 +104,39 @@ worker.stderr.on("data", (chunk) => {
 const stopped = new Promise((resolve) => worker.once("exit", resolve));
 let browser;
 // The queued merge completes in the background; give it real room to settle
-// past "Merging…" instead of racing a short UI timeout. A merged Change
-// drops its status line and links its merge commit instead.
+// past "Merging…" instead of racing a short UI timeout.
 async function expectMerged(app) {
   await expect(
-    app.getByRole("link", { name: "View commit", exact: true }),
-  ).toBeVisible({ timeout: 30_000 });
+    app.getByRole("complementary", { name: "Change outcome", exact: true }),
+  ).toContainText("Merged by", { timeout: 30_000 });
 }
+const section = (app, name) =>
+  app
+    .getByRole("tablist", { name: "Repository sections", exact: true })
+    .getByRole("tab", { name });
+const changeRow = (app, number) =>
+  app
+    .locator(".bonsai-change-row")
+    .filter({ hasText: new RegExp(`#${number}(?!\\d)`, "u") });
+/** Open one Change from the repository's own list, as a person does. */
+async function openChange(app, change) {
+  await section(app, /^Changes/u).click();
+  await changeRow(app, change.number).getByRole("link").click();
+  await app
+    .getByRole("heading", { level: 1, name: change.title, exact: true })
+    .waitFor();
+}
+async function approve(app) {
+  await app.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(app.locator(".change-title-block [role=status]")).toHaveText(
+    /^Approved [0-9a-f]{7}\.$/u,
+    { timeout: 15_000 },
+  );
+}
+const mergeButton = (app) =>
+  app.getByRole("button", { name: "Merge into main", exact: true });
+const readinessOf = (app) =>
+  app.getByRole("complementary", { name: "Merge readiness", exact: true });
 
 /** A public Oyster App method call, parsed with its real wire contract. */
 async function callBonsai(method, input, schema, credential) {
@@ -286,101 +287,14 @@ async function runProof() {
       mainHead,
       "The owner clone's HEAD must equal the real pushed base head",
     );
-    const capture = async (phase, changeNumber) => {
-      if (!browser) return;
-      for (const width of [1440, 390])
-        for (const theme of ["latte", "mocha"]) {
-          const page = await browser.newPage({
-            viewport: { width, height: 1000 },
-            colorScheme: theme === "latte" ? "light" : "dark",
-          });
-          const failures = [];
-          page.on("pageerror", (cause) => failures.push(cause.message));
-          await page.goto(`${origin}/login`);
-          await page.getByLabel("Owner key").fill(key);
-          await page.getByRole("button", { name: /sign in/i }).click();
-          await page.goto(`${origin}/apps/bonsai/`);
-          const app = bonsaiApp(page);
-          await app
-            .getByRole("link", { name: "koi-pond", exact: true })
-            .first()
-            .click();
-          await app
-            .getByRole("link", { name: "Overview", exact: true })
-            .waitFor();
-          await app
-            .locator("html")
-            .evaluate(
-              (element, value) => element.setAttribute("data-theme", value),
-              theme,
-            );
-          await app.locator('[data-tile="network"] svg[role="img"]').waitFor();
-          await page.screenshot({
-            path: `${shots}/${phase}-${width}-${theme}-overview.png`,
-            fullPage: true,
-          });
-          const networkTile = app.locator('[data-tile="network"]');
-          await networkTile
-            .getByRole("button", { name: "Fit history", exact: true })
-            .click();
-          if (phase === "after") {
-            const clipped = await networkTile
-              .locator(".bonsai-network-lane button")
-              .evaluateAll(
-                (buttons) =>
-                  buttons.filter((button) => {
-                    const bounds = button.getBoundingClientRect();
-                    return [...button.querySelectorAll("span")].some((span) => {
-                      const range = globalThis.document.createRange();
-                      range.selectNodeContents(span);
-                      const text = range.getBoundingClientRect();
-                      return (
-                        text.right > bounds.right + 1 ||
-                        text.bottom > bounds.bottom + 1
-                      );
-                    });
-                  }).length,
-              );
-            assert.equal(
-              clipped,
-              0,
-              "Every lane label and ahead/behind summary fits its button",
-            );
-          }
-          await networkTile.screenshot({
-            path: `${shots}/${phase}-${width}-${theme}-network-detail.png`,
-          });
-          await page.screenshot({
-            path: `${shots}/${phase}-${width}-${theme}-network.png`,
-            fullPage: true,
-          });
-          await app.getByRole("link", { name: /Changes/ }).click();
-          if (changeNumber) {
-            await app
-              .getByRole("link", { name: new RegExp(`^#${changeNumber} ·`) })
-              .click();
-            await app
-              .getByRole("heading", { name: new RegExp(`^#${changeNumber} `) })
-              .waitFor();
-            // The owner merged this Change; its page links the merge commit
-            // in place of a merge button.
-            await expect(
-              app.getByRole("link", { name: "View commit", exact: true }),
-            ).toBeVisible();
-          } else {
-            await expect(
-              app.getByRole("link", { name: /Changes/ }),
-            ).toHaveAttribute("aria-current", "page");
-          }
-          await page.screenshot({
-            path: `${shots}/${phase}-${width}-${theme}-change.png`,
-            fullPage: true,
-          });
-          assert.deepEqual(failures, []);
-          await page.close();
-        }
-    };
-    await capture("before");
+    const detailOf = (number) =>
+      callBonsai(
+        "changes.get",
+        { repo: "koi-pond", number },
+        changeDetail,
+        key,
+      );
+    const changeOf = async (number) => (await detailOf(number)).change;
     const agentKeys = {};
     for (const name of ["morel", "chanterelle", "enoki"]) {
       const response = await globalThis.fetch(`${origin}/api/keys`, {
@@ -410,7 +324,6 @@ async function runProof() {
         agentKey: agentKeys.morel,
         ownerKey: key,
         browser,
-        shots,
       });
     }
     const agentKeysFile = `${work}/agent-keys.json`;
@@ -421,14 +334,24 @@ async function runProof() {
     let livePage = null;
     let liveApp = null;
     if (browser) {
+      // Below 1024px Bonsai draws Approve and Merge in its own page. Wider,
+      // they are commands in the header a desktop window draws around the App,
+      // and this direct visit has no such window.
       livePage = await browser.newPage({
-        viewport: { width: 1440, height: 1000 },
+        viewport: { width: 1000, height: 1000 },
       });
       await livePage.goto(`${origin}/login`);
       await livePage.getByLabel("Owner key").fill(key);
       await livePage.getByRole("button", { name: /sign in/i }).click();
       await livePage.goto(`${origin}/apps/bonsai/`);
       liveApp = bonsaiApp(livePage);
+      await liveApp
+        .getByRole("tab", { name: "Repositories", exact: true })
+        .click();
+      await liveApp
+        .getByRole("link", { name: "koi-pond", exact: true })
+        .click();
+      await section(liveApp, "Activity").click();
       await liveApp.locator('[data-tile="network"] svg[role="img"]').waitFor();
     }
     const proposed = await seedDemo({
@@ -447,13 +370,8 @@ async function runProof() {
     if (liveApp) {
       // Still the same unreloaded page: the live poll must surface each
       // agent's push on its own, and colour each agent's beads consistently.
-      // "Working now" (apps/bonsai/web/working-now.tsx), not the five-item
-      // "Activity" feed just below it: seedDemo's agents phase also opens
-      // and updates each Change right after its pushes, so by the time the
-      // poll settles those Change events alone fill the Activity feed's
-      // slice(0, 5) and morel's and chanterelle's push rows are already
-      // crowded out. "Working now" has no such cap: it lists every agent
-      // who pushed in the last 15 minutes, one row each, confirmed live.
+      // "Working now" lists every agent who pushed in the last 15 minutes, one
+      // row each; "Recent activity" below it can crowd a push out.
       for (const name of ["morel", "chanterelle", "enoki"])
         await liveApp
           .locator("ul.bonsai-working li", { hasText: name })
@@ -514,36 +432,21 @@ async function runProof() {
     );
     assert.ok(calmerKoi);
     if (liveApp) {
-      // The live poll so far watched the installation dashboard itself; the
-      // Changes tab lives inside koi-pond's own repo page.
-      await liveApp
-        .getByRole("link", { name: "koi-pond", exact: true })
-        .first()
-        .click();
-      await liveApp
-        .getByRole("link", { name: "Overview", exact: true })
-        .waitFor();
       // Before any merge moves main, every freshly opened Change compares
-      // against the exact same base: 3 ahead, 0 behind.
-      await liveApp.getByRole("link", { name: /Changes/ }).click();
-      // seedDemo's agents-phase receipt trims the Change record to
-      // {number, sourceRepo, sourceRef, head, state, status}; calmerKoi.title
-      // is undefined, so match the row by its known, present change number.
-      const chanterelleRow = liveApp
-        .locator("li", { hasText: `#${calmerKoi.number} ` })
-        .first();
+      // against the exact same base: 3 ahead, and no "behind" at all.
+      await section(liveApp, /^Changes/u).click();
+      const chanterelleRow = changeRow(liveApp, calmerKoi.number);
       await expect(chanterelleRow).toContainText("3 ahead");
-      await expect(chanterelleRow).toContainText("0 behind");
+      await expect(chanterelleRow).not.toContainText("behind");
+      await openChange(liveApp, await changeOf(calmerKoi.number));
+      await expect(liveApp.locator(".change-meta")).toContainText("3 commits");
+      await liveApp.locator(".change-file-sidebar summary").click();
       await liveApp
-        .getByRole("link", { name: new RegExp(`^#${calmerKoi.number} ·`) })
+        .getByRole("button", {
+          name: "Open diff for src/fish.ts",
+          exact: true,
+        })
         .click();
-      await liveApp
-        .getByRole("heading", { name: new RegExp(`^#${calmerKoi.number} `) })
-        .waitFor();
-      await expect(liveApp.getByText(/^3 ahead/)).toBeVisible();
-      const filesTile = liveApp.locator('[data-tile="files"]');
-      await expect(filesTile.getByText("src/fish.ts")).toBeVisible();
-      await filesTile.getByText("src/fish.ts").click();
       await expect(
         liveApp.locator('[id="change-file-src/fish.ts"]'),
       ).toContainText("speed: 0.4");
@@ -556,7 +459,6 @@ async function runProof() {
       workingTree: `${options.work}/morel`,
     });
     const receipt = await seedDemo(options);
-    await capture("after", receipt.changes[0].number);
     if (process.env.BONSAI_README_SHOTS)
       await bonsaiReadmeShots({
         browser:
@@ -579,18 +481,10 @@ async function runProof() {
       "Proof must use real smart HTTP pushes",
     );
     if (liveApp) {
-      // Still the chanterelle Change page, still unreloaded: Approve then
-      // Merge through the real buttons.
-      await liveApp
-        .getByRole("button", { name: "Approve", exact: true })
-        .click();
-      await expect(liveApp.getByRole("status")).toHaveText(
-        /^Approved [0-9a-f]{7}\.$/u,
-        { timeout: 15_000 },
-      );
-      await liveApp
-        .getByRole("button", { name: "Merge into main", exact: true })
-        .click();
+      // Still the chanterelle Change page, still unreloaded: Approve, then
+      // merge, through the page's own controls.
+      await approve(liveApp);
+      await mergeButton(liveApp).click();
       await expectMerged(liveApp);
       // The enoki Change now really conflicts with the merged main: real
       // paths, no canned fixture.
@@ -598,23 +492,17 @@ async function runProof() {
         change.sourceRepo.endsWith("--enoki"),
       );
       assert.ok(enokiChange);
-      await liveApp.getByRole("link", { name: /Changes/ }).click();
-      const enokiLink = liveApp.getByRole("link", {
-        name: new RegExp(`^#${enokiChange.number} ·`),
-      });
-      await enokiLink.click();
+      await openChange(liveApp, await changeOf(enokiChange.number));
       // Conflict detection is lazy: nothing records a conflict until a real
-      // merge attempt runs against the current main, through the same
-      // queued changes.merge as a clean merge ("Merging…" settling to
-      // "Conflicts in <paths>." here instead of "Merged as <hash>.").
-      await liveApp
-        .getByRole("button", { name: "Merge into main", exact: true })
-        .click();
-      await expect(liveApp.getByRole("status")).toHaveText(
-        /^Conflicts in .*\.$/u,
+      // merge attempt runs against the current main, through the same queued
+      // changes.merge as a clean merge. The page then names the files and
+      // holds Merge until the source branch moves.
+      await mergeButton(liveApp).click();
+      await expect(readinessOf(liveApp)).toContainText(
+        /Conflicts with main in .*src\/pond\.ts/u,
         { timeout: 30_000 },
       );
-      await expect(liveApp.getByText("src/pond.ts").first()).toBeVisible();
+      await expect(mergeButton(liveApp)).toBeDisabled();
       // Pull main into enoki's own fork, resolve the real conflict, and push
       // with enoki's own key.
       const enokiDirectory = `${options.work}/enoki`;
@@ -687,15 +575,12 @@ async function runProof() {
         enokiDirectory,
         agentKeys.enoki,
       );
-      await expect(liveApp.getByText(/conflicts in/iu)).toHaveCount(0, {
-        timeout: 15_000,
-      });
-      await expect(
-        liveApp.getByRole("button", { name: "Merge into main", exact: true }),
-      ).toBeEnabled({ timeout: 15_000 });
-      await liveApp
-        .getByRole("button", { name: "Merge into main", exact: true })
-        .click();
+      await expect(readinessOf(liveApp)).toContainText(
+        "No conflicts with main",
+        { timeout: 15_000 },
+      );
+      await expect(mergeButton(liveApp)).toBeEnabled({ timeout: 15_000 });
+      await mergeButton(liveApp).click();
       await expectMerged(liveApp);
       // The owner pushes their own branch directly and opens a Change on it;
       // as the Team's sole member, their own Approve records as self.
@@ -760,26 +645,16 @@ async function runProof() {
         topicChange,
         `changes.open for the owner's topic branch never succeeded: ${topicOpenFailure}`,
       );
-      await liveApp.getByRole("link", { name: /Changes/ }).click();
-      await liveApp
-        .getByRole("link", { name: new RegExp(`^#${topicChange.number} ·`) })
-        .click();
-      await liveApp
-        .getByRole("heading", {
-          name: new RegExp(`^#${topicChange.number} `),
-        })
-        .waitFor();
-      await liveApp
-        .getByRole("button", { name: "Approve", exact: true })
-        .click();
-      await expect(liveApp.getByRole("status")).toHaveText(
-        /^Approved [0-9a-f]{7}\.$/u,
-        { timeout: 15_000 },
+      await openChange(liveApp, topicChange);
+      await approve(liveApp);
+      assert.deepEqual(
+        (await detailOf(topicChange.number)).review.approvals.map(
+          ({ kind }) => kind,
+        ),
+        ["self"],
+        "The sole member's own approval records as self",
       );
-      await expect(liveApp.getByText("self-approved")).toBeVisible();
-      await liveApp
-        .getByRole("button", { name: "Merge into main", exact: true })
-        .click();
+      await mergeButton(liveApp).click();
       await expectMerged(liveApp);
       await livePage.close();
     }
@@ -848,7 +723,7 @@ async function runProof() {
       "Deleting a repository that still has forks must be refused",
     );
     log(
-      `PASS public-interface Bonsai demo: three agents, nine commits, passed check, owner merge, open Change, conflict, repeat no-op. Shots: ${shots}`,
+      `PASS public-interface Bonsai demo: three agents, nine commits, passed check, owner merge, open Change, conflict, repeat no-op. Evidence: ${work}`,
     );
     return { ok: true };
   } catch (cause) {

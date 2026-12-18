@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import { BootGateError, bootFailureSchema } from "./boot-gate.js";
 import type { AppInstanceErrorCode } from "./index.js";
 
@@ -23,12 +24,35 @@ export const installationNotAppliedMessage =
 export const installationNotActivatedMessage =
   "The new release was selected, but its backend did not start. Install again to retry activation.";
 
+/** The host-authored settlement when what an update adds could not be worked out. */
+const runningReleaseUnavailableMessage =
+  "Nothing changed: Oyster could not read the App's current version, so it cannot tell what this update adds. Try again.";
+
+/** The host-authored settlement for a version only the owner can approve. */
+export const needsConsentMessage =
+  "Nothing changed: this version asks for access that only you can approve. If the App is already installed, it keeps running its current version; open Oyster to review the update.";
+
+/** Whether a settled install is waiting for the owner rather than failed. */
+export async function isWaitingForOwner(response: Response): Promise<boolean> {
+  if (response.status !== 409) return false;
+  const body = Schema.decodeUnknownOption(
+    Schema.fromJsonString(
+      Schema.Struct({ error: Schema.Literal("needs_consent") }),
+    ),
+  )(await response.clone().text());
+  return body._tag === "Some";
+}
+
 /** Only closed host-authored reasons produce a caller-facing message. */
 export function instanceRefusalBody(code: string) {
   if (code === "installation_not_applied")
     return { error: code, message: installationNotAppliedMessage };
   if (code === "installation_not_activated")
     return { error: code, message: installationNotActivatedMessage };
+  if (code === "running_release_unavailable")
+    return { error: code, message: runningReleaseUnavailableMessage };
+  if (code === "needs_consent")
+    return { error: code, message: needsConsentMessage };
   const boot = bootFailureSchema.safeParse(code);
   return boot.success
     ? { error: boot.data, message: new BootGateError(boot.data).message }

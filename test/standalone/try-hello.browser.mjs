@@ -8,6 +8,7 @@
 //
 //   OYSTER_TRY_PACKAGE=<tarball or npm spec> [OYSTER_TRY_SHOT=<png>] \
 //     pnpm run proof:try-hello
+import { signalProcessGroup } from "../../../../tooling/proof-runner/process-group.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -67,7 +68,7 @@ for (const stream of [child.stdout, child.stderr])
 // A group that already exited is the goal, not a failure.
 const stopGroup = (signal) => {
   try {
-    process.kill(-child.pid, signal);
+    signalProcessGroup(child.pid, signal);
   } catch (cause) {
     if (cause?.code !== "ESRCH") throw cause;
   }

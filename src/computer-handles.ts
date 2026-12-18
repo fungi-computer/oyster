@@ -63,6 +63,10 @@ export type ComputerRequest = (
   },
 ) => Promise<Response>;
 
+const fileConflictSchema = z.lazy(() =>
+  z.strictObject({ error: z.literal("conflict") }),
+);
+
 /** Decode a Computer's native response once, after preserving typed refusals. */
 function computerJsonCaller(request: ComputerRequest) {
   return async (
@@ -324,7 +328,7 @@ export class ComputerWriteFileHandle
       z.object({ path: z.string().min(1) }).parse(input),
       { signal: this.#signal },
     );
-    if (!response.ok) throw await readComputerFailure(response);
+    if (!response.ok) throw await readComputerFailure(response, "file");
     await response.arrayBuffer();
   }
   /** Replace text conditionally; the native 409 conflict is a typed App outcome. */
@@ -336,13 +340,12 @@ export class ComputerWriteFileHandle
       replaceInputSchema.parse(input),
       { signal: this.#signal },
     );
-    if (response.status === 409) {
-      z.strictObject({ error: z.literal("conflict") }).parse(
-        await response.json(),
-      );
+    if (
+      response.status === 409 &&
+      fileConflictSchema.safeParse(await response.clone().json()).success
+    )
       return { kind: "conflict" };
-    }
-    if (!response.ok) throw await readComputerFailure(response);
+    if (!response.ok) throw await readComputerFailure(response, "file");
     return {
       kind: "replaced",
       ...replaceOutputSchema.parse(await response.json()),
@@ -350,6 +353,13 @@ export class ComputerWriteFileHandle
   }
   /** Reserve one of two active upload slots; close or completed write releases it. */
   open(input: { path: string }): Promise<AppFileWrite> {
+    return this.#reserve(input, false);
+  }
+  /** As `open`, but the write refuses with `FILE_EXISTS` if the path is taken. */
+  create(input: { path: string }): Promise<AppFileWrite> {
+    return this.#reserve(input, true);
+  }
+  #reserve(input: { path: string }, exclusive: boolean): Promise<AppFileWrite> {
     const { path } = z.object({ path: z.string() }).parse(input);
     if (this.#writes.size >= appComputerPolicy.maximumOpenWrites)
       throw new AppError("Too many active App uploads", {
@@ -358,7 +368,7 @@ export class ComputerWriteFileHandle
       });
     const write = new ComputerFileWrite(
       this.#request,
-      path,
+      exclusive ? { path, exclusive: true } : { path },
       this.#signal,
       () => this.#writes.delete(write),
       this.#reportFailure,
@@ -370,7 +380,7 @@ export class ComputerWriteFileHandle
 /** An upload may commit once; closing aborts and releases its parent's slot. */
 export class ComputerFileWrite extends RpcTarget implements AppFileWrite {
   readonly #request: ComputerRequest;
-  readonly #path: string;
+  readonly #target: { path: string; exclusive?: true };
   readonly #mountSignal: AbortSignal | undefined;
   readonly #release: () => void;
   readonly #reportFailure: (cause: unknown) => void;
@@ -381,14 +391,14 @@ export class ComputerFileWrite extends RpcTarget implements AppFileWrite {
   #completion: Promise<void> | undefined;
   constructor(
     request: ComputerRequest,
-    path: string,
+    target: { path: string; exclusive?: true },
     mountSignal: AbortSignal | undefined,
     release: () => void,
     reportFailure: (cause: unknown) => void = reportUploadFailure,
   ) {
     super();
     this.#request = request;
-    this.#path = path;
+    this.#target = target;
     this.#mountSignal = mountSignal;
     this.#release = release;
     this.#reportFailure = reportFailure;
@@ -411,12 +421,11 @@ export class ComputerFileWrite extends RpcTarget implements AppFileWrite {
     const body = await new Response(
       boundAppComputerBytes(content, this.#controller.signal),
     ).blob();
-    const response = await this.#request(
-      "open",
-      { path: this.#path },
-      { body, signal: this.#controller.signal },
-    );
-    if (!response.ok) throw await readComputerFailure(response);
+    const response = await this.#request("open", this.#target, {
+      body,
+      signal: this.#controller.signal,
+    });
+    if (!response.ok) throw await readComputerFailure(response, "file");
     if (response.status !== 204)
       throw new AppError("Computer upload was not acknowledged", {
         code: "HOST_FAILURE",

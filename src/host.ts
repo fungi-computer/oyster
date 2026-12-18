@@ -72,7 +72,7 @@ import {
   type GillCall,
   type GillReply,
 } from "@fungi.computer/gills";
-import { causeClass } from "./cause-class.js";
+import { causeClass, failureDiagnostic } from "./cause-class.js";
 import {
   appStorageKeyNameSchema,
   appStorageWriteSchema,
@@ -108,7 +108,11 @@ import { match } from "path-to-regexp";
 import * as Schema from "effect/Schema";
 import * as Result from "effect/Result";
 import { type BackgroundSyncRefusal } from "@fungi.computer/puffball/background-replay";
-import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
+import {
+  emptyAppDeclaration,
+  hasPlainName,
+  appDisplayName,
+} from "@fungi.computer/puffball/app";
 import {
   applyInstallationCommand,
   carryGrant,
@@ -120,10 +124,16 @@ import {
 } from "./apps/installation.js";
 import { admits, scopedBindings, grantsFor } from "./apps/gate.js";
 import {
+  declaredOperationsOf,
+  releaseUpdate,
+  RunningReleaseUnavailableError,
+} from "./release-update.js";
+import {
   appCallTargetName,
   appPermissionPageSchema,
-  pendingCapabilities,
+  oysterAppUpdatesSchema,
   permissionSaveSchema,
+  updateDecisionRequestSchema,
   type ResourceOption,
 } from "./apps/permissions.js";
 import type { AppToolPolicy } from "./apps/tools.js";
@@ -154,7 +164,9 @@ import {
 } from "./apps/operations.js";
 import {
   appMethodRefusalStatus,
+  type AppApprovalRequired,
   type AppFailureReason,
+  type AppFailureWhere,
   type AppMethodReply,
 } from "@fungi.computer/agar/backend";
 import type { AppCapabilityId, HostActor } from "@fungi.computer/puffball/app";
@@ -184,6 +196,7 @@ import {
   readCachedVerified,
   ReleaseError,
   sha256,
+  storedRootPresentation,
   verifyRelease,
   type ArtifactStore,
   type VerifiedObjectCache,
@@ -294,6 +307,10 @@ export type InstanceResult<T> =
         | "Other";
       /** Why a `failed` execution failed, when the execution owner recorded it. */
       reason?: AppFailureReason;
+      /** For `approval_required`: the App and capability the owner must approve. */
+      approval?: AppApprovalRequired;
+      /** For `permission_changed`: the connection whose access was withdrawn. */
+      where?: AppFailureWhere;
       /** Names the owner's log line for that failure; shown to the person who reports it. */
       ref?: string;
     }>;
@@ -641,8 +658,25 @@ function instanceRefusal({
   causeClass,
   reason,
   ref,
+  approval,
+  where,
 }: InstanceFailure): Response {
   if (code === "failed") {
+    if (reason === "not_offered")
+      return Response.json(
+        { error: "App execution unavailable", reason, where, ref },
+        { status: 501, headers: { "Cache-Control": "no-store" } },
+      );
+    // An access decision, not a host outage: 403 names what is missing.
+    if (reason === "permission_changed" || reason === "approval_required")
+      return Response.json(
+        {
+          error: "App execution unavailable",
+          reason,
+          ...(reason === "approval_required" ? { approval } : { where, ref }),
+        },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
     // The owner recorded why: say it in the closed body Apps' pages decode.
     if (reason !== undefined)
       return Response.json(
@@ -743,7 +777,18 @@ export async function installOrSelect(
     origin,
     requestId,
   );
-  if (admitted instanceof Response) return admitted;
+  return admitted instanceof Response
+    ? admitted
+    : settledInstallation(host, admitted, signal);
+}
+
+/** Wait for the owner to settle one admitted command and answer with its outcome. */
+async function settledInstallation(
+  host: OysterHost,
+  admitted: InstallationOperation,
+  signal: AbortSignal,
+): Promise<Response> {
+  const { requestId, requestedInstallationId: installationId } = admitted;
   const operations = host.installations.operations;
   if (operations === undefined)
     return refusal(503, "Installation commands unavailable");
@@ -880,6 +925,51 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       builtInShell: identity.installationId === host.homeInstallationId,
       identity,
     });
+  };
+
+  /**
+   * The update waiting on one installation, as the owner reads it. One that
+   * cannot be read now offers nothing: it never hides the App's permissions,
+   * which the owner must always be able to take away, nor another App's update.
+   */
+  const heldUpdateOf = async (current: Installation) => {
+    try {
+      const held = await host.installations.operations?.heldUpdate(
+        current.installationId,
+      );
+      if (held == null) return { kind: "none" as const };
+      const { release, state } = held;
+      const { view } = await releaseUpdate(
+        host,
+        current,
+        { releaseId: release.releaseId, state },
+        await declaredOperationsOf(host, release),
+      );
+      return { kind: "held" as const, release, view };
+    } catch (cause) {
+      console.error("Waiting App update unavailable", {
+        installationId: current.installationId,
+        ...failureDiagnostic(cause),
+      });
+      return { kind: "unreadable" as const };
+    }
+  };
+
+  /** What the owner calls an App: its own name, or its id when that is unreadable. */
+  const nameOf = async ({ installationId, release }: Installation) => {
+    try {
+      const { displayName } = await storedRootPresentation(
+        host.artifacts,
+        release,
+      );
+      return displayName ?? installationId;
+    } catch (cause) {
+      console.error("App name unavailable", {
+        installationId,
+        ...failureDiagnostic(cause),
+      });
+      return installationId;
+    }
   };
 
   const title = host.title ?? "Oyster";
@@ -1411,19 +1501,19 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     const names = new Map(
       directory?.apps.map((app) => [app.installationId, app.displayName]),
     );
-    const apps = installations.map((installation) => {
-      const app = {
-        id: installation.installationId,
-        name:
-          names.get(installation.installationId) ?? installation.installationId,
-      };
-      return admitted.authority.kind === "owner"
-        ? {
-            ...app,
-            accessHref: `/api/installations/${encodeURIComponent(installation.installationId)}/grants`,
-          }
-        : app;
-    });
+    const apps = await Promise.all(
+      installations.map(async (installation) => {
+        const id = installation.installationId;
+        const app = { id, name: names.get(id) ?? id };
+        if (admitted.authority.kind !== "owner") return app;
+        const held = await host.installations.operations?.heldUpdate(id);
+        return {
+          ...app,
+          accessHref: `/api/installations/${encodeURIComponent(id)}/grants`,
+          updateWaiting: held?.state === "waiting",
+        };
+      }),
+    );
     return page(
       host.homeInstallationId !== undefined
         ? "desktop-missing"
@@ -1640,7 +1730,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
   // the CLI shows it once and the owner confirms. The artifacts are already
   // uploaded, and verification is the same one install runs. Over an existing
   // installation the install keeps its current grants, so `update` names only
-  // what would newly wait for approval.
+  // what the owner would have to accept before the running version is replaced.
   table.post("/api/installations/preview", owner("direct"), async (context) => {
     let release;
     let installationId;
@@ -1658,6 +1748,12 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       const verified = await verifyRelease(host.artifacts, release);
       const declaration = verified.declaration ?? emptyAppDeclaration;
       const existing = await host.installations.get(installationId);
+      if (
+        !hasPlainName(declaration) &&
+        existing?.release.artifact.artifactDigest !==
+          release.artifact.artifactDigest
+      )
+        return refusal(422, "invalid_release");
       return Response.json({
         name: release.appId,
         capabilities: declaration.capabilities,
@@ -1667,19 +1763,27 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
             ? null
             : {
                 installationId,
-                needsApproval: pendingCapabilities(
-                  existing.authority,
-                  declaration,
-                  await deriveDeclaredOperations(
-                    verified.release,
-                    declaration,
-                    host.capabilities ?? [],
-                  ),
-                ),
+                needsApproval: (
+                  await releaseUpdate(
+                    host,
+                    existing,
+                    { releaseId: release.releaseId, state: "waiting" },
+                    await deriveDeclaredOperations(
+                      verified.release,
+                      declaration,
+                      host.capabilities ?? [],
+                    ),
+                  )
+                ).asks.map(({ capability }) => capability),
               },
       });
     } catch (cause) {
       if (cause instanceof ReleaseError) return refusal(422, cause.code);
+      if (cause instanceof RunningReleaseUnavailableError)
+        return Response.json(
+          instanceRefusalBody("running_release_unavailable"),
+          { status: 503 },
+        );
       throw cause;
     }
   });
@@ -2177,14 +2281,16 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
           targetName,
         }));
       });
+      const held = await heldUpdateOf(current);
       const config = appPermissionPageSchema.parse({
         storeGeneration: generation,
         installationId: current.installationId,
         appId: current.appId,
-        appName: declaration.displayName ?? current.installationId,
+        appName: appDisplayName(declaration) ?? current.installationId,
         appCalls,
         artifactDigest: current.release.artifact.artifactDigest,
         canEdit: oysterPrincipalIsOwner(principal),
+        update: held.kind === "held" ? held.view : null,
         resources:
           host.permissionResources === undefined
             ? host.computerId === undefined
@@ -2290,6 +2396,92 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         bodyLimit({
           maxSize: 64 * 1024,
           onError: () => refusal(413, "Approval request too large"),
+        }),
+      ],
+    },
+  );
+
+  // Every App update kept back for the owner; the host's own page announces them.
+  table.get("/api/app-updates", owner("direct"), async () => {
+    const updates = (
+      await Promise.all(
+        (await host.installations.list()).map(async (installation) => {
+          if (installation.status === "deleted") return [];
+          const held = await heldUpdateOf(installation);
+          if (held.kind !== "held") return [];
+          return [
+            {
+              installationId: installation.installationId,
+              appName: await nameOf(installation),
+              sourceRevision: held.release.artifact.provenance.sourceRevision,
+              update: held.view,
+            },
+          ];
+        }),
+      )
+    ).flat();
+    return Response.json(oysterAppUpdatesSchema.parse({ updates }), {
+      headers: { "Cache-Control": "no-store" },
+    });
+  });
+
+  table.post(
+    "/api/installations/:installationId/update",
+    // Accepting adds access: an App acting for the owner can never answer.
+    owner("direct"),
+    async (context, { principal }) => {
+      if (!sameOriginReadRequest(context.req.raw))
+        return refusal(403, "Cross-origin update decision refused");
+      const id = installationIdSchema.safeParse(
+        context.req.param("installationId"),
+      );
+      if (!id.success) return refusal(400, "Invalid installation id");
+      const body = Schema.decodeUnknownOption(
+        Schema.fromJsonString(Schema.Unknown),
+      )(await context.req.text());
+      const parsed = updateDecisionRequestSchema.safeParse(
+        body._tag === "Some" ? body.value : undefined,
+      );
+      if (!parsed.success) return refusal(400, "Invalid update decision");
+      const { decision, storeGeneration, authorityVersion, ...answer } =
+        parsed.data;
+      const fence = { storeGeneration, authorityVersion };
+      const operations = host.installations.operations;
+      if (operations === undefined)
+        return refusal(503, "Installation commands unavailable");
+      try {
+        if (decision === "decline") {
+          await operations.declineUpdate(
+            id.data,
+            { releaseId: answer.releaseId, state: answer.state },
+            fence,
+          );
+          return new Response(null, { status: 204 });
+        }
+        return await settledInstallation(
+          host,
+          await operations.admit({
+            requestId: installationCommandIds.request.generate(),
+            installationId: id.data,
+            actor: principal.actor,
+            intent: "accept-update",
+            origin: "owner-direct",
+            ...answer,
+            ...fence,
+          }),
+          context.req.raw.signal,
+        );
+      } catch (cause) {
+        if (cause instanceof InstallationOperationError)
+          return installationOperationRefusal(cause);
+        throw cause;
+      }
+    },
+    {
+      middleware: [
+        bodyLimit({
+          maxSize: 64 * 1024,
+          onError: () => refusal(413, "Update decision too large"),
         }),
       ],
     },
@@ -2490,12 +2682,12 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     const tail = `<script type="application/json" id="oyster-config">${JSON.stringify(config).replaceAll("<", "\\u003c")}</script><script type="module" src="${(await assets()).page.path}"></script>`;
     // The home shell is trusted: the host's page script renders it in this
     // top-level document, and it mounts each App's sandboxed frame inside
-    // that App's window. Every other App page is only its one framed App;
-    // desktop chrome belongs to the shell.
+    // that App's window. Every other App page is its one framed App, under
+    // the header that App publishes when it publishes one.
     return new Response(
       config.workbench
         ? `${head}<style>html,body,#oyster-shell{margin:0;height:100%}body{font-family:var(--font-sans)}</style><div id="oyster-shell"></div>${tail}`
-        : `${head}<style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%;display:block}</style><iframe id="oyster-app" sandbox="${appSandbox}" allow="clipboard-write" allowfullscreen title="${escapeHtml(installation.installationId)}"></iframe>${tail}`,
+        : `${head}<style>html,body{margin:0;height:100%}body{display:flex;flex-direction:column;font-family:var(--font-sans)}iframe{border:0;width:100%;height:100%;min-height:0}</style><iframe id="oyster-app" sandbox="${appSandbox}" allow="clipboard-write" allowfullscreen title="${escapeHtml(appDisplayName(declaration) ?? installation.installationId)}"></iframe>${tail}`,
       {
         headers: {
           "Content-Type": "text/html; charset=utf-8",

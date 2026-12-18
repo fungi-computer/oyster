@@ -17,6 +17,15 @@ export const starterAgent = {
   requestId: "starter-agent:v1",
 } as const;
 
+/**
+ * Whether a create's request id is the starter's own. Only the starter's
+ * create may use one: every public create refuses it, so no other creator's
+ * Agent can ever stand where the starter's receipt is looked for.
+ */
+export function isStarterRequestId(requestId: string): boolean {
+  return requestId.startsWith("starter-agent:");
+}
+
 /** Seed only a missing Home file; the host supplies an atomic create-if-absent. */
 export async function seedStarterHome(
   writeIfMissing: (content: string) => Promise<void>,
@@ -66,25 +75,26 @@ work and where it lives on my Computer, how they like updates.)
 export type StarterFailure = Readonly<{ reason: string; at: number }>;
 
 /**
- * What the ledger remembers, durably, so a restart or a fresh Worker request
- * resumes the starter instead of forgetting it. `creating` is recorded before
- * the create starts, so a create cut off after reserving the Agent is replayed
- * by its `requestId`, never read as a Team that already had Agents.
- * `seed-pending` means the starter exists but its Home is not seeded yet.
- * `attemptAt` is when the running attempt started: within the bound it is
- * still running somewhere; past it, with no `failure`, it was cut off.
+ * What the ledger remembers, durably. An owner's read only records what is
+ * owed; the host's own wake does the work when `dueAt` comes, so no read
+ * owns a create or a seed and a read that ends early loses nothing.
+ * `creating` is owed a create, `unfunded` waits for credit (an owner's read
+ * asks again), `seed-pending` has its Agent and is owed its Home seed.
+ * `attemptAt` is when the running attempt started; a running attempt is due
+ * again at its bound, so one cut off by a restart is picked up.
  */
 export type StarterLedgerRow = Readonly<{
   version: number;
-  outcome: "creating" | "seed-pending" | "created" | "team-not-empty";
+  outcome:
+    "creating" | "unfunded" | "seed-pending" | "created" | "team-not-empty";
   agentId: string | null;
   at: number;
   attemptAt: number | null;
   failure: StarterFailure | null;
   /**
    * The Home Computer's start is waiting for room on a full host, with this many
-   * starts ahead of it plus itself (1 is next). The seed is owed again at
-   * `attemptAt` plus {@link starterQueuedRetryMs}; it is not a failure.
+   * starts ahead of it plus itself (1 is next). The seed is owed again
+   * {@link starterQueuedRetryMs} later; it is not a failure.
    */
   queuedPosition?: number | null | undefined;
   /**
@@ -93,6 +103,18 @@ export type StarterLedgerRow = Readonly<{
    * of failures ends the wait with a plain reason.
    */
   readFailedSince?: number | null | undefined;
+  /** When the wake next owes this row work; null when nothing is owed. */
+  dueAt: number | null;
+  /** Failed attempts in a row, which space out the next ones. */
+  attempts: number;
+  /** The owner the create acts for: the last owner whose read offered it. */
+  requestedBy: string | null;
+  /**
+   * Every owner a create attempt ran as, oldest first: the actors a create
+   * receipt can name. An attempt for another owner adopts a starter only
+   * from one of them.
+   */
+  attemptedFor?: readonly string[] | undefined;
 }>;
 
 /** One row per Team in the host's own SQLite. */
@@ -100,19 +122,11 @@ export type StarterLedgerStore = Readonly<{
   read(): StarterLedgerRow | undefined;
   /**
    * First write wins. Afterwards only an unsettled starter moves on: a
-   * `creating` row to its next attempt, `seed-pending` or `created`; a
-   * `seed-pending` row to its next attempt or `created`, for the same Agent.
+   * `creating` or `unfunded` row to its next attempt, `unfunded`,
+   * `seed-pending` or `created`; a `seed-pending` row to its next attempt or
+   * `created`, for the same Agent.
    */
   record(row: StarterLedgerRow): void;
-  /** Drop a `creating` row whose create was refused for funding. */
-  forget(): void;
-}>;
-
-/** The ledger as the policy reads it; a host across an RPC awaits its store. */
-export type StarterLedger = Readonly<{
-  read(): StarterLedgerRow | undefined | Promise<StarterLedgerRow | undefined>;
-  record(row: StarterLedgerRow): void | Promise<void>;
-  forget(): void | Promise<void>;
 }>;
 
 /** The host's ordinary create, as the starter sees it. */
@@ -120,92 +134,88 @@ export type StarterCreateResult =
   | Readonly<{ status: "created"; agentId: string }>
   | Readonly<{ status: "unfunded" }>;
 
-/** What running one Home seed needs; `runStarterSeed` takes only this. */
-export type StarterSeedHost = Pick<
-  StarterAgentHost,
-  | "ledger"
-  | "seedHome"
-  | "peekHome"
-  | "keepAlive"
-  | "timeoutMs"
-  | "seedRetryMs"
-  | "noteRetry"
-  | "describeSeedFailure"
-  | "report"
-  | "now"
->;
-
-export type StarterAgentHost = Readonly<{
-  ledger: StarterLedger;
-  /** Only the Team owner's read may trigger the starter. */
-  isOwner(): boolean;
+/** What an owner's read needs to record the starter as owed. */
+export type StarterOfferHost = Readonly<{
+  ledger: StarterLedgerStore;
   /** Agents in the Team, archived ones included. */
-  agentCount(): number | Promise<number>;
-  /** The host's normal create, replayed by `requestId`; funding refusal is `unfunded`. */
-  create(request: {
-    name: string;
-    requestId: string;
-  }): Promise<StarterCreateResult>;
+  agentCount(): number;
+  now?(): number;
+}>;
+
+/** What the host's wake needs to run what the ledger owes. */
+export type StarterWorkHost = Readonly<{
+  ledger: StarterLedgerStore;
   /**
-   * Hosts with a Home seed it atomically. The seed runs in the background,
-   * bounded by `timeoutMs`; a failure leaves a retryable ledger row.
+   * Whether `ownerId`, who asked for the starter, may still create it now: the
+   * Team still exists and is admitted, and they still own it. The ledger
+   * holds who asked as a reference, never as a credential, so the wake reads
+   * it again before acting for them.
    */
-  seedHome?(agentId: string): Promise<void>;
+  mayCreate(ownerId: string): Promise<boolean>;
+  /**
+   * Whether the Team may still seed the starter's Home now: it is still
+   * admitted. The seed can start the Home Computer, so a Team suspended
+   * after the create seeds nothing until a read finds it open again.
+   */
+  maySeed(): Promise<boolean>;
+  /**
+   * The host's normal create for `ownerId`, replayed by `requestId`; funding
+   * refusal is `unfunded`. A starter whose create receipt names one of
+   * `earlierOwners` (an earlier attempt ran as them, and was cut off before
+   * the ledger heard) is adopted instead, if no Agent created it.
+   */
+  create(
+    ownerId: string,
+    request: {
+      name: string;
+      requestId: string;
+      earlierOwners: readonly string[];
+    },
+  ): Promise<StarterCreateResult>;
+  /** Seed the Home atomically; throws {@link StarterHomeQueued} while its Computer waits in line. */
+  seedHome(agentId: string): Promise<void>;
   /**
    * While the Home Computer's start is queued, how that start stands, read
    * without starting it again: the Computer owns its pending start (and its
-   * deadline), so asking it to start anew would restart its wait. Omitted, a
-   * queued seed asks `seedHome` again.
+   * deadline), so asking it to start anew would restart its wait.
    */
   peekHome?(agentId: string): Promise<StarterHomeStartReading>;
-  /**
-   * A host whose reads must not own the seed's I/O (a Durable Object, where
-   * work a request leaves running cannot use that request's connections)
-   * records the seed as due and arms its own wake here, then calls
-   * `runStarterSeed` from that wake. Omitted, the seed runs in the background
-   * of the read that created the starter.
-   */
-  deferSeed?(): void | Promise<void>;
-  /**
-   * Keep background work alive after the read answers: a stateless Worker
-   * passes its `waitUntil`. A host whose process outlives the read omits it;
-   * work cut off anyway is resumed from the ledger by a later offer.
-   */
-  keepAlive?: ((work: Promise<unknown>) => void) | undefined;
   /** How long the create or one Home seed may take before it counts as failed; default 60 s. */
   timeoutMs?: number;
   /**
    * How long to wait before the Home seed's one quiet second attempt; default
    * 1 s. A first attempt often fails for a reason that clears by itself (a
-   * Computer still waking, a request context that ended), so the person is
-   * told only when the second attempt fails too.
+   * Computer still waking), so the person is told only when the second
+   * attempt fails too.
    */
   seedRetryMs?: number;
   /** The first attempt's failure, noted (never shown) when the quiet retry starts. */
   noteRetry?(cause: unknown): void;
-  /** How long a read waits for the create before answering `starting`; default 5 s. */
-  readWaitMs?: number;
-  /**
-   * Whether this offer starts a create or seed that last failed again (the
-   * default). A status read passes false, so a failure stays visible until a
-   * retry. An attempt that was cut off is always resumed.
-   */
-  retryFailedSeed?: boolean;
   /**
    * Why the create or seed failed, in plain words for the owner, completing
    * "Your Computer didn't start: ...". One that ran out of time arrives as a
    * `StarterTimeout`.
    */
   describeSeedFailure?(cause: unknown): string;
-  /** Where a failed attempt is reported; the caller's read never fails. */
+  /** Where a failed attempt is reported. */
   report?(cause: unknown): void;
   now?(): number;
 }>;
 
 /** The default bound on the starter's create and on one Home seed. */
 export const starterTimeoutMs = 60_000;
-/** The default time a read waits for the starter's create. */
-export const starterReadWaitMs = 5_000;
+/** The first wait after a failed attempt; each further failure doubles it. */
+export const starterRetryBaseMs = 5_000;
+/** The longest wait between attempts: a failed starter is tried again at least this often. */
+export const starterRetryCapMs = 15 * 60_000;
+
+/** How long after `attempts` failures in a row the next attempt is owed. */
+export function starterRetryDelayMs(attempts: number): number {
+  return Math.min(
+    starterRetryBaseMs * 2 ** Math.max(0, attempts - 1),
+    starterRetryCapMs,
+  );
+}
 
 /**
  * How the Home Computer's queued start stands. `queued` has its place;
@@ -274,15 +284,17 @@ export class StarterTimeout extends Error {
 
 /**
  * Where the starter stands, for the owner's first run: `starting` while its
- * create runs (or is owed), `seeding` while its Home seed runs (or is owed),
- * `queued` while the Home Computer's start waits for a free host slot (the
- * seed is retried on its own, never reported as a failure), `failed` with the
- * plain reason of the last attempt (`agentId` null when the
- * create itself failed), `ready` once seeded, `none` when there is no starter.
+ * create is owed or running, `unfunded` while the Team has no credit,
+ * `seeding` while its Home seed is owed or running, `queued` while the Home
+ * Computer's start waits for a free host slot (never reported as a failure),
+ * `failed` with the plain reason of the last attempt (`agentId` null when the
+ * create itself failed; the wake tries again on its own), `ready` once
+ * seeded, `none` when there is no starter.
  */
 export type StarterSeedStatus =
   | Readonly<{ state: "none" }>
   | Readonly<{ state: "starting" }>
+  | Readonly<{ state: "unfunded" }>
   | Readonly<{ state: "seeding"; agentId: string }>
   | Readonly<{ state: "queued"; agentId: string; position: number }>
   | Readonly<{ state: "ready"; agentId: string }>
@@ -293,24 +305,19 @@ export type StarterSeedStatus =
       at: number;
     }>;
 
-/**
- * How one offer of the starter Agent settled. `created` and `seeding` both
- * mean the Agent exists; `seeding` means its Home seed is still running;
- * `starting` means its create is still running.
- */
-export type StarterOutcome =
-  | "created"
-  | "seeding"
-  | "starting"
-  | "already-offered"
-  | "team-not-empty"
-  | "unfunded"
-  | "not-owner"
-  | "failed";
+/** How an owner's read left the starter. */
+export type StarterOffer =
+  "owed" | "unfunded" | "already-offered" | "team-not-empty";
 
 const ledgerRowSchema = z.strictObject({
   version: z.number().int(),
-  outcome: z.enum(["creating", "seed-pending", "created", "team-not-empty"]),
+  outcome: z.enum([
+    "creating",
+    "unfunded",
+    "seed-pending",
+    "created",
+    "team-not-empty",
+  ]),
   agent_id: z.string().nullable(),
   at: z.number(),
   attempt_at: z.number().nullable(),
@@ -318,11 +325,23 @@ const ledgerRowSchema = z.strictObject({
   failure_at: z.number().nullable(),
   queued_position: z.number().int().positive().nullable(),
   read_failed_since: z.number().int().nullable(),
+  due_at: z.number().int().nullable(),
+  attempts: z.number().int().nonnegative(),
+  requested_by: z.string().nullable(),
+  attempted_for: z.string().nullable(),
 });
+
+/** The stored list of owners a create attempt ran as. */
+const attemptedForSchema = z.array(z.string().min(1)).max(16);
 
 const ledgerColumnsSchema = z.array(z.object({ name: z.string() }));
 
-/** Open the one-row ledger in the host's own SQLite. */
+/**
+ * Open the one-row ledger in the host's own SQLite. A ledger stored before
+ * the wake owned the work has no `due_at`: each unsettled row is made due
+ * once, at its stored bound (now, for one that had failed), so a failed
+ * starter is tried again without the owner's Retry.
+ */
 export function createStarterLedger(
   sql: WatchdogSqliteOwner["sql"],
 ): StarterLedgerStore {
@@ -341,14 +360,27 @@ export function createStarterLedger(
     ["failure_at", "INTEGER"],
     ["queued_position", "INTEGER"],
     ["read_failed_since", "INTEGER"],
+    ["attempts", "INTEGER NOT NULL DEFAULT 0"],
+    ["requested_by", "TEXT"],
+    ["attempted_for", "TEXT"],
   ] as const)
     if (!columns.has(column))
       sql.exec(`ALTER TABLE starter_agent ADD COLUMN ${column} ${type}`);
+  if (!columns.has("due_at")) {
+    sql.exec("ALTER TABLE starter_agent ADD COLUMN due_at INTEGER");
+    sql.exec(
+      `UPDATE starter_agent SET due_at = CASE
+        WHEN failure_reason IS NOT NULL OR attempt_at IS NULL THEN at
+        WHEN queued_position IS NOT NULL THEN attempt_at + ${String(starterQueuedRetryMs)}
+        ELSE attempt_at + ${String(starterTimeoutMs)} END
+      WHERE outcome IN ('creating', 'seed-pending')`,
+    );
+  }
   return {
     read() {
       const row = sql
         .exec(
-          "SELECT version, outcome, agent_id, at, attempt_at, failure_reason, failure_at, queued_position, read_failed_since FROM starter_agent WHERE id = 1",
+          "SELECT version, outcome, agent_id, at, attempt_at, failure_reason, failure_at, queued_position, read_failed_since, due_at, attempts, requested_by, attempted_for FROM starter_agent WHERE id = 1",
         )
         .toArray()[0];
       if (row === undefined) return undefined;
@@ -365,11 +397,18 @@ export function createStarterLedger(
             : { reason: stored.failure_reason, at: stored.failure_at },
         queuedPosition: stored.queued_position,
         readFailedSince: stored.read_failed_since,
+        dueAt: stored.due_at,
+        attempts: stored.attempts,
+        requestedBy: stored.requested_by,
+        attemptedFor:
+          stored.attempted_for === null
+            ? []
+            : attemptedForSchema.parse(JSON.parse(stored.attempted_for)),
       };
     },
     record(row) {
       sql.exec(
-        "INSERT INTO starter_agent(id, version, outcome, agent_id, at, attempt_at, failure_reason, failure_at, queued_position, read_failed_since) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET outcome = excluded.outcome, agent_id = excluded.agent_id, attempt_at = excluded.attempt_at, failure_reason = excluded.failure_reason, failure_at = excluded.failure_at, queued_position = excluded.queued_position, read_failed_since = excluded.read_failed_since WHERE (starter_agent.outcome = 'creating' AND excluded.outcome IN ('creating', 'seed-pending', 'created')) OR (starter_agent.outcome = 'seed-pending' AND excluded.outcome IN ('seed-pending', 'created') AND starter_agent.agent_id = excluded.agent_id)",
+        "INSERT INTO starter_agent(id, version, outcome, agent_id, at, attempt_at, failure_reason, failure_at, queued_position, read_failed_since, due_at, attempts, requested_by, attempted_for) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET outcome = excluded.outcome, agent_id = excluded.agent_id, attempt_at = excluded.attempt_at, failure_reason = excluded.failure_reason, failure_at = excluded.failure_at, queued_position = excluded.queued_position, read_failed_since = excluded.read_failed_since, due_at = excluded.due_at, attempts = excluded.attempts, requested_by = excluded.requested_by, attempted_for = excluded.attempted_for WHERE (starter_agent.outcome IN ('creating', 'unfunded') AND excluded.outcome IN ('creating', 'unfunded', 'seed-pending', 'created')) OR (starter_agent.outcome = 'seed-pending' AND excluded.outcome IN ('seed-pending', 'created') AND starter_agent.agent_id = excluded.agent_id)",
         row.version,
         row.outcome,
         row.agentId,
@@ -379,43 +418,89 @@ export function createStarterLedger(
         row.failure?.at ?? null,
         row.queuedPosition ?? null,
         row.readFailedSince ?? null,
+        row.dueAt,
+        row.attempts,
+        row.requestedBy,
+        JSON.stringify(row.attemptedFor ?? []),
       );
-    },
-    forget() {
-      sql.exec("DELETE FROM starter_agent WHERE outcome = 'creating'");
     },
   };
 }
 
-const inFlight = new WeakMap<StarterLedger, Promise<StarterOutcome>>();
-
 /**
- * Offer the starter Agent if this Team never had its chance. Safe to call on
- * every owner directory read: concurrent calls share one attempt, and the
- * host's `requestId` replay makes a second attempt return the same Agent.
- * It waits at most `readWaitMs` for the create and never for the Home seed:
- * both run on in the background, bounded, and `starterSeedStatus` says how
- * they went. Everything it knows is in the ledger, so an attempt cut off by
- * a restart is resumed by the next offer once its bound has passed.
+ * An owner's read offers the starter if this Team never had its chance. It
+ * runs in the read's own turn and only writes what is owed: the host's wake
+ * does the create and the seed. A read by the owner also records whose create
+ * it is, asks again for an unfunded Team, and with `retry` (the owner's
+ * Retry) makes a failed attempt owed now. The host arms its wake for
+ * {@link starterWake} afterwards.
  */
-export function ensureStarterAgent(
-  host: StarterAgentHost,
-): Promise<StarterOutcome> {
-  const running = inFlight.get(host.ledger);
-  if (running !== undefined) return running;
-  const attempt = settle(host).finally(() => inFlight.delete(host.ledger));
-  inFlight.set(host.ledger, attempt);
-  return attempt;
+export function offerStarterAgent(
+  host: StarterOfferHost,
+  ownerId: string,
+  options?: Readonly<{ retry?: boolean }>,
+): StarterOffer {
+  const now = (host.now ?? Date.now)();
+  const row = host.ledger.read();
+  if (row === undefined) {
+    const empty = host.agentCount() === 0;
+    host.ledger.record({
+      version: starterAgent.version,
+      outcome: empty ? "creating" : "team-not-empty",
+      agentId: null,
+      at: now,
+      attemptAt: null,
+      failure: null,
+      dueAt: empty ? now : null,
+      attempts: 0,
+      requestedBy: empty ? ownerId : null,
+    });
+    return empty ? "owed" : "team-not-empty";
+  }
+  if (row.outcome === "created" || row.outcome === "team-not-empty")
+    return "already-offered";
+  // The owner's Retry makes a failed attempt owed now, and the owner sees it
+  // start again instead of the old failure.
+  if (options?.retry === true && row.failure !== null) {
+    host.ledger.record({
+      ...row,
+      requestedBy: ownerId,
+      failure: null,
+      dueAt: now,
+      attempts: 0,
+    });
+    return "owed";
+  }
+  // An unfunded Team is asked again on each owner's read.
+  const owedNow = row.outcome === "unfunded" || row.dueAt === null;
+  host.ledger.record({
+    ...row,
+    requestedBy: ownerId,
+    dueAt: owedNow ? now : row.dueAt,
+  });
+  return row.outcome === "unfunded" ? "unfunded" : "owed";
+}
+
+/** When the wake next owes the starter work, or null. */
+export function starterWake(ledger: StarterLedgerStore): number | null {
+  const row = ledger.read();
+  const due = row?.dueAt ?? null;
+  if (row === undefined || due === null) return null;
+  // A create acts for an owner; a row stored before that was recorded waits
+  // for the owner's next read to name one.
+  if (row.outcome !== "seed-pending" && row.requestedBy === null) return null;
+  return due;
 }
 
 /** Where the starter stands, read from the ledger alone. */
-export async function starterSeedStatus(
-  ledger: StarterLedger,
-): Promise<StarterSeedStatus> {
-  const row = await ledger.read();
+export function starterSeedStatus(
+  ledger: StarterLedgerStore,
+): StarterSeedStatus {
+  const row = ledger.read();
   if (row === undefined || row.outcome === "team-not-empty")
     return { state: "none" };
   const { agentId, failure } = row;
+  if (row.outcome === "unfunded") return { state: "unfunded" };
   if (row.outcome === "creating")
     return failure === null
       ? { state: "starting" }
@@ -429,27 +514,22 @@ export async function starterSeedStatus(
 }
 
 /**
- * Settle `work` within `timeoutMs`: `bounded` rejects with a `StarterTimeout`
- * when it runs out, while `work` itself carries on.
+ * Settle `work` within `timeoutMs`: rejects with a `StarterTimeout` when it
+ * runs out, while `work` itself carries on and records its own result.
  */
-type Deadlined<T> = Readonly<{ bounded: Promise<T>; timedOut: () => boolean }>;
-
-function withDeadline<T>(work: Promise<T>, timeoutMs: number): Deadlined<T> {
+function withDeadline<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let expired = false;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      expired = true;
       reject(new StarterTimeout(timeoutMs));
     }, timeoutMs);
   });
-  const bounded = Promise.race([work, deadline]).finally(() => {
+  return Promise.race([work, deadline]).finally(() => {
     clearTimeout(timer);
   });
-  return { bounded, timedOut: () => expired };
 }
 
-function describe(host: StarterSeedHost, cause: unknown): string {
+function describe(host: StarterWorkHost, cause: unknown): string {
   const failure = decodeDoorFailure(cause);
   if (failure !== null)
     return describeDoorFailure(failure.code, 403, failure).body.error;
@@ -460,63 +540,27 @@ function describe(host: StarterSeedHost, cause: unknown): string {
     : "the Computer did not say why";
 }
 
-/** Record why `attempt` failed; a row that has moved on since keeps its state. */
-async function fail(
-  host: StarterSeedHost,
+/**
+ * Record why `attempt` failed and when the next one is owed: the wake tries
+ * again on its own, waiting longer after each failure. A row that has moved
+ * on since keeps its state.
+ */
+function reportFailure(
+  host: StarterWorkHost,
   attempt: StarterLedgerRow,
   cause: unknown,
-): Promise<void> {
+) {
   host.report?.(cause);
-  await host.ledger.record({
+  const now = (host.now ?? Date.now)();
+  const attempts = attempt.attempts + 1;
+  host.ledger.record({
     ...attempt,
     queuedPosition: null,
     readFailedSince: null,
-    failure: { reason: describe(host, cause), at: (host.now ?? Date.now)() },
+    failure: { reason: describe(host, cause), at: now },
+    attempts,
+    dueAt: now + starterRetryDelayMs(attempts),
   });
-}
-
-/** Whether `row`'s attempt may still be running somewhere. */
-function attemptLive(host: StarterSeedHost, row: StarterLedgerRow): boolean {
-  return (
-    row.failure === null &&
-    row.attemptAt !== null &&
-    (host.now ?? Date.now)() <
-      row.attemptAt + (host.timeoutMs ?? starterTimeoutMs)
-  );
-}
-
-/**
- * Run `work` within the bound: on success `done` records the result; on
- * failure the attempt's row records why. The read never awaits it.
- */
-function runBounded<T>(
-  host: StarterSeedHost,
-  attempt: StarterLedgerRow,
-  work: Promise<T>,
-): Promise<T | "failed"> {
-  const { bounded, timedOut } = withDeadline(
-    work,
-    host.timeoutMs ?? starterTimeoutMs,
-  );
-  const settled = bounded.then(
-    (value) => value,
-    async (cause: unknown) => {
-      try {
-        await fail(host, attempt, cause);
-      } catch (recordCause) {
-        // Reported; the attempt's row stays live until its bound passes.
-        host.report?.(recordCause);
-      }
-      return "failed" as const;
-    },
-  );
-  // Work that outlives its bound may still finish and record its result; one
-  // that fails after its timeout was recorded is reported too.
-  const late = work.catch((cause: unknown) => {
-    if (timedOut()) host.report?.(cause);
-  });
-  host.keepAlive?.(Promise.all([settled, late]));
-  return settled;
 }
 
 /**
@@ -525,22 +569,28 @@ function runBounded<T>(
  * place in the queue and the seed is owed again shortly.
  */
 async function seedWithQuietRetry(
-  host: StarterSeedHost,
-  seedHome: (agentId: string) => Promise<void>,
+  host: StarterWorkHost,
   attempt: StarterLedgerRow,
   agentId: string,
 ): Promise<void> {
-  const waitInQueue = async (position: number) => {
-    await host.ledger.record({
+  const waitInQueue = (position: number) => {
+    const now = (host.now ?? Date.now)();
+    // A place in line is never a failure, even one that follows a failure.
+    host.ledger.record({
       ...attempt,
+      failure: null,
       queuedPosition: position,
-      attemptAt: (host.now ?? Date.now)(),
+      attemptAt: now,
+      dueAt: now + starterQueuedRetryMs,
     });
   };
   try {
-    await seedHome(agentId);
+    await host.seedHome(agentId);
   } catch (first: unknown) {
-    if (first instanceof StarterHomeQueued) return waitInQueue(first.position);
+    if (first instanceof StarterHomeQueued) {
+      waitInQueue(first.position);
+      return;
+    }
     // One quiet retry before anyone is told the seed failed; a second failure
     // is the one that is reported and recorded. The first is only noted.
     host.noteRetry?.(first);
@@ -548,62 +598,24 @@ async function seedWithQuietRetry(
       setTimeout(resolve, host.seedRetryMs ?? 1_000);
     });
     try {
-      await seedHome(agentId);
+      await host.seedHome(agentId);
     } catch (second: unknown) {
-      if (second instanceof StarterHomeQueued)
-        return waitInQueue(second.position);
+      if (second instanceof StarterHomeQueued) {
+        waitInQueue(second.position);
+        return;
+      }
       throw second;
     }
   }
-  await host.ledger.record({
+  host.ledger.record({
     ...attempt,
     outcome: "created",
     queuedPosition: null,
     readFailedSince: null,
-  });
-}
-
-/**
- * Start the Home seed for an existing starter. A deferring host gets it
- * recorded as due and wakes itself to run it; any other runs it now in the
- * background, recording the attempt first.
- */
-async function startSeed(
-  host: StarterAgentHost,
-  seedHome: (agentId: string) => Promise<void>,
-  row: StarterLedgerRow,
-  agentId: string,
-): Promise<void> {
-  const deferred = host.deferSeed !== undefined;
-  const attempt: StarterLedgerRow = {
-    ...row,
-    outcome: "seed-pending",
-    agentId,
-    attemptAt: deferred ? null : (host.now ?? Date.now)(),
     failure: null,
-  };
-  await host.ledger.record(attempt);
-  if (host.deferSeed !== undefined) {
-    await host.deferSeed();
-    return;
-  }
-  void runBounded(
-    host,
-    attempt,
-    seedWithQuietRetry(host, seedHome, attempt, agentId),
-  );
-}
-
-/** When a deferred Home seed is next due to run: now when owed, past its bound when cut off. */
-export function starterSeedRowDueAt(
-  host: StarterSeedHost,
-  row: StarterLedgerRow | undefined,
-): number | null {
-  if (row?.outcome !== "seed-pending" || row.failure !== null) return null;
-  if (row.attemptAt === null) return (host.now ?? Date.now)();
-  // A queued Home Computer asks again soon, not after the attempt's bound.
-  if (row.queuedPosition != null) return row.attemptAt + starterQueuedRetryMs;
-  return row.attemptAt + (host.timeoutMs ?? starterTimeoutMs);
+    dueAt: null,
+    attempts: 0,
+  });
 }
 
 /** The queued Home Computer's state, or the cause when it could not be read. */
@@ -621,181 +633,215 @@ async function readQueuedHome(
 }
 
 /**
- * Run the deferred Home seed from the host's own wake, where its I/O belongs.
- * It runs only a seed that is due; one that is still within its bound is
- * somewhere else, and a failed one waits for the owner's retry.
+ * Whether a queued Home Computer still holds the seed: its place is read
+ * without starting it again. True when this wake is done with the row.
  */
-export async function runStarterSeed(host: StarterSeedHost): Promise<void> {
-  const row = await host.ledger.read();
-  const due = starterSeedRowDueAt(host, row);
-  if (due === null || due > (host.now ?? Date.now)()) return;
-  const seedHome = host.seedHome;
-  if (row?.agentId == null || seedHome === undefined) return;
+async function waitedInQueue(
+  host: StarterWorkHost,
+  attempt: StarterLedgerRow,
+  agentId: string,
+): Promise<boolean> {
+  if (attempt.queuedPosition == null || host.peekHome === undefined)
+    return false;
+  const reading = await readQueuedHome(host.peekHome, agentId);
+  const now = (host.now ?? Date.now)();
+  const later = now + starterQueuedRetryMs;
+  if (reading.state === "unreadable") {
+    const since = attempt.readFailedSince ?? now;
+    if (now - since >= starterQueuedReadBackstopMs) {
+      // The Computer's own deadline has long passed and we still cannot see
+      // it: end the wait with a plain reason.
+      reportFailure(
+        host,
+        attempt,
+        new StarterHomeStateUnreadable(reading.cause),
+      );
+      return true;
+    }
+    // Reported once per stretch of failed reads, not on every ask.
+    if (attempt.readFailedSince == null) host.report?.(reading.cause);
+    host.ledger.record({ ...attempt, readFailedSince: since, dueAt: later });
+    return true;
+  }
+  // A read that works ends the stretch of failures.
+  const readable = { ...attempt, readFailedSince: null };
+  if (reading.state === "queued") {
+    host.ledger.record({
+      ...readable,
+      queuedPosition: reading.position,
+      dueAt: later,
+    });
+    return true;
+  }
+  if (reading.state === "waiting") {
+    host.ledger.record({ ...readable, dueAt: later });
+    return true;
+  }
+  if (reading.state === "failed") {
+    reportFailure(host, readable, new StarterHomeStartFailed(reading.reason));
+    return true;
+  }
+  return false;
+}
+
+/** Run one owed Home seed, within the bound. */
+async function seed(
+  host: StarterWorkHost,
+  row: StarterLedgerRow,
+  agentId: string,
+): Promise<void> {
+  const now = (host.now ?? Date.now)();
+  const timeoutMs = host.timeoutMs ?? starterTimeoutMs;
+  // Owed again at the bound, so an attempt cut off by a restart is resumed.
   const attempt: StarterLedgerRow = {
     ...row,
-    attemptAt: (host.now ?? Date.now)(),
+    attemptAt: now,
+    dueAt: now + timeoutMs,
   };
-  await host.ledger.record(attempt);
-  if (row.queuedPosition != null && host.peekHome !== undefined) {
-    // Still in line: read where it stands, never start it again.
-    const reading = await readQueuedHome(host.peekHome, row.agentId);
-    const now = (host.now ?? Date.now)();
-    if (reading.state === "unreadable") {
-      const since = row.readFailedSince ?? now;
-      if (now - since >= starterQueuedReadBackstopMs) {
-        // The Computer's own deadline has long passed and we still cannot see
-        // it: end the wait, once, with a plain reason.
-        await fail(
-          host,
-          attempt,
-          new StarterHomeStateUnreadable(reading.cause),
-        );
-        return;
-      }
-      // Reported once per stretch of failed reads, not on every ask.
-      if (row.readFailedSince == null) host.report?.(reading.cause);
-      await host.ledger.record({ ...attempt, readFailedSince: since });
-      return;
-    }
-    // A read that works ends the stretch of failures.
-    const readable = { ...attempt, readFailedSince: null };
-    if (reading.state === "queued") {
-      await host.ledger.record({
-        ...readable,
-        queuedPosition: reading.position,
-      });
-      return;
-    }
-    if (reading.state === "waiting") {
-      if (row.readFailedSince != null) await host.ledger.record(readable);
-      return;
-    }
-    if (reading.state === "failed") {
-      await fail(host, readable, new StarterHomeStartFailed(reading.reason));
-      return;
-    }
+  let open: boolean;
+  try {
+    open = await host.maySeed();
+  } catch (cause) {
+    reportFailure(host, row, cause);
+    return;
   }
-  await runBounded(
-    host,
-    attempt,
-    seedWithQuietRetry(host, seedHome, attempt, row.agentId),
-  );
+  if (!open) {
+    host.ledger.record({
+      ...row,
+      dueAt: null,
+      failure: { reason: starterTeamClosed, at: now },
+    });
+    return;
+  }
+  host.ledger.record(attempt);
+  if (await waitedInQueue(host, attempt, agentId)) return;
+  try {
+    await withDeadline(seedWithQuietRetry(host, attempt, agentId), timeoutMs);
+  } catch (cause) {
+    reportFailure(host, attempt, cause);
+  }
 }
+
+/** Run one owed create, then the new Agent's Home seed. */
+async function create(
+  host: StarterWorkHost,
+  row: StarterLedgerRow,
+  ownerId: string,
+): Promise<void> {
+  const now = (host.now ?? Date.now)();
+  const timeoutMs = host.timeoutMs ?? starterTimeoutMs;
+  const earlier = row.attemptedFor ?? [];
+  const attempt: StarterLedgerRow = {
+    ...row,
+    attemptAt: now,
+    dueAt: now + timeoutMs,
+    // Recorded before the create runs, so a receipt it commits always names
+    // an owner listed here. The list keeps the newest owners.
+    attemptedFor: [
+      ...earlier.filter((owner) => owner !== ownerId),
+      ownerId,
+    ].slice(-16),
+  };
+  host.ledger.record(attempt);
+  // The create records its own result, so one that lands after its bound
+  // still moves the starter on.
+  const landed = host
+    .create(ownerId, {
+      name: starterAgent.name,
+      requestId: starterAgent.requestId,
+      earlierOwners: earlier.filter((owner) => owner !== ownerId),
+    })
+    .then((result) => {
+      if (result.status === "unfunded") {
+        host.ledger.record({
+          ...attempt,
+          outcome: "unfunded",
+          failure: null,
+          dueAt: null,
+          attempts: 0,
+        });
+        return null;
+      }
+      const next: StarterLedgerRow = {
+        ...attempt,
+        outcome: "seed-pending",
+        agentId: result.agentId,
+        failure: null,
+        attempts: 0,
+        dueAt: (host.now ?? Date.now)(),
+      };
+      host.ledger.record(next);
+      return next;
+    });
+  let created: StarterLedgerRow | null;
+  try {
+    created = await withDeadline(landed, timeoutMs);
+  } catch (cause) {
+    reportFailure(host, attempt, cause);
+    // Past its bound the create still runs: a later failure of its own is
+    // reported too. A create that failed already was reported above.
+    if (cause instanceof StarterTimeout)
+      landed.catch((late: unknown) => {
+        host.report?.(late);
+      });
+    return;
+  }
+  if (created?.agentId != null) await seed(host, created, created.agentId);
+}
+
+const running = new WeakSet<StarterLedgerStore>();
 
 /**
- * Record the `creating` attempt, then run the host's create with its
- * continuation attached, so a create that lands after a read stopped waiting
- * still records the starter and seeds it.
+ * Run what the ledger owes now, from the host's own wake: the create, then
+ * the Home seed. Never from a read. A wake that finds a run already going
+ * leaves it to finish: waiting on it could wait on itself, when the run's own
+ * work wakes the host.
  */
-async function startCreate(
-  host: StarterAgentHost,
-  row: StarterLedgerRow,
-): Promise<StarterOutcome> {
-  const attempt: StarterLedgerRow = {
-    ...row,
-    outcome: "creating",
-    agentId: null,
-    attemptAt: (host.now ?? Date.now)(),
-    failure: null,
-  };
-  await host.ledger.record(attempt);
-  const landed = Promise.resolve()
-    .then(() =>
-      host.create({
-        name: starterAgent.name,
-        requestId: starterAgent.requestId,
-      }),
-    )
-    .then(async (result): Promise<StarterOutcome> => {
-      if (result.status === "unfunded") {
-        await host.ledger.forget();
-        return "unfunded";
-      }
-      if (host.seedHome === undefined) {
-        await host.ledger.record({
-          ...attempt,
-          outcome: "created",
-          agentId: result.agentId,
-          attemptAt: null,
-        });
-        return "created";
-      }
-      await startSeed(host, host.seedHome, attempt, result.agentId);
-      return "seeding";
-    });
-  return runBounded(host, attempt, landed);
-}
-
-async function settle(host: StarterAgentHost): Promise<StarterOutcome> {
+export async function runStarterAgent(host: StarterWorkHost): Promise<void> {
+  if (running.has(host.ledger)) return;
+  running.add(host.ledger);
   try {
-    if (!host.isOwner()) return "not-owner";
-    const row = await host.ledger.read();
-    const retry = host.retryFailedSeed !== false;
-    if (row === undefined) {
-      const at = (host.now ?? Date.now)();
-      if ((await host.agentCount()) > 0) {
-        await host.ledger.record({
-          version: starterAgent.version,
-          outcome: "team-not-empty",
-          agentId: null,
-          at,
-          attemptAt: null,
-          failure: null,
-        });
-        return "team-not-empty";
-      }
-      return await waitForCreate(
-        host,
-        startCreate(host, {
-          version: starterAgent.version,
-          outcome: "creating",
-          agentId: null,
-          at,
-          attemptAt: null,
-          failure: null,
-        }),
-      );
-    }
-    if (row.outcome === "created" || row.outcome === "team-not-empty")
-      return "already-offered";
-    const live = attemptLive(host, row);
-    if (row.outcome === "creating") {
-      if (live) return "starting";
-      if (row.failure !== null && !retry) return "failed";
-      return await waitForCreate(host, startCreate(host, row));
-    }
-    const { agentId } = row;
-    if (agentId === null || host.seedHome === undefined)
-      throw new Error("Pending starter has no Home seed owner");
-    if (host.deferSeed !== undefined && row.failure === null) {
-      // The host's own wake owns this seed; make sure it is armed.
-      await host.deferSeed();
-      return "seeding";
-    }
-    if (live) return "seeding";
-    if (row.failure !== null && !retry) return "failed";
-    await startSeed(host, host.seedHome, row, agentId);
-    return "seeding";
-  } catch (cause) {
-    host.report?.(cause);
-    return "failed";
-  }
-}
-
-/** Wait at most `readWaitMs` for the create; past that the read answers `starting`. */
-async function waitForCreate(
-  host: StarterAgentHost,
-  outcome: Promise<StarterOutcome>,
-): Promise<StarterOutcome> {
-  let waited: ReturnType<typeof setTimeout> | undefined;
-  const readWait = new Promise<"starting">((resolve) => {
-    waited = setTimeout(() => {
-      resolve("starting");
-    }, host.readWaitMs ?? starterReadWaitMs);
-  });
-  try {
-    return await Promise.race([outcome, readWait]);
+    await runOwed(host);
   } finally {
-    clearTimeout(waited);
+    running.delete(host.ledger);
   }
 }
+
+async function runOwed(host: StarterWorkHost): Promise<void> {
+  const row = host.ledger.read();
+  const due = starterWake(host.ledger);
+  if (row === undefined || due === null || due > (host.now ?? Date.now)())
+    return;
+  if (row.outcome === "seed-pending") {
+    if (row.agentId !== null) await seed(host, row, row.agentId);
+    return;
+  }
+  if (row.requestedBy === null) return;
+  let allowed: boolean;
+  try {
+    allowed = await host.mayCreate(row.requestedBy);
+  } catch (cause) {
+    // An unreadable owner is a failed attempt, owed again after its wait.
+    reportFailure(host, row, cause);
+    return;
+  }
+  if (!allowed) {
+    // Nothing is created for someone who may no longer create it. The row
+    // waits, with the reason, for a current owner's next read.
+    host.ledger.record({
+      ...row,
+      requestedBy: null,
+      dueAt: null,
+      failure: { reason: starterRequesterGone, at: (host.now ?? Date.now)() },
+    });
+    return;
+  }
+  await create(host, row, row.requestedBy);
+}
+
+/** Why an owed Home seed waits: the Team is suspended or closed. */
+export const starterTeamClosed = "this Team is not open right now";
+
+/** Why a starter owed to someone who may no longer create it was not created. */
+export const starterRequesterGone =
+  "the person who asked for it can no longer add Agents to this Team";

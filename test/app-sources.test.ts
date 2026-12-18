@@ -3,6 +3,9 @@ import { expect, it } from "vitest";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import {
   parseAppId,
+  parseReleaseId,
+  parseArtifactRef,
+  type Release,
   parseSha256Digest,
   parseSourceRevision,
   type AppId,
@@ -11,6 +14,7 @@ import type { Artifacts, ArtifactsForkResult } from "@fungi.computer/burrow";
 import { normalizeAppPublisherRecipe } from "@fungi.computer/oyster/build-contract";
 import {
   forkAppSource,
+  AppSourceForkError,
   parseTemplateSeedClaim,
   recordTemplateSeed,
   readTeamAppSeedProvenance,
@@ -87,6 +91,8 @@ function fixture() {
   const receipts = createOysterAppSourceReceipts(sql);
   const registry = createOysterAppRegistrations(sql);
   const artifacts = fakeArtifacts();
+  const releases = new Map<AppId, Release>();
+  const failures: AppSourceForkError[] = [];
   artifacts.seed(templateRepositoryForApp(platformAppId), seedHead);
   return {
     database,
@@ -94,6 +100,12 @@ function fixture() {
     registry,
     artifacts,
     naming: selfHostTemplateNaming,
+    releases,
+    failures,
+    recordFailure: (failure: AppSourceForkError) => {
+      failures.push(failure);
+    },
+    releaseForApp: (id: AppId) => Promise.resolve(releases.get(id) ?? null),
   };
 }
 
@@ -117,6 +129,7 @@ async function seedPlatform(fixtures: ReturnType<typeof fixture>) {
   const registered = await fixtures.registry.register({
     appId: platformAppId,
     teamId,
+    sourceSharing: { kind: "forkable", license: "MIT" },
     source: {
       provider: "artifacts",
       repository: templateRepositoryForApp(platformAppId),
@@ -124,6 +137,23 @@ async function seedPlatform(fixtures: ReturnType<typeof fixture>) {
     },
   });
   expect(registered.kind).toBe("created");
+  fixtures.releases.set(platformAppId, released(platformAppId));
+}
+
+function released(appId: AppId): Release {
+  return {
+    appId,
+    releaseId: parseReleaseId(`rel_${appId.slice(4)}`),
+    artifact: {
+      artifactRef: parseArtifactRef(`artifact:${appId}`),
+      artifactDigest: parseSha256Digest(`sha256:${"a".repeat(64)}`),
+      provenance: {
+        sourceRevision: parseSourceRevision(`git:${seedHead}`),
+        sourceTreeDigest: parseSha256Digest(`sha256:${"c".repeat(64)}`),
+        buildRecipeDigest: parseSha256Digest(`sha256:${"b".repeat(64)}`),
+      },
+    },
+  };
 }
 
 it("registers a fork as its own App bound to its own repository", async () => {
@@ -153,6 +183,167 @@ it("registers a fork as its own App bound to its own repository", async () => {
     });
   } finally {
     fixtures.database.close();
+  }
+});
+
+it("forks a third-party App and a fork of that App through the shared owner", async () => {
+  const fixtures = fixture();
+  try {
+    await seedPlatform(fixtures);
+    const thirdParty = parseAppId("app_customereditor");
+    const next = parseAppId("app_customereditorcopy");
+    expect(
+      await forkAppSource(
+        { teamId, platformAppId, appId: thirdParty, repository: thirdParty },
+        fixtures,
+      ),
+    ).toMatchObject({ kind: "forked" });
+    fixtures.releases.set(thirdParty, released(thirdParty));
+    expect(
+      await forkAppSource(
+        { teamId, platformAppId: thirdParty, appId: next, repository: next },
+        fixtures,
+      ),
+    ).toMatchObject({ kind: "forked", appId: next });
+    expect((await fixtures.registry.read(next)).kind).toBe("found");
+  } finally {
+    fixtures.database.close();
+  }
+});
+
+it("keeps immediate App/Release, license and pinned builder separate for forks of forks", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    const child = parseAppId("app_customchild");
+    const grandchild = parseAppId("app_customgrandchild");
+    expect(
+      await forkAppSource(
+        { teamId, platformAppId, appId: child, repository: child },
+        f,
+      ),
+    ).toMatchObject({ kind: "forked" });
+    f.releases.set(child, released(child));
+    expect(
+      await forkAppSource(
+        {
+          teamId,
+          platformAppId: child,
+          appId: grandchild,
+          repository: grandchild,
+        },
+        f,
+      ),
+    ).toMatchObject({ kind: "forked" });
+    const observed = await f.registry.read(grandchild);
+    expect(observed).toMatchObject({
+      kind: "found",
+      registration: {
+        teamId,
+        forkedFrom: {
+          appId: child,
+          releaseId: released(child).releaseId,
+          license: "MIT",
+        },
+        sourceSharing: { kind: "private" },
+        templateSeed: { appId: platformAppId, revision: `git:${seedHead}` },
+      },
+    });
+    expect(
+      observed.kind === "found" && "preApproved" in observed.registration,
+    ).toBe(false);
+  } finally {
+    f.database.close();
+  }
+});
+
+it("source sharing belongs to the publisher Team and private source is a visible refusal", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    expect(
+      await f.registry.setSourceSharing(platformAppId, "another-team", {
+        kind: "private",
+      }),
+    ).toBe("denied");
+    expect(
+      await f.registry.setSourceSharing(platformAppId, teamId, {
+        kind: "private",
+      }),
+    ).toBe("updated");
+    const result = await forkAppSource(
+      {
+        teamId,
+        platformAppId,
+        appId: parseAppId("app_privatecopy"),
+        repository: "private-copy",
+      },
+      f,
+    );
+    expect(result).toEqual({
+      kind: "refused",
+      code: "source_private",
+      message:
+        "The publisher keeps this App's source private, so it cannot be forked.",
+    });
+    expect(await f.registry.read(parseAppId("app_privatecopy"))).toEqual({
+      kind: "absent",
+    });
+  } finally {
+    f.database.close();
+  }
+});
+
+it("does not silently fork a source head newer than the installed Release", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    f.artifacts.seed(templateRepositoryForApp(platformAppId), "b".repeat(40));
+    expect(
+      await forkAppSource(
+        {
+          teamId,
+          platformAppId,
+          appId: parseAppId("app_stalecopy"),
+          repository: "stale-copy",
+        },
+        f,
+      ),
+    ).toMatchObject({ kind: "refused", code: "source_changed" });
+  } finally {
+    f.database.close();
+  }
+});
+
+it("provider I/O failure carries its cause to the one host boundary and a plain refusal to the caller", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    const cause = new Error("Fixture provider offline");
+    const result = await forkAppSource(
+      {
+        teamId,
+        platformAppId,
+        appId: parseAppId("app_offlinecopy"),
+        repository: "offline-copy",
+      },
+      {
+        ...f,
+        artifacts: {
+          ...f.artifacts,
+          forkRepository: () => Promise.reject(cause),
+        },
+      },
+    );
+    expect(result).toMatchObject({
+      kind: "refused",
+      code: "provider_unavailable",
+    });
+    expect(f.failures).toHaveLength(1);
+    expect(f.failures[0]).toBeInstanceOf(AppSourceForkError);
+    expect(f.failures[0]?.cause).toBe(cause);
+  } finally {
+    f.database.close();
   }
 });
 
@@ -188,7 +379,7 @@ it("refuses a fork name already claimed by an unrelated repository, typed", asyn
       { teamId, platformAppId, appId: forkAppId, repository: forkAppId },
       fixtures,
     );
-    expect(result).toEqual({ kind: "conflict" });
+    expect(result).toMatchObject({ kind: "refused", code: "fork_conflict" });
     expect(await fixtures.registry.read(forkAppId)).toEqual({
       kind: "absent",
     });
@@ -210,7 +401,10 @@ it("refuses a fork for a platform App that was never published", async () => {
       },
       fixtures,
     );
-    expect(result).toEqual({ kind: "unauthorized" });
+    expect(result).toMatchObject({
+      kind: "refused",
+      code: "source_unavailable",
+    });
   } finally {
     fixtures.database.close();
   }
@@ -496,5 +690,225 @@ it("keeps a self-host store's existing template-<app> registrations working unde
     expect(hosted).toBeInstanceOf(Error);
   } finally {
     fixtures.database.close();
+  }
+});
+
+it("rechecks a publisher privacy change before copying source", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    const artifacts = {
+      ...f.artifacts,
+      readDefaultBranchHead: async (name: string) => {
+        const head = await f.artifacts.readDefaultBranchHead(name);
+        await f.registry.setSourceSharing(platformAppId, teamId, {
+          kind: "private",
+        });
+        return head;
+      },
+    };
+    const result = await forkAppSource(
+      {
+        teamId,
+        platformAppId,
+        appId: parseAppId("app_privacyrace"),
+        repository: "privacy-race",
+      },
+      { ...f, artifacts },
+    );
+    expect(result).toMatchObject({ kind: "refused", code: "source_private" });
+    expect(await f.artifacts.readDefaultBranchHead("privacy-race")).toBeNull();
+  } finally {
+    f.database.close();
+  }
+});
+
+it("names publisher privacy before considering source transport or release availability", async () => {
+  const f = fixture();
+  const privateApp = parseAppId("app_privateexternal");
+  try {
+    await f.registry.register({
+      appId: privateApp,
+      teamId,
+      source: {
+        provider: "github",
+        repository: "publisher/private",
+        branch: "main",
+      },
+      sourceSharing: { kind: "private" },
+    });
+    expect(
+      await forkAppSource(
+        {
+          teamId,
+          platformAppId: privateApp,
+          appId: parseAppId("app_privateexternalcopy"),
+          repository: "private-external-copy",
+        },
+        f,
+      ),
+    ).toMatchObject({ kind: "refused", code: "source_private" });
+  } finally {
+    f.database.close();
+  }
+});
+
+it("does not give a different Team permission to copy a fork owner's unpublished source", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    const child = parseAppId("app_privatechild");
+    expect(
+      await forkAppSource(
+        { teamId, platformAppId, appId: child, repository: child },
+        f,
+      ),
+    ).toMatchObject({ kind: "forked" });
+    f.releases.set(child, released(child));
+    expect(
+      await forkAppSource(
+        {
+          teamId: "team_foreign",
+          platformAppId: child,
+          appId: parseAppId("app_foreigncopy"),
+          repository: "foreign-copy",
+        },
+        f,
+      ),
+    ).toMatchObject({ kind: "refused", code: "source_private" });
+  } finally {
+    f.database.close();
+  }
+});
+
+it("rechecks publisher privacy after native copy and before registration", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    const copy = f.artifacts.forkRepository.bind(f.artifacts);
+    const artifacts: typeof f.artifacts = {
+      ...f.artifacts,
+      forkRepository: async (input) => {
+        const result = await copy(input);
+        await f.registry.setSourceSharing(platformAppId, teamId, {
+          kind: "private",
+        });
+        return result;
+      },
+    };
+    expect(
+      await forkAppSource(
+        {
+          teamId,
+          platformAppId,
+          appId: parseAppId("app_withdrawncopy"),
+          repository: "withdrawn-copy",
+        },
+        { ...f, artifacts },
+      ),
+    ).toMatchObject({ kind: "refused", code: "source_private" });
+    expect(await f.registry.read(parseAppId("app_withdrawncopy"))).toEqual({
+      kind: "absent",
+    });
+  } finally {
+    f.database.close();
+  }
+});
+
+it("forks a Hub-published upstream revision through its verified projected seed receipt", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    const upstream = released(platformAppId);
+    f.releases.set(platformAppId, {
+      ...upstream,
+      artifact: {
+        ...upstream.artifact,
+        provenance: {
+          ...upstream.artifact.provenance,
+          sourceRevision: parseSourceRevision(`git:${"0".repeat(40)}`),
+        },
+      },
+    });
+    expect(
+      await forkAppSource(
+        {
+          teamId,
+          platformAppId,
+          appId: parseAppId("app_upstreamcopy"),
+          repository: "upstream-copy",
+        },
+        f,
+      ),
+    ).toMatchObject({ kind: "forked" });
+  } finally {
+    f.database.close();
+  }
+});
+
+it("does not bind an upstream Release to a seed receipt for a different source tree", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    const upstream = released(platformAppId);
+    f.releases.set(platformAppId, {
+      ...upstream,
+      artifact: {
+        ...upstream.artifact,
+        provenance: {
+          ...upstream.artifact.provenance,
+          sourceRevision: parseSourceRevision(`git:${"0".repeat(40)}`),
+          sourceTreeDigest: parseSha256Digest(`sha256:${"d".repeat(64)}`),
+        },
+      },
+    });
+    expect(
+      await forkAppSource(
+        {
+          teamId,
+          platformAppId,
+          appId: parseAppId("app_wrongtree"),
+          repository: "wrong-tree",
+        },
+        f,
+      ),
+    ).toMatchObject({ kind: "refused", code: "source_changed" });
+  } finally {
+    f.database.close();
+  }
+});
+
+it("refuses a recovered destination from a different valid seed of the same App", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    const receipt = await f.receipts.read(
+      platformAppId,
+      parseSourceRevision(`git:${seedHead}`),
+    );
+    if (receipt === null) throw new Error("fixture seed missing");
+    const otherSeed = parseSourceRevision(`git:${"b".repeat(40)}`);
+    await f.receipts.record({
+      appId: platformAppId,
+      seedRevision: otherSeed,
+      sourceRevision: parseSourceRevision(`git:${"1".repeat(40)}`),
+      sourceTreeDigest: parseSha256Digest(`sha256:${"d".repeat(64)}`),
+      recipe: receipt.recipe,
+      buildRecipeDigest: receipt.buildRecipeDigest,
+    });
+    f.artifacts.seed("recovered-wrong-seed", "b".repeat(40));
+    expect(
+      await forkAppSource(
+        {
+          teamId,
+          platformAppId,
+          appId: parseAppId("app_recoveredwrong"),
+          repository: "recovered-wrong-seed",
+        },
+        f,
+      ),
+    ).toMatchObject({ kind: "refused", code: "fork_conflict" });
+  } finally {
+    f.database.close();
   }
 });

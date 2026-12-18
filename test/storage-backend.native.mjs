@@ -436,19 +436,10 @@ try {
     "none",
   );
   const catalog = await call("catalog", {}, undefined, agents.owned);
-  assert.equal(catalog.apps.length, 1);
-  assert.equal(catalog.apps[0].appId, "app_notes");
-  assert.equal(catalog.apps[0].surfaceId, "installation:notes");
-  assert.deepEqual(catalog.apps[0].gills, [
-    {
-      view: "rows",
-      id: "inbox",
-      title: "Inbox",
-      desktop: { sizes: ["S", "M"] },
-    },
-  ]);
-  assert.deepEqual(catalog.roles, {
-    inbox: { surfaceId: null, chosen: false },
+  // This App is a shell: it lists the Apps it opens, never itself.
+  assert.deepEqual(catalog, {
+    apps: [],
+    roles: { inbox: { surfaceId: null, chosen: false } },
   });
   const watchAbort = new AbortController();
   const watch = await fetch(
@@ -508,6 +499,24 @@ try {
     regionInstalled.status,
     201,
     await regionInstalled.clone().text(),
+  );
+  assert.deepEqual(
+    (await call("catalog", {}, undefined, agents.owned)).apps,
+    [
+      {
+        surfaceId: "installation:region",
+        appId: "app_region",
+        gills: [
+          {
+            view: "rows",
+            id: "counter",
+            title: "Counter",
+            desktop: { sizes: ["S", "M"] },
+          },
+        ],
+      },
+    ],
+    "the shell's catalog lists an ordinary App with its Gills",
   );
   const regionPath = (installationId) => `/apps/${installationId}/region`;
   /** The upgrade's HTTP answer: 101 when the socket opens, else its refusal. */
@@ -724,7 +733,8 @@ try {
     await page.goto(`${origin}/login`);
     await page.getByLabel("Owner key", { exact: true }).fill(key);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.waitForURL(`${origin}/`);
+    // Home opens the approved shell.
+    await page.waitForURL(`${origin}/apps/notes/`);
     const session = (await context.cookies()).find(
       (cookie) => cookie.name === "oyster_session",
     );

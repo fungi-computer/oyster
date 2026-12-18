@@ -112,10 +112,7 @@ it("shares only this admitted desktop's live Agent commands, not another page's 
       url.pathname = url.pathname.slice(
         (other ? "/agents/agent_other" : "/agents/agent_desktop").length,
       );
-      return fetchUiResponse(
-        other ? otherUi : firstUi,
-        new Request(url, request),
-      );
+      return fetchUiResponse(other ? otherUi : firstUi, request, url);
     },
   );
   try {
@@ -237,7 +234,7 @@ it.each(["resolve", "reject"] as const)(
       );
       const url = new URL(request.url);
       url.pathname = url.pathname.slice("/agents/agent_desktop".length);
-      return fetchUiResponse(ui, new Request(url, request));
+      return fetchUiResponse(ui, request, url);
     });
     try {
       await first.handlers.registerCommands({
@@ -339,7 +336,7 @@ it("one page owner releases departed windows and identically named Sessions acro
     requests.push(request);
     const target = new URL(request.url);
     target.pathname = target.pathname.slice(`/agents/${agentId}`.length);
-    return await fetchUiResponse(ui, new Request(target, request));
+    return await fetchUiResponse(ui, request, target);
   });
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const path = z.string().safeParse(input);

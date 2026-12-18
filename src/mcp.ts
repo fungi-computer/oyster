@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { computerSizeSchema } from "@fungi.computer/computer/backing";
-import { ApprovalRefusalSchema } from "@fungi.computer/approvals";
+import {
+  ApprovalRefusalCodeSchema,
+  ApprovalRefusalSchema,
+} from "@fungi.computer/approvals";
 import { oysterApprovalDeadlineAt } from "./approval-deadline.js";
 import { admits } from "./apps/gate.js";
 import {
@@ -14,7 +17,10 @@ import {
   isAgentExtensionApi,
   isAgentExtensionWireMethod,
 } from "@fungi.computer/agar/backend-definition";
-import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
+import {
+  emptyAppDeclaration,
+  appDisplayName,
+} from "@fungi.computer/puffball/app";
 import {
   requiresHumanApproval,
   type AppCapabilityId,
@@ -79,12 +85,16 @@ export type OysterMcpCatalogSnapshot = Readonly<{
   grants: Grants;
 }>;
 
+const approvalRefusalCodes = ApprovalRefusalCodeSchema.literals
+  .map((code) => JSON.stringify(code))
+  .join(" | ");
+
 /** Shared host result guidance for Agent and MCP instructions, not per method. */
 export const appApprovalInstructions = [
   "A write (including Effect: external) may instead return AppApprovalResult:",
   "type AppApprovalResult =",
   '  | { kind: "denied"; by: string; note?: string; message: string }',
-  '  | { kind: "refused"; reason: string; denialNote?: string; refusalDetail?: string; refusalCode?: "too_large" };',
+  `  | { kind: "refused"; reason: string; denialNote?: string; refusalDetail?: string; refusalCode?: ${approvalRefusalCodes} };`,
   "A write needing approval waits in this call. Approval returns its output; denial or expiry returns here, never as a Session message.",
   'A "not-executed" refusal confirms the write did not run. refusalDetail states the host\'s cause.',
 ].join("\n");
@@ -961,7 +971,7 @@ export async function oysterAppSnapshot(
       id,
       name: appBindingName(installation.installationId),
       description:
-        release.declaration?.displayName ?? installation.installationId,
+        appDisplayName(release.declaration) ?? installation.installationId,
       operations: Object.fromEntries([...toolOperations, ...familyOperations]),
     });
   }

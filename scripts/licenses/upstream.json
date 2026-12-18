@@ -1,0 +1,13 @@
+[
+  {
+    "packages": ["@pnpm/util.lex-comparator@4.0.1"],
+    "revisionEvidence": "npm 4.0.1 componentId and repository identify pnpm/components; the archive has no gitHead. Repository LICENSE revision pinned below.",
+    "notices": [
+      {
+        "file": "pnpm-components-LICENSE",
+        "source": "https://raw.githubusercontent.com/pnpm/components/858ae8a31b11b98b4b9c660c1b067121eef029ec/LICENSE",
+        "sha256": "127161487fae720d42adf2bbb7e5e047174fc443050e799c3fb2cad407d721ab"
+      }
+    ]
+  }
+]

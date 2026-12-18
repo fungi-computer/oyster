@@ -1,6 +1,7 @@
 // Build prerequisites with the maintained Turbo graph before this proof.
 // This launches pinned celld directly; outputs and native storage stay ignored.
 /* global URL, AbortSignal, fetch, console, process */
+import { signalProcessGroup } from "../../../tooling/proof-runner/process-group.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -66,14 +67,14 @@ for (const proof of ["admission", "rollback", "expiry"]) {
   async function stop() {
     if (exited()) return;
     const ended = new Promise((resolve) => child.once("exit", resolve));
-    process.kill(-child.pid, "SIGTERM");
+    signalProcessGroup(child.pid, "SIGTERM");
     if (
       !(await Promise.race([
         ended.then(() => true),
         delay(5000).then(() => false),
       ]))
     ) {
-      process.kill(-child.pid, "SIGKILL");
+      signalProcessGroup(child.pid, "SIGKILL");
       await ended;
     }
   }

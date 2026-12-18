@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import * as Effect from "effect/Effect";
+import type { AppSourceSharing } from "@fungi.computer/puffball/publisher";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -398,6 +399,7 @@ export async function installRelease(
 export async function publishSource(
   input: Readonly<{
     appId: string;
+    sourceSharing?: AppSourceSharing;
     entry: string;
     repositoryPath: string;
     sourceRevision: string;
@@ -442,6 +444,8 @@ export async function publishSource(
       recipe: input.recipe,
     }).recipe,
   };
+  if (input.sourceSharing !== undefined)
+    Object.assign(claim, { sourceSharing: input.sourceSharing });
   return fetch(new URL(`/api/apps/${app}/source`, input.url), {
     method: "PUT",
     headers: {

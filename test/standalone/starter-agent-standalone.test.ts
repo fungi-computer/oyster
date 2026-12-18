@@ -1,6 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
+import * as Schema from "effect/Schema";
 import { afterEach, expect, it, vi } from "vitest";
+import { starterAgent, starterRequesterGone } from "../../src/starter-agent.js";
+import { tenantIdSchema } from "../../src/tenant.js";
 import {
   AgentDirectory,
   standaloneAgents,
@@ -42,6 +45,8 @@ function standalone(
   } = {},
 ) {
   let cut = options.cutFirstCreate === true;
+  /** Who owns the Oyster now, as its tenancy reads it. */
+  const current = { ownerId: "owner" };
   const runtime = options.runtime ?? "home";
   const home = { content: options.content ?? null };
   const database = new DatabaseSync(":memory:");
@@ -53,7 +58,14 @@ function standalone(
     value: runtime === "none" ? "" : "agent-fixture",
   });
   Object.defineProperty(env, "TENANCY", {
-    value: { memberById: () => Promise.resolve(owner) },
+    value: {
+      memberById: (_tenantId: string, memberId: string) =>
+        Promise.resolve(
+          memberId === current.ownerId
+            ? { actor: { kind: "member", memberId }, role: "owner" }
+            : null,
+        ),
+    },
   });
   Object.defineProperty(env, "REGISTRY", {
     value: {
@@ -139,132 +151,183 @@ function standalone(
     replacements,
     kept,
     home,
+    current,
+    /** The directory's own storage, for a ledger an older store kept. */
+    sql: fromNodeSqlite(database).sql,
+    /** When the directory asked the platform to run its alarm, or null. */
+    armed: () => state.storage.getAlarm(),
+    /** One alarm pass, as the platform runs it: the starter's only runner. */
+    alarm: () => directory.alarm(),
+    status: () => directory.starterStatus(),
   };
 }
 
-/** The background Home seed has settled: the next read finds the starter offered. */
-async function seeded(agents: {
-  ensureStarter(principal: typeof owner): Promise<string>;
-}) {
+type Standalone = ReturnType<typeof standalone>;
+
+/** The owner's read, then alarms until the starter's seed has settled. */
+async function firstRun(oyster: Standalone) {
+  expect(await oyster.agents.offerStarter(owner)).toBe("owed");
   await vi.waitFor(async () => {
-    expect(await agents.ensureStarter(owner)).toBe("already-offered");
+    await oyster.alarm();
+    expect(oyster.status().state).toBe("ready");
   });
 }
 
 it("offers the owner one Shiitake on an empty Team, through the ordinary create, once", async () => {
-  const { agents, policyDirectories } = standalone();
-  expect(await agents.ensureStarter(owner)).toBe("seeding");
-  await seeded(agents);
-  expect(await agents.ensureStarter(owner)).toBe("already-offered");
+  const oyster = standalone();
+  const { agents, policyDirectories } = oyster;
+  expect(await agents.offerStarter(owner)).toBe("owed");
+  // The read only recorded it: the alarm creates it.
+  expect(await agents.list()).toEqual([]);
+  expect(oyster.status()).toEqual({ state: "starting" });
+  await oyster.alarm();
+  expect(oyster.status().state).toBe("ready");
+  expect(await agents.offerStarter(owner)).toBe("already-offered");
   const listed = await agents.list();
   expect(listed.map(({ name }) => name)).toEqual(["Shiitake"]);
   // The same follow-up the ordinary create performs.
   expect(policyDirectories).toEqual([listed[0]?.agentId]);
 });
 
-it("never triggers for a non-owner", async () => {
-  const { agents } = standalone();
-  expect(await agents.ensureStarter(stranger)).toBe("not-owner");
+it("never triggers for a non-owner, and records nothing they could name", async () => {
+  const { agents, directory, alarm } = standalone();
+  expect(await agents.offerStarter(stranger)).toBe("not-owner");
+  await alarm();
   expect(await agents.list()).toEqual([]);
+  expect(directory.starterStatus()).toEqual({ state: "none" });
+});
+
+it("records nothing for another tenant's directory", async () => {
+  const { directory } = standalone();
+  const other = Schema.decodeUnknownSync(tenantIdSchema)("other");
+  expect(await directory.offerStarter(owner, other)).toBe("not-owner");
+  expect(directory.starterStatus()).toEqual({ state: "none" });
 });
 
 it("leaves a Team with an Agent alone and never re-creates a renamed starter", async () => {
   const { agents } = standalone();
   await agents.create("Mine", "mine", owner, "owner-direct");
-  expect(await agents.ensureStarter(owner)).toBe("team-not-empty");
+  expect(await agents.offerStarter(owner)).toBe("team-not-empty");
   expect((await agents.list()).map(({ name }) => name)).toEqual(["Mine"]);
 
   const second = standalone();
-  expect(await second.agents.ensureStarter(owner)).toBe("seeding");
-  await seeded(second.agents);
+  await firstRun(second);
   const [starter] = await second.agents.list();
   await second.agents.rename(starter?.agentId ?? "", "Moss", owner);
-  expect(await second.agents.ensureStarter(owner)).toBe("already-offered");
+  expect(await second.agents.offerStarter(owner)).toBe("already-offered");
+  await second.alarm();
   expect((await second.agents.list()).map(({ name }) => name)).toEqual([
     "Moss",
   ]);
 });
 
-const firstRun = "## First conversation";
+const firstRunSection = "## First conversation";
 
 it("seeds the first-run section into a Home with no AGENTS.md, once, and says nothing about money", async () => {
-  const { agents, home, replacements } = standalone();
-  expect(await agents.ensureStarter(owner)).toBe("seeding");
-  await seeded(agents);
-  expect(await agents.ensureStarter(owner)).toBe("already-offered");
-  expect(replacements).toHaveLength(1);
-  expect(home.content).toContain(firstRun);
-  expect(home.content).toContain('skill.load({name: "setup-fungi"})');
-  expect(home.content).not.toMatch(/Pro|credit|price|\$|setup\.finish/u);
+  const oyster = standalone();
+  await firstRun(oyster);
+  expect(await oyster.agents.offerStarter(owner)).toBe("already-offered");
+  await oyster.alarm();
+  expect(oyster.replacements).toHaveLength(1);
+  expect(oyster.home.content).toContain(firstRunSection);
+  expect(oyster.home.content).toContain('skill.load({name: "setup-fungi"})');
+  expect(oyster.home.content).not.toMatch(/Pro|credit|price|\$|setup\.finish/u);
 });
 
 it("leaves an AGENTS.md the owner already has exactly as it is", async () => {
-  const { agents, home } = standalone({ content: "mine\n" });
-  expect(await agents.ensureStarter(owner)).toBe("seeding");
-  await seeded(agents);
-  expect(home.content).toBe("mine\n");
-  expect(await agents.ensureStarter(owner)).toBe("already-offered");
-  expect(home.content).toBe("mine\n");
+  const oyster = standalone({ content: "mine\n" });
+  await firstRun(oyster);
+  expect(oyster.home.content).toBe("mine\n");
+  expect(await oyster.agents.offerStarter(owner)).toBe("already-offered");
+  expect(oyster.home.content).toBe("mine\n");
+});
+
+/**
+ * The starter an older store created: an Agent whose create receipt holds the
+ * starter's request id, which no public create may name any more.
+ */
+async function storedStarter(
+  agents: ReturnType<typeof standalone>["agents"],
+  sql: ReturnType<typeof standalone>["sql"],
+) {
+  const created = await agents.create(
+    "Shiitake",
+    "stored-starter",
+    owner,
+    "owner-direct",
+  );
+  sql.exec(
+    "UPDATE hub_team_agent_create_receipts SET request_id = ? WHERE request_id = 'stored-starter'",
+    starterAgent.requestId,
+  );
+  return created;
+}
+
+it("refuses a create that names the starter's request id", async () => {
+  const { agents } = standalone();
+  expect(await agents.offerStarter(owner)).toBe("owed");
+  await expect(
+    agents.create("Shiitake", starterAgent.requestId, owner, "owner-direct"),
+  ).rejects.toThrow("This request id belongs to the starter Agent");
+  expect(await agents.list()).toEqual([]);
+});
+
+it("never adopts an Agent another Agent created under the starter's request id", async () => {
+  const { agents, sql, alarm, status } = standalone();
+  expect(await agents.offerStarter(owner)).toBe("owed");
+  const planted = await storedStarter(agents, sql);
+  // Planted as an Agent's creation, which no starter ever is.
+  sql.exec(
+    "UPDATE hub_team_agents SET created_by = 'agent_planter' WHERE agent_id = ?",
+    planted.agentId,
+  );
+  await alarm();
+  expect(status()).not.toMatchObject({ agentId: planted.agentId });
+  expect(status()).toMatchObject({ state: "failed" });
 });
 
 it("never seeds a store that settled its starter before the seed existed", async () => {
-  const { agents, directory, home, replacements } = standalone({
+  const { agents, sql, home, replacements, alarm } = standalone({
     content: "written long ago\n",
   });
-  const old = await agents.create(
-    "Shiitake",
-    "starter-agent:v1",
-    owner,
-    "owner-direct",
+  const old = await storedStarter(agents, sql);
+  // The ledger shape a store kept before: no due time, attempts or owner.
+  sql.exec(
+    "CREATE TABLE starter_agent (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, outcome TEXT NOT NULL, agent_id TEXT, at INTEGER NOT NULL) STRICT",
   );
-  directory.recordStarter({
-    version: 1,
-    outcome: "created",
-    agentId: old.agentId,
-    at: 0,
-    attemptAt: null,
-    failure: null,
-  });
-  expect(await agents.ensureStarter(owner)).toBe("already-offered");
+  sql.exec(
+    "INSERT INTO starter_agent(id, version, outcome, agent_id, at) VALUES(1, 1, 'created', ?, 0)",
+    old.agentId,
+  );
+  expect(await agents.offerStarter(owner)).toBe("already-offered");
+  await alarm();
   expect(replacements).toEqual([]);
   expect(home.content).toBe("written long ago\n");
-  // The same old store with an empty Home is not seeded after the fact.
-  const empty = standalone();
-  const early = await empty.agents.create(
-    "Shiitake",
-    "starter-agent:v1",
-    owner,
-    "owner-direct",
+});
+
+it("finishes a starter a store left unseeded, from the alarm, with no read", async () => {
+  const { agents, sql, kept, alarm, status } = standalone();
+  const old = await storedStarter(agents, sql);
+  sql.exec(
+    "CREATE TABLE starter_agent (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, outcome TEXT NOT NULL, agent_id TEXT, at INTEGER NOT NULL, attempt_at INTEGER, failure_reason TEXT, failure_at INTEGER) STRICT",
   );
-  empty.directory.recordStarter({
-    version: 1,
-    outcome: "created",
-    agentId: early.agentId,
-    at: 0,
-    attemptAt: null,
-    failure: null,
-  });
-  expect(await empty.agents.ensureStarter(owner)).toBe("already-offered");
-  expect(empty.home.content).toBeNull();
-  expect(empty.replacements).toEqual([]);
-  // Nor is its Computer-less starter given a Home, or a kept prompt, later.
-  const unattached = await empty.directory.readAgentComputers(
-    early.agentId,
-    owner,
+  sql.exec(
+    "INSERT INTO starter_agent(id, version, outcome, agent_id, at, attempt_at, failure_reason, failure_at) VALUES(1, 1, 'seed-pending', ?, 0, 0, 'Home unavailable', 0)",
+    old.agentId,
   );
-  expect(unattached).toMatchObject({
-    kind: "ok",
-    projection: { attachments: [] },
-  });
-  expect(empty.kept).toEqual([]);
+  expect(status()).toMatchObject({ state: "failed" });
+  await alarm();
+  expect(status()).toEqual({ state: "ready", agentId: old.agentId });
+  // That Agent has no Home: the section stays on its own record.
+  expect(kept).toHaveLength(1);
+  expect(kept[0]).toContain(firstRunSection);
 });
 
 it("gives the starter the host's configured Computer as its Home when it is created", async () => {
-  const { agents, directory, home, kept } = standalone();
-  expect(await agents.ensureStarter(owner)).toBe("seeding");
-  await seeded(agents);
-  const [starter] = await agents.list();
-  const attached = await directory.readAgentComputers(
+  const oyster = standalone();
+  await firstRun(oyster);
+  const [starter] = await oyster.agents.list();
+  const attached = await oyster.directory.readAgentComputers(
     starter?.agentId ?? "",
     owner,
   );
@@ -276,48 +339,46 @@ it("gives the starter the host's configured Computer as its Home when it is crea
       ],
     },
   });
-  expect(home.content).toContain(firstRun);
-  expect(kept).toEqual([]);
+  expect(oyster.home.content).toContain(firstRunSection);
+  expect(oyster.kept).toEqual([]);
   // A second read neither attaches again nor makes a second Agent.
-  expect(await agents.ensureStarter(owner)).toBe("already-offered");
-  expect(await agents.list()).toHaveLength(1);
+  expect(await oyster.agents.offerStarter(owner)).toBe("already-offered");
+  await oyster.alarm();
+  expect(await oyster.agents.list()).toHaveLength(1);
 });
 
 it.each(["none", "refused"] as const)(
   "keeps the setup prompt on the Agent when the host has no Computer to attach (%s)",
   async (runtime) => {
-    const { agents, directory, home, kept } = standalone({ runtime });
-    expect(await agents.ensureStarter(owner)).toBe("seeding");
-    await seeded(agents);
-    const [starter] = await agents.list();
+    const oyster = standalone({ runtime });
+    await firstRun(oyster);
+    const [starter] = await oyster.agents.list();
     expect(
-      await directory.readAgentComputers(starter?.agentId ?? "", owner),
+      await oyster.directory.readAgentComputers(starter?.agentId ?? "", owner),
     ).toMatchObject({ kind: "ok", projection: { attachments: [] } });
-    expect(home.content).toBeNull();
-    expect(kept).toHaveLength(1);
-    expect(kept[0]).toContain(firstRun);
-    expect(kept[0]).toContain('skill.load({name: "setup-fungi"})');
-    expect(kept[0]).not.toMatch(/Pro|credit|price|\$|setup\.finish/u);
-    expect(await agents.ensureStarter(owner)).toBe("already-offered");
-    expect(kept).toHaveLength(1);
-    expect(await agents.list()).toHaveLength(1);
+    expect(oyster.home.content).toBeNull();
+    expect(oyster.kept).toHaveLength(1);
+    expect(oyster.kept[0]).toContain(firstRunSection);
+    expect(oyster.kept[0]).toContain('skill.load({name: "setup-fungi"})');
+    expect(oyster.kept[0]).not.toMatch(/Pro|credit|price|\$|setup\.finish/u);
+    expect(await oyster.agents.offerStarter(owner)).toBe("already-offered");
+    await oyster.alarm();
+    expect(oyster.kept).toHaveLength(1);
+    expect(await oyster.agents.list()).toHaveLength(1);
   },
 );
 
 it("still records and seeds the starter when the Home attach fails outright, and reports why", async () => {
   const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-  const { agents, directory, kept } = standalone({ runtime: "throws" });
-  expect(await agents.ensureStarter(owner)).toBe("seeding");
-  await seeded(agents);
-  const [starter] = await agents.list();
+  const oyster = standalone({ runtime: "throws" });
+  await firstRun(oyster);
+  const [starter] = await oyster.agents.list();
   expect(
-    await directory.readAgentComputers(starter?.agentId ?? "", owner),
+    await oyster.directory.readAgentComputers(starter?.agentId ?? "", owner),
   ).toMatchObject({ kind: "ok", projection: { attachments: [] } });
-  expect(kept).toHaveLength(1);
-  expect(kept[0]).toContain(firstRun);
-  await vi.waitFor(() => {
-    expect(logged).toHaveBeenCalledTimes(1);
-  });
+  expect(oyster.kept).toHaveLength(1);
+  expect(oyster.kept[0]).toContain(firstRunSection);
+  expect(logged).toHaveBeenCalledTimes(1);
   const entry: unknown = JSON.parse(String(logged.mock.calls[0]?.[0]));
   expect(entry).toMatchObject({
     event: "host_door_failed",
@@ -327,47 +388,60 @@ it("still records and seeds the starter when the Home attach fails outright, and
   });
   expect(JSON.stringify(entry)).not.toContain("fleet unavailable");
   // The ledger was written: the next read neither re-creates nor re-seeds.
-  expect(await agents.ensureStarter(owner)).toBe("already-offered");
-  expect(kept).toHaveLength(1);
-  expect(await agents.list()).toHaveLength(1);
+  expect(await oyster.agents.offerStarter(owner)).toBe("already-offered");
+  await oyster.alarm();
+  expect(oyster.kept).toHaveLength(1);
+  expect(await oyster.agents.list()).toHaveLength(1);
 });
 
-it("finishes the starter across Worker requests, each with a new adapter, through waitUntil", async () => {
-  const { request, home } = standalone();
-  const kept: Promise<unknown>[] = [];
-  expect(await request().ensureStarter(owner, (work) => kept.push(work))).toBe(
-    "seeding",
-  );
-  // The response is sent; only the work handed to waitUntil carries on.
-  await Promise.all(kept);
-  expect(kept.length).toBeGreaterThan(0);
-  expect(home.content).toContain(firstRun);
-  expect(await request().ensureStarter(owner)).toBe("already-offered");
-  expect(await request().list()).toHaveLength(1);
+it("arms the directory's alarm from the read, and finishes with no request alive", async () => {
+  const oyster = standalone();
+  expect(await oyster.request().offerStarter(owner)).toBe("owed");
+  // The response is sent; the directory's own alarm is what carries on.
+  expect(await oyster.armed()).not.toBeNull();
+  await oyster.alarm();
+  expect(oyster.home.content).toContain(firstRunSection);
+  expect(await oyster.request().offerStarter(owner)).toBe("already-offered");
+  expect(await oyster.request().list()).toHaveLength(1);
 });
 
-it("resumes a create a Worker request cut off after it reserved the Agent", async () => {
+it("tries again on its own when a create reserved the Agent and never answered", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   try {
     vi.setSystemTime(1_000_000);
-    const { request, home } = standalone({ cutFirstCreate: true });
-    const first = request().ensureStarter(owner);
-    // The read stops waiting for the create after five seconds.
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(await first).toBe("starting");
-    expect(await request().list()).toHaveLength(1);
-    // The next request finds the attempt still within its bound.
-    expect(await request().ensureStarter(owner)).toBe("starting");
-    // Past it, the cut-off create is replayed, never read as a full Team.
-    // The clock moves without running timers: the cut-off request is gone.
-    vi.setSystemTime(1_000_000 + 60_001);
-    expect(await request().ensureStarter(owner)).toBe("seeding");
-    await vi.waitFor(async () => {
-      expect(await request().ensureStarter(owner)).toBe("already-offered");
+    const oyster = standalone({ cutFirstCreate: true });
+    expect(await oyster.request().offerStarter(owner)).toBe("owed");
+    // The alarm's create reserves the Agent, then never answers.
+    const alarm = oyster.alarm();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await alarm;
+    expect(await oyster.request().list()).toHaveLength(1);
+    expect(oyster.status()).toMatchObject({
+      state: "failed",
+      reason: "it did not answer within 60 seconds",
     });
-    expect(home.content).toContain(firstRun);
-    expect(await request().list()).toHaveLength(1);
+    // After its backoff the alarm replays the same create, never reading the
+    // reserved Agent as a full Team, with no read and no Retry.
+    vi.setSystemTime(Date.now() + 5_000);
+    await oyster.alarm();
+    expect(oyster.status().state).toBe("ready");
+    expect(oyster.home.content).toContain(firstRunSection);
+    expect(await oyster.request().list()).toHaveLength(1);
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("creates nothing for an owner who no longer owns the Oyster when the alarm runs", async () => {
+  const oyster = standalone();
+  expect(await oyster.agents.offerStarter(owner)).toBe("owed");
+  oyster.current.ownerId = "successor";
+  await oyster.alarm();
+  expect(await oyster.agents.list()).toEqual([]);
+  expect(oyster.status()).toMatchObject({
+    state: "failed",
+    agentId: null,
+    reason: starterRequesterGone,
+  });
+  expect(await oyster.armed()).toBeNull();
 });

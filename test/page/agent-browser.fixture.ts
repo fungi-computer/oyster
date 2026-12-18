@@ -14,15 +14,27 @@ export function useNativeFetchRequest(): void {
   vi.stubGlobal("Request", Object.getPrototypeOf(Request));
 }
 
-/** Couple an in-memory HTTP response to cancellation as native Fetch does. */
-export async function fetchUiResponse(ui: UiConnection, request: Request) {
-  const response = await ui.fetch(request);
-  return new Response(
-    response.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), {
-      signal: request.signal,
-    }),
-    response,
+/** The caller's Request, held for as long as its response body is alive. */
+const callers = new WeakMap<ReadableStream<Uint8Array>, Request>();
+
+/**
+ * Serve `request` at `url` from the in-memory UI host, and couple the response
+ * to the caller's cancellation as native Fetch does. Node's Request follows its
+ * init signal only through a weak reference, so a Request nobody holds can be
+ * collected and never see the abort; the body keeps the caller's Request.
+ */
+export async function fetchUiResponse(
+  ui: UiConnection,
+  request: Request,
+  url: URL,
+) {
+  const response = await ui.fetch(new Request(url, request));
+  const body = response.body?.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>(),
+    { signal: request.signal },
   );
+  if (body !== undefined) callers.set(body, request);
+  return new Response(body, response);
 }
 
 /** Run the real Session-bound UI source through Mycelium's maintained test sandbox. */

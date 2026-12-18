@@ -36,7 +36,10 @@ import {
   mediaGenerationDescriptionSchema,
 } from "@fungi.computer/agar/media-json";
 import { computerPortsSchema } from "@fungi.computer/agar/computer";
-import { previewOrigins } from "../../src/standalone/preview.ts";
+import {
+  previewOrigins,
+  PreviewConfigurationError,
+} from "../../src/standalone/preview.ts";
 import {
   computerProcessSchema,
   processListOutputSchema,
@@ -71,7 +74,7 @@ const origins = await previewOrigins({
   OYSTER_PREVIEW_DOMAIN: process.env.OYSTER_PREVIEW_DOMAIN,
 });
 assert.ok(
-  origins,
+  !(origins instanceof PreviewConfigurationError),
   "Supply distinct authorized HTTPS OYSTER_ORIGIN/OYSTER_PREVIEW_DOMAIN ingress to this disposable Worker",
 );
 const { port, vars: computerVars } = await labComputer();

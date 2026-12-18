@@ -54,8 +54,8 @@ import type { CapabilityEnv, OysterCapability, OysterEnv } from "./host.js";
 import type { HostActor } from "@fungi.computer/puffball/app";
 import type { Avatar } from "@fungi.computer/sprite/avatar";
 import { agentAvatarSchema } from "./agent-avatars.js";
-import type { StarterOutcome } from "./starter-agent.js";
-export type { StarterOutcome };
+import type { StarterOffer } from "./starter-agent.js";
+export type { StarterOffer };
 import { computerTargetParam } from "./computer-target.js";
 import { modelKeyProviderChoices } from "./standalone/model-key-providers.js";
 import {
@@ -244,15 +244,14 @@ export type OysterAgents = Readonly<{
     options?: Readonly<{ archived?: boolean }>,
   ): Promise<readonly OysterAgent[]>;
   /**
-   * Offer the owner their starter Agent on an empty Team's first owner read;
-   * it creates through this host's ordinary `create` and never fails the read.
-   * Work the read does not wait for is handed to `keepAlive` (the Worker's
-   * `waitUntil`), so it outlives the response.
+   * Offer the owner their starter Agent on an empty Team's owner read. The
+   * read only records it as owed; the host's own durable wake creates it
+   * through the ordinary create, so nothing depends on the read finishing.
+   * It never fails the read: an unavailable host answers `unavailable`.
    */
-  ensureStarter(
+  offerStarter(
     principal: TenantPrincipal,
-    keepAlive?: (work: Promise<unknown>) => void,
-  ): Promise<StarterOutcome>;
+  ): Promise<StarterOffer | "not-owner" | "unavailable">;
   /** Owner-only HTTP transition; creator Agents use their own control tool. */
   setArchived(
     agentId: string,
@@ -702,9 +701,7 @@ function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
             return refusal(400, "Choose a valid archive view");
           // The owner's own directory read is the starter Agent's one trigger.
           if (everyAgent && authority.kind === "owner" && selected !== "true")
-            await agents.ensureStarter(authority.principal, (work) => {
-              context.executionCtx.waitUntil(work);
-            });
+            await agents.offerStarter(authority.principal);
           const listed = await agents.list({ archived: selected === "true" });
           const reached: OysterAgent[] = [];
           for (const item of listed)

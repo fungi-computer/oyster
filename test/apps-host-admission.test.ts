@@ -43,6 +43,7 @@ import { parseRelease, sha256 } from "@fungi.computer/oyster/host";
 import { fileCapabilities } from "../src/files.js";
 import { installationSchema } from "../src/apps/installation.js";
 import {
+  appPermissionPageSchema,
   appPermissionsWireSchema,
   pendingCapabilities,
 } from "../src/apps/permissions.js";
@@ -252,6 +253,7 @@ async function fixture(
         length: 12,
       }),
     write: () => Promise.reject(new Error("Read-only fixture")),
+    create: () => Promise.reject(new Error("Read-only fixture")),
     delete: () => Promise.reject(new Error("Read-only fixture")),
     mkdir: () => Promise.reject(new Error("Read-only fixture")),
     replace: () => Promise.reject(new Error("Read-only fixture")),
@@ -497,6 +499,23 @@ async function fixture(
     }
     return response;
   }
+  /** Run the durable owner until a request that waits for it has answered. */
+  async function settle(pending: Promise<Response>) {
+    requestedWakes = 0;
+    const unanswered = Symbol("unanswered");
+    for (;;) {
+      const response = await Promise.race([
+        pending,
+        new Promise<typeof unanswered>((resolve) => {
+          setTimeout(() => {
+            resolve(unanswered);
+          }, 1);
+        }),
+      ]);
+      if (response !== unanswered) return response;
+      if (requestedWakes > 0) await tickRequestedWake();
+    }
+  }
   async function select(candidate: typeof release) {
     requestedWakes = 0;
     const requestId = installationCommandIds.request.generate();
@@ -642,6 +661,7 @@ async function fixture(
     install,
     completePost,
     select,
+    settle,
     workflowSelect,
     upgradedRelease,
     release,
@@ -919,14 +939,16 @@ it("refuses the next capability request after the host narrows approval", async 
   expect((await request()).status).toBe(403);
 });
 
-it("keeps the approval intersection on a Release upgrade and clears it on deletion", async () => {
+it("keeps the running Release and its approvals while an upgrade waits, and clears them on deletion", async () => {
   const { app, records, install, upgradedRelease, select } = await fixture();
   const initial = await install();
   const upgraded = await select(await upgradedRelease());
-  expect(upgraded.status).toBe(200);
+  expect(upgraded.status).toBe(409);
+  expect(await upgraded.json()).toMatchObject({ error: "needs_consent" });
   const record = records.get("notes");
+  expect(record).toEqual(initial);
   expect(record?.authority).toMatchObject({
-    authorityVersion: 2,
+    authorityVersion: 1,
     approvedGrants: [
       {
         capability: "computer.readFile",
@@ -949,7 +971,7 @@ it("keeps the approval intersection on a Release upgrade and clears it on deleti
   expect(records.get("notes")).toMatchObject({
     status: "deleted",
     authority: {
-      authorityVersion: 3,
+      authorityVersion: 2,
       approvedGrants: [],
       approval: null,
     },
@@ -1275,57 +1297,59 @@ it("fits a valid long member lane into the maintained call idempotency key", asy
   expect(subject.context.idempotencyKey?.length).toBeLessThanOrEqual(128);
 });
 
-it("lets the direct owner approve new Release capabilities without reinstalling", async () => {
-  const { app, install, upgradedRelease, select } = await fixture();
-  await install();
-  const upgrade = await select(await upgradedRelease());
-  const current = installationSchema.parse(await upgrade.json());
-  expect(
-    current.authority.approvedGrants.map((grant) => grant.capability),
-  ).toEqual(["computer.readFile"]);
-  const projection = Schema.decodeUnknownSync(
-    Schema.Struct({ permissions: Schema.Unknown }),
-  )(
+it("lets the direct owner take an update that asks for more, and no App or other site answer for them", async () => {
+  const { app, records, install, upgradedRelease, select, settle } =
+    await fixture();
+  const running = await install();
+  expect((await select(await upgradedRelease())).status).toBe(409);
+  const page = appPermissionPageSchema.parse(
     await (
       await app.request("/api/installations/notes/grants", {
         headers: { Accept: "application/json" },
       })
     ).json(),
   );
-  const permissions = appPermissionsWireSchema.parse(projection.permissions);
-  const response = await app.request("/api/installations/notes/grants", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      storeGeneration: "fixture-generation",
-      authorityVersion: current.authority.authorityVersion,
-      artifactDigest: current.release.artifact.artifactDigest,
-      declaredOperationsDigest: await liveOperationsDigest(app, "notes"),
-      command: {
-        kind: "change-grants",
-        changes: permissions.declaredOperations.capabilities
-          .map((row) => ({
-            capability: row.capability,
-            operations: row.operations,
-            resources: "tenant-scope",
-          }))
-          .map(({ capability, ...grant }) => ({ capability, grant })),
-      },
-    }),
+  expect(page.update).toMatchObject({
+    state: "waiting",
+    releaseId: "rel_notesupgraded",
   });
-  expect(response.status).toBe(200);
-  const approved = installationSchema.parse(await response.json());
-  expect(approved.instanceId).toBe(current.instanceId);
-  expect(approved.authority.authorityVersion).toBe(
-    current.authority.authorityVersion + 1,
-  );
+  const answer = (headers: Record<string, string> = {}, body?: string) =>
+    Promise.resolve(
+      app.request("/api/installations/notes/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body:
+          body ??
+          JSON.stringify({
+            storeGeneration: page.storeGeneration,
+            authorityVersion: page.permissions.authority.authorityVersion,
+            decision: "accept",
+            releaseId: page.update?.releaseId,
+            state: page.update?.state,
+            declaredOperationsDigest: page.update?.declaredOperationsDigest,
+            asksDigest: page.update?.asksDigest,
+          }),
+      }),
+    );
+  expect((await answer({ "X-Oyster-Installation": "notes" })).status).toBe(403);
+  expect((await answer({ "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+  expect((await answer({}, "{")).status).toBe(400);
+  expect(records.get("notes")).toEqual(running);
+  const accepted = await settle(answer());
+  expect(accepted.status).toBe(200);
+  const current = records.get("notes");
+  expect(current?.release.releaseId).toBe("rel_notesupgraded");
+  expect(current?.instanceId).toBe(running.instanceId);
+  expect(current?.authority.authorityVersion).toBe(2);
   expect(
-    approved.authority.approvedGrants.map((grant) => grant.capability),
+    current?.authority.approvedGrants.map((grant) => grant.capability),
   ).toEqual(["computer.readFile", "computer.writeFile"]);
-  expect(approved.authority.approval?.by).toEqual({
+  expect(current?.authority.approval?.by).toEqual({
     kind: "member",
     memberId: "owner",
   });
+  // The same answer again is stale: it was for a version that is gone.
+  expect((await answer()).status).toBe(409);
 });
 
 it.each([
@@ -1792,7 +1816,7 @@ it(
   async () => {
     const { install, records, upgradedRelease, completePost } = await fixture();
     const first = await install();
-    const upgraded = await upgradedRelease();
+    const upgraded = await upgradedRelease(false, ["computer.readFile"]);
     const response = await completePost("notes", upgraded);
     expect(response).toMatchObject({
       state: "succeeded",
@@ -1940,7 +1964,7 @@ it("Workflow installation returns typed needs_consent and keeps the old Release 
   const candidate = await f.upgradedRelease();
   const response = await f.workflowSelect(candidate);
   expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({ error: "needs_consent" });
+  expect(await response.json()).toMatchObject({ error: "needs_consent" });
   expect(f.records.get("notes")).toEqual(before);
 });
 
@@ -1948,7 +1972,7 @@ it("Workflow first install with permission requirements needs consent without cr
   const f = await fixture();
   const response = await f.workflowSelect(f.release);
   expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({ error: "needs_consent" });
+  expect(await response.json()).toMatchObject({ error: "needs_consent" });
   expect(f.records.size).toBe(0);
 });
 
@@ -1957,7 +1981,7 @@ it("Workflow first install without permission requirements needs consent without
   const candidate = await f.upgradedRelease(false, []);
   const response = await f.workflowSelect(candidate);
   expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({ error: "needs_consent" });
+  expect(await response.json()).toMatchObject({ error: "needs_consent" });
   expect(f.records.size).toBe(0);
 });
 

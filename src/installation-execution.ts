@@ -2,18 +2,25 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { z } from "zod";
-import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
+import {
+  emptyAppDeclaration,
+  hasPlainName,
+} from "@fungi.computer/puffball/app";
 import {
   applyInstallationCommand,
   isCommittedInstallation,
 } from "./apps/installation.js";
 import { deriveDeclaredOperations } from "./apps/operations.js";
-import { pendingCapabilities } from "./apps/permissions.js";
 import { BootGateError } from "./boot-gate.js";
 import { failureDiagnostic } from "./cause-class.js";
 import { guestLimits } from "./guest-policy.js";
 import { instanceSchema, selectionOf } from "./index.js";
 import { ReleaseError, verifyRelease } from "./release.js";
+import {
+  releaseUpdate,
+  RunningReleaseUnavailableError,
+} from "./release-update.js";
+import { answersUpdate, type DescribedUpdate } from "./apps/update-asks.js";
 import { tenantScope, type TenantScope } from "./tenant.js";
 import {
   retainedInstallationCommandSchema,
@@ -111,22 +118,56 @@ export async function executeInstallation(
   if (command.plan === null) {
     const declaration = verified.declaration ?? emptyAppDeclaration;
     const baseline = command.baseline;
+    // A disguised name may not enter; an App already here keeps its Releases.
+    if (
+      command.admission.intent !== "rollback" &&
+      !hasPlainName(declaration) &&
+      baseline?.release.artifact.artifactDigest !==
+        verified.release.artifact.artifactDigest
+    )
+      return refused(422, "invalid_release");
     const declaredOperations = await deriveDeclaredOperations(
       verified.release,
       declaration,
       host.capabilities ?? [],
     );
-    // A Workflow reuses the owner's approval; any capability its baseline
-    // has not approved waits for the owner.
-    if (
-      command.admission.origin === "workflow" &&
-      pendingCapabilities(
-        baseline?.authority ?? { approvedGrants: [] },
-        declaration,
-        declaredOperations,
-      ).length > 0
-    )
+    const { admission } = command;
+    const answer = admission.intent === "accept-update" ? admission : null;
+    // An update that asks for more waits for the owner, whoever sent it, and
+    // the running Release stays as it is. A rollback only ever narrows.
+    let update: DescribedUpdate | null = null;
+    if (baseline !== null && admission.intent !== "rollback")
+      try {
+        update = await releaseUpdate(
+          host,
+          baseline,
+          {
+            releaseId: admission.release.releaseId,
+            state: answer?.state ?? "waiting",
+          },
+          declaredOperations,
+        );
+      } catch (cause) {
+        if (cause instanceof RunningReleaseUnavailableError)
+          return refused(503, "running_release_unavailable");
+        throw cause;
+      }
+    // The owner's answer covers what their card listed and nothing else.
+    if (answer !== null && (update === null || !answersUpdate(answer, update)))
+      return refused(409, "stale_authority");
+    if (answer === null && update !== null && update.asks.length > 0) {
+      try {
+        await operations.hold(command.admission.requestId);
+      } catch (cause) {
+        if (
+          cause instanceof InstallationOperationError &&
+          cause.code === "stale_authority"
+        )
+          return refused(409, "stale_authority");
+        throw cause;
+      }
       return refused(409, "needs_consent");
+    }
     const reduced = applyInstallationCommand(
       baseline,
       baseline === null
@@ -158,6 +199,10 @@ export async function executeInstallation(
           baseline === null &&
           command.admission.origin === "owner-direct" &&
           command.installationId === host.homeInstallationId,
+        ...(answer !== null &&
+          update !== null && {
+            accepts: { running: update.running, accepts: () => true },
+          }),
       },
     );
     if (Result.isFailure(reduced)) return refused(409, reduced.failure.code);

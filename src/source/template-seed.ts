@@ -1,3 +1,4 @@
+import { appSourceSharingSchema } from "@fungi.computer/puffball/publisher";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Artifacts } from "@fungi.computer/burrow";
@@ -26,6 +27,7 @@ export const templateSeedClaimSchema = Schema.Struct({
   sourceTreeDigest: sha256DigestSchema,
   seedRevision: sourceRevisionSchema,
   recipe: capturedPinnedRecipeSchema,
+  sourceSharing: Schema.optionalKey(appSourceSharingSchema),
 });
 export type TemplateSeedClaim = Schema.Schema.Type<
   typeof templateSeedClaimSchema

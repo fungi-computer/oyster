@@ -53,7 +53,7 @@ export function standaloneOwnerRoutes(
     .include(
       standaloneComputerApiRoutes(registry, (id) => env.COMPUTER.getByName(id)),
     )
-    .include(standaloneComputerFleetRoutes(registry))
+    .include(standaloneComputerFleetRoutes(registry, scope.origin))
     .include(
       standaloneAgentComputerRoutes({
         attach: (principal, command) =>

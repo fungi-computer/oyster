@@ -76,6 +76,7 @@ type FileSource = Readonly<{
     length: number;
   }> | null>;
   write: Promise<void>;
+  create: Promise<"created" | "exists">;
   delete: Promise<void>;
   mkdir: Promise<void>;
   replace: Promise<FileReplaceOutcome>;

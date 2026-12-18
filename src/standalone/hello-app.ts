@@ -132,14 +132,19 @@ export async function installHelloApp(
     url: string;
     key: string;
     signal?: AbortSignal;
+    /** Preparation is independent of the host; uploads need a ready Oyster. */
+    beforeInstall?: () => Promise<void>;
+    onProgress?: (step: string) => void;
   }>,
 ): Promise<number> {
   const signal = input.signal ?? new AbortController().signal;
   const source = join(input.directory, "hello-app");
+  input.onProgress?.("preparing editable source");
   const commit = await prepareHelloSource(input.directory, signal);
   signal.throwIfAborted();
   const scratch = await mkdtemp(join(tmpdir(), "oyster-hello-"));
   try {
+    input.onProgress?.("packing Hello");
     await packRelease({
       appId: "app_hello",
       sourceDirectory: source,
@@ -160,6 +165,10 @@ export async function installHelloApp(
       outDirectory: join(scratch, "release"),
       signal,
     });
+    input.onProgress?.("waiting for Oyster");
+    await input.beforeInstall?.();
+    signal.throwIfAborted();
+    input.onProgress?.("uploading and installing Hello");
     const response = await installRelease({
       directory: join(scratch, "release"),
       url: input.url,

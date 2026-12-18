@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import { olderOysterStoreCode } from "../older-oyster-store.js";
 import {
   installationNotActivatedMessage,
+  needsConsentMessage,
   installationNotAppliedMessage,
 } from "../instance-refusal.js";
 import {
@@ -376,6 +377,7 @@ export async function installStandaloneAppSet(
       }>,
     ) =>
       publishSource({
+        sourceSharing: { kind: "forkable", license: "MIT" },
         appId: app.appId,
         entry: located.recipe.entry,
         repositoryPath: located.repositoryPath,
@@ -602,7 +604,9 @@ export async function installStandaloneAppSet(
           ? `${name}: ${installationNotAppliedMessage}`
           : operation.code === "installation_not_activated"
             ? `${name}: ${installationNotActivatedMessage}`
-            : `${name} installation refused (${operation.code})`,
+            : operation.code === "needs_consent"
+              ? `${name}: ${needsConsentMessage}`
+              : `${name} installation refused (${operation.code})`,
       );
     const record = operation.installation;
     if (record === null)

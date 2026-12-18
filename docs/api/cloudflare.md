@@ -339,12 +339,26 @@ wrap.
 ### FrameFailure
 
 ```ts
-type FrameFailure = Readonly<{
-  reason: Extract<AppFailureReason, "binding_reply_invalid">;
-  binding: string;
-  method: string;
-  path: string;
-}>;
+type FrameFailure =
+  | Readonly<{
+      reason: Extract<AppFailureReason, "binding_reply_invalid">;
+      binding: string;
+      method: string;
+      path: string;
+    }>
+  | Readonly<{
+      reason: "approval_required";
+      approval: AppApprovalRequired;
+    }>
+  | Readonly<{
+      reason: "permission_changed";
+      binding: string;
+      method: string;
+    }>
+  | Readonly<{
+      reason: "not_offered";
+      where: AppFailureWhere;
+    }>;
 ```
 
 Why one invocation failed on the host's side, written by the frame owner and
@@ -359,18 +373,12 @@ text.
 ```ts
 type FrameFailureSlot = Readonly<{
   record: void;
-  read:
-    | Readonly<{
-        reason: Extract<AppFailureReason, "binding_reply_invalid">;
-        binding: string;
-        method: string;
-        path: string;
-      }>
-    | undefined;
+  reported: FrameFailure | undefined;
 }>;
 ```
 
-One slot per invocation; the first host failure wins.
+One slot per invocation; the first host failure wins, except that any other
+failure replaces an operation this host does not offer.
 
 ---
 
@@ -956,6 +964,56 @@ bridge.
 
 `Promise`\<\{ `status`: `number`; `headers`: readonly readonly \[`string`,
 `string`\][]; `bodyBase64`: `string`; \}\>
+
+---
+
+### bindingApprovalFailure()
+
+```ts
+function bindingApprovalFailure(
+  cause,
+  call,
+):
+  | Readonly<{
+      reason: "approval_required";
+      approval: {
+        appName: string;
+        capability: string;
+      };
+    }>
+  | Readonly<{
+      reason: "permission_changed";
+      binding: string;
+      method: string;
+    }>
+  | Readonly<{
+      reason: "not_offered";
+      where: {
+        binding: string;
+        method: string;
+        path: string;
+      };
+    }>
+  | undefined;
+```
+
+One mapping for both hosts: absent approval differs from access revoked after
+admission.
+
+#### Parameters
+
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cause`   | `unknown`                                                                                                                                                                                                                                                                                                                                                                                     |
+| `call`    | `Readonly`\<\{ `appName`: `string`; `binding`: `Parameters`\<_typeof_ `appBackendBindingOperation`\>\[`0`\]; `method`: `string`; `input`: readonly `unknown`[]; `descriptor`: \| `Pick`\<[`FrameBindingMethod`](#framebindingmethod)\<`unknown`\>, `"decodeArgs"` \| `"requiredOperations"`\> \| `undefined`; `grantedOperations`: readonly `string`[]; `declaration`: `AppDeclaration`; \}\> |
+
+#### Returns
+
+\| `Readonly`\<\{ `reason`: `"approval_required"`; `approval`: \{ `appName`:
+`string`; `capability`: `string`; \}; \}\> \| `Readonly`\<\{ `reason`:
+`"permission_changed"`; `binding`: `string`; `method`: `string`; \}\> \|
+`Readonly`\<\{ `reason`: `"not_offered"`; `where`: \{ `binding`: `string`;
+`method`: `string`; `path`: `string`; \}; \}\> \| `undefined`
 
 ---
 

@@ -7,7 +7,6 @@ import {
   until,
   loadScaledMs,
 } from "./workflow-native.fixture.mjs";
-import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import process from "node:process";
 import { log } from "node:console";
 import assert from "node:assert/strict";
@@ -26,8 +25,7 @@ import {
 import { probeDeclaration } from "./workflow-probe/declaration.ts";
 import { printsDeclaration } from "./workflow-prints/declaration.ts";
 
-import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
+import { installRelease } from "@fungi.computer/oyster/pack";
 import { buildAppDeclaration } from "@fungi.computer/agar/backend-declaration";
 import { appBackend as workflowsBackend } from "../../../../apps/trellis/backend/methods.ts";
 import workflowsMetadata from "../../../../apps/trellis/package.json" with { type: "json" };
@@ -41,6 +39,7 @@ import {
   launchIsolatedChromium,
   portsOf,
 } from "../../../../tooling/proof-runner/isolated-chromium.mjs";
+import { starterRelease } from "./starter-release.fixture.mjs";
 const workflowsDeclaration = buildAppDeclaration(
   workflowsBackend,
   workflowsMetadata.fungi.app,
@@ -1750,26 +1749,13 @@ try {
     // Tourtois shell UI is itself a packaged release, not a lightweight
     // esbuild bundle, so install it the same way tourtois-home.browser.mjs
     // does: a real packRelease from its own committed package manifest.
-    const tourtoisRecipe = standaloneAppSet.find(
-      (app) => app.installationId === "tourtois",
-    );
-    assert.ok(tourtoisRecipe, "the standalone app set declares tourtois");
-    const tourtoisRevision = execFileSync("git", ["rev-parse", "HEAD"], {
-      cwd: repository,
-      encoding: "utf8",
-    }).trim();
-    const tourtoisRelease = `${work}/tourtois-release`;
-    await packRelease({
-      appId: "app_tourtois",
-      releaseId: "rel_tourtois",
-      sourceDirectory: repository,
-      sourceRevision: "git:" + tourtoisRevision,
-      packageStoreDirectory: execFileSync("pnpm", ["store", "path"], {
+    const tourtoisRelease = await starterRelease({
+      repository,
+      installationId: "tourtois",
+      revision: execFileSync("git", ["rev-parse", "HEAD"], {
         cwd: repository,
         encoding: "utf8",
       }).trim(),
-      recipe: committedAppRecipe(repository, tourtoisRecipe, tourtoisRevision),
-      outDirectory: tourtoisRelease,
     });
     const tourtoisInstalled = await installRelease({
       url: origin,

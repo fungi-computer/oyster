@@ -1,8 +1,7 @@
-import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 // Edit in Inkcap on the production standalone root: captured Tourtois, Bonsai
 // and Inkcap Releases, a local real Git provider, and a real browser.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -16,10 +15,10 @@ import {
   launchIsolatedChromium,
   portsOf,
 } from "../../../../tooling/proof-runner/isolated-chromium.mjs";
-import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
+import { installRelease } from "@fungi.computer/oyster/pack";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
 import { seedDemo } from "../../../../apps/bonsai/scripts/seed-demo.mjs";
+import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -39,44 +38,14 @@ const port = await new Promise((resolve) => {
   });
 });
 const origin = `http://127.0.0.1:${port}`;
-const revision = execFileSync("git", ["rev-parse", "HEAD"], {
-  cwd: repository,
-  encoding: "utf8",
-}).trim();
-const store = execFileSync("pnpm", ["store", "path"], {
-  cwd: repository,
-  encoding: "utf8",
-}).trim();
+const revision = headRevision(repository);
 const installations = ["tourtois", "bonsai", "inkcap"];
 const releases = new Map();
-for (const installationId of installations) {
-  const app = standaloneAppSet.find(
-    (item) => item.installationId === installationId,
+for (const installationId of installations)
+  releases.set(
+    installationId,
+    await starterRelease({ repository, installationId, revision }),
   );
-  assert.ok(app, `${installationId} is in the standalone App set`);
-  const directory = `${root}.botanical/edit-in-inkcap-releases/${revision}/${installationId}`;
-  try {
-    const release = JSON.parse(
-      await readFile(`${directory}/release.json`, "utf8"),
-    );
-    assert.equal(
-      release.artifact.provenance.sourceRevision,
-      `git:${revision}`,
-      "Cached Release must match committed source",
-    );
-  } catch (cause) {
-    if (cause?.code !== "ENOENT") throw cause;
-    await packRelease({
-      appId: app.appId,
-      sourceDirectory: repository,
-      sourceRevision: `git:${revision}`,
-      packageStoreDirectory: store,
-      recipe: committedAppRecipe(repository, app, revision),
-      outDirectory: directory,
-    });
-  }
-  releases.set(installationId, directory);
-}
 const provider = await workflowGitProvider();
 const config = parse(
   await readFile(`${root}deploy/wrangler.celld.jsonc`, "utf8"),

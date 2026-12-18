@@ -10,6 +10,9 @@
   // function and class the bundle declares. Startup pays for both.
   "minify": true,
   "keep_names": false,
+  // The prebuilt host uses production React. Development React probes console
+  // task APIs that the pinned Workerd does not implement.
+  "define": { "process.env.NODE_ENV": "\"production\"" },
   "upload_source_maps": true,
   "workers_dev": true,
   "preview_urls": false,
@@ -27,7 +30,7 @@
   "containers": [
     {
       "class_name": "ComputerDO",
-      "image": "./node_modules/@fungi.computer/computer/Dockerfile",
+      "image": "./node_modules/@fungi.computer/oyster/dist/cloudflare-computer/Dockerfile",
       "instance_type": "standard-4",
       "max_instances": 4,
       "rollout_active_grace_period": 0,

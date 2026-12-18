@@ -50,6 +50,11 @@ it("keeps approval guidance fields and optionality aligned with the owning schem
   const cases = [
     { name: "current", text: appApprovalInstructions, valid: true },
     {
+      name: "missing-channel-refusal-code",
+      text: appApprovalInstructions.replace(' | "channel_approval_limit"', ""),
+      valid: false,
+    },
+    {
       name: "missing-denier",
       text: appApprovalInstructions.replace("by: string; ", ""),
       valid: false,

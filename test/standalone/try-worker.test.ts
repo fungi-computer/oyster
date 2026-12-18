@@ -18,6 +18,7 @@ it("delivers active and retained wrapping keys as private Worker bindings", () =
     directory: "/synthetic",
     port: 8787,
     key: "owner",
+    launchId: crypto.randomUUID(),
     credentialKeyring: {
       activeKeyId: "new",
       keys: { new: "A".repeat(43), old: "B".repeat(43) },
@@ -42,6 +43,7 @@ it("starts the shipped Worker without bundling the scaffold", () => {
     directory: "/synthetic",
     port: 8787,
     key: "owner",
+    launchId: crypto.randomUUID(),
     credentialKeyring: {
       activeKeyId: "local",
       keys: { local: "A".repeat(43) },
@@ -96,6 +98,7 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
           directory,
           port,
           key: "synthetic-owner",
+          launchId: crypto.randomUUID(),
           credentialKeyring: {
             activeKeyId: "local",
             keys: { local: "A".repeat(43) },
@@ -162,6 +165,7 @@ it("names a taken port, or a Worker that cannot load, instead of waiting forever
           directory,
           port,
           key: "synthetic-owner",
+          launchId: crypto.randomUUID(),
           credentialKeyring: {
             activeKeyId: "local",
             keys: { local: "A".repeat(43) },

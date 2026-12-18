@@ -19,9 +19,21 @@ export function bindingOperationKey(
   return `binding:${binding}:${operation}`;
 }
 
+const appCallPrefix = "route:apps.call:";
 /** Approval identity for one UI-side target method; upgrades intersect these exact pairs. */
 export function appCallOperation(appId: string, method: string): string {
-  return `route:apps.call:${appId}:${method}`;
+  return `${appCallPrefix}${appId}:${method}`;
+}
+
+/** The App and method a call operation names, both as the calling App wrote them. */
+export function appCallOperationParts(
+  operation: string,
+): Readonly<{ appId: string; method: string }> | null {
+  if (!operation.startsWith(appCallPrefix)) return null;
+  const [appId = "", ...method] = operation
+    .slice(appCallPrefix.length)
+    .split(":");
+  return { appId, method: method.join(":") };
 }
 
 /**

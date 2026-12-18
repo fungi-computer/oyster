@@ -1,5 +1,12 @@
+import type { ApprovalAdmissionRefusal } from "@fungi.computer/approvals";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { z } from "zod";
+
+/** Bounds open approval cards and their owed Agent follow-ups for one channel binding. */
+export const MAX_PENDING_CHANNEL_APPROVALS = 5;
+/** Plain words for the refusal at that bound. */
+export const CHANNEL_APPROVAL_LIMIT_MESSAGE =
+  "This channel already has 5 approval requests waiting for an answer or a result. Ask again once they finish.";
 
 const openRow = z.object({ count: z.number().int().nonnegative() });
 const bindingRow = z.object({ binding_id: z.string().min(1) });
@@ -28,15 +35,39 @@ export class ApprovalChannelRecords {
     );
   }
 
-  /** Records that still owe a follow-up turn to this binding. */
-  open(bindingId: string): number {
+  /**
+   * Approval slots this binding still holds at `now`: a pending request until
+   * its `expiresAt`, and approved work until its result delivery finishes. An
+   * expired request frees its slot even while its expiry notice is owed.
+   */
+  open(bindingId: string, now: number): number {
     const [row] = this.storage.sql
       .exec(
-        "SELECT COUNT(*) AS count FROM approval_channel_records WHERE binding_id=?",
+        `SELECT COUNT(*) AS count FROM approval_channel_records c
+         JOIN approval_records r ON r.record_id=c.record_id
+         WHERE c.binding_id=?
+           AND json_extract(r.record_json, '$.state') <> 'expired'
+           AND (json_extract(r.record_json, '$.state') NOT IN ('requested','pending')
+             OR json_extract(r.record_json, '$.expiresAt')>?)
+           AND (
+             json_extract(r.record_json, '$.state') IN ('requested','pending','approved','claimed')
+             OR EXISTS (SELECT 1 FROM approval_deliveries d WHERE d.record_id=r.record_id AND d.state='owed')
+           )`,
         bindingId,
+        now,
       )
       .toArray();
     return openRow.parse(row).count;
+  }
+
+  /** The refusal for a new request, or null while the binding has room. Runs inside the ledger's write transaction. */
+  admission(bindingId: string, now: number): ApprovalAdmissionRefusal | null {
+    return this.open(bindingId, now) < MAX_PENDING_CHANNEL_APPROVALS
+      ? null
+      : {
+          refusalCode: "channel_approval_limit",
+          refusalDetail: CHANNEL_APPROVAL_LIMIT_MESSAGE,
+        };
   }
 
   /** Routing provenance, never answering authority. */

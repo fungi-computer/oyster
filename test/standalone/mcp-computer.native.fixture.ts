@@ -77,7 +77,7 @@ const proofAgents = (): OysterAgents => ({
   appToolPolicy: () => Promise.resolve(null),
   create: notInProof,
   setArchived: notInProof,
-  ensureStarter: notInProof,
+  offerStarter: notInProof,
   rename: notInProof,
   setAvatar: notInProof,
   readInstructions: notInProof,

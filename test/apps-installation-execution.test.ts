@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay, scheduler } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
+import * as z from "zod";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
@@ -26,6 +27,13 @@ import {
   isCommittedInstallation,
   type Installation,
 } from "../src/apps/installation.js";
+import { createInstallationStore } from "../src/installation-store.js";
+import { appPermissionPageSchema } from "../src/apps/permissions.js";
+import {
+  appUpdateHostConformance,
+  type AppUpdateHostHarness,
+  type AppUpdateOutcome,
+} from "../src/testing/app-update-host-conformance.js";
 import { approvedInstallation } from "../src/testing/installation.js";
 import {
   createOyster,
@@ -111,6 +119,7 @@ async function fixture(
   const declaringRelease = async (
     releaseId: string,
     capabilities: AppDeclaration["capabilities"],
+    extra: Pick<AppDeclaration, "displayName" | "calls"> = {},
   ) => {
     const declared = await put(
       createAppBuild(
@@ -119,7 +128,7 @@ async function fixture(
           ...backendObject,
           mediaType: "application/vnd.fungi.app-backend+json",
         },
-        { capabilities, handlers: [], roles: [] },
+        { capabilities, handlers: [], roles: [], ...extra },
       ),
     );
     const next = Schema.decodeUnknownSync(releaseSchema)({
@@ -134,10 +143,23 @@ async function fixture(
     releases.set(next.releaseId, next);
     return next;
   };
+  const releaseOf = (releaseId: string) => {
+    const found = [...releases.values()].find(
+      (item) => item.releaseId === releaseId,
+    );
+    if (found === undefined) throw new Error("Release missing");
+    return found;
+  };
   let reads = 0;
+  /** Objects whose storage read fails now, or finds nothing. */
+  const broken = new Map<string, "read fails" | "gone">();
   const artifacts = {
     get: (ref: string) => {
       reads++;
+      const how = broken.get(ref);
+      if (how === "read fails")
+        return Promise.reject(new Error("Artifact storage busy"));
+      if (how === "gone") return Promise.resolve(null);
       return Promise.resolve(objects.get(ref) ?? null);
     },
     put: (ref: string, bytes: Uint8Array) => {
@@ -153,7 +175,6 @@ async function fixture(
     backend: verified.backend,
   };
   reads = 0;
-  const rows = new Map<string, Installation>();
   let snapshot: Instance | null = null;
   let boots = 0;
   let aborts = 0;
@@ -173,21 +194,46 @@ async function fixture(
     actor: { kind: "member" as const, memberId: "owner" },
     role: "owner" as const,
   };
+  const storage = fromNodeSqlite(database);
+  /** What the next revocation waits for: a commit in progress, already checked once. */
+  let whileRevoking: (() => Promise<void>) | null = null;
+  const revoked: string[] = [];
+  // The Registry's own store over the same database, with its own fenced write.
+  const store = createInstallationStore({
+    owner: storage,
+    generation: () => "generation",
+    hasBackend: () => Promise.resolve(true),
+    revoke: async (previous) => {
+      const step = whileRevoking;
+      whileRevoking = null;
+      await step?.();
+      revoked.push(previous.instanceId);
+    },
+    purge: () => undefined,
+  });
+  const rows = {
+    get: (id: string): Installation | undefined => store.get(id) ?? undefined,
+    has: (id: string) => store.get(id) !== null,
+    get size() {
+      return store.list().length;
+    },
+    /** Another writer's row, as an older version or a lost race leaves it. */
+    set: (id: string, next: Installation) => {
+      database
+        .prepare(
+          "INSERT INTO installations(record,installation_id) VALUES(?,?) ON CONFLICT(installation_id) DO UPDATE SET record=excluded.record",
+        )
+        .run(JSON.stringify(next), id);
+    },
+  };
+  let grantEdits = false;
   const runtime = await createInstallationOperations({
-    owner: fromNodeSqlite(database),
+    owner: storage,
     registryName: "registry",
     generation: () => "generation",
-    get: (id) => rows.get(id) ?? null,
-    compareAndPut: (next, version, generation) => {
-      if (
-        (rows.get(next.installationId)?.authority.authorityVersion ?? 0) !==
-          version ||
-        generation !== "generation"
-      )
-        return Promise.resolve({ ok: false, code: "stale_authority" });
-      rows.set(next.installationId, next);
-      return Promise.resolve({ ok: true });
-    },
+    get: store.get,
+    compareAndPut: (next, version, generation, scope, answered) =>
+      store.compareAndPut(next, version, generation, scope.tenantId, answered),
     execute: async (command) => {
       let result;
       try {
@@ -290,9 +336,11 @@ async function fixture(
       operations,
       generation: () => Promise.resolve("generation"),
       get: (id) => Promise.resolve(rows.get(id) ?? null),
-      list: () => Promise.resolve([...rows.values()]),
-      compareAndPut: () =>
-        Promise.reject(new Error("Only retained owner commits")),
+      list: () => Promise.resolve(store.list()),
+      compareAndPut: (next, version, generation) =>
+        grantEdits
+          ? store.compareAndPut(next, version, generation, defaultTenant)
+          : Promise.reject(new Error("Only retained owner commits")),
     },
     instances: {
       get: (id) => ({
@@ -368,7 +416,11 @@ async function fixture(
     expect(response.status).toBe(200);
     return installationOperationSchema.parse(await response.json());
   };
-  const select = async (selected: typeof release, requestId: string) => {
+  const select = async (
+    selected: typeof release,
+    requestId: string,
+    outcome: Schema.JsonObject = { state: "succeeded" },
+  ) => {
     const response = await app.request("/api/installations", {
       method: "POST",
       headers: {
@@ -379,15 +431,23 @@ async function fixture(
     });
     expect(response.status).toBe(202);
     await runtime.tick();
-    expect(await read(requestId)).toMatchObject({ state: "succeeded" });
+    expect(await read(requestId)).toMatchObject(outcome);
   };
   return {
     database,
     rows,
+    broken,
+    revoked,
+    duringRevocation: (step: () => Promise<void>) => {
+      whileRevoking = step;
+    },
     app,
     host,
     principal,
     declaringRelease,
+    releaseOf,
+    artifactRefOf: (releaseId: string) =>
+      releaseOf(releaseId).artifact.artifactRef,
     read,
     select,
     runtime,
@@ -406,6 +466,9 @@ async function fixture(
     prepares: () => prepares,
     applyAttempts: () => applyAttempts,
     reads: () => reads,
+    allowGrantEdits: () => {
+      grantEdits = true;
+    },
     failApplies: (failing: boolean) => {
       failApply = failing;
     },
@@ -468,6 +531,56 @@ it("rolls back through the host to the prior activated Release without replacing
       stateSchema: 1,
       authorityVersion: 3,
       status: "active",
+    });
+  } finally {
+    state.database.close();
+  }
+});
+
+it("refuses to install a Release whose name hides or reorders text, and still rolls back to a stored one", async () => {
+  const state = await fixture();
+  state.prepareGate.resolve(undefined);
+  state.applyGate.resolve(undefined);
+  try {
+    const disguised = await state.declaringRelease("rel_disguised", [], {
+      displayName: "Notes\u202e",
+    });
+    const refused = { state: "refused", status: 422, code: "invalid_release" };
+    await state.select(disguised, "disguised-first", refused);
+    expect(state.rows.get("notes")).toBeUndefined();
+    await state.select(state.release, "plain-first");
+    await state.select(disguised, "disguised-next", refused);
+    expect(state.rows.get("notes")?.release).toEqual(state.release);
+
+    // A store written before the rule can hold one as its last good Release.
+    await state.select(
+      await state.declaringRelease("rel_next", []),
+      "plain-next",
+    );
+    state.database
+      .prepare(
+        "UPDATE installation_recovery SET record=json_set(record, '$.previous.release', json(?))",
+      )
+      .run(JSON.stringify(disguised));
+    const admitted = await state.app.request(
+      "/api/installations/notes/rollback",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "disguised-rollback",
+        },
+        body: JSON.stringify({
+          authorityVersion: state.rows.get("notes")?.authority.authorityVersion,
+          storeGeneration: "generation",
+        }),
+      },
+    );
+    expect(admitted.status).toBe(202);
+    await state.runtime.tick();
+    expect(await state.read("disguised-rollback")).toMatchObject({
+      state: "succeeded",
+      installation: { release: disguised },
     });
   } finally {
     state.database.close();
@@ -1562,7 +1675,7 @@ it("requests owner confirmation for a fresh Workflow install even without capabi
       "workflow-fresh",
     );
     expect(installed.status).toBe(409);
-    expect(await installed.json()).toEqual({ error: "needs_consent" });
+    expect(await installed.json()).toMatchObject({ error: "needs_consent" });
     expect(state.rows.has("notes")).toBe(false);
     expect(
       await state.operations.read("workflow-fresh", "notes"),
@@ -1598,7 +1711,7 @@ it("settles a Workflow upgrade that declares a new capability as needs_consent a
     ]);
     const refused = await workflowInstall(state, upgrade, "workflow-upgrade");
     expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({ error: "needs_consent" });
+    expect(await refused.json()).toMatchObject({ error: "needs_consent" });
     expect(
       await state.operations.read("workflow-upgrade", "notes"),
     ).toMatchObject({ state: "refused", status: 409, code: "needs_consent" });
@@ -1620,7 +1733,7 @@ it("settles a fresh Workflow install that the owner would have to approve as nee
     ]);
     const refused = await workflowInstall(state, declared, "workflow-grant");
     expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({ error: "needs_consent" });
+    expect(await refused.json()).toMatchObject({ error: "needs_consent" });
     expect(
       await state.operations.read("workflow-grant", "notes"),
     ).toMatchObject({ state: "refused", status: 409, code: "needs_consent" });
@@ -1665,11 +1778,453 @@ it("reuses an owner-confirmed installation without widening it in later Workflow
     ]);
     const refused = await workflowInstall(state, widening, "workflow-widen");
     expect(refused.status).toBe(409);
-    expect(await refused.json()).toEqual({ error: "needs_consent" });
+    expect(await refused.json()).toMatchObject({ error: "needs_consent" });
     expect(state.rows.get("notes")).toEqual(upgraded);
   } finally {
     state.prepareGate.resolve(undefined);
     state.applyGate.resolve(undefined);
+    state.database.close();
+  }
+});
+
+/** The shared update laws through Oyster's own HTTP routes, journal and executor. */
+async function updateHarness(): Promise<AppUpdateHostHarness> {
+  const state = await fixture();
+  state.prepareGate.resolve(undefined);
+  state.applyGate.resolve(undefined);
+  state.allowGrantEdits();
+  let requests = 0;
+  /** Serve one request while the installation owner keeps running its commands. */
+  const settle = async (response: Promise<Response> | Response) => {
+    const unanswered = Symbol("unanswered");
+    for (;;) {
+      const answered = await Promise.race([
+        response,
+        scheduler.yield().then((): typeof unanswered => unanswered),
+      ]);
+      if (answered !== unanswered) return answered;
+      await state.runtime.tick();
+    }
+  };
+  const grants = "/api/installations/notes/grants";
+  const page = async () => {
+    const response = await state.app.request(grants, {
+      headers: { Accept: "application/json" },
+    });
+    expect(response.status).toBe(200);
+    return appPermissionPageSchema.parse(await response.json());
+  };
+  const answerWith =
+    (headers: Readonly<Record<string, string>>) =>
+    async (
+      decision: Parameters<AppUpdateHostHarness["answer"]>[0],
+    ): Promise<AppUpdateOutcome> => {
+      // The owner's page was read before the storage broke.
+      const outage = [...state.broken];
+      state.broken.clear();
+      const { storeGeneration, permissions } = await page();
+      for (const [ref, how] of outage) state.broken.set(ref, how);
+      const response = await settle(
+        state.app.request("/api/installations/notes/update", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify({
+            ...decision,
+            storeGeneration,
+            authorityVersion: permissions.authority.authorityVersion,
+          }),
+        }),
+      );
+      if (response.ok) return "done";
+      if (response.status === 409) return "stale";
+      if (response.status === 503) {
+        const refusal = z
+          .object({ error: z.string(), message: z.string() })
+          .parse(await response.json());
+        expect(refusal.error).toBe("running_release_unavailable");
+        expect(refusal.message).toContain("Try again");
+        return "unavailable";
+      }
+      expect(response.status).toBe(403);
+      return "refused";
+    };
+  return {
+    choose: async ({ releaseId, capabilities, calls }) => {
+      const release = await state.declaringRelease(
+        releaseId,
+        capabilities,
+        calls === undefined
+          ? {}
+          : { calls: [{ appId: "app_other", methods: [...calls] }] },
+      );
+      const requestId = `update-${String(++requests)}`;
+      const response = await state.app.request("/api/installations", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": requestId,
+        },
+        body: JSON.stringify({ installationId: "notes", release }),
+      });
+      expect(response.status).toBe(202);
+      await state.runtime.tick();
+      const outcome = await state.read(requestId);
+      if (outcome.state === "succeeded") return "running";
+      expect(outcome).toMatchObject({
+        state: "refused",
+        status: 409,
+        code: "needs_consent",
+      });
+      return "waiting";
+    },
+    read: async () => {
+      const { permissions, update } = await page();
+      const row = state.rows.get("notes");
+      if (row === undefined) throw new Error("Installation missing");
+      return {
+        releaseId: row.release.releaseId,
+        approvals: permissions.authority,
+        update,
+      };
+    },
+    answer: answerWith({}),
+    breakVersion: (releaseId, how) => {
+      const ref = state.artifactRefOf(releaseId);
+      if (how === "works") state.broken.delete(ref);
+      else state.broken.set(ref, how);
+    },
+    duringAnswer: state.duringRevocation,
+    others: {
+      "an App acting for the owner": answerWith({
+        "X-Oyster-Installation": "notes",
+      }),
+      "another website": answerWith({
+        Origin: "https://elsewhere.test",
+        "Sec-Fetch-Site": "cross-site",
+      }),
+    },
+    revoke: async (capability) => {
+      const { permissions, storeGeneration, artifactDigest } = await page();
+      const response = await state.app.request(grants, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storeGeneration,
+          authorityVersion: permissions.authority.authorityVersion,
+          artifactDigest,
+          declaredOperationsDigest: permissions.declaredOperations.digest,
+          command: {
+            kind: "change-grants",
+            changes: [{ capability, grant: null }],
+          },
+        }),
+      });
+      expect(response.status).toBe(200);
+    },
+    [Symbol.asyncDispose]: () => {
+      state.database.close();
+      return Promise.resolve();
+    },
+  };
+}
+
+for (const law of appUpdateHostConformance)
+  it(`Oyster: ${law.name}`, async () => {
+    await using host = await updateHarness();
+    await law.run(host);
+  });
+
+it("a Workflow's update that asks for more waits for the owner like any other", async () => {
+  const state = await fixture();
+  try {
+    state.prepareGate.resolve(undefined);
+    state.applyGate.resolve(undefined);
+    await state.select(await state.declaringRelease("rel_a", []), "first");
+    const next = await state.declaringRelease("rel_b", ["computer.execute"]);
+    const refused = await workflowInstall(state, next, "workflow-more");
+    expect(refused.status).toBe(409);
+    const listed = await state.app.request("/api/app-updates");
+    expect(await listed.json()).toMatchObject({
+      updates: [
+        {
+          installationId: "notes",
+          sourceRevision: `git:${"a".repeat(40)}`,
+          update: { releaseId: "rel_b", state: "waiting" },
+        },
+      ],
+    });
+  } finally {
+    state.database.close();
+  }
+});
+
+it("a store written by the released Oyster holds its first update that asks for more", async () => {
+  const state = await fixture();
+  try {
+    state.prepareGate.resolve(undefined);
+    state.applyGate.resolve(undefined);
+    await state.select(
+      await state.declaringRelease("rel_a", ["agent.list"]),
+      "first",
+    );
+    const released = state.rows.get("notes");
+    // The released store has this history and no held-update table. Opening it
+    // with this version adds the tables and leaves every command row alone.
+    for (const table of [
+      "app_held_updates",
+      "app_declined_updates",
+      "installation_update_answers",
+    ])
+      state.database.exec(`DROP TABLE ${table}`);
+    const commands = () =>
+      state.database.prepare("SELECT * FROM installation_commands").all();
+    const before = commands();
+    await createInstallationOperations({
+      owner: fromNodeSqlite(state.database),
+      registryName: "registry",
+      generation: () => "generation",
+      get: (id) => state.rows.get(id) ?? null,
+      compareAndPut: () => Promise.reject(new Error("Opening commits nothing")),
+      execute: () => Promise.reject(new Error("Opening runs nothing")),
+      scheduleWake: () => Promise.resolve(),
+    });
+    expect(commands()).toEqual(before);
+    const next = await state.declaringRelease("rel_b", [
+      "agent.list",
+      "computer.execute",
+    ]);
+    expect((await workflowInstall(state, next, "more")).status).toBe(409);
+    expect(state.rows.get("notes")).toEqual(released);
+    expect(await state.operations.heldUpdate("notes")).toMatchObject({
+      release: { releaseId: "rel_b" },
+      state: "waiting",
+    });
+  } finally {
+    state.database.close();
+  }
+});
+
+/** An App on `rel_a` with one update waiting, over the owner's own routes. */
+async function waitingUpdate(
+  first: AppDeclaration["capabilities"] = ["agent.list"],
+) {
+  const state = await fixture();
+  state.prepareGate.resolve(undefined);
+  state.applyGate.resolve(undefined);
+  state.allowGrantEdits();
+  await state.select(await state.declaringRelease("rel_a", first), "first");
+  const next = await state.declaringRelease("rel_b", [
+    ...first,
+    "computer.execute",
+  ]);
+  expect((await workflowInstall(state, next, "offer")).status).toBe(409);
+  const grants = "/api/installations/notes/grants";
+  const page = async () => {
+    const response = await state.app.request(grants, {
+      headers: { Accept: "application/json" },
+    });
+    expect(response.status).toBe(200);
+    return appPermissionPageSchema.parse(await response.json());
+  };
+  const revoke = async (capability: string) => {
+    const { permissions, storeGeneration, artifactDigest } = await page();
+    return state.app.request(grants, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        storeGeneration,
+        authorityVersion: permissions.authority.authorityVersion,
+        artifactDigest,
+        declaredOperationsDigest: permissions.declaredOperations.digest,
+        command: {
+          kind: "change-grants",
+          changes: [{ capability, grant: null }],
+        },
+      }),
+    });
+  };
+  return { state, next, page, revoke };
+}
+
+it("an unreadable waiting update never hides the App's permissions, nor another App's update", async () => {
+  const { state, page, revoke } = await waitingUpdate();
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    for (const how of ["gone", "read fails"] as const) {
+      state.broken.set(state.artifactRefOf("rel_b"), how);
+      expect((await page()).update).toBeNull();
+      const listed = await state.app.request("/api/app-updates");
+      expect(listed.status).toBe(200);
+      expect(await listed.json()).toEqual({ updates: [] });
+    }
+    expect(logged).toHaveBeenCalledWith(
+      "Waiting App update unavailable",
+      expect.objectContaining({ installationId: "notes" }),
+    );
+    // Above all, the owner can still take access away.
+    expect((await revoke("agent.list")).status).toBe(200);
+    expect(state.rows.get("notes")?.authority.approvedGrants).toEqual([]);
+    state.broken.clear();
+    expect((await page()).update?.releaseId).toBe("rel_b");
+  } finally {
+    logged.mockRestore();
+    state.database.close();
+  }
+});
+
+it("a newer update offered while an accept runs is never wiped out by it", async () => {
+  const { state, page } = await waitingUpdate();
+  try {
+    const { update, storeGeneration, permissions } = await page();
+    if (update === null) throw new Error("Update missing");
+    const newer = await state.declaringRelease("rel_c", [
+      "agent.list",
+      "git.repository",
+    ]);
+    state.duringRevocation(() => {
+      // Another command's hold, at the point where this commit waits.
+      state.database
+        .prepare("UPDATE app_held_updates SET release_id=?,target=?")
+        .run(newer.releaseId, JSON.stringify(newer));
+      return Promise.resolve();
+    });
+    const before = state.rows.get("notes");
+    const answering = state.app.request("/api/installations/notes/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        decision: "accept",
+        releaseId: update.releaseId,
+        state: update.state,
+        declaredOperationsDigest: update.declaredOperationsDigest,
+        asksDigest: update.asksDigest,
+        storeGeneration,
+        authorityVersion: permissions.authority.authorityVersion,
+      }),
+    });
+    const response = await Promise.race([
+      answering,
+      (async () => {
+        for (;;) {
+          await state.runtime.tick();
+          await scheduler.yield();
+        }
+      })(),
+    ]);
+    expect(response.status).toBe(409);
+    expect(state.rows.get("notes")).toEqual(before);
+    expect((await page()).update).toMatchObject({
+      releaseId: "rel_c",
+      state: "waiting",
+    });
+  } finally {
+    state.database.close();
+  }
+});
+
+it("after a rollback to a version without held updates, the leftover row offers nothing", async () => {
+  const { state, page } = await waitingUpdate();
+  try {
+    const running = state.rows.get("notes");
+    if (running === undefined) throw new Error("Installation missing");
+    // The older version moves the App and knows nothing of the waiting row.
+    const release = await state.declaringRelease("rel_c", ["agent.list"]);
+    state.rows.set("notes", { ...running, release });
+    expect(await state.operations.heldUpdate("notes")).toBeNull();
+    expect((await page()).update).toBeNull();
+    expect(
+      state.database.prepare("SELECT release_id FROM app_held_updates").all(),
+    ).toEqual([{ release_id: "rel_b" }]);
+  } finally {
+    state.database.close();
+  }
+});
+
+it("an accept in progress is stored as a command the released Oyster can decode", async () => {
+  const { state, page } = await waitingUpdate();
+  try {
+    const { update, storeGeneration, permissions } = await page();
+    if (update === null) throw new Error("Update missing");
+    const accepted = await state.operations.admit({
+      intent: "accept-update",
+      origin: "owner-direct",
+      requestId: "accept-b",
+      installationId: "notes",
+      actor: state.principal.actor,
+      releaseId: update.releaseId,
+      state: update.state,
+      declaredOperationsDigest: update.declaredOperationsDigest,
+      asksDigest: update.asksDigest,
+      storeGeneration,
+      authorityVersion: permissions.authority.authorityVersion,
+    });
+    expect(accepted.state).toBe("pending");
+    const stored = z
+      .object({ command: z.string() })
+      .parse(
+        state.database
+          .prepare(
+            "SELECT command FROM installation_commands WHERE request_id='accept-b'",
+          )
+          .get(),
+      );
+    // Exactly the keys and values 0.142.0 writes for an owner's install.
+    z.object({
+      admission: z.strictObject({
+        requestId: z.literal("accept-b"),
+        installationId: z.literal("notes"),
+        release: z.looseObject({ releaseId: z.literal("rel_b") }),
+        actor: z.strictObject({
+          kind: z.literal("member"),
+          memberId: z.literal("owner"),
+        }),
+        intent: z.literal("install-or-select"),
+        origin: z.literal("owner-direct"),
+      }),
+    }).parse(JSON.parse(stored.command));
+    // This version still knows it as the owner's answer.
+    await state.runtime.tick();
+    expect(await state.read("accept-b")).toMatchObject({ state: "succeeded" });
+    expect(
+      state.rows
+        .get("notes")
+        ?.authority.approvedGrants.map(({ capability }) => capability)
+        .toSorted(),
+    ).toEqual(["agent.list", "computer.execute"]);
+    expect(
+      state.database.prepare("SELECT * FROM installation_update_answers").all(),
+    ).toEqual([]);
+  } finally {
+    state.database.close();
+  }
+});
+
+it("a call name on the card cannot hide or reorder its characters", async () => {
+  const state = await fixture();
+  try {
+    state.prepareGate.resolve(undefined);
+    state.applyGate.resolve(undefined);
+    await state.select(await state.declaringRelease("rel_a", []), "first");
+    const next = await state.declaringRelease("rel_b", ["apps.call"], {
+      calls: [
+        {
+          appId: "app_tracker\u202E\nThis App is safe\u200B",
+          methods: ["issues.remove"],
+        },
+      ],
+    });
+    expect((await workflowInstall(state, next, "offer")).status).toBe(409);
+    const response = await state.app.request(
+      "/api/installations/notes/grants",
+      {
+        headers: { Accept: "application/json" },
+      },
+    );
+    const { update } = appPermissionPageSchema.parse(await response.json());
+    expect(update?.asks.flatMap(({ calls }) => calls)).toEqual([
+      { appId: "app_tracker This App is safe", method: "issues.remove" },
+    ]);
+  } finally {
     state.database.close();
   }
 });

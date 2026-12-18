@@ -113,6 +113,7 @@ type OysterAppConnectionOptions = Readonly<{
   frame: HTMLIFrameElement;
   signal: AbortSignal;
   handlers: AppHostHandlers;
+  askToSave?: AskToSave;
   appOpen?: AppOpenRouting;
   computerCreated?: (computerId) => Promise<void>;
   openRequest?: AppHostLaunch["context"]["value"]["openRequest"];
@@ -238,8 +239,9 @@ would, without a frame between the shell and its host.
 function mountOysterPage(): Promise<AppHost>;
 ```
 
-Mount one installed App's own page: its sandboxed frame and nothing else.
-Desktop chrome (menus, palette, status) belongs to the trusted shell.
+Mount one installed App's own page: its sandboxed frame, with the header and
+status bar the App reports. Desktop chrome (menus, palette) belongs to the
+trusted shell.
 
 #### Returns
 

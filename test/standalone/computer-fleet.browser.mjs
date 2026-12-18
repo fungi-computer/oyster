@@ -3,16 +3,13 @@
 // default for new Apps, keep both identities across a host restart, replay a
 // create without a second Computer, and refuse an id that names none.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { error, log } from "node:console";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { URL, fileURLToPath } from "node:url";
 import { chromium, expect } from "playwright/test";
 import { z } from "zod";
-import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
+import { installRelease } from "@fungi.computer/oyster/pack";
 import { teamComputerSchema } from "@fungi.computer/nacre/workbench";
-import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import {
   launchIsolatedChromium,
   portsOf,
@@ -22,6 +19,7 @@ import {
   nativeWorkflowRoot,
   until,
 } from "./workflow-native.fixture.mjs";
+import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -112,25 +110,10 @@ async function startInView(view, name, computerId) {
 try {
   await host.ready();
   await mkdir(screenshots, { recursive: true });
-  const revision = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: repository,
-    encoding: "utf8",
-  }).trim();
-  const app = standaloneAppSet.find(
-    ({ installationId }) => installationId === "tourtois",
-  );
-  assert.ok(app);
-  const release = `${host.work}/tourtois-release`;
-  await packRelease({
-    appId: "app_tourtois",
-    sourceDirectory: repository,
-    sourceRevision: `git:${revision}`,
-    packageStoreDirectory: execFileSync("pnpm", ["store", "path"], {
-      cwd: repository,
-      encoding: "utf8",
-    }).trim(),
-    recipe: committedAppRecipe(repository, app, revision),
-    outDirectory: release,
+  const release = await starterRelease({
+    repository,
+    installationId: "tourtois",
+    revision: headRevision(repository),
   });
   const installed = await installRelease({
     url: host.origin,

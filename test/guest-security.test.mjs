@@ -614,3 +614,95 @@ test("a reused UI verdict never skips backend construction on prepare or apply",
     "each preparation reads the verdict; apply still constructs without another UI read",
   );
 });
+
+test("an approval refusal reaches the App as a named 403 instead of host failure", async () => {
+  const host = await computerHost(
+    { actor: { kind: "member", memberId: "owner" }, role: "owner" },
+    null,
+  );
+  const app = createOyster({
+    ...host,
+    instances: {
+      get: () => ({
+        call: async () => ({
+          ok: false,
+          code: "failed",
+          reason: "approval_required",
+          approval: { appName: "Tourtois", capability: "team.shell" },
+        }),
+      }),
+    },
+  });
+  const response = await app.request("/apps/context-probe/methods/context", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(response.status, 403);
+  const error = await readAppFailure(response);
+  assert.equal(error.code, "CAPABILITY_DENIED");
+  assert.equal(
+    describeAppError(error).message,
+    "Tourtois needs your approval for team.shell. Open App permissions to review it.",
+  );
+});
+
+test("a remote AppInstanceError's code is logged as its claim, never as the host's code", async (t) => {
+  const cause = Object.assign(new Error("synthetic private message"), {
+    name: "AppInstanceError",
+    code: "binding_unavailable",
+  });
+  const logs = [];
+  t.mock.method(console, "error", (...args) => logs.push(args));
+  const { instance, selected, run } = nativeFixture(t, undefined, cause);
+  await Effect.runPromise(instance.apply({ ...selected, status: "enabled" }));
+  await assert.rejects(
+    run((frame) =>
+      instance.fetch(frame, new Request("https://guest.internal/")),
+    ),
+    (error) => error === cause,
+  );
+  // Any guest can throw an object with this name and code.
+  assert.equal(logs[0][1].code, "failed");
+  assert.equal(logs[0][1].reportedCode, "binding_unavailable");
+  assert.equal(
+    JSON.stringify(logs).includes("synthetic private message"),
+    false,
+  );
+});
+
+test("a host's unsupported binding refusal reaches the App as typed 501", async () => {
+  const host = await computerHost(
+    { actor: { kind: "member", memberId: "owner" }, role: "owner" },
+    null,
+  );
+  const app = createOyster({
+    ...host,
+    instances: {
+      get: () => ({
+        call: async () => ({
+          ok: false,
+          code: "failed",
+          reason: "not_offered",
+          ref: "unsupported-binding-proof",
+          where: { binding: "COMPUTER", method: "gitChanges", path: "" },
+        }),
+      }),
+    },
+  });
+  const response = await app.request("/apps/context-probe/methods/context", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(response.status, 501);
+  const body = await response.clone().json();
+  assert.equal(body.ref, "unsupported-binding-proof");
+  const error = await readAppFailure(response);
+  assert.equal(error.code, "HOST_UNSUPPORTED");
+  assert.equal(error.retryable, false);
+  assert.equal(
+    describeAppError(error).message,
+    "This host doesn't offer COMPUTER.gitChanges.",
+  );
+});

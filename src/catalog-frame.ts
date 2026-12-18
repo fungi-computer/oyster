@@ -8,7 +8,7 @@ import type { OysterRootDirectory } from "./root-data.js";
 import type { FrameBindingMethods } from "./cloudflare.js";
 import type { OysterBindingResult } from "./workers.js";
 
-/** Guest input for `APPS.fork`: the platform App to fork and a chosen label. */
+/** Guest input for `APPS.fork`: the installed App to fork and a chosen label. */
 export const appForkInputSchema = Schema.Struct({
   platformAppId: appIdSchema,
   name: Schema.String.pipe(
@@ -17,17 +17,9 @@ export const appForkInputSchema = Schema.Struct({
   ),
 });
 
-/** The closed result union `forkAppSource` already returns. */
-export const appForkResultSchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("forked"),
-    appId: Schema.String,
-    repository: Schema.String,
-  }),
-  Schema.Struct({
-    kind: Schema.Literals(["unauthorized", "conflict", "provider_unavailable"]),
-  }),
-]);
+/** Shared native source-fork reply, also consumed by App authoring clients. */
+export { appSourceForkResultSchema as appForkResultSchema } from "@fungi.computer/puffball/publisher";
+import { appSourceForkResultSchema as appForkResultSchema } from "@fungi.computer/puffball/publisher";
 
 /** Canonical read-only App metadata, projected from the existing root
  * directory. Typed as the binding's own result, so every consumer --
@@ -43,8 +35,7 @@ export function oysterAppCatalog(
         (app) =>
           app.availability === "available" &&
           app.surface !== null &&
-          app.releaseId !== null &&
-          !app.roles.includes("shell"),
+          app.releaseId !== null,
       )
       .map((app) => {
         const entry: AppCatalog["apps"][number] = {

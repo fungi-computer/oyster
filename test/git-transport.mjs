@@ -502,6 +502,28 @@ try {
     1,
     "Post delivery never re-enqueues itself",
   );
+  // The owner took repository access away: the Release still asks for pushes,
+  // and nothing more is delivered to it.
+  const revoked = {
+    ...installation,
+    authority: {
+      ...installation.authority,
+      approvedGrants: installation.authority.approvedGrants.filter(
+        ({ capability }) => capability !== "git.repository",
+      ),
+    },
+  };
+  assert.notDeepEqual(revoked, installation);
+  await deliverGitPush(
+    { ...standaloneHost, installations: { get: async () => revoked } },
+    "fixture",
+    queuedPushes[0].fact,
+  );
+  assert.equal(
+    runtimePushes.length,
+    3,
+    "a push is not delivered without the owner's repository approval",
+  );
   let retryReads = 0;
   await assert.rejects(
     deliverGitPush(

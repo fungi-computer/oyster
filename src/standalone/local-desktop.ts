@@ -11,6 +11,8 @@ import * as z from "zod";
 import { installRelease, packRelease } from "../pack.js";
 import { appBuildRecipe, readBuildManifest } from "../build/workspace-build.js";
 import { installationSchema } from "../apps/installation.js";
+import { oysterAppUpdatesSchema } from "../apps/permissions.js";
+import { isWaitingForOwner } from "../instance-refusal.js";
 import { standaloneAppSet, type StarterApp } from "../starter-apps.js";
 
 const repositoryUrl = (app: StarterApp) =>
@@ -206,11 +208,31 @@ export async function savedStarterIsOlder(
     input.warn({ app: app.displayName, reason });
     return false;
   }
-  return isOlderStarterRelease(
-    saved.release.artifact.provenance.sourceRevision,
-    await starterReleaseTag(),
-    starterTagCommits(listing),
-  );
+  const tag = await starterReleaseTag();
+  const commits = starterTagCommits(listing);
+  if (
+    !isOlderStarterRelease(
+      saved.release.artifact.provenance.sourceRevision,
+      tag,
+      commits,
+    )
+  )
+    return false;
+  // This Oyster's own release may already be waiting for the owner, or have
+  // been declined: building and offering it again would change nothing.
+  const updates = await fetch(new URL("/api/app-updates", input.url), {
+    headers: { Authorization: `Bearer ${input.key}` },
+    signal,
+  });
+  if (!updates.ok)
+    throw new Error(`App update read failed (HTTP ${String(updates.status)}).`);
+  return !oysterAppUpdatesSchema
+    .parse(await updates.json())
+    .updates.some(
+      (held) =>
+        held.installationId === app.installationId &&
+        held.sourceRevision === `git:${String(commits.get(tag))}`,
+    );
 }
 
 /** The host-owned entry decides whether the saved desktop may run. Read-only. */
@@ -253,8 +275,10 @@ export async function installLocalStarter(
     key: string;
     packageStoreDirectory: string;
     signal?: AbortSignal;
+    beforeInstall?: () => Promise<void>;
+    onProgress?: (step: string) => void;
   }>,
-): Promise<void> {
+): Promise<"installed" | "waiting"> {
   const signal = input.signal ?? new AbortController().signal;
   signal.throwIfAborted();
   const scratch = await mkdtemp(join(tmpdir(), `oyster-${app.repository}-`));
@@ -263,6 +287,7 @@ export async function installLocalStarter(
     signal.throwIfAborted();
     const source = join(canonical, app.repository);
     const tag = await starterReleaseTag();
+    input.onProgress?.(`fetching ${app.displayName} ${tag}`);
     await git(canonical, starterCloneArguments(app, tag, source), signal).catch(
       (cause: unknown) => {
         throw new Error(
@@ -273,6 +298,7 @@ export async function installLocalStarter(
     );
     const commit = await git(source, ["rev-parse", "HEAD"], signal);
     const release = join(scratch, "release");
+    input.onProgress?.(`building ${app.displayName}`);
     await packRelease({
       appId: app.appId,
       sourceDirectory: source,
@@ -287,6 +313,10 @@ export async function installLocalStarter(
       outDirectory: release,
       signal,
     });
+    input.onProgress?.("waiting for Oyster");
+    await input.beforeInstall?.();
+    signal.throwIfAborted();
+    input.onProgress?.(`uploading and installing ${app.displayName}`);
     const response = await installRelease({
       directory: release,
       url: input.url,
@@ -294,10 +324,13 @@ export async function installLocalStarter(
       installationId: app.installationId,
       signal,
     });
+    // The saved App keeps running; its owner answers on the Oyster's own page.
+    if (await isWaitingForOwner(response)) return "waiting";
     if (!response.ok)
       throw new Error(
         `${app.installationId} install failed (${String(response.status)})`,
       );
+    return "installed";
   } finally {
     await rm(scratch, { recursive: true, force: true }).catch(
       (cause: unknown) => {

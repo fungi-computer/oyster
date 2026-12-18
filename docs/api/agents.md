@@ -240,7 +240,7 @@ type OysterAgents = Readonly<{
      avatar: Avatar;
      sessionOperations: readonly ("agent.read" | "agent.send" | "agent.manage")[];
   }>[]>;
-  ensureStarter: Promise<StarterOutcome>;
+  offerStarter: Promise<"unavailable" | StarterOffer | "not-owner">;
   setArchived: Promise<
      | Readonly<{
      archived: boolean;
@@ -751,23 +751,13 @@ What one Vault command answers: a listing, an id, a version, usage or a refusal.
 
 ---
 
-### StarterOutcome
+### StarterOffer
 
 ```ts
-type StarterOutcome =
-  | "created"
-  | "seeding"
-  | "starting"
-  | "already-offered"
-  | "team-not-empty"
-  | "unfunded"
-  | "not-owner"
-  | "failed";
+type StarterOffer = "owed" | "unfunded" | "already-offered" | "team-not-empty";
 ```
 
-How one offer of the starter Agent settled. `created` and `seeding` both mean
-the Agent exists; `seeding` means its Home seed is still running; `starting`
-means its create is still running.
+How an owner's read left the starter.
 
 ## Variables
 

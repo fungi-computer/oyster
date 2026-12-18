@@ -168,16 +168,40 @@ it("finds a saved desktop an older Oyster built, from the starter's own tags", a
         },
       };
     };
-    const asked = async (commit: string) => {
+    const asked = async (commit: string, offered?: string) => {
       vi.stubGlobal(
         "fetch",
         vi
           .fn<typeof fetch>()
-          .mockResolvedValue(Response.json([await saved(commit)])),
+          .mockResolvedValueOnce(Response.json([await saved(commit)]))
+          .mockResolvedValueOnce(
+            Response.json({
+              updates:
+                offered === undefined
+                  ? []
+                  : [
+                      {
+                        installationId: "tourtois",
+                        appName: "Tourtois",
+                        sourceRevision: `git:${offered}`,
+                        update: {
+                          releaseId: "rel_offered",
+                          declaredOperationsDigest: `sha256:${"a".repeat(64)}`,
+                          asksDigest: `sha256:${"b".repeat(64)}`,
+                          state: "declined",
+                          asks: [],
+                        },
+                      },
+                    ],
+            }),
+          ),
       );
       return savedStarterIsOlder(tourtois, checking, root);
     };
     expect(await asked(oldCommit)).toBe(true);
+    // Already offered to the owner: it is not built and offered again.
+    expect(await asked(oldCommit, currentCommit)).toBe(false);
+    expect(await asked(oldCommit, "e".repeat(40))).toBe(true);
     expect(await asked(currentCommit)).toBe(false);
     expect(await asked("b".repeat(40))).toBe(false);
     expect(warned).not.toHaveBeenCalled();

@@ -1,3 +1,5 @@
+import { appToolPolicySchema } from "../apps/tools.js";
+import type { ComputerRequest } from "../computer-handles.js";
 import { AppApprovalsHandle } from "../approval-handles.js";
 import {
   appsCall,
@@ -12,19 +14,24 @@ import {
 import { createDesktopNotices } from "@fungi.computer/agar/notices";
 import { appApiMethodNameSchema } from "@fungi.computer/puffball/app";
 import { appIdSchema } from "@fungi.computer/puffball/effect";
-import { createBrowserActionHandler } from "@fungi.computer/nacre";
+import {
+  createBrowserActionHandler,
+  type AskToSave,
+} from "@fungi.computer/nacre";
 import { APP_SURFACE_DOCUMENT_TIMEOUT_MS } from "@fungi.computer/nacre/window-manager";
 import { createAppSurfaceCommandHost } from "@fungi.computer/nacre/command-host";
 // App page: mounts one installed App's sandboxed frame and gives it the
 // capabilities this Oyster host provides. Bundled into `shellScript`.
 import { RpcTarget, RpcStub } from "@fungi.computer/capnweb";
-import { createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { Toaster, showNotice } from "@fungi.computer/caps/components/toaster";
 import { OysterAgentBrowserHost } from "./agent-browser.js";
 export type { OysterAgentBrowserHost } from "./agent-browser.js";
 import type { WhistleRuntime } from "@fungi.computer/whistle";
 import { createPageLifetime } from "./lifetime.js";
+import { createPageNotices } from "./page-notices.js";
+import { createDirectAppAccess } from "./direct-app-access.js";
+import { askToSaveInShell } from "./save-question.js";
+import { createDirectAppHeader } from "./direct-app-header.js";
+import { createDirectAppStatus } from "./direct-app-status.js";
 import { computerTargetUrl } from "../computer-target.js";
 export type { OysterAppConfig } from "../page-config.js";
 import * as Schema from "effect/Schema";
@@ -58,6 +65,16 @@ import {
   computerWriteFile,
 } from "@fungi.computer/agar/computer";
 import {
+  agentAvatar,
+  agentRename,
+  agentInstructions,
+  agentToolPolicy,
+  agentExtensions,
+  appAgentSchema,
+  appAgentToolPolicyStatusSchema,
+  appAgentToolPolicyResultSchema,
+  appAgentExtensionsSchema,
+  appAgentExtensionsResultSchema,
   agentList,
   agentManage,
   agentSessionRead,
@@ -75,6 +92,7 @@ import {
 } from "./capabilities.js";
 import { oysterAppConfigSchema, type OysterAppConfig } from "../page-config.js";
 import {
+  createAgentPageHandle,
   AppOpenHost,
   ComputerReadFileHost,
   connectAppHost,
@@ -140,6 +158,101 @@ async function answer(response: Response): Promise<WhistleJsonValue> {
     });
   if (!response.ok) throw await readAppFailure(response);
   return parseJsonValue(await response.json());
+}
+
+const boundedIdentity = appAgentSchema.fields.agentId;
+const agentRef = Schema.Struct({ agentId: boundedIdentity });
+const extensionRef = Schema.Struct({
+  ...agentRef.fields,
+  installationId: boundedIdentity,
+});
+const toolDecision = Schema.Struct({
+  ...agentRef.fields,
+  level: Schema.Literals(["read", "write"]),
+  expectedRevision: Schema.NullOr(Schema.NonEmptyString),
+});
+
+async function agentSetting(
+  request: ComputerRequest,
+  method: string,
+  input: Schema.Json,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const response = await request(method, input, { signal });
+  if (response.status === 404 && (method === "status" || method === "list"))
+    return null;
+  if (method === "approve" && response.status === 409)
+    return { error: "revision_conflict" };
+  return answer(response);
+}
+class AgentPolicy extends RpcTarget {
+  readonly #request: ComputerRequest;
+  readonly #signal: AbortSignal;
+  constructor(request: ComputerRequest, signal: AbortSignal) {
+    super();
+    this.#request = request;
+    this.#signal = signal;
+  }
+  async status(input: typeof agentRef.Type) {
+    const value = await agentSetting(
+      this.#request,
+      "status",
+      Schema.decodeUnknownSync(agentRef)(input),
+      this.#signal,
+    );
+    return value === null ? null : appAgentToolPolicyStatusSchema.parse(value);
+  }
+  async approve(input: typeof toolDecision.Type) {
+    const value = await agentSetting(
+      this.#request,
+      "approve",
+      Schema.decodeUnknownSync(toolDecision, { onExcessProperty: "error" })(
+        input,
+      ),
+      this.#signal,
+    );
+    const approved = Schema.decodeUnknownOption(appToolPolicySchema)(value);
+    return approved._tag === "Some"
+      ? { status: "approved", revision: approved.value.revision }
+      : appAgentToolPolicyResultSchema.parse(value);
+  }
+}
+class AgentExtensions extends RpcTarget {
+  readonly #request: ComputerRequest;
+  readonly #signal: AbortSignal;
+  constructor(request: ComputerRequest, signal: AbortSignal) {
+    super();
+    this.#request = request;
+    this.#signal = signal;
+  }
+  async list(input: typeof agentRef.Type) {
+    const value = await agentSetting(
+      this.#request,
+      "list",
+      Schema.decodeUnknownSync(agentRef)(input),
+      this.#signal,
+    );
+    return value === null ? null : appAgentExtensionsSchema.parse(value);
+  }
+  async #change(method: "attach" | "detach", input: typeof extensionRef.Type) {
+    return appAgentExtensionsResultSchema.parse(
+      await agentSetting(
+        this.#request,
+        method,
+        Schema.decodeUnknownSync(extensionRef, { onExcessProperty: "error" })(
+          input,
+        ),
+        this.#signal,
+      ),
+    );
+  }
+  attach(input: typeof extensionRef.Type) {
+    return this.#change("attach", input);
+  }
+  detach(input: typeof extensionRef.Type) {
+    return this.#change("detach", input);
+  }
 }
 
 /** The App's typed methods, reached through this host's method route. */
@@ -300,8 +413,6 @@ export function oysterShellHandles(config: OysterAppConfig) {
   };
 }
 
-const appNotices = "oyster-app-notices";
-
 async function readPageSetup(
   config: OysterAppConfig,
   signal: AbortSignal,
@@ -326,8 +437,9 @@ async function readPageSetup(
 }
 
 /**
- * Mount one installed App's own page: its sandboxed frame and nothing else.
- * Desktop chrome (menus, palette, status) belongs to the trusted shell.
+ * Mount one installed App's own page: its sandboxed frame, with the header and
+ * status bar the App reports. Desktop chrome (menus, palette) belongs to the
+ * trusted shell.
  */
 export async function mountOysterPage(): Promise<AppHost> {
   const frame = document.getElementById("oyster-app");
@@ -340,45 +452,74 @@ export async function mountOysterPage(): Promise<AppHost> {
   const commands = createAppSurfaceCommandHost();
   const mount = commands.mount(config.installationId, config.commands);
   const agentBrowser = new OysterAgentBrowserHost(lifetime.signal);
-  // One App fills this page, so its toasts get the page's own Caps Toaster,
-  // mounted when the first one arrives.
   const appNoticeDoor = createDesktopNotices().app({
     id: config.installationId,
     label: config.appId,
     icon: config.icon ?? undefined,
   });
-  let notices: ReturnType<typeof createRoot> | undefined;
-  let noticeRoot: HTMLElement | undefined;
+  const notices = createPageNotices();
+  const ask = (request: (host: AppHost) => Promise<boolean>) => {
+    connecting.then(request).catch((cause: unknown) => {
+      console.error("App action failed", cause);
+      // The cause can be the App's own text.
+      notices.app({
+        tone: "error",
+        message: `${frame.title} could not do that: ${cause instanceof Error ? cause.message : "it stopped answering"}`,
+      });
+    });
+  };
+  const header = createDirectAppHeader(frame, {
+    back: () => {
+      ask((host) => host.requestBack());
+    },
+    forward: () => {
+      ask((host) => host.requestForward());
+    },
+    activate: (activation) => {
+      ask((host) => host.activateNavigation(activation));
+    },
+  });
+  const status = createDirectAppStatus(frame, (action) => {
+    ask((host) => host.activateStatus(action));
+  });
+  const access = createDirectAppAccess({
+    installationId: config.installationId,
+    computerId: config.computerId,
+    frame,
+    onFailure: (message) => {
+      notices.host({ tone: "error", message });
+    },
+    onOpenChange: notices.hold,
+  });
   lifetime.own(() => {
     commands.dispose();
-    notices?.unmount();
-    noticeRoot?.remove();
+    access.dispose();
+    header.dispose();
+    status.dispose();
+    notices.dispose();
   });
-  return connectOysterApp({
+  const connecting = connectOysterApp({
     config,
     setup: await readPageSetup(config, lifetime.signal),
     agentBrowser,
     agentCommands: mount.agentCommands,
     frame,
     signal: lifetime.signal,
+    askToSave: access.askToSave,
     reservedChords: [],
     theme,
     handlers: {
       ...mount.handlers,
-      reportStatus: () => Promise.resolve(),
+      reportStatus: status.publish,
+      reportNavigation: header.publish,
+      requestAppPermissions: access.request,
       openNavigation: denied,
       reportFocus: () => Promise.resolve(),
       reportAgentSessionSelection: () => Promise.resolve(),
       notify: (notice) => {
-        if (notices === undefined) {
-          noticeRoot = document.createElement("div");
-          document.body.append(noticeRoot);
-          notices = createRoot(noticeRoot);
-          notices.render(createElement(Toaster, { id: appNotices }));
-        }
         const live = appNoticeDoor.report(notice);
         if (live !== undefined)
-          showNotice(legacyToastFor(live, live.sourceLabel), appNotices);
+          notices.app(legacyToastFor(live, live.sourceLabel));
         return Promise.resolve();
       },
       clearNotice: () => Promise.resolve(),
@@ -388,6 +529,7 @@ export async function mountOysterPage(): Promise<AppHost> {
       },
     },
   });
+  return connecting;
 }
 
 /** One isolated App connection, with the slots this host admitted for it. */
@@ -402,6 +544,8 @@ export type OysterAppConnectionOptions = Readonly<{
   frame: HTMLIFrameElement;
   signal: AbortSignal;
   handlers: AppHostHandlers;
+  /** How this page asks about a save; a shell's own dialog layer by default. */
+  askToSave?: AskToSave;
   /** Present only where a shell can route opens; used when the Release declares `apps.open`. */
   appOpen?: AppOpenRouting;
   /** Tell the shell a Computer this window created, so it opens there. */
@@ -549,6 +693,7 @@ async function openOysterApp(
         frame,
         hostWindow: window,
         signal: options.signal,
+        askToSave: options.askToSave ?? askToSaveInShell,
       }),
     },
   });
@@ -689,10 +834,35 @@ export async function oysterAppCapabilities(
       createHandle: (_call, _transport, _read, request) =>
         new AppApprovalsHandle(request, options.signal),
     },
-    { contract: agentList },
-    { contract: agentManage },
-    { contract: agentSessionRead },
-    { contract: agentSessionWrite },
+    ...[
+      agentList,
+      agentManage,
+      agentSessionRead,
+      agentSessionWrite,
+      agentRename,
+      agentAvatar,
+      agentInstructions,
+    ].map((contract): CapabilityRegistration => ({
+      contract,
+      createHandle: (_call, _transport, _read, request, open) =>
+        createAgentPageHandle(contract.id, {
+          signal: options.signal,
+          directoryEnvelope: false,
+          open,
+          request: (method, input) =>
+            request(method, input, { signal: options.signal }),
+        }),
+    })),
+    {
+      contract: agentToolPolicy,
+      createHandle: (_call, _transport, _read, request) =>
+        new AgentPolicy(request, options.signal),
+    },
+    {
+      contract: agentExtensions,
+      createHandle: (_call, _transport, _read, request) =>
+        new AgentExtensions(request, options.signal),
+    },
     {
       contract: mediaGeneration,
       createHandle: async (call) => {
@@ -747,6 +917,7 @@ export async function oysterAppCapabilities(
             descriptor,
             config.installationId,
             options.computerTarget,
+            options.signal,
           ).then((handle) => ({ ...registration.contract, handle })),
         ];
       },

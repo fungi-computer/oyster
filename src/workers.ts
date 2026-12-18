@@ -32,6 +32,7 @@ import { z } from "zod";
 import {
   FrameFailureError,
   createFrameFailureSlot,
+  bindingApprovalFailure,
   decodeBindingReply,
   type FrameFailureSlot,
 } from "./frame-failure.js";
@@ -46,7 +47,6 @@ import {
 } from "./boot-capability.js";
 import { serveBootCapability } from "./boot-capability-route.js";
 import {
-  installationSchema,
   isCommittedInstallation,
   type Installation,
 } from "./apps/installation.js";
@@ -60,7 +60,7 @@ import {
 import { BOOT_CHECK_VERSION, checkBootPage } from "./browser/boot.js";
 import { bindingSessions, type BrowserBinding } from "./browser/sessions.js";
 import { registryInstallations } from "./internal/registry-installations.js";
-import { migrateInstallationRows } from "./installation-migration.js";
+import { createInstallationStore } from "./installation-store.js";
 import { installationsFromOlderOyster } from "./older-oyster-store.js";
 import { refuseOlderOysterStore } from "./older-oyster-store-refusal.js";
 import {
@@ -279,10 +279,6 @@ export type OysterWorkerEnv = Readonly<{
 /** Issuer-ahead clock allowance at issue only; resolution never adds skew. */
 const BOOT_ISSUER_SKEW_MS = 2_000;
 
-const recordRow = Schema.Struct({
-  installation_id: Schema.String,
-  record: Schema.String,
-});
 const bootCapabilityRows = z.array(
   z.strictObject({
     token_digest: z.string().regex(/^[0-9a-f]{64}$/),
@@ -306,6 +302,7 @@ const approvalHomePinRow = Schema.Struct({
 export class OysterRegistry<
   Env extends OysterWorkerEnv = OysterWorkerEnv,
 > extends DurableObject<Env> {
+  readonly #installations: ReturnType<typeof createInstallationStore>;
   readonly #installationStore: ReturnType<
     typeof createInstallationStoreGeneration
   >;
@@ -508,10 +505,24 @@ export class OysterRegistry<
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS oyster_approval_home (id INTEGER PRIMARY KEY CHECK (id = 1), tenant_id TEXT NOT NULL, origin TEXT NOT NULL) STRICT",
     );
-    ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS installations (installation_id TEXT PRIMARY KEY, record TEXT NOT NULL) STRICT",
-    );
-    migrateInstallationRows(ctx.storage);
+    this.#installations = createInstallationStore({
+      owner: ctx.storage,
+      generation: () => this.generation(),
+      hasBackend: (release) =>
+        storedRootHasBackend(r2ArtifactStore(env.RELEASES), release),
+      revoke: async (previous, tenantId) => {
+        await env.INSTANCES.getByName(previous.instanceId).revoke(
+          previous.installationId,
+          undefined,
+          tenantId,
+        );
+      },
+      purge: (installationId) => {
+        this.#rootData.storage.purgeInstallation(
+          `installation:${installationId}`,
+        );
+      },
+    });
     this.#installationStore = createInstallationStoreGeneration(ctx.storage);
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS boot_capabilities (id TEXT PRIMARY KEY, token_digest TEXT NOT NULL, expires_at INTEGER NOT NULL, record TEXT NOT NULL) STRICT",
@@ -525,8 +536,14 @@ export class OysterRegistry<
       registryName: ctx.id.name ?? "",
       generation: () => this.generation(),
       get: (installationId) => this.get(installationId),
-      compareAndPut: (installation, version, generation, scope) =>
-        this.compareAndPut(installation, version, generation, scope.tenantId),
+      compareAndPut: (installation, version, generation, scope, answered) =>
+        this.#installations.compareAndPut(
+          installation,
+          version,
+          generation,
+          scope.tenantId,
+          answered,
+        ),
       execute: (command) =>
         ctx.exports
           .OysterInstallationExecutor({
@@ -813,22 +830,11 @@ export class OysterRegistry<
   }
   /** Every installation record. */
   list(): Installation[] {
-    return this.ctx.storage.sql
-      .exec(
-        "SELECT installation_id, record FROM installations ORDER BY installation_id",
-      )
-      .toArray()
-      .map((row) => this.decode(row));
+    return this.#installations.list();
   }
   /** One installation record, or `null`. */
   get(installationId: string): Installation | null {
-    const row = this.ctx.storage.sql
-      .exec(
-        "SELECT installation_id, record FROM installations WHERE installation_id=?",
-        installationId,
-      )
-      .toArray()[0];
-    return row === undefined ? null : this.decode(row);
+    return this.#installations.get(installationId);
   }
   /** Durable store identity, regenerated only when the store itself is replaced. */
   generation(): string {
@@ -839,96 +845,18 @@ export class OysterRegistry<
     return this.#installationStore.resetAt();
   }
   /** Native RPC returns a closed result; callers never classify a transported Error. */
-  async compareAndPut(
+  compareAndPut(
     installation: Installation,
     expectedAuthorityVersion: number,
     expectedGeneration: string,
     tenantId: TenantId = defaultTenant,
   ): Promise<InstallationCommit> {
-    try {
-      await this.writeInstallation(
-        installation,
-        tenantId,
-        expectedAuthorityVersion,
-        expectedGeneration,
-      );
-      return { ok: true };
-    } catch (cause) {
-      if (cause instanceof AppInstanceError && cause.code === "stale_authority")
-        return { ok: false, code: "stale_authority" };
-      throw cause;
-    }
-  }
-  private async writeInstallation(
-    installation: Installation,
-    tenantId: TenantId,
-    expectedAuthorityVersion: number,
-    expectedGeneration: string,
-  ): Promise<void> {
-    // Version 0 names an absent record.
-    const versionOf = (record: Installation | null) =>
-      record?.authority.authorityVersion ?? 0;
-    const previous = this.get(installation.installationId);
-    if (
-      this.generation() !== expectedGeneration ||
-      versionOf(previous) !== expectedAuthorityVersion
-    )
-      throw new AppInstanceError("stale_authority");
-    const encode = (value: Installation) =>
-      JSON.stringify(installationSchema.parse(value));
-    const record = encode(installation);
-    const previousRecord = previous === null ? null : encode(previous);
-    if (
-      previous !== null &&
-      previous.instanceId !== null &&
-      (previous.instanceId !== installation.instanceId ||
-        previous.authority.authorityVersion !==
-          installation.authority.authorityVersion ||
-        previous.status !== installation.status ||
-        previous.release.artifact.artifactDigest !==
-          installation.release.artifact.artifactDigest)
-    )
-      if (
-        await storedRootHasBackend(
-          r2ArtifactStore(this.env.RELEASES),
-          previous.release,
-        )
-      ) {
-        if (
-          this.generation() !== expectedGeneration ||
-          versionOf(this.get(installation.installationId)) !==
-            expectedAuthorityVersion
-        )
-          throw new AppInstanceError("stale_authority");
-        await this.env.INSTANCES.getByName(previous.instanceId).revoke(
-          previous.installationId,
-          undefined,
-          tenantId,
-        );
-      }
-    this.ctx.storage.transactionSync(() => {
-      const current = this.get(installation.installationId);
-      if (
-        this.generation() !== expectedGeneration ||
-        versionOf(current) !== expectedAuthorityVersion
-      )
-        throw new AppInstanceError("stale_authority");
-      if ((current === null ? null : encode(current)) !== previousRecord)
-        throw new AppInstanceError("stale_authority");
-      this.ctx.storage.sql.exec(
-        "INSERT INTO installations(installation_id, record) VALUES(?,?) ON CONFLICT(installation_id) DO UPDATE SET record=excluded.record",
-        installation.installationId,
-        record,
-      );
-      if (installation.status === "deleted")
-        this.#rootData.storage.purgeInstallation(
-          `installation:${installation.installationId}`,
-        );
-    });
-  }
-  private decode(row: unknown): Installation {
-    const { record } = Schema.decodeUnknownSync(recordRow)(row);
-    return installationSchema.parse(JSON.parse(record));
+    return this.#installations.compareAndPut(
+      installation,
+      expectedAuthorityVersion,
+      expectedGeneration,
+      tenantId,
+    );
   }
 
   /** Trusted host verdicts, local to this tenant, origin, Release and check version. */
@@ -1058,6 +986,43 @@ export class OysterRegistry<
   }
 }
 
+/** HTTP adapters share the invocation owner's typed refusal semantics. */
+function invocationFailureResponse(error: Error): Response {
+  if (
+    error instanceof FrameFailureError &&
+    error.failure.reason === "not_offered"
+  )
+    return Response.json(
+      { error: "App execution unavailable", ...error.failure },
+      { status: 501, headers: { "Cache-Control": "no-store" } },
+    );
+  if (
+    error instanceof FrameFailureError &&
+    (error.failure.reason === "approval_required" ||
+      error.failure.reason === "permission_changed")
+  )
+    return Response.json(
+      {
+        error: "App execution unavailable",
+        reason: error.failure.reason,
+        ...(error.failure.reason === "approval_required"
+          ? { approval: error.failure.approval }
+          : {
+              where: {
+                binding: error.failure.binding,
+                method: error.failure.method,
+                path: "",
+              },
+            }),
+      },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  return Response.json(
+    { error: error instanceof AppInstanceError ? error.code : "failed" },
+    { status: error instanceof AppInstanceError ? 403 : 502 },
+  );
+}
+
 const releaseRow = Schema.Struct({ release: Schema.String });
 
 /**
@@ -1078,17 +1043,34 @@ function result<T>(run: Effect.Effect<T, Error>): Promise<InstanceResult<T>> {
         if (error instanceof FrameFailureError) {
           console.error("AppInstance failure", {
             stage: "instance_operation",
-            code: "failed",
+            code:
+              error.failure.reason === "not_offered"
+                ? "binding_unavailable"
+                : "failed",
             reason: error.failure.reason,
             ref: error.ref,
           });
-          return {
+          const failed: Extract<InstanceResult<never>, { ok: false }> = {
             ok: false as const,
             causeClass: causeClass(error),
             code: "failed" as const,
             reason: error.failure.reason,
             ref: error.ref,
           };
+          if (error.failure.reason === "approval_required")
+            return { ...failed, approval: error.failure.approval };
+          if (error.failure.reason === "not_offered")
+            return { ...failed, where: error.failure.where };
+          return error.failure.reason === "permission_changed"
+            ? {
+                ...failed,
+                where: {
+                  binding: error.failure.binding,
+                  method: error.failure.method,
+                  path: "",
+                },
+              }
+            : failed;
         }
         const diagnostic = failureDiagnostic(error);
         console.error("AppInstance failure", {
@@ -1198,7 +1180,7 @@ export const oysterBindings: OysterBindingTable<OysterWorkerEnv> = {
     async dispatch(context, frame, _props, _method, _args, installation) {
       const declaration = frame.host.declaration ?? emptyAppDeclaration;
       const approval = installation.authority.approval;
-      if (approval === null) throw new AppInstanceError("revoked");
+      if (approval === null) throw new AppInstanceError("binding_not_granted");
       // The frame already admits its caller; recheck the owner's current binding consent.
       if (
         admits(
@@ -1223,7 +1205,7 @@ export const oysterBindings: OysterBindingTable<OysterWorkerEnv> = {
           { kind: "binding", binding: "APPS", operation: "catalog" },
         ).kind !== "admitted"
       )
-        throw new AppInstanceError("revoked");
+        throw new AppInstanceError("binding_not_granted");
       const catalog = oysterAppCatalog(await registryOf(context).directory());
       frame.signal.throwIfAborted();
       return catalog;
@@ -1761,6 +1743,30 @@ export class OysterInstance<
     const started = Date.now();
     try {
       return await this.dispatchBindingCall(frame, props, method, input);
+    } catch (cause) {
+      if (
+        cause instanceof AppInstanceError &&
+        cause.code === "binding_unavailable"
+      )
+        frame.host.failure.record({
+          reason: "not_offered",
+          where: { binding: props.binding, method, path: "" },
+        });
+      const failure = bindingApprovalFailure(cause, {
+        appName:
+          frame.host.declaration?.displayName ??
+          frame.host.artifact.release.appId,
+        binding: props.binding,
+        method,
+        input,
+        descriptor: this.bindings[props.binding]?.methods[method],
+        grantedOperations:
+          frame.facts.grants.find((grant) => grant.binding === props.binding)
+            ?.operations ?? [],
+        declaration: frame.host.declaration ?? emptyAppDeclaration,
+      });
+      if (failure !== undefined) frame.host.failure.record(failure);
+      throw cause;
     } finally {
       frame.host.bindingWaits.count += 1;
       frame.host.bindingWaits.ms += Date.now() - started;
@@ -2024,16 +2030,32 @@ export class OysterInstance<
     let admitted = verified;
     let frameRef = "";
     try {
-      return await this.frames.run(scoped, host, (frame) => {
+      return await this.frames.run(scoped, host, async (frame) => {
         admitted = Date.now();
         frameRef = frame.frameId;
-        return work(this.runtimeFor(limits), frame);
+        const value = await work(this.runtimeFor(limits), frame);
+        const failure = host.failure.reported(undefined);
+        // A guest may catch an access refusal and answer with a generic HTTP failure.
+        if (
+          value instanceof Response &&
+          !value.ok &&
+          (failure?.reason === "approval_required" ||
+            failure?.reason === "permission_changed")
+        ) {
+          await value.body?.cancel();
+          throw new FrameFailureError(failure, frame.frameId, {});
+        }
+        return value;
       });
     } catch (cause) {
-      const failure = host.failure.read();
+      const failure = host.failure.reported(cause);
       // A typed refusal already says why; only a generic rejection takes the
       // host's own recorded reason.
-      if (failure === undefined || cause instanceof AppInstanceError)
+      if (
+        failure === undefined ||
+        (cause instanceof AppInstanceError &&
+          failure.reason === "binding_reply_invalid")
+      )
         throw cause;
       throw new FrameFailureError(failure, frameRef, { cause });
     } finally {
@@ -2218,9 +2240,10 @@ export class OysterInstance<
         this.scope().tenantId,
       );
     } catch (error) {
-      return Response.json(
-        { error: error instanceof AppInstanceError ? error.code : "failed" },
-        { status: error instanceof AppInstanceError ? 403 : 502 },
+      return invocationFailureResponse(
+        error instanceof Error
+          ? error
+          : new Error("App execution failed", { cause: error }),
       );
     }
   }
@@ -2293,9 +2316,10 @@ export class OysterInstance<
         tenantId,
       );
     } catch (error) {
-      return Response.json(
-        { error: error instanceof AppInstanceError ? error.code : "failed" },
-        { status: error instanceof AppInstanceError ? 403 : 502 },
+      return invocationFailureResponse(
+        error instanceof Error
+          ? error
+          : new Error("App execution failed", { cause: error }),
       );
     }
   }

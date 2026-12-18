@@ -1,3 +1,4 @@
+import { appDisplayName } from "@fungi.computer/puffball/app";
 import { z } from "zod";
 import stripAnsi from "strip-ansi";
 import {
@@ -228,7 +229,7 @@ export async function readPreviewUi(
   );
   return {
     ui: verifiedBootUi(verified, release),
-    appName: verified.declaration?.displayName ?? "App",
+    appName: appDisplayName(verified.declaration) ?? "App",
   };
 }
 

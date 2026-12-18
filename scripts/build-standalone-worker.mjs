@@ -43,7 +43,9 @@ execFileSync(
   ],
   {
     cwd: root,
-    stdio: "inherit",
+    // Wrangler's banner is progress, not output: this runs inside `pnpm pack
+    // --json` (prepack), whose stdout must stay one JSON document.
+    stdio: ["ignore", process.stderr.fd, process.stderr.fd],
     env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
   },
 );

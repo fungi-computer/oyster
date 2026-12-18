@@ -1,4 +1,3 @@
-import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 // Signed webhook deliveries and issues-as-files, against the real standalone
 // Oyster Worker + real Bonsai release and a real local Git provider. Worker
 // boot copied from seed-demo.browser.mjs (production release pack/install;
@@ -15,8 +14,7 @@ import { log, error } from "node:console";
 import process from "node:process";
 import { parse } from "jsonc-parser";
 import * as z from "zod";
-import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
+import { installRelease } from "@fungi.computer/oyster/pack";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
 import { hookEvent } from "../../../../apps/bonsai/shared/hooks.ts";
 import { readCopyRebuilding } from "@fungi.computer/agar/roles/files";
@@ -28,6 +26,7 @@ import {
   mergeResult,
   issueFiles,
 } from "../../../../apps/bonsai/shared/contract.ts";
+import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -52,35 +51,12 @@ execFileSync("pnpm", ["run", "build"], {
   cwd: root,
   stdio: ["ignore", "pipe", "pipe"],
 });
-const revision = execFileSync("git", ["rev-parse", "HEAD"], {
-  cwd: repository,
-  encoding: "utf8",
-}).trim();
-const bonsai = standaloneAppSet.find((app) => app.installationId === "bonsai");
-assert.ok(bonsai);
-const releaseDirectory = process.env.BONSAI_SEED_RELEASE ?? `${work}/release`;
-if (process.env.BONSAI_SEED_RELEASE) {
-  const release = JSON.parse(
-    await readFile(`${releaseDirectory}/release.json`, "utf8"),
-  );
-  assert.equal(
-    release.artifact.provenance.sourceRevision,
-    `git:${revision}`,
-    "Cached release must match committed source",
-  );
-} else {
-  await packRelease({
-    appId: bonsai.appId,
-    sourceDirectory: repository,
-    sourceRevision: `git:${revision}`,
-    packageStoreDirectory: execFileSync("pnpm", ["store", "path"], {
-      cwd: repository,
-      encoding: "utf8",
-    }).trim(),
-    recipe: committedAppRecipe(repository, bonsai, revision),
-    outDirectory: releaseDirectory,
-  });
-}
+const revision = headRevision(repository);
+const releaseDirectory = await starterRelease({
+  repository,
+  installationId: "bonsai",
+  revision,
+});
 const provider = await workflowGitProvider();
 const config = parse(
   await readFile(`${root}deploy/wrangler.celld.jsonc`, "utf8"),

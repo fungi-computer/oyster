@@ -73,6 +73,14 @@ list(): Promise<
 }
   | {
   error: "port_previews_not_configured";
+  setup?:   | "owner_origin_missing"
+     | "owner_origin_invalid"
+     | "preview_domain_missing"
+     | "preview_domain_invalid"
+     | "preview_origin_retired"
+     | "same_site"
+     | "owner_site_invalid"
+     | "preview_site_invalid";
 }>;
 ```
 
@@ -81,7 +89,10 @@ Read the selected Computer inventory.
 ###### Returns
 
 `Promise`\< \| \{ `ports`: readonly `object`[]; \} \| \{ `error`:
-`"port_previews_not_configured"`; \}\>
+`"port_previews_not_configured"`; `setup?`: \| `"owner_origin_missing"` \|
+`"owner_origin_invalid"` \| `"preview_domain_missing"` \|
+`"preview_domain_invalid"` \| `"preview_origin_retired"` \| `"same_site"` \|
+`"owner_site_invalid"` \| `"preview_site_invalid"`; \}\>
 
 ###### Implementation of
 
@@ -982,6 +993,31 @@ Reserve one of two active upload slots; close or completed write releases it.
 HandleOf.open;
 ```
 
+##### create()
+
+```ts
+create(input): Promise<AppFileWrite>;
+```
+
+As `open`, but the write refuses with `FILE_EXISTS` if the path is taken.
+
+###### Parameters
+
+| Parameter    | Type                    |
+| ------------ | ----------------------- |
+| `input`      | \{ `path`: `string`; \} |
+| `input.path` | `string`                |
+
+###### Returns
+
+`Promise`\<`AppFileWrite`\>
+
+###### Implementation of
+
+```ts
+HandleOf.create;
+```
+
 ---
 
 ### ComputerFileWrite
@@ -1003,7 +1039,7 @@ An upload may commit once; closing aborts and releases its parent's slot.
 ```ts
 new ComputerFileWrite(
    request,
-   path,
+   target,
    mountSignal,
    release,
    reportFailure?
@@ -1012,13 +1048,15 @@ new ComputerFileWrite(
 
 ###### Parameters
 
-| Parameter       | Type                                  | Default value         |
-| --------------- | ------------------------------------- | --------------------- |
-| `request`       | [`ComputerRequest`](#computerrequest) | `undefined`           |
-| `path`          | `string`                              | `undefined`           |
-| `mountSignal`   | `AbortSignal` \| `undefined`          | `undefined`           |
-| `release`       | () => `void`                          | `undefined`           |
-| `reportFailure` | (`cause`) => `void`                   | `reportUploadFailure` |
+| Parameter           | Type                                          | Default value         |
+| ------------------- | --------------------------------------------- | --------------------- |
+| `request`           | [`ComputerRequest`](#computerrequest)         | `undefined`           |
+| `target`            | \{ `path`: `string`; `exclusive?`: `true`; \} | `undefined`           |
+| `target.path`       | `string`                                      | `undefined`           |
+| `target.exclusive?` | `true`                                        | `undefined`           |
+| `mountSignal`       | `AbortSignal` \| `undefined`                  | `undefined`           |
+| `release`           | () => `void`                                  | `undefined`           |
+| `reportFailure`     | (`cause`) => `void`                           | `reportUploadFailure` |
 
 ###### Returns
 

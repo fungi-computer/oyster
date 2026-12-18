@@ -23,6 +23,7 @@ const settings = {
   directory: "/synthetic",
   port: 8787,
   key: "fixture-only-owner-secret",
+  launchId: crypto.randomUUID(),
   credentialKeyring: { activeKeyId: "local", keys: { local: "A".repeat(43) } },
 };
 
@@ -74,6 +75,7 @@ it("runs the built Worker with bundling disabled and no scaffold source", async 
       signal: AbortSignal.timeout(10_000),
     });
     expect(response.status).toBe(200);
+    expect(response.headers.get("X-Oyster-Launch")).toBe(settings.launchId);
     expect(await response.text()).toContain("Oyster");
   } finally {
     await worker?.dispose();

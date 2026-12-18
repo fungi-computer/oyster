@@ -10,16 +10,15 @@ import process from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 import { installRelease, packRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
 import { appAgentSchema } from "@fungi.computer/agar/agents";
 import { createSessionClient } from "@fungi.computer/session-wire";
 import * as Schema from "effect/Schema";
-import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import {
   nativeAppClient,
   nativeWorkflowRoot,
   until,
 } from "./workflow-native.fixture.mjs";
+import { starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -250,24 +249,11 @@ await test("standalone Agent first reply uses real native Shed runCommand", asyn
     const { approve } = nativeAppClient(host.origin, host.auth, {
       key: host.key,
     });
-    const packageStoreDirectory = execFileSync("pnpm", ["store", "path"], {
-      cwd: repository,
-      encoding: "utf8",
-    }).trim();
     for (const installationId of ["shed", "grove"]) {
-      const app = standaloneAppSet.find(
-        (item) => item.installationId === installationId,
-      );
-      assert.ok(app, `the maintained App set includes ${installationId}`);
-      const directory = `${host.work}/${installationId}-release`;
-      await packRelease({
-        appId: app.appId,
-        releaseId: `rel_firstreply${installationId}`,
-        sourceDirectory: repository,
-        sourceRevision,
-        packageStoreDirectory,
-        recipe: committedAppRecipe(repository, app, sourceRevision.slice(4)),
-        outDirectory: directory,
+      const directory = await starterRelease({
+        repository,
+        installationId,
+        revision: sourceRevision.slice("git:".length),
       });
       const installed = await installRelease({
         directory,

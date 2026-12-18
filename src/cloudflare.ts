@@ -110,6 +110,11 @@ import {
 } from "./index.js";
 
 const bindingWire = createFrameBindingWire(appInstanceErrorCodeSchema.literals);
+// What the guest says it threw: logged as its claim, never as the host's code.
+const reportedInstanceCode = z.object({
+  name: z.literal("AppInstanceError"),
+  code: z.enum(appInstanceErrorCodeSchema.literals),
+});
 
 /**
  * Logs a recycled-guest failure with its message masked by Veil's pattern
@@ -120,6 +125,7 @@ async function logAppInstanceFailure(
   cause: unknown,
 ): Promise<void> {
   const diagnostic = failureDiagnostic(cause);
+  const reported = reportedInstanceCode.safeParse(cause);
   const { message, ...rest } = diagnostic;
   const masked =
     message === undefined
@@ -133,7 +139,11 @@ async function logAppInstanceFailure(
         };
   console.error("AppInstance failure", {
     stage,
-    code: "failed",
+    code: cause instanceof AppInstanceError ? cause.code : "failed",
+    ...(reported.success &&
+      !(cause instanceof AppInstanceError) && {
+        reportedCode: reported.data.code,
+      }),
     ...masked,
     recycled: true,
   });
@@ -330,6 +340,7 @@ export type FrameBindingMethod<Result> = Readonly<{
 
 export {
   createFrameFailureSlot,
+  bindingApprovalFailure,
   decodeBindingReply,
   rejectedFieldPath,
   type FrameFailure,

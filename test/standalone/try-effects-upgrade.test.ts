@@ -60,9 +60,21 @@ it("keeps a saved desktop this Oyster built", async () => {
 it("replaces a saved starter an older Oyster built, and keeps a current one", async () => {
   local.installed.mockResolvedValue(true);
   local.isOlder.mockResolvedValueOnce(true);
+  local.install.mockResolvedValueOnce("installed");
   expect(await effects().installStarter(grove, base)).toBe("installed");
   expect(local.install).toHaveBeenCalledTimes(1);
   local.isOlder.mockResolvedValueOnce(false);
   expect(await effects().installStarter(grove, base)).toBe("already-installed");
   expect(local.install).toHaveBeenCalledTimes(1);
+});
+
+it("a newer starter that asks for more leaves the saved one running and says it waits", async () => {
+  local.installed.mockResolvedValue(true);
+  local.isOlder.mockResolvedValue(true);
+  local.install.mockResolvedValue("waiting");
+  expect(await effects().installStarter(grove, base)).toBe("waiting");
+  local.desktopState.mockResolvedValue("ready");
+  expect(
+    await effects().installDesktop({ ...base, directory: "/project" }),
+  ).toBe("ready");
 });

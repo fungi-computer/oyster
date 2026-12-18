@@ -9,6 +9,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL, fileURLToPath } from "node:url";
 import { provePackageStranger } from "../../../../tooling/repository/src/artifacts/stranger.ts";
+import { proveTryRuntimeReuse } from "./try-runtime.mjs";
 import {
   runCommand,
   commandSucceeded,
@@ -46,6 +47,13 @@ async function nativeConsumer(directory) {
     /"main": "worker.ts"/u,
     "The celld example must be present in the installed tarball beside worker.ts",
   );
+  const resourceCommand = [
+    process.execPath,
+    fileURLToPath(new URL("./runtime-assets.mjs", import.meta.url)),
+    resolve(directory, "node_modules/@fungi.computer/oyster"),
+  ];
+  const resources = await runCommand(resourceCommand, { cwd: directory });
+  assert.ok(commandSucceeded(resources), resources.stdout + resources.stderr);
   const nodeTypesVersion = JSON.parse(
     await readFile(
       join(directory, "node_modules/@types/node/package.json"),
@@ -120,6 +128,7 @@ async function nativeConsumer(directory) {
     join(directory, "state"),
   ];
   process.stderr.write(`[packed-native] start ${command.join(" ")}\n`);
+  const tryRuntimeProof = await proveTryRuntimeReuse(directory, port);
   const worker = spawn(command[0], command.slice(1), {
     cwd: directory,
     env: {
@@ -181,8 +190,10 @@ async function nativeConsumer(directory) {
       command,
       typeCommand,
       runtimeTypesCommand,
+      resourceCommand,
       nodeTypesVersion,
       workerTypecheck: "pass",
+      tryRuntimeProof,
       proof,
       durationMs: Date.now() - started,
     };

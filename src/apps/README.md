@@ -71,8 +71,13 @@ time. Members may manage installations; only owners and admins approve
 operations. A member's install approves exactly one capability, `app.storage`,
 when the Release declares it, because it reaches only the App's own data; it
 records no approver. Every other capability waits for an owner or admin.
-Upgrades intersect existing approvals with the new derived operations by name
-and fingerprint. They never add an operation. `external` App methods always
+Selecting a Release intersects existing approvals with the new derived
+operations by name and fingerprint, and by itself never adds an operation.
+`updateAsks` names what the new Release asks for that the running one did not. A
+host holds such an update (`createHeldUpdates`: one table and its transitions,
+used by both hosts' stores) and runs the selection with `accepts` only for the
+person's answer, or for Hub's own platform default follow. The host supplies
+`accepts`; no App, manifest or command field can. `external` App methods always
 return `approval_required`. Method inputs retain the Hub's 64 KiB bound. Oyster
 admits no anonymous caller.
 

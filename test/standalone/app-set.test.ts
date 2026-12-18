@@ -382,6 +382,7 @@ function starterRegistry(
           appCalls: [],
           artifactDigest: current.release.artifact.artifactDigest,
           canEdit: true,
+          update: null,
           resources: [],
           permissions: {
             authority: current.authority,

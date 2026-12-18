@@ -7,9 +7,12 @@ import {
 import { permissionCatalog, type PermissionCatalogEntry } from "./catalog.js";
 import { sha256DigestSchema } from "@fungi.computer/puffball/effect";
 import type { SigilName } from "@fungi.computer/sigils";
+import { heldUpdateViewSchema } from "@fungi.computer/nacre/app-directory";
+import { updateDecisionSchema, type UpdateDecision } from "./held-updates.js";
 import {
   appAuthoritySchema,
   declaredOperationsSchema,
+  isApprovalDetail,
   ownerCodec,
   type AppAuthority,
   type ApprovedGrant,
@@ -58,7 +61,9 @@ export function pendingCapabilities(
       declaredOperations.capabilities
         .find((row) => row.capability === capability)
         ?.operations.some(
-          (operation) => !grant.operations.includes(operation),
+          (operation) =>
+            !isApprovalDetail(operation) &&
+            !grant.operations.includes(operation),
         ) === true
     );
   });
@@ -507,6 +512,23 @@ export type PermissionPins = z.output<typeof permissionPinsSchema>;
 export const permissionSaveSchema = permissionPinsSchema.extend({
   command: grantCommandSchema,
 });
+/** A person's answer to a held update, fenced to what they read. */
+export const updateDecisionRequestSchema = updateDecisionSchema.extend({
+  storeGeneration: permissionPinsSchema.shape.storeGeneration,
+  authorityVersion: permissionPinsSchema.shape.authorityVersion,
+});
+/** `GET /api/app-updates`: each update an Oyster keeps back for its owner. */
+export const oysterAppUpdatesSchema = z.strictObject({
+  updates: z.array(
+    z.strictObject({
+      installationId: z.string().min(1),
+      appName: z.string().min(1),
+      /** The exact source a waiting update was built from. */
+      sourceRevision: z.string().min(1),
+      update: heldUpdateViewSchema,
+    }),
+  ),
+});
 /**
  * What a permission row calls an App-call target the workbench directory cannot
  * name yet (still installing, or not installed). Never an App or route id.
@@ -549,6 +571,8 @@ export const appPermissionPageSchema = z.strictObject({
   ),
   artifactDigest: ownerCodec(sha256DigestSchema),
   permissions: appPermissionsWireSchema,
+  /** An update that asks for more and waits for a person, or null. */
+  update: heldUpdateViewSchema.nullable(),
   canEdit: z.boolean(),
   resources: z.array(
     z.strictObject({
@@ -562,6 +586,20 @@ export const appPermissionPageSchema = z.strictObject({
 /** A host's live authority and resource directory, never browser-minted grants. */
 export type AppPermissionsViewData = z.output<typeof appPermissionPageSchema>;
 
+/** How a host answered one permission save or update decision. */
+export type PermissionSubmission =
+  | "accepted"
+  | "stale"
+  | "refused"
+  | "owner_required"
+  | "unavailable"
+  | "unconfirmed";
+/** How a host answered an update decision, and its own reason when it has one. */
+export type UpdateAnswer = Readonly<{
+  result: PermissionSubmission;
+  reason: string | null;
+}>;
+
 /**
  * Hosts authenticate, fence and commit; the shared view owns the permission draft.
  * @interface
@@ -574,12 +612,14 @@ export type AppPermissionsPort = Readonly<{
     appKey: string,
     pins: PermissionPins,
     changes: readonly GrantChange[],
-  ): Promise<
-    | "accepted"
-    | "stale"
-    | "refused"
-    | "owner_required"
-    | "unavailable"
-    | "unconfirmed"
-  >;
+  ): Promise<PermissionSubmission>;
+  /**
+   * Accept or decline the update `read` returned, fenced to what it showed.
+   * `reason` is the host's own words for why an accepted update did not apply.
+   */
+  decide(
+    appKey: string,
+    pins: PermissionPins,
+    decision: UpdateDecision,
+  ): Promise<UpdateAnswer>;
 }>;

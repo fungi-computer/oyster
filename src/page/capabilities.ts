@@ -1,5 +1,8 @@
+import {
+  AgentPageTransport,
+  type AgentPagePort,
+} from "@fungi.computer/agar/host";
 import type { ComputerRequest } from "../computer-handles.js";
-import { readComputerFailure } from "@fungi.computer/agar/computer";
 import { RpcTarget } from "@fungi.computer/capnweb";
 import { compile, parse, pathToRegexp } from "path-to-regexp";
 import * as Schema from "effect/Schema";
@@ -104,13 +107,6 @@ async function fetchResponse(
 const directStreamBudget = 1;
 const directStreams = new Set<symbol>();
 
-function isEventStream(request: Request): boolean {
-  return (
-    request.method === "GET" &&
-    (request.headers.get("accept") ?? "").includes("text/event-stream")
-  );
-}
-
 let sharedStreams: boolean | undefined;
 /** Decided once from the connection this page really has to its host. */
 function sharedStreamsOnThisPage(): boolean {
@@ -154,87 +150,56 @@ function holdDirectStream(response: Response): Response {
   return new Response(body, response);
 }
 
-class TransportHandle extends RpcTarget {
-  readonly #abort = new AbortController();
-  readonly #url: string;
-  readonly #init: RequestInit;
-  constructor(url: string, init: RequestInit) {
-    super();
-    this.#url = url;
-    this.#init = init;
-  }
-  async fetch(raw: unknown): Promise<Response> {
-    const request = Schema.decodeUnknownSync(Schema.instanceOf(Request))(raw);
-    if (this.#init.method !== "ANY" && request.method !== this.#init.method)
-      throw new AppError("This transport does not admit that HTTP method", {
-        code: "CAPABILITY_DENIED",
-        retryable: false,
-      });
-    const incoming = new URL(request.url);
-    const target = new URL(this.#url, "https://oyster.invalid");
-    target.pathname = `${target.pathname.replace(/\/$/u, "")}${incoming.pathname}`;
-    for (const [name, value] of incoming.searchParams) {
-      if (target.searchParams.has(name))
-        throw new AppError(
-          "A transport request cannot replace its handle arguments",
-          {
-            code: "INVALID_ARGUMENT",
-            retryable: false,
-          },
-        );
-      target.searchParams.append(name, value);
-    }
-    const headers = new Headers(this.#init.headers);
-    for (const name of [
-      "accept",
-      "content-type",
-      "last-event-id",
-      "acp-connection-id",
-      "acp-session-id",
-    ]) {
-      const value = request.headers.get(name);
-      if (value !== null) headers.set(name, value);
-    }
-    const init: RequestInit = {
-      ...this.#init,
-      method: request.method,
-      headers,
-      signal: AbortSignal.any([request.signal, this.#abort.signal]),
-    };
-    if (isEventStream(request)) {
-      const path = `${target.pathname}${target.search}`;
-      // A page keeps a few event streams of its own; the rest share one
-      // connection, so a busy desktop never uses up an HTTP/1.1 host's six.
-      // Only a real event-stream path can ride it: anything else stays direct,
-      // so one odd request never reaches the shared connection.
-      if (
-        directStreams.size >= directStreamBudget &&
-        muxUrlAllowed(path) &&
-        sharedStreamsOnThisPage()
-      )
-        return await streamMux.open(
-          muxWatchOf(path, headers),
-          init.signal ?? request.signal,
-        );
-      return holdDirectStream(await fetchResponse(path, init));
-    }
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      const body = await request.arrayBuffer();
-      if (body.byteLength > 512 * 1024)
-        throw new AppError("Transport request is too large", {
-          code: "INVALID_ARGUMENT",
+function descriptorTransport(
+  url: string,
+  base: RequestInit,
+  readOnly: boolean,
+  signal?: AbortSignal,
+) {
+  return new AgentPageTransport(
+    readOnly,
+    async (incoming, init) => {
+      if (base.method !== "ANY" && init.method !== base.method)
+        throw new AppError("This transport does not admit that HTTP method", {
+          code: "CAPABILITY_DENIED",
           retryable: false,
         });
-      init.body = body;
-    }
-    return fetchResponse(`${target.pathname}${target.search}`, init);
-  }
-  close(): Promise<void> {
-    this.#abort.abort();
-    return Promise.resolve();
-  }
+      const target = new URL(url, "https://oyster.invalid");
+      target.pathname = target.pathname.replace(/\/$/u, "") + incoming.pathname;
+      for (const [name, value] of incoming.searchParams) {
+        if (target.searchParams.has(name))
+          throw new AppError(
+            "A transport request cannot replace its handle arguments",
+            { code: "INVALID_ARGUMENT", retryable: false },
+          );
+        target.searchParams.append(name, value);
+      }
+      const headers = new Headers(init.headers);
+      new Headers(base.headers).forEach((value, name) => {
+        headers.set(name, value);
+      });
+      const native = { ...base, ...init, headers };
+      const path = target.pathname + target.search;
+      if (
+        init.method === "GET" &&
+        (headers.get("accept") ?? "").includes("text/event-stream")
+      ) {
+        if (
+          directStreams.size >= directStreamBudget &&
+          muxUrlAllowed(path) &&
+          sharedStreamsOnThisPage()
+        )
+          return streamMux.open(
+            muxWatchOf(path, headers),
+            init.signal ?? new AbortController().signal,
+          );
+        return holdDirectStream(await fetchResponse(path, native));
+      }
+      return fetchResponse(path, native);
+    },
+    signal,
+  );
 }
-
 function capabilityRequest(
   descriptor: CapabilityDescriptor,
   installationId: string,
@@ -270,9 +235,8 @@ function capabilityRequest(
   };
 }
 
-async function jsonReply(url: string, init: RequestInit, computer = false) {
+async function jsonReply(url: string, init: RequestInit) {
   const response = await fetch(url, init);
-  if (!response.ok && computer) throw await readComputerFailure(response);
   check(response);
   if (response.status === 204) return undefined;
   return parseJsonValue(await response.json());
@@ -303,11 +267,7 @@ export function capabilityJsonCaller(
       input,
       computerTarget,
     );
-    return jsonReply(
-      url,
-      { ...init, signal: options?.signal },
-      descriptor.id.startsWith("computer."),
-    );
+    return jsonReply(url, { ...init, signal: options?.signal });
   };
 }
 
@@ -412,6 +372,7 @@ export function capabilityHandle(
   descriptor: CapabilityDescriptor,
   installationId: string,
   computerTarget?: string,
+  mountSignal?: AbortSignal,
 ): HostCapabilityHandle {
   // Cap'n Web exposes prototype methods, never an instance's own properties.
   // Only input crosses RPC; AbortSignal options belong to the local caller.
@@ -435,7 +396,13 @@ export function capabilityHandle(
               "File capabilities require their shared Computer handle",
               { code: "PROTOCOL", retryable: false },
             );
-          if (route.kind === "transport") return new TransportHandle(url, init);
+          if (route.kind === "transport")
+            return descriptorTransport(
+              url,
+              init,
+              route.method === "GET",
+              mountSignal,
+            );
           return jsonReply(url, init);
         },
       ]),
@@ -452,6 +419,7 @@ export type CapabilityRegistration = Readonly<{
     transport: CapabilityTransportOpener,
     read: ComputerReadFilePort,
     request: ComputerRequest,
+    openAgent: AgentPagePort["open"],
   ) => HostCapabilityHandle | Promise<HostCapabilityHandle>;
 }>;
 
@@ -461,13 +429,38 @@ export async function registeredCapabilityHandle(
   descriptor: CapabilityDescriptor,
   installationId: string,
   computerTarget?: string,
+  mountSignal?: AbortSignal,
 ): Promise<HostCapabilityHandle> {
   if (registration.createHandle === undefined)
-    return capabilityHandle(descriptor, installationId, computerTarget);
+    return capabilityHandle(
+      descriptor,
+      installationId,
+      computerTarget,
+      mountSignal,
+    );
   return await registration.createHandle(
     capabilityJsonCaller(descriptor, installationId, computerTarget),
     capabilityTransportOpener(descriptor, installationId, computerTarget),
     capabilityReadOpener(descriptor, installationId, computerTarget),
     capabilityNativeRequest(descriptor, installationId, computerTarget),
+    (agentId, readOnly, signal) => {
+      const route =
+        agentId === undefined
+          ? descriptor.methods.openInbox
+          : descriptor.methods.open;
+      if (route?.kind !== "transport")
+        throw new AppError("Agent connection is unavailable", {
+          code: "CAPABILITY_DENIED",
+          retryable: false,
+        });
+      const { url, init } = capabilityRequest(
+        descriptor,
+        installationId,
+        route,
+        agentId === undefined ? undefined : { agentId },
+        computerTarget,
+      );
+      return descriptorTransport(url, init, readOnly, signal);
+    },
   );
 }

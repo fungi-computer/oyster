@@ -5,6 +5,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 import { Cli } from "@fungi.computer/lantern";
 import { installPreviewNotes } from "./install-preview.js";
+import { isWaitingForOwner, needsConsentMessage } from "./instance-refusal.js";
 import { installRelease, previewRelease } from "./pack.js";
 
 export const installReleaseUsage =
@@ -83,6 +84,7 @@ export async function installReleaseCommand(
         "Install cancelled; nothing was installed. Run with --yes to confirm without asking.",
       );
   }
+  const waiting: string[] = [];
   for (const { directory, release } of previews) {
     const body = await ui.task(
       `Installing ${basename(directory)}`,
@@ -94,6 +96,7 @@ export async function installReleaseCommand(
           key,
           installationId: values["installation-id"],
         });
+        if (await isWaitingForOwner(response)) return null;
         const text = await response.text();
         if (!response.ok)
           throw new Error(
@@ -102,7 +105,11 @@ export async function installReleaseCommand(
         return text;
       },
     );
-    process.stdout.write(body.trim() + "\n");
+    if (body === null) waiting.push(basename(directory));
+    else process.stdout.write(body.trim() + "\n");
   }
+  // Not a failure, but the new version is not running: scripts must notice.
+  if (waiting.length > 0)
+    throw new Error(`${waiting.join(", ")}: ${needsConsentMessage}`);
   ui.outro(`Open ${url}/ to use ${directories.length === 1 ? "it" : "them"}.`);
 }

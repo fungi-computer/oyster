@@ -54,6 +54,7 @@ export async function dispatchAppSourceBinding(
   const installationId = frame.facts.selection.owner.id;
   const result = await registry.forkApp({
     teamId: scope.tenantId,
+    memberId: frame.facts.subject.context.actor.memberId,
     platformAppId: input.platformAppId,
     installationId,
     repositoryPrefix: scope.repositoryPrefix(installationId),

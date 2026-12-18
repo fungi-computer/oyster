@@ -1339,6 +1339,63 @@ it("has written a reported failure to the job row by the time record returns", a
   expect(settled).toBe("failed");
 });
 
+it.each([
+  { grant: "denied", length: "3", status: 403 },
+  { grant: "live", length: null, status: 411 },
+  { grant: "live", length: "-1", status: 411 },
+  { grant: "live", length: "4", status: 413 },
+  { grant: "live", length: "3", status: 503 },
+])(
+  "cancels the upload without reading or storing bytes on $status (length $length)",
+  async ({ grant, length, status }) => {
+    const storeObject = vi.fn(() => Promise.resolve("stored" as const));
+    const reportUnavailable = vi.fn();
+    const egress = createBuildEgress({
+      admitBuild: () => Promise.resolve(null),
+      admitObject: (_jobId, presented) =>
+        Promise.resolve(
+          presented === "live"
+            ? { maxObjectBytes: 3, reportUnavailable }
+            : null,
+        ),
+      storeObject,
+      submitCandidate: () =>
+        Promise.resolve(new Response(null, { status: 500 })),
+      record: () => Promise.resolve(),
+    });
+    const url = new URL(
+      `https://build.team.internal/jobs/job-one/objects/sha256-${"a".repeat(64)}`,
+    );
+    const cancel = vi.fn();
+    const pull = vi.fn(
+      (controller: ReadableStreamDefaultController<Uint8Array>) => {
+        controller.close();
+      },
+    );
+    const headers = new Headers({
+      "Content-Type": "application/octet-stream",
+      "X-Team-App-Build": grant,
+    });
+    if (length !== null) headers.set("Content-Length", length);
+    const init = {
+      method: "PUT",
+      body: new ReadableStream<Uint8Array>(
+        { cancel, pull },
+        { highWaterMark: 0 },
+      ),
+      duplex: "half" as const,
+      headers,
+    };
+    const response = await egress.fetch(new Request(url, init), url);
+    expect(response.status).toBe(status);
+    expect(await response.text()).toBe("");
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(pull).not.toHaveBeenCalled();
+    expect(storeObject).not.toHaveBeenCalled();
+    expect(reportUnavailable).toHaveBeenCalledTimes(status === 503 ? 1 : 0);
+  },
+);
+
 it("keeps a recorded Release root out of reach of a later job's object uploads", async () => {
   const manifestBytes = new TextEncoder().encode(
     encodeTeamAppCandidateManifest(candidate),

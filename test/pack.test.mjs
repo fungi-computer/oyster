@@ -1,3 +1,4 @@
+import process from "node:process";
 import assert from "node:assert/strict";
 import { watch } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -7,6 +8,7 @@ import {
   readFile,
   readdir,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,11 +19,12 @@ import * as Schema from "effect/Schema";
 import { appBuildJsonSchema } from "@fungi.computer/puffball/app";
 import { assetBuildJsonSchema } from "@fungi.computer/puffball/assets";
 import { createServer } from "node:http";
-import { URL } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { installRelease, packRelease } from "../dist/pack.js";
 import { approvedInstallation } from "../dist/testing/index.js";
 import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
 import { instanceIds } from "../dist/instance-id.js";
+import { htmlBuildProgram } from "../dist/build/snapshot-program-scripts.js";
 
 const assets = {
   maxManifestBytes: 65_536,
@@ -141,6 +144,38 @@ test("first-touch packing reports the real Git source failure through the publis
       );
       return true;
     },
+  );
+});
+
+test("supported Node runtime builds captured HTML with the real Vite compiler", async (t) => {
+  const snapshot = await mkdtemp(join(tmpdir(), "oyster-node-html-"));
+  t.after(() => rm(snapshot, { recursive: true, force: true }));
+  // The actual declared compiler/plugin are the collaborator, not a fake Vite.
+  await symlink(
+    fileURLToPath(new URL("../node_modules/", import.meta.url)),
+    join(snapshot, "node_modules"),
+    "dir",
+  );
+  await writeFile(join(snapshot, "package.json"), '{"type":"module"}\n');
+  await writeFile(
+    join(snapshot, "index.html"),
+    "<!doctype html><title>Runtime proof</title><p>Compiled on supported Node</p>",
+  );
+  const program = join(snapshot, ".publisher-build.mjs");
+  await writeFile(program, htmlBuildProgram);
+  const node = process.env.OYSTER_HTML_TEST_NODE ?? process.execPath;
+  const version = execFileSync(node, ["--version"], {
+    encoding: "utf8",
+  }).trim();
+  t.diagnostic(`Real runtime: ${version}`);
+  execFileSync(
+    node,
+    [program, snapshot, "131072", ".", "html", "./", ".", "false", ""],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  assert.match(
+    await readFile(join(snapshot, ".publisher.html"), "utf8"),
+    /<p>Compiled on supported Node<\/p>/,
   );
 });
 

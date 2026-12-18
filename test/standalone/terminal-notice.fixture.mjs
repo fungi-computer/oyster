@@ -20,5 +20,8 @@ await writeFile(
 );
 await createTrialOwner(directory, "fixture-owner");
 const noKeychain = async () => undefined;
-await prepareTryModelKeyCustody(directory, noKeychain);
-await prepareTryModelKeyCustody(directory, noKeychain);
+const notice = (message) => {
+  process.stderr.write(`${message}\n`);
+};
+await prepareTryModelKeyCustody(directory, noKeychain, notice);
+await prepareTryModelKeyCustody(directory, noKeychain, notice);

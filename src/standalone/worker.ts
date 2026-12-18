@@ -96,6 +96,7 @@ export type StandaloneEnv = OysterGitWorkerEnv &
   StandaloneWorkflowEnv &
   AppSourceBindingEnv & {
     OYSTER_HOME_INSTALLATION: string;
+    OYSTER_TRIAL_LAUNCH_ID?: string;
     /** `disabled` closes the Computer's public download lane. */
     COMPUTER_PUBLIC_EGRESS?: string;
   };
@@ -380,7 +381,7 @@ export default {
       throw new Error("Oyster fetch handler is missing");
     // Doors before any tenant is selected; every other path reaches the
     // tenant host's own declared table.
-    return serveDoors(
+    const response = await serveDoors(
       standaloneWorkerRoutes({
         machineLink: (incoming) =>
           serveDoors(
@@ -417,5 +418,15 @@ export default {
         tenant: async () => fetchOyster(request, env, context),
       }).onError(standaloneWorkerErrorHandler),
     ).fetch(request, env, context);
+    if (
+      env.OYSTER_TRIAL_LAUNCH_ID &&
+      request.method === "GET" &&
+      new URL(request.url).pathname === "/login"
+    ) {
+      const out = new Response(response.body, response);
+      out.headers.set("X-Oyster-Launch", env.OYSTER_TRIAL_LAUNCH_ID);
+      return out;
+    }
+    return response;
   },
 } satisfies ExportedHandler<StandaloneEnv>;

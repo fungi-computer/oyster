@@ -1,5 +1,6 @@
 import { observeDesktopGill } from "./gill-observation.js";
 import { watchStorageKey } from "./storage-events.js";
+import { announceAppUpdates } from "./app-update-notice.js";
 import { showStorageRefusal } from "./storage-notice.js";
 import { OysterAgentBrowserHost } from "./agent-browser.js";
 import { createShellAppAccess } from "./app-access.js";
@@ -590,6 +591,10 @@ const start = async (): Promise<void> => {
   // The shell and every App it opened leave with the page.
   window.addEventListener("pagehide", await mountShell(config), {
     once: true,
+  });
+  await announceAppUpdates().catch((cause: unknown) => {
+    // The App's permissions still show the update; the desktop opens anyway.
+    console.error("app_updates_unavailable", cause);
   });
 };
 

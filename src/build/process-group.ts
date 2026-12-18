@@ -1,3 +1,4 @@
+import { signalProcessGroup } from "../signal-process-group.js";
 import type { ChildProcess } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -44,7 +45,7 @@ async function stopGroup(child: ChildProcess): Promise<void> {
     ["SIGKILL", deadline],
   ] as const) {
     try {
-      if (child.pid !== undefined) process.kill(-child.pid, signal);
+      if (child.pid !== undefined) signalProcessGroup(child.pid, signal);
     } catch (error) {
       if (!(
         error instanceof Error &&

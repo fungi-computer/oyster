@@ -1,5 +1,11 @@
+import console from "node:console";
 import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { Buffer } from "node:buffer";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { registerHooks } from "node:module";
@@ -52,7 +58,7 @@ const { createFrameBindingWire } =
   await import("@fungi.computer/oyster/testing");
 const bindingWire = createFrameBindingWire(appInstanceErrorCodeSchema.literals);
 const { approvedInstallation } = await import("@fungi.computer/oyster/testing");
-const { createAppBuild, appBackendBindingOperation } =
+const { createAppBuild, appBackendBindingKinds, appBackendBindingOperation } =
   await import("@fungi.computer/puffball/app");
 const { applyInstallationCommand, deriveDeclaredOperations } =
   await import("@fungi.computer/oyster/apps");
@@ -78,6 +84,7 @@ const { StandaloneInstance, StandaloneAgent } =
 const {
   ComputerFileConflict,
   mintComputerProcessId,
+  mintComputerRequestId,
   ComputerPortConflictError,
   maximumRunningProcesses,
   processStartInputSchema,
@@ -521,8 +528,12 @@ test("a captured frame removes one file as files.remove and the decoder keeps it
   assert.deepEqual(calls[0], {
     actions: ["files.remove"],
     action: "files.remove",
-    input: { path: "/lib/a.png" },
+    input: { path: "/lib/a.png", recursive: false },
   });
+  await computerInvocation(env, scope, frame, "remove", [
+    { path: "/lib", recursive: true },
+  ]);
+  assert.deepEqual(calls.at(-1).input, { path: "/lib", recursive: true });
   await assert.rejects(
     computerInvocation(env, scope, frame, "remove", [
       { path: "/lib/a.png", extra: true },
@@ -705,6 +716,86 @@ test("a Computer no named wake has reached refuses to guess its identity", () =>
   } finally {
     database.close();
   }
+});
+
+test("only an owner who accepts file loss can restart the unresponsive runtime", async (t) => {
+  const database = new DatabaseSync(":memory:");
+  t.after(() => database.close());
+  const storage = directoryStorage(database);
+  const events = [];
+  let running = true;
+  class Unresponsive extends ComputerDO {
+    workspace() {
+      return {
+        close: async () => {
+          events.push("close");
+        },
+        push: async () => {
+          if (running) {
+            // This fake Workspace bypasses the backend that records a refused probe.
+            await storage.put("computer:unresponsive:container", "before");
+            throw Object.assign(
+              new Error(
+                "The Computer stopped responding. Unsaved files may be lost.",
+              ),
+              {
+                code: "computer_unresponsive",
+                runtimeId: "before",
+              },
+            );
+          }
+          await storage.delete("computer:unresponsive:container");
+          events.push("start");
+          running = true;
+        },
+      };
+    }
+    getWorkspaceContainer() {
+      return {
+        discardForRestart: async (id) => {
+          if (id !== "before") return false;
+          events.push("destroy");
+          running = false;
+          return true;
+        },
+      };
+    }
+    async containerRunning() {
+      return running;
+    }
+  }
+  const computer = new Unresponsive(
+    {
+      id: { name: "workspace", toString: () => "object" },
+      storage,
+    },
+    {},
+  );
+  const grant = {
+    computerId: "workspace",
+    actions: new Set(["start", "stop"]),
+    expiresAt: Date.now() + 60_000,
+    provenance: { actor: "owner" },
+  };
+  const failed = await computer.startHostedComputer(grant);
+  assert.equal(failed.error, "computer_unresponsive");
+  assert.match(failed.message, /unsaved files may be lost/i);
+  await assert.rejects(
+    computer.restartHostedComputer(
+      { ...grant, actions: new Set(["start"]) },
+      "before",
+    ),
+    FleetGrantRefused,
+  );
+  assert.deepEqual(await computer.restartHostedComputer(grant, "stale"), {
+    error: "runtime_changed",
+  });
+  assert.deepEqual(events, []);
+  assert.deepEqual(
+    await computer.restartHostedComputer(grant, failed.runtimeId),
+    { state: "running" },
+  );
+  assert.deepEqual(events, ["destroy", "close", "start"]);
 });
 
 test("multiple Computers start independently on standalone and foreign grants wake neither", async () => {
@@ -995,8 +1086,42 @@ async function instanceBinding(
     installationId,
     instanceId,
     release,
-    declaration,
+    declaration:
+      host.upgradeOperation === undefined
+        ? declaration
+        : {
+            ...declaration,
+            backend: {
+              bindings: declaration.backend.bindings.filter(
+                ({ name }) => name !== "APPS",
+              ),
+            },
+          },
   });
+  if (host.upgradeOperation !== undefined) {
+    const upgraded = applyInstallationCommand(
+      installation,
+      { kind: "select-release", release, releasePin: "pinned" },
+      {
+        by: { kind: "member", memberId: "fixture-owner" },
+        role: "owner",
+        expectedVersion: installation.authority.authorityVersion,
+        declaration,
+        declaredOperations: await deriveDeclaredOperations(
+          release,
+          declaration,
+          [],
+        ),
+        now: Date.now(),
+        identity: installation,
+        ...(host.upgradeOperation && {
+          accepts: { running: null, accepts: () => true },
+        }),
+      },
+    );
+    if (Result.isFailure(upgraded)) throw new Error(upgraded.failure.code);
+    installation = upgraded.success.next;
+  }
   // The actual owner command produces finite Agent selections; no frame grants
   // or DeclaredOperations snapshots are reconstructed by this fixture.
   const changeAgentResources = async (resources) => {
@@ -1135,7 +1260,20 @@ async function instanceBinding(
           },
           http: async (_input, rawBindings) => {
             const bindings = bindingWire.wrap(rawBindings);
-            const value = await perform(bindings.COMPUTER, bindings);
+            let value;
+            try {
+              value = await perform(bindings.COMPUTER, bindings);
+            } catch (cause) {
+              if (host.catchBindingFailure !== true) throw cause;
+              return {
+                status: 500,
+                statusText: "Internal Server Error",
+                headers: [],
+                body: globalThis.Response.json({
+                  error: "App execution failed",
+                }).body,
+              };
+            }
             return {
               status: 200,
               statusText: "OK",
@@ -1211,7 +1349,16 @@ async function instanceBinding(
             },
           },
         },
-        grants: [{ binding: "COMPUTER", operations }, ...agentGrants],
+        grants: [
+          {
+            binding: "COMPUTER",
+            operations:
+              host.upgradeOperation === false
+                ? operations.filter((operation) => operation !== "processStart")
+                : operations,
+          },
+          ...agentGrants,
+        ],
         deadlineAt,
         ancestry: [],
       },
@@ -1244,7 +1391,15 @@ async function instanceBinding(
         },
       },
     };
-    const grants = [{ binding: "COMPUTER", operations }];
+    const grants = [
+      {
+        binding: "COMPUTER",
+        operations:
+          host.upgradeOperation === false
+            ? operations.filter((operation) => operation !== "processStart")
+            : operations,
+      },
+    ];
     if (replay) {
       subject.method = { name: "run", effect: "write" };
       subject.replay = { lane: "member:owner", epoch: 1, admitted: ["run"] };
@@ -1275,18 +1430,7 @@ async function instanceBinding(
     return { ok: true, value: result.value.value };
   };
   const binding = Object.fromEntries(
-    [
-      "list",
-      "read",
-      "write",
-      "mkdir",
-      "ports",
-      "processes",
-      "exec",
-      "preview",
-      "processStart",
-      "processKill",
-    ].map((method) => [
+    Object.keys(appBackendBindingKinds.COMPUTER.operations).map((method) => [
       method,
       async (input) => {
         if (method === "processStart") {
@@ -2079,6 +2223,67 @@ test("Expose, Unexpose and Stop accept exactly the page's wire bodies and refuse
   }
 });
 
+test("disabled previews offer each diagnosis only through the owner-admitted ports route", async (t) => {
+  const valid = {
+    OYSTER_ORIGIN: "https://owner.example.com",
+    OYSTER_PREVIEW_DOMAIN: "preview.example.net",
+  };
+  for (const [bindings, reason] of [
+    [{}, "owner_origin_missing"],
+    [{ ...valid, OYSTER_ORIGIN: "broken" }, "owner_origin_invalid"],
+    [{ OYSTER_ORIGIN: valid.OYSTER_ORIGIN }, "preview_domain_missing"],
+    [
+      { ...valid, OYSTER_PREVIEW_DOMAIN: "https://preview.example.net" },
+      "preview_domain_invalid",
+    ],
+    [
+      {
+        OYSTER_ORIGIN: valid.OYSTER_ORIGIN,
+        OYSTER_PREVIEW_ORIGIN: "https://shared.example.net",
+      },
+      "preview_origin_retired",
+    ],
+    [{ ...valid, OYSTER_PREVIEW_DOMAIN: "other.example.com" }, "same_site"],
+    [{ ...valid, OYSTER_ORIGIN: "https://localhost" }, "owner_site_invalid"],
+    [{ ...valid, OYSTER_PREVIEW_DOMAIN: "localhost" }, "preview_site_invalid"],
+  ]) {
+    await t.test(reason, async (t) => {
+      const { env } = fixture();
+      // Keep the admitted host scope while diagnosing the preview bindings.
+      const scope = scopeOf(env);
+      delete env.OYSTER_ORIGIN;
+      Object.assign(env, bindings);
+      const { installation } = await instanceBinding(t, env, ["ports"]);
+      const routes = serveCapability(
+        standaloneComputerCapabilities(
+          env,
+          standaloneWorkspace(env, keysLiveOf(env)),
+          scope,
+        )[0].routes,
+        { liveKey: keysLiveOf(env), appToolPolicy: () => null },
+      );
+      const ports = (principal) =>
+        routes.request(
+          "/ports",
+          {},
+          { principal, installation, grant: computerGrant },
+        );
+      const response = await ports({
+        actor: { kind: "member", memberId: "owner" },
+        role: "owner",
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        error: "port_previews_not_configured",
+        setup: reason,
+      });
+      const key = await ports({ actor: { kind: "team-key", keyId: "caller" } });
+      assert.equal(key.status, 403);
+      assert.deepEqual(await key.json(), { error: "Owner only" });
+    });
+  }
+});
+
 test("a canonical owner principal can request the frozen installation port preview", async (t) => {
   const { env, calls } = fixture();
   const { installation, selection, releaseDigest } = await instanceBinding(
@@ -2411,8 +2616,8 @@ test("an Instance without a binding's row refuses that binding with binding_unav
   assert.deepEqual(calls, []);
 });
 
-// A guest observes a host refusal as its typed local code. A refusal the guest
-// rethrows is its own failure; the host never trusts a guest-thrown code.
+// A guest observes a host refusal as its typed local code. The host records
+// its own refusal separately; guest-thrown codes never classify host failures.
 const refusedCode = (pending) =>
   pending.then(
     () => null,
@@ -3079,6 +3284,87 @@ test("declared file and process bindings preserve native inputs, replies and cal
     { action: "files.write", input: writing, actor: "member:owner" },
     { action: "processList", input: {}, actor: "member:owner" },
   ]);
+});
+
+test("the standalone Computer serves every COMPUTER operation an App may declare", () => {
+  assert.deepEqual(
+    Object.keys(computerFrameMethods.COMPUTER).sort(),
+    Object.keys(appBackendBindingKinds.COMPUTER.operations).sort(),
+  );
+});
+
+test("gitChanges reads the workspace folder: a plain folder, a new repository, no Git, and each failure by name", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "oyster-changes-"));
+  const tools = mkdtempSync(join(tmpdir(), "oyster-no-git-"));
+  t.after(() => {
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(tools, { recursive: true, force: true });
+  });
+  symlinkSync(
+    execFileSync("sh", ["-c", "command -v dirname"], {
+      encoding: "utf8",
+    }).trim(),
+    join(tools, "dirname"),
+  );
+  const { env } = fixture();
+  let path = process.env.PATH;
+  let answer = (stdout) => ({
+    status: "completed",
+    exitCode: 0,
+    stdout,
+    stderr: "",
+    truncated: false,
+  });
+  env.COMPUTER = {
+    getByName: () => ({
+      value: async (authority, action, input) => {
+        assert.deepEqual([...authority.actions], [action]);
+        assert.equal(action, "exec");
+        assert.equal(input.cwd, "/workspace");
+        const output = answer(
+          execFileSync("/bin/sh", ["-c", input.command], {
+            cwd: folder,
+            encoding: "utf8",
+            env: { PATH: path },
+          }),
+        );
+        return {
+          requestId: mintComputerRequestId(),
+          status: output === null ? "unknown" : "succeeded",
+          output,
+        };
+      },
+    }),
+  };
+  const { binding } = await instanceBinding(t, env, ["gitChanges"]);
+  const changes = () => binding.gitChanges({ path: "/workspace" });
+  assert.deepEqual(await changes(), { kind: "not_repository" });
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: folder });
+  writeFileSync(join(folder, "first.txt"), "first\n");
+  const unborn = await changes();
+  assert.equal(unborn.kind, "changes");
+  assert.equal(unborn.root, "/workspace");
+  assert.deepEqual(unborn.files, [{ path: "first.txt", status: "untracked" }]);
+  path = tools;
+  assert.deepEqual(await changes(), { kind: "git_missing" });
+  path = process.env.PATH;
+  answer = () => null;
+  assert.deepEqual(await changes(), { error: "unavailable" });
+  answer = () => ({
+    status: "cancelled",
+    exitCode: 143,
+    stdout: "",
+    stderr: "",
+    truncated: false,
+  });
+  assert.deepEqual(await changes(), { error: "timeout" });
+  answer = () => {
+    throw Object.assign(new Error("No attached Computer backend"), {
+      code: "no_backend",
+    });
+  };
+  assert.deepEqual(await changes(), { error: "backend_unavailable" });
+  await assert.rejects(() => binding.gitChanges({ path: "/workspace/../etc" }));
 });
 
 test("App bindings enforce declared operations and refuse selectors and disabled installations", async (t) => {
@@ -5329,4 +5615,351 @@ test("original downloads recheck expired authority at the next native window", a
       return true;
     },
   );
+});
+
+for (const accepted of [false, true])
+  test(`an upgraded binding keeps its approval cause across the guest facet (accepted=${accepted})`, async (t) => {
+    const { env } = fixture();
+    const { call } = await instanceBinding(
+      t,
+      env,
+      ["read", "processStart"],
+      "computer-proof",
+      [],
+      undefined,
+      undefined,
+      false,
+      { upgradeOperation: accepted },
+    );
+    const result = await call((computer) =>
+      computer.processStart({ command: "node server.mjs" }),
+    );
+    if (accepted) {
+      assert.equal(result.ok, true);
+      assert.equal(result.value.state, "running");
+    } else {
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, "approval_required");
+      assert.deepEqual(result.approval, {
+        appName: "app_computerproof",
+        capability: "computer.execute",
+      });
+    }
+  });
+
+test("an upgraded binding keeps its approval cause when the guest catches it and answers HTTP 500", async (t) => {
+  const { env } = fixture();
+  const { run } = await instanceBinding(
+    t,
+    env,
+    ["read", "processStart"],
+    "computer-proof",
+    [],
+    undefined,
+    undefined,
+    false,
+    { upgradeOperation: false, catchBindingFailure: true },
+  );
+  const response = await run((computer) =>
+    computer.processStart({ command: "node server.mjs" }),
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {
+    error: "App execution unavailable",
+    reason: "approval_required",
+    approval: { appName: "app_computerproof", capability: "computer.execute" },
+  });
+});
+
+test("an uncaught binding_unavailable keeps its cause in method and HTTP results and logs", async (t) => {
+  class WithoutComputer extends StandaloneInstance {
+    bindings = { ...standaloneBindings, COMPUTER: undefined };
+  }
+  const { env } = fixture();
+  const { call, run } = await instanceBinding(
+    t,
+    env,
+    ["list"],
+    undefined,
+    [],
+    undefined,
+    undefined,
+    false,
+    { Instance: WithoutComputer },
+  );
+  const logs = [];
+  t.mock.method(console, "error", (...args) => logs.push(args));
+  const method = await call((computer) => computer.list({ path: "/" }));
+  assert.equal(method.ok, false);
+  assert.equal(method.reason, "not_offered");
+  assert.deepEqual(method.where, {
+    binding: "COMPUTER",
+    method: "list",
+    path: "",
+  });
+  const response = await run((computer) => computer.list({ path: "/" }));
+  assert.equal(response.status, 501);
+  assert.deepEqual(await response.json(), {
+    error: "App execution unavailable",
+    reason: "not_offered",
+    where: { binding: "COMPUTER", method: "list", path: "" },
+  });
+  assert.equal(
+    logs.some(([, fields]) => fields.code === "binding_unavailable"),
+    true,
+  );
+});
+
+test("a caught unavailable binding does not replace a later guest HTTP refusal", async (t) => {
+  class WithoutComputer extends StandaloneInstance {
+    bindings = { ...standaloneBindings, COMPUTER: undefined };
+  }
+  const { env } = fixture();
+  const { run } = await instanceBinding(
+    t,
+    env,
+    ["list"],
+    undefined,
+    [],
+    undefined,
+    undefined,
+    false,
+    { Instance: WithoutComputer, catchBindingFailure: true },
+  );
+  const response = await run(async (computer) => {
+    // The guest handles this optional feature.
+    await assert.rejects(computer.list({ path: "/" }));
+    throw new Error("Independent guest failure");
+  });
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: "App execution failed" });
+});
+
+for (const route of ["method", "http"])
+  test(`an approval refusal after a caught unavailable binding still asks for approval (${route})`, async (t) => {
+    class WithoutComputer extends StandaloneInstance {
+      bindings = { ...standaloneBindings, COMPUTER: undefined };
+    }
+    const { env } = fixture();
+    const { call, run } = await instanceBinding(
+      t,
+      env,
+      ["list", "processStart"],
+      "computer-proof",
+      [],
+      undefined,
+      undefined,
+      false,
+      {
+        Instance: WithoutComputer,
+        upgradeOperation: false,
+        catchBindingFailure: true,
+      },
+    );
+    const work = async (computer) => {
+      // The guest handles this optional feature, then needs approval.
+      await assert.rejects(computer.list({ path: "/" }));
+      return computer.processStart({ command: "node server.mjs" });
+    };
+    const approval = {
+      appName: "app_computerproof",
+      capability: "computer.execute",
+    };
+    if (route === "method") {
+      const result = await call(work);
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, "approval_required");
+      assert.deepEqual(result.approval, approval);
+      return;
+    }
+    const response = await run(work);
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), {
+      error: "App execution unavailable",
+      reason: "approval_required",
+      approval,
+    });
+  });
+
+test("a caught unavailable binding does not replace a later guest method failure", async (t) => {
+  class WithoutComputer extends StandaloneInstance {
+    bindings = { ...standaloneBindings, COMPUTER: undefined };
+  }
+  const { env } = fixture();
+  const { call } = await instanceBinding(
+    t,
+    env,
+    ["list"],
+    undefined,
+    [],
+    undefined,
+    undefined,
+    false,
+    { Instance: WithoutComputer },
+  );
+  t.mock.method(console, "error", () => undefined);
+  const result = await call(async (computer) => {
+    // The guest handles this optional feature.
+    await assert.rejects(computer.list({ path: "/" }));
+    throw new Error("Independent guest failure");
+  });
+  assert.equal(result.ok, false);
+  assert.notEqual(result.reason, "not_offered");
+  assert.equal(result.where, undefined);
+});
+
+for (const catchBindingFailure of [false, true])
+  test(`a withdrawn connection answers HTTP 403 permission_changed (guest catches=${catchBindingFailure})`, async (t) => {
+    const { env } = fixture();
+    const { run } = await instanceBinding(
+      t,
+      env,
+      ["list"],
+      undefined,
+      [],
+      undefined,
+      undefined,
+      false,
+      { catchBindingFailure },
+    );
+    t.mock.method(console, "error", () => undefined);
+    const response = await run((computer) =>
+      computer.read({ path: "/workspace/a.txt" }),
+    );
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), {
+      error: "App execution unavailable",
+      reason: "permission_changed",
+      where: { binding: "COMPUTER", method: "read", path: "" },
+    });
+  });
+
+test("a refused probe survives Workspace push and frozen Stop as a restartable 503", async (t) => {
+  const { fleetResponse } =
+    await import("../../src/standalone/computer-fleet.ts");
+  const database = new DatabaseSync(":memory:");
+  t.after(() => database.close());
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const grant = {
+    computerId: "workspace",
+    actions: new Set(["start", "stop"]),
+    expiresAt: now + 600_000,
+    provenance: { actor: "owner" },
+  };
+  const events = [];
+  const pending = [];
+  const exit = Promise.withResolvers();
+  const ctx = {
+    id: { name: "workspace", toString: () => "object" },
+    storage: directoryStorage(database),
+    waitUntil: (task) => pending.push(task),
+    exports: { WorkspaceProxy: () => ({}), OysterComputerEgress: () => ({}) },
+    container: {
+      running: true,
+      interceptOutboundHttp: async () => undefined,
+      interceptAllOutboundHttp: async () => undefined,
+      setInactivityTimeout: async () => undefined,
+      interceptOutboundHttps: async () => undefined,
+      monitor: () => exit.promise,
+      getTcpPort: () => ({
+        fetch: async () => {
+          events.push("probe");
+          now += 31_000;
+          throw new Error("Connection refused");
+        },
+      }),
+      destroy: async () => {
+        events.push("destroy");
+      },
+    },
+  };
+  const computer = new ComputerDO(ctx, {});
+  const response = fleetResponse(await computer.startHostedComputer(grant));
+  assert.equal(response.status, 503);
+  const failure = await response.json();
+  assert.equal(failure.error, "computer_unresponsive");
+  assert.ok(failure.runtimeId);
+  assert.deepEqual(events, ["probe"]);
+  const rebuilt = new ComputerDO({ ...ctx }, {});
+  assert.deepEqual(await rebuilt.readHostedComputerState(grant), {
+    state: "running",
+    runtimeId: failure.runtimeId,
+    unresponsive: true,
+  });
+  const stopped = await rebuilt.stopHostedComputer(grant);
+  assert.equal(stopped.error, "computer_unresponsive");
+  assert.equal(stopped.runtimeId, failure.runtimeId);
+  await Promise.all(pending);
+  assert.deepEqual(events, ["probe", "probe"]);
+});
+
+test("a VM owner restarts only the observed generation after reconstruction", async (t) => {
+  const database = new DatabaseSync(":memory:");
+  t.after(() => database.close());
+  const events = [];
+  let running = true;
+  class Vm extends ComputerDO {
+    onBoxVmHost() {
+      return {
+        running: async () => running,
+        status: async () => ({ running, runtimeId: running ? "one" : null }),
+        state: async () => ({ running, runtimeId: running ? "one" : null }),
+        discardForRestart: async (id) => {
+          if (id !== "one") return false;
+          running = false;
+          events.push("destroy");
+          return true;
+        },
+      };
+    }
+    workspace() {
+      return {
+        close: async () => events.push("close"),
+        push: async () => {
+          running = true;
+          events.push("start");
+        },
+      };
+    }
+  }
+  const ctx = {
+    id: { name: "workspace", toString: () => "object" },
+    storage: directoryStorage(database),
+  };
+  const grant = {
+    computerId: "workspace",
+    actions: new Set(["start", "stop"]),
+    expiresAt: Date.now() + 60_000,
+    provenance: { actor: "owner" },
+  };
+  const build = () => new Vm({ ...ctx }, { COMPUTER_VM_DEFAULT_HOST: "box" });
+  const state = await build().readHostedComputerState(grant);
+  assert.equal(state.runtimeId, "one");
+  for (const partial of [
+    { actions: new Set(["stop"]) },
+    { actions: new Set(["start"]) },
+    { expiresAt: 0 },
+    { computerId: "other" },
+  ]) {
+    await assert.rejects(
+      build().discardHostedRuntime({ ...grant, ...partial }, state.runtimeId),
+      { name: "FleetGrantRefused" },
+    );
+  }
+  const key = "computer:unresponsive:vm-box";
+  for (const failed of [undefined, "another"]) {
+    if (failed) await ctx.storage.put(key, failed);
+    assert.deepEqual(
+      await build().restartHostedComputer(grant, state.runtimeId),
+      { error: "runtime_changed" },
+    );
+  }
+  await ctx.storage.put(key, state.runtimeId);
+  assert.deepEqual(events, []);
+  assert.deepEqual(
+    await build().restartHostedComputer(grant, state.runtimeId),
+    { state: "running" },
+  );
+  assert.deepEqual(events, ["destroy", "close", "start"]);
 });

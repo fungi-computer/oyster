@@ -92,7 +92,7 @@ test("framed grants keep the owner editor, omit Back, and report dirty and accep
   await frame.getByRole("button", { name: "Revoke", exact: true }).waitFor();
   assert.equal(await frame.locator(".caps-centered-card-stage").count(), 0);
   assert.equal(
-    await frame.getByRole("heading", { name: "desktop permissions" }).count(),
+    await frame.getByRole("heading", { name: "“desktop” permissions" }).count(),
     0,
     "The framed editor does not repeat its parent's App heading",
   );
@@ -192,6 +192,53 @@ test("an approved shell loads, but ordinary owner revocation refuses its next lo
   await assertShellRefused(page, imports);
 });
 
+test("the host announces an update that waits for the owner over any desktop, and stays quiet once declined", async (t) => {
+  const { page } = await shellPage(t, true);
+  let state = "waiting";
+  await page.route("http://localhost/api/app-updates", (route) =>
+    route.fulfill({
+      json: {
+        updates: [
+          {
+            installationId: "desktop",
+            appName: "Notes",
+            sourceRevision: `git:${"a".repeat(40)}`,
+            update: {
+              releaseId: "rel_next",
+              declaredOperationsDigest: `sha256:${"b".repeat(64)}`,
+              asksDigest: `sha256:${"c".repeat(64)}`,
+              state,
+              asks: [],
+            },
+          },
+        ],
+      },
+    }),
+  );
+  // A popup is its own page, so the review page is served for the context.
+  await page
+    .context()
+    .route("http://localhost/api/installations/desktop/grants", (route) =>
+      route.fulfill({ contentType: "text/html", body: "review" }),
+    );
+  const notice = page
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: "An update to “Notes” asks for more access." });
+  await page.goto("http://localhost/apps/desktop/");
+  await notice.waitFor();
+  const [review] = await Promise.all([
+    page.waitForEvent("popup"),
+    notice.getByRole("button", { name: "Review" }).click(),
+  ]);
+  await review.waitForURL("**/api/installations/desktop/grants");
+  state = "declined";
+  const read = page.waitForResponse("http://localhost/api/app-updates");
+  await page.reload();
+  await read;
+  await page.getByRole("heading", { name: "Approved shell loaded" }).waitFor();
+  assert.equal(await notice.count(), 0);
+});
+
 test("a tombstoned approved shell is not imported or mounted on its next load", async (t) => {
   const { app, page, imports } = await shellPage(t, true);
   await page.goto("http://localhost/apps/desktop/");
@@ -243,12 +290,17 @@ test("owner consent submits explicit Release-bound approvals through the install
           },
           null,
           {
-            displayName: "Bonsai",
+            // As long as a quoted name gets, so no width may overflow.
+            displayName:
+              "Quarterly planning notes and receipts for the entire company",
             capabilities: [
               "computer.execute",
               "app.events.emit",
               "agent.manage",
+              "apps.call",
             ],
+            // Not installed, which is the longest scope a row can show.
+            calls: [{ appId: "app_tracker", methods: ["issues.count"] }],
           },
         );
         const installed = await host.installations.get("context-probe");
@@ -302,7 +354,9 @@ test("owner consent submits explicit Release-bound approvals through the install
         links.push(await link.count());
         await link.click();
         await page
-          .getByRole("heading", { name: "Bonsai permissions" })
+          .getByRole("heading", {
+            name: "“Quarterly planning notes and receipts for the entire company” permissions",
+          })
           .waitFor();
         // The identity heading is server-rendered; wait for the interactive editor.
         await page
@@ -327,6 +381,30 @@ test("owner consent submits explicit Release-bound approvals through the install
           name: "This App: Send events",
         });
         assert.equal(await send.isChecked(), false);
+        await page.getByRole("button", { name: /^Other permissions/u }).click();
+        await page
+          .getByRole("switch", {
+            name: "An App that isn't installed yet: Issues count",
+          })
+          .waitFor();
+        assert.deepEqual(
+          await page
+            .locator(".caps-permission-grid tbody tr[data-state]")
+            .evaluateAll((rows) =>
+              rows.flatMap((row) => {
+                const box = row.getBoundingClientRect();
+                return [...row.cells].flatMap((cell) => {
+                  const inner = cell.getBoundingClientRect();
+                  return inner.top < box.top - 1 ||
+                    inner.bottom > box.bottom + 1
+                    ? [cell.textContent]
+                    : [];
+                });
+              }),
+            ),
+          [],
+          "every row holds its own cells",
+        );
         await page.screenshot({
           path: new globalThis.URL(
             `permissions-before-save-${width}-${theme}.png`,
@@ -417,7 +495,7 @@ test("a Permissions tab open across delete and reinstall cannot save onto the ne
       `http://localhost/api/installations/${installationId}/grants`,
     );
     await page
-      .getByRole("heading", { name: `${installationId} permissions` })
+      .getByRole("heading", { name: `“${installationId}” permissions` })
       .waitFor();
     return page;
   };

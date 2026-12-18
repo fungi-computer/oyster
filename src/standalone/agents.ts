@@ -323,11 +323,16 @@ import {
 } from "../agent-avatars.js";
 import {
   createStarterLedger,
-  ensureStarterAgent,
+  offerStarterAgent,
+  runStarterAgent,
   seedStarterHome,
-  type StarterLedger,
-  type StarterLedgerRow,
+  isStarterRequestId,
+  starterSeedStatus,
+  starterWake,
   type StarterLedgerStore,
+  type StarterOffer,
+  type StarterSeedStatus,
+  type StarterWorkHost,
 } from "../starter-agent.js";
 import type { Avatar } from "@fungi.computer/sprite/avatar";
 import type { InvocationFrame } from "../invocation.js";
@@ -338,6 +343,7 @@ import {
   createFleetSessions,
   DirectoryError,
   type AgentGrant,
+  type DirectoryAgent,
   type FleetMessage,
 } from "@fungi.computer/shiitake/fleet";
 import { commandSettlementSchema } from "@fungi.computer/session-wire/client-wire";
@@ -3258,10 +3264,16 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     }));
   }
 
-  private async armMachineFenceAlarm() {
-    const due = this.machineFences().family.nextDue();
-    if (due === null) await this.ctx.storage.deleteAlarm();
-    else await this.ctx.storage.setAlarm(due);
+  /** The directory's one alarm, at the earlier of the machine fences and the starter. */
+  private async armAlarm() {
+    const dues = [
+      this.env.TENANTS === undefined
+        ? null
+        : this.machineFences().family.nextDue(),
+      starterWake(this.starterLedger),
+    ].filter((due) => due !== null);
+    if (dues.length === 0) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(Math.min(...dues));
   }
 
   /** Only the current canonical owner can retire a device, before fence push. */
@@ -3276,15 +3288,21 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     try {
       return await this.machineFences().revoke(memberId, deviceId);
     } finally {
-      await this.armMachineFenceAlarm();
+      await this.armAlarm();
     }
   }
 
   override async alarm() {
     try {
-      await this.machineFences().family.deliver();
+      try {
+        // Machine links need the tenancy registry; a host without one has none.
+        if (this.env.TENANTS !== undefined)
+          await this.machineFences().family.deliver();
+      } finally {
+        await runStarterAgent(this.starterHost());
+      }
     } finally {
-      await this.armMachineFenceAlarm();
+      await this.armAlarm();
     }
   }
 
@@ -3926,27 +3944,183 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
       this.ctx.storage.sql,
     ));
   }
-  /** The starter Agent's one-row ledger and the Agent total it reads, for the owner's ensure. */
-  readStarter(): StarterLedgerRow | undefined {
-    return doorOperation("agents.directory.readStarter", () => {
-      return this.starterLedger.read();
+  /**
+   * The owner's directory read: records that the starter is owed to them and
+   * arms the alarm, which does the work. It never creates anything itself,
+   * so a read that ends early loses nothing. Only the owner's own read, on
+   * this tenant's own directory, records who asked.
+   */
+  offerStarter(
+    principal: TenantPrincipal,
+    tenantId: TenantId = defaultTenant,
+  ): Promise<StarterOffer | "not-owner"> {
+    return doorOperation("agents.directory.offerStarter", async () => {
+      const scope = tenantScope(tenantId, this.env.OYSTER_ORIGIN);
+      if (
+        !oysterPrincipalIsOwner(principal) ||
+        this.ctx.id.name !== scope.durableName("agents")
+      )
+        return "not-owner";
+      const offer = offerStarterAgent(
+        {
+          ledger: this.starterLedger,
+          // Every Agent in the directory, archived ones included.
+          agentCount: () => this.directory.list(this.grant()).length,
+        },
+        JSON.stringify({ tenantId, memberId: principal.actor.memberId }),
+      );
+      await this.armAlarm();
+      return offer;
     });
   }
-  recordStarter(row: StarterLedgerRow): void {
-    doorOperation("agents.directory.recordStarter", () => {
-      this.starterLedger.record(row);
-    });
+  /** Where the starter stands, read from its ledger alone. */
+  starterStatus(): StarterSeedStatus {
+    return doorOperation("agents.directory.starterStatus", () =>
+      starterSeedStatus(this.starterLedger),
+    );
   }
-  forgetStarter(): void {
-    doorOperation("agents.directory.forgetStarter", () => {
-      this.starterLedger.forget();
-    });
-  }
-  /** Every Agent in the directory, archived ones included. */
-  agentTotal(): number {
-    return doorOperation("agents.directory.agentTotal", () => {
-      return this.directory.list(this.grant()).length;
-    });
+  /**
+   * The starter's create and Home seed, as the alarm runs them. The create
+   * acts for the owner who asked, once their ownership is read again; the
+   * seed writes as the member who created the Agent.
+   */
+  private starterHost(): StarterWorkHost {
+    const report = (cause: unknown) => {
+      doorFailureAt(cause, "agents.starter");
+    };
+    const asOwner = (memberId: string) =>
+      ({ actor: { kind: "member", memberId }, role: "owner" }) as const;
+    return {
+      ledger: this.starterLedger,
+      mayCreate: async (requestedBy) => {
+        const asked = decodeStarterRequester(requestedBy);
+        if (asked === null) return false;
+        const scope = tenantScope(asked.tenantId, this.env.OYSTER_ORIGIN);
+        if (this.ctx.id.name !== scope.durableName("agents")) return false;
+        const current = await this.currentMember(
+          asked.tenantId,
+          asked.memberId,
+        );
+        return (
+          current !== null &&
+          oysterPrincipalIsOwner(current) &&
+          oysterPrincipalId(current) === asked.memberId
+        );
+      },
+      // The ordinary create, then the ordinary owner attach of the host's own
+      // configured Computer as its Home. A host with no such Computer, or one
+      // the attach refuses, leaves the starter without a Home.
+      // An Oyster is never suspended: the owner's own host runs its Home.
+      maySeed: () => Promise.resolve(true),
+      create: async (requestedBy, request) => {
+        const asked = decodeStarterRequester(requestedBy);
+        if (asked === null)
+          throw new Error("the starter's owner is unreadable");
+        const principal = asOwner(asked.memberId);
+        // A create that committed for an earlier owner, cut off before the
+        // ledger heard of it, is the starter: it is adopted, never made twice,
+        // and its policy pin, approval and Home are finished as for a replay.
+        // Only one the ledger ran it as, and no Agent created.
+        const receipt = this.directory.readCreationReceipt(
+          this.grant(),
+          request.requestId,
+        );
+        const earlier = new Set(
+          request.earlierOwners.flatMap((owner) => {
+            const decoded = decodeStarterRequester(owner);
+            return decoded === null
+              ? []
+              : [oysterPrincipalId(asOwner(decoded.memberId))];
+          }),
+        );
+        const adopted =
+          receipt !== null &&
+          receipt.agent.createdBy === null &&
+          earlier.has(receipt.actorUserId)
+            ? receipt.agent
+            : null;
+        const agent = await createOwnedAgent(
+          this.env,
+          {
+            directoryName: tenantScope(
+              asked.tenantId,
+              this.env.OYSTER_ORIGIN,
+            ).durableName("agents"),
+            tenantId: asked.tenantId,
+          },
+          {
+            create: () =>
+              Promise.resolve(
+                adopted === null
+                  ? this.#createAgent(
+                      {
+                        name: request.name,
+                        requestId: request.requestId,
+                        createdBy: null,
+                        starter: true,
+                      },
+                      principal,
+                      "owner-direct",
+                    )
+                  : this.#withPolicy(adopted),
+              ),
+            approve: (agentId, revision) =>
+              this.approveAppToolPolicy(
+                agentId,
+                principal,
+                "write",
+                revision,
+                "owner-direct",
+                asked.tenantId,
+              ),
+          },
+          "owner-direct",
+        );
+        const computerId = this.env.OYSTER_COMPUTER_ID;
+        // The Agent exists now; a failed Home attach must not fail the
+        // create, or the starter ledger is never written. It is reported,
+        // and the seed falls back to the Agent's own record.
+        if (computerId !== "")
+          await Promise.resolve()
+            .then(() =>
+              this.attachComputer(
+                {
+                  agentId: agent.agentId,
+                  attachmentId: starterHomeAttachment,
+                  computerId,
+                  requestId: starterHomeAttachment,
+                },
+                principal,
+                asked.tenantId,
+              ),
+            )
+            .catch(report);
+        return { status: "created", agentId: agent.agentId };
+      },
+      // No money step on Oyster: the owner brings their own model, so the
+      // seed is only the first-run section, written to a Home that has no
+      // AGENTS.md. A Home the owner already wrote to is left as it is. With
+      // no Home, the same section stays on the Agent until it has one.
+      seedHome: async (agentId) => {
+        const creator = this.readCreator(agentId);
+        if (creator === null) throw new Error("the starter has no creator");
+        const actor = JSON.stringify(asOwner(creator));
+        const agent = this.env.AGENTS.getByName(agentId);
+        await seedStarterHome(async (content) => {
+          const result = await withDoorFailures(() =>
+            agent.replaceInstructions(actor, null, content),
+          );
+          if (!("error" in result)) return;
+          if (result.error === "conflict") return;
+          if (result.error === "no_home")
+            return withDoorFailures(() =>
+              agent.seedFirstConversation(content, actor),
+            );
+          throw new Error(`Starter Home seed refused: ${result.error}`);
+        });
+      },
+      report,
+    };
   }
 
   /** Resolve the existing recorded creator for host-side owner admission. */
@@ -4048,6 +4222,25 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     );
   }
 
+  /** An Agent as its create answers it: the pending policy revision to approve, if any. */
+  #withPolicy(
+    agent: DirectoryAgent,
+  ): AgentEntry & { policyRevision: string | null } {
+    const stored = this.storedPolicy(agent.agentId);
+    return {
+      agentId: agent.agentId,
+      createdBy: agent.createdBy,
+      name: agent.name,
+      avatar: this.avatars.read(agent.agentId),
+      policyRevision: stored?.status === "pending" ? stored.revision : null,
+    };
+  }
+
+  /**
+   * An owner's or an Agent's create. The starter's request ids are this
+   * Oyster's own: a create that names one is refused, so no other creator's
+   * Agent can be taken for the starter.
+   */
   create(
     name: string,
     requestId: string,
@@ -4056,9 +4249,34 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     avatar?: Avatar,
     createdBy: string | null = null,
   ): AgentEntry & { policyRevision: string | null } {
+    return this.#createAgent(
+      { name, requestId, avatar, createdBy, starter: false },
+      principal,
+      actor,
+    );
+  }
+
+  /** The one create; only the starter's own create may use its request ids. */
+  #createAgent(
+    input: Readonly<{
+      name: string;
+      requestId: string;
+      avatar?: Avatar | undefined;
+      createdBy: string | null;
+      starter: boolean;
+    }>,
+    principal: TenantPrincipal,
+    actor: AgentPolicyActor,
+  ): AgentEntry & { policyRevision: string | null } {
+    const { name, requestId, avatar, createdBy } = input;
     return doorOperation(
       "agents.directory.create",
       () => {
+        if (!input.starter && isStarterRequestId(requestId))
+          throw new AgentCreateRefused(
+            "request_conflict",
+            "This request id belongs to the starter Agent",
+          );
         if (!oysterPrincipalIsOwner(principal))
           throw new DoorError("actor_not_allowed");
         if (
@@ -4088,19 +4306,7 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
               actingInstallation: actor,
             });
           }
-          const stored = this.storedPolicy(agent.agentId);
-          return {
-            agentId: agent.agentId,
-            createdBy: agent.createdBy,
-            name: agent.name,
-            avatar: this.avatars.read(agent.agentId),
-            policyRevision:
-              stored === null
-                ? null
-                : stored.status === "pending"
-                  ? stored.revision
-                  : null,
-          };
+          return this.#withPolicy(agent);
         });
       },
       {
@@ -4485,6 +4691,43 @@ const everyOperation: OysterAgent["sessionOperations"] = [
   "agent.manage",
 ];
 
+/**
+ * The ordinary create's steps, wherever they run: the Agent, then its policy
+ * directory pin, then an owner's direct App tool approval.
+ */
+async function createOwnedAgent(
+  env: Pick<StandaloneAgentsEnv, "AGENTS">,
+  pin: Readonly<{ directoryName: string; tenantId: TenantId }>,
+  steps: Readonly<{
+    create(): Promise<AgentEntry & { policyRevision: string | null }>;
+    approve(
+      agentId: string,
+      revision: string,
+    ): Promise<Awaited<ReturnType<OysterAgents["approveAppToolPolicy"]>>>;
+  }>,
+  actor: AgentPolicyActor,
+): Promise<AgentEntry> {
+  const entry = await steps.create();
+  await withDoorFailures(() =>
+    env.AGENTS.getByName(entry.agentId).usePolicyDirectory(pin),
+  );
+  // Best-effort: a stale membership lookup leaves the Agent pending rather
+  // than failing its creation. Grove's "Allow App tools" control recovers it
+  // through the same approval path.
+  if (actor === "owner-direct" && entry.policyRevision !== null)
+    await steps.approve(entry.agentId, entry.policyRevision);
+  return entry;
+}
+
+const starterRequesterSchema = Schema.fromJsonString(
+  Schema.Struct({ tenantId: tenantIdSchema, memberId: Schema.NonEmptyString }),
+);
+/** Who asked for the starter, as the directory recorded it; null when unreadable. */
+function decodeStarterRequester(stored: string) {
+  const decoded = Schema.decodeUnknownOption(starterRequesterSchema)(stored);
+  return decoded._tag === "None" ? null : decoded.value;
+}
+
 /** The `agents` adapter over a Worker's agent bindings. */
 export function standaloneAgents(
   env: StandaloneAgentsEnv,
@@ -4496,13 +4739,6 @@ export function standaloneAgents(
     scope === undefined
       ? env.AGENT_DIRECTORY.getByName(directoryName)
       : agentDirectoryForScope(env, scope);
-  // The starter's state lives in the directory's storage: this adapter is
-  // rebuilt for every Worker request, so it remembers nothing itself.
-  const starterLedger: StarterLedger = {
-    read: () => withDoorFailures(() => directory().readStarter()),
-    record: (row) => withDoorFailures(() => directory().recordStarter(row)),
-    forget: () => withDoorFailures(() => directory().forgetStarter()),
-  };
   const toAgent = (entry: AgentEntry): OysterAgent => ({
     agentId: entry.agentId,
     name: entry.name,
@@ -4516,30 +4752,29 @@ export function standaloneAgents(
     actor: AgentPolicyActor,
     avatar?: Avatar,
   ) => {
-    const entry = await withDoorFailures(() =>
-      directory().create(name, requestId, principal, actor, avatar),
+    const tenantId = scope?.tenantId ?? defaultTenant;
+    const entry = await createOwnedAgent(
+      env,
+      { directoryName, tenantId },
+      {
+        create: () =>
+          withDoorFailures(() =>
+            directory().create(name, requestId, principal, actor, avatar),
+          ),
+        approve: (agentId, revision) =>
+          withDoorFailures(() =>
+            directory().approveAppToolPolicy(
+              agentId,
+              principal,
+              "write",
+              revision,
+              actor,
+              tenantId,
+            ),
+          ),
+      },
+      actor,
     );
-    await withDoorFailures(() =>
-      env.AGENTS.getByName(entry.agentId).usePolicyDirectory({
-        directoryName,
-        tenantId: scope?.tenantId ?? defaultTenant,
-      }),
-    );
-    if (actor === "owner-direct" && entry.policyRevision !== null) {
-      // Best-effort: a stale membership lookup leaves the Agent pending
-      // rather than failing its creation. Grove's "Allow App tools"
-      // control recovers it through the same approval path.
-      await withDoorFailures(() =>
-        directory().approveAppToolPolicy(
-          entry.agentId,
-          principal,
-          "write",
-          entry.policyRevision,
-          actor,
-          scope?.tenantId ?? defaultTenant,
-        ),
-      );
-    }
     return toAgent(entry);
   };
   return {
@@ -4559,75 +4794,14 @@ export function standaloneAgents(
       return withDoorFailures(() => agent.setArchived(archived));
     },
     create: created,
-    ensureStarter: (principal, keepAlive) => {
-      const owner = directory();
-      const reportStarterFailure = (cause: unknown) => {
+    offerStarter: (principal) =>
+      withDoorFailures(() =>
+        directory().offerStarter(principal, scope?.tenantId ?? defaultTenant),
+      ).catch((cause: unknown) => {
+        // The directory read outlives a failed offer; the next read offers again.
         doorFailureAt(cause, "agents.starter");
-      };
-      return ensureStarterAgent({
-        ledger: starterLedger,
-        keepAlive,
-        isOwner: () => oysterPrincipalIsOwner(principal),
-        agentCount: () => withDoorFailures(() => owner.agentTotal()),
-        // The ordinary create, then the ordinary owner attach of the host's own
-        // configured Computer as its Home. A host with no such Computer, or one
-        // the attach refuses, leaves the starter without a Home.
-        create: async (request) => {
-          const agent = await created(
-            request.name,
-            request.requestId,
-            principal,
-            "owner-direct",
-          );
-          const computerId = env.OYSTER_COMPUTER_ID;
-          // The Agent exists now; a failed Home attach must not fail the
-          // create, or the starter ledger is never written. It is reported,
-          // and the seed falls back to the Agent's own record.
-          if (computerId !== undefined && computerId !== "")
-            await withDoorFailures(() =>
-              directory().attachComputer(
-                {
-                  agentId: agent.agentId,
-                  attachmentId: starterHomeAttachment,
-                  computerId,
-                  requestId: starterHomeAttachment,
-                },
-                principal,
-                scope?.tenantId ?? defaultTenant,
-              ),
-            ).catch((cause: unknown) => {
-              reportStarterFailure(cause);
-            });
-          return { status: "created", agentId: agent.agentId };
-        },
-        // No money step on Oyster: the owner brings their own model, so the
-        // seed is only the first-run section, written to a Home that has no
-        // AGENTS.md. A Home the owner already wrote to is left as it is. With
-        // no Home, the same section stays on the Agent until it has one.
-        seedHome: async (agentId) => {
-          await seedStarterHome(async (content) => {
-            const result = await withDoorFailures(() =>
-              env.AGENTS.getByName(agentId).replaceInstructions(
-                JSON.stringify(principal),
-                null,
-                content,
-              ),
-            );
-            if (!("error" in result)) return;
-            if (result.error === "conflict") return;
-            if (result.error === "no_home")
-              return withDoorFailures(() =>
-                env.AGENTS.getByName(agentId).seedFirstConversation(
-                  content,
-                  JSON.stringify(principal),
-                ),
-              );
-            throw new Error(`Starter Home seed refused: ${result.error}`);
-          });
-        },
-        report: reportStarterFailure,
-      });
-    },
+        return "unavailable" as const;
+      }),
     rename: async (agentId, name, principal) => {
       const result = await withDoorFailures(() =>
         directory().rename(agentId, name, principal),

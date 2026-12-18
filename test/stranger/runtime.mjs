@@ -1,4 +1,4 @@
-import { URL } from "node:url";
+import { findPackageJSON } from "node:module";
 import { readFile } from "node:fs/promises";
 const { Request } = globalThis;
 import assert from "node:assert/strict";
@@ -570,17 +570,15 @@ assert.throws(
   Schema.isSchemaError,
 );
 
-const agarManifest = JSON.parse(
-  await readFile(
-    new URL("../package.json", import.meta.resolve("@fungi.computer/agar")),
-    "utf8",
-  ),
+// The prepared artifact owns its runtime resources and dependency metadata.
+// Agar's authoring package metadata is no longer an installed SDK contract.
+const packageMetadataPath = findPackageJSON(
+  "@fungi.computer/oyster",
+  import.meta.url,
 );
-assert.equal(agarManifest.dependencies["@opentui/keymap"], undefined);
-assert.equal(
-  agarManifest.peerDependenciesMeta["@tanstack/react-query"].optional,
-  true,
-);
+assert.ok(packageMetadataPath);
+const packageMetadata = JSON.parse(await readFile(packageMetadataPath, "utf8"));
+assert.equal(packageMetadata.dependencies["@opentui/keymap"], undefined);
 
 // The original-byte owner is usable without importing the Worker route graph.
 const { originalFileResponse } =

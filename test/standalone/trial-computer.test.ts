@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { existsSync } from "node:fs";
 import { startTrialComputer } from "../../src/standalone/trial-computer.js";
 
 const directories: string[] = [];
@@ -34,6 +35,55 @@ it("returns typed no_runtime when the published CLI is missing", async () => {
   await expect(startTrialComputer(input)).rejects.toMatchObject({
     code: "no_runtime",
   });
+});
+
+it("keeps the native spawn failure as the unavailable runtime's cause", async () => {
+  const input = await fixture();
+  await expect(startTrialComputer(input)).rejects.toMatchObject({
+    code: "no_runtime",
+    cause: { code: "ENOENT" },
+  });
+});
+
+it("starts the real child early and withholds credentials until desktop migration finishes", async () => {
+  const input = await fixture(`
+import {writeFileSync} from 'node:fs';
+writeFileSync(new URL('./spawned', import.meta.url), 'yes');
+let text = '';
+for await (const chunk of process.stdin) text += chunk;
+const config = JSON.parse(text);
+writeFileSync(config.folderPath + '/attached', 'yes');
+const timer = setInterval(() => {}, 1000);
+process.on('SIGTERM', () => clearInterval(timer));
+process.stdout.write('{"kind":"online"}\\n');
+`);
+  const desktop = Promise.withResolvers<undefined>();
+  let atGate = false;
+  const delayed = {
+    ...input,
+    beforeAttach: () => {
+      atGate = true;
+      return desktop.promise;
+    },
+  };
+  const starting = startTrialComputer(delayed);
+  try {
+    await expect.poll(() => atGate).toBe(true);
+    await expect
+      .poll(() => existsSync(join(input.directory, "spawned")))
+      .toBe(true);
+    expect(existsSync(join(input.directory, "computer/attached"))).toBe(false);
+    desktop.resolve(undefined);
+    const computer = await starting;
+    await computer.stop();
+    expect(
+      await readFile(join(input.directory, "computer/attached"), "utf8"),
+    ).toBe("yes");
+  } finally {
+    desktop.resolve(undefined);
+    const computer = await starting;
+    await computer.stop();
+  }
 });
 
 it("passes credentials only over stdin and waits for runtime cleanup", async () => {
@@ -120,4 +170,31 @@ process.stdout.write('{"kind":"online"}\\n');
   );
   const runtime = await startTrialComputer(input);
   await runtime.stop();
+});
+
+it("aborts a deferred attachment when the real child exits before readiness", async () => {
+  const input = await fixture("process.exit(7);");
+  const gate = Promise.withResolvers<undefined>();
+  let attachmentSignal: AbortSignal | undefined;
+  let continued = false;
+  const starting = startTrialComputer({
+    ...input,
+    beforeAttach: async (signal?: AbortSignal) => {
+      attachmentSignal = signal;
+      await gate.promise;
+      if (signal?.aborted) return;
+      continued = true;
+    },
+  });
+  try {
+    await expect(starting).rejects.toMatchObject({
+      code: "no_runtime",
+      cause: { exitCode: 7 },
+    });
+  } finally {
+    gate.resolve(undefined);
+  }
+  await Promise.resolve();
+  expect(attachmentSignal?.aborted).toBe(true);
+  expect(continued).toBe(false);
 });

@@ -2,9 +2,12 @@
 // image runs it as /opt/fungi/team-candidate-builder.mjs for every build job
 // (`teamAppBuildCommand`); @fungi.computer/computer's image assembly copies it.
 import { build } from "esbuild";
+import { writeFile } from "node:fs/promises";
 import { fileURLToPath, URL } from "node:url";
 
-await build({
+const result = await build({
+  absWorkingDir: fileURLToPath(new URL("../", import.meta.url)),
+  metafile: true,
   entryPoints: [
     fileURLToPath(new URL("../src/build/candidate-cli.ts", import.meta.url)),
   ],
@@ -24,3 +27,8 @@ await build({
   },
   logLevel: "warning",
 });
+
+await writeFile(
+  new URL("../dist/build/candidate-cli-metafile.json", import.meta.url),
+  JSON.stringify(result.metafile) + "\n",
+);

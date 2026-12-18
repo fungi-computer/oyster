@@ -1,16 +1,17 @@
 // Real starter Apps, owner consent, repository save, Git commit and Issues.
 // OYSTER_TRY_PACKAGE may name a published version; otherwise pack this build
 // and every workspace package it depends on, so the trial runs this tree.
+import { signalProcessGroup } from "../../../../tooling/proof-runner/process-group.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL, fileURLToPath } from "node:url";
 import { chromium, expect } from "playwright/test";
-import { installPackedTrial } from "./try-proof-bootstrap.mjs";
+import { installPackedTrial, packTrialTree } from "./try-proof-bootstrap.mjs";
 
 // Keep the trial outside the Oyster package so either mode uses its requested binary.
 const artifacts = fileURLToPath(
@@ -22,42 +23,15 @@ const work = await mkdtemp(join(artifacts, "try-"));
 execFileSync("git", ["init", "--quiet", work]);
 const published = process.env.OYSTER_TRY_PACKAGE;
 let spec = published;
-let overrides;
 let binary;
 if (!spec) {
   // npm would otherwise pair this build with the published siblings of the
   // same version, whose contents lag the tree between releases.
   const tarballs = join(work, "tarballs");
   await mkdir(tarballs);
-  const closure = JSON.parse(
-    execFileSync(
-      "pnpm",
-      [
-        "--filter-prod",
-        "@fungi.computer/oyster...",
-        "ls",
-        "--depth",
-        "-1",
-        "--json",
-      ],
-      { encoding: "utf8" },
-    ),
-  ).filter((workspace) => workspace.private !== true);
-  const map = {};
-  for (const { name, path } of closure) {
-    const packed = JSON.parse(
-      execFileSync("pnpm", ["pack", "--pack-destination", tarballs, "--json"], {
-        cwd: path,
-        encoding: "utf8",
-      }),
-    );
-    assert.equal(packed.name, name, `pnpm packed ${name}`);
-    map[name] = packed.filename;
-  }
+  const map = await packTrialTree(tarballs);
   spec = map["@fungi.computer/oyster"];
   assert.ok(spec, "packing produced an Oyster tarball");
-  overrides = join(tarballs, "overrides.json");
-  await writeFile(overrides, JSON.stringify(map));
   binary = await installPackedTrial(work, map);
 }
 const probe = createServer();
@@ -79,15 +53,12 @@ const child = spawn(
     cwd: work,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
-    env:
-      overrides === undefined
-        ? process.env
-        : { ...process.env, OYSTER_TRY_OVERRIDES: overrides },
+    env: process.env,
   },
 );
 const stopGroup = (signal) => {
   try {
-    process.kill(-child.pid, signal);
+    signalProcessGroup(child.pid, signal);
   } catch (cause) {
     if (cause.code !== "ESRCH") throw cause;
   }
@@ -163,7 +134,8 @@ try {
     .getByRole("button", { name: "Approve Git access", exact: true })
     .click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  bonsai = await appFrame("Bonsai", "Keep code with your agents");
+  // With Git approved and no repository yet, Bonsai's home says so.
+  bonsai = await appFrame("Bonsai", "No repositories yet");
   // Bonsai's home asks for a repository name in its New repository dialog.
   await bonsai
     .getByRole("button", { name: "New repository", exact: true })
@@ -191,7 +163,11 @@ try {
   });
   await editor.press("ControlOrMeta+End");
   await page.keyboard.insertText("\nFirst issue browser proof.\n");
-  // The tab strip's More menu offers Save once the document has changes.
+  // This trial installs the published starter Apps (local-desktop.ts clones
+  // each at the Oyster release tag), so it waits for the More menu's Save
+  // before the key; the tree's no-wait save is proved in the workbenches.
+  // Only the Git read below proves the save: a dirty-dot check can pass
+  // before the dot is first drawn.
   await inkcap.getByRole("button", { name: "More", exact: true }).click();
   await expect(
     inkcap.getByRole("menuitem", { name: "Save", exact: true }),

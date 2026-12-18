@@ -1,3 +1,4 @@
+import { BIRD_DOG_DIAGNOSTIC_MAX_LENGTH } from "@fungi.computer/bird-dog/effect";
 import { buildHeapMib, machineMemoryMib } from "./build-memory.js";
 import { CleanupError, stopProcessGroup } from "./process-group.js";
 import { addAbortListener } from "node:events";
@@ -848,6 +849,8 @@ export function createFirstPartyAppSourceDistribution(options: {
           await collect(relativePath);
         for (const relativePath of sourceDistributionRootFiles)
           await collect(relativePath);
+        if ((await readdir(snapshot)).includes("LICENSE"))
+          await collect("LICENSE");
         // The projected repository is one App, even though its source keeps
         // workspace-relative paths. Preserve npm metadata and publish that
         // App's current identity/recipe at the root registration reads.
@@ -907,7 +910,30 @@ export function createFirstPartyAppSourceDistribution(options: {
   });
 }
 
-function runHtmlCommand(
+// Keep the exception above Node's stack and version footer. For plain
+// compiler output, include preceding context only if the last line still fits.
+function htmlCommandFailure(code: number, stderr: string): string {
+  const status = `HTML command exited ${String(code)}`;
+  const lines = stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const error = lines.findLast((line) =>
+    /^\w*Error(?: \[[^\]]+\])?:/iu.test(line),
+  );
+  if (error) return `${status}: ${error}`;
+  let tail: string = lines.pop() ?? "";
+  if (!tail) return status;
+  for (const line of lines.slice(-2).reverse()) {
+    const context = `${line}\n${tail}`;
+    if (status.length + 2 + context.length > BIRD_DOG_DIAGNOSTIC_MAX_LENGTH)
+      break;
+    tail = context;
+  }
+  return `${status}: ${tail}`;
+}
+
+export function runHtmlCommand(
   args: readonly string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
@@ -940,14 +966,13 @@ function runHtmlCommand(
             reject(new Error("HTML command diagnostics exceeded their bound"));
         });
         child.once("error", reject);
-        child.once("close", (code) => {
+        child.once("close", (code, signal) => {
           if (code === 0) resolveResult(stdout);
-          else
-            reject(
-              new Error(
-                stderr || stdout || `HTML command exited ${String(code)}`,
-              ),
-            );
+          else if (signal !== null)
+            reject(new Error(`HTML command was killed by ${signal}`));
+          else if (code !== null)
+            reject(new Error(htmlCommandFailure(code, stderr)));
+          else reject(new Error("HTML command ended without an exit status"));
         });
       });
       return { child, completion };
@@ -1342,17 +1367,23 @@ function rebuildNpmSnapshot(
         await writeFile(globalConfig, "", { flag: "wx" });
       }),
     );
-    if (
-      (yield* runHtmlCommand(
-        ["--version"],
-        sourceSnapshotPath,
-        env,
-        "npm",
-        options.onOutput,
-      )).trim() !== recipe.toolchain.npm
-    )
+    const foundNpm = (yield* runHtmlCommand(
+      ["--version"],
+      sourceSnapshotPath,
+      env,
+      "npm",
+      options.onOutput,
+    )).trim();
+    const requiredNpm = recipe.toolchain.npm;
+    if (requiredNpm === undefined)
       return yield* Effect.fail(
-        new Error("Captured npm version differs from the recipe"),
+        new Error("The App recipe is missing its npm version."),
+      );
+    if (foundNpm !== requiredNpm)
+      return yield* Effect.fail(
+        new Error(
+          `This App builds with npm ${requiredNpm}; this is npm ${foundNpm}. Run \`npm install -g npm@${requiredNpm}\`, then build again.`,
+        ),
       );
     yield* runHtmlCommand(
       ["ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund"],

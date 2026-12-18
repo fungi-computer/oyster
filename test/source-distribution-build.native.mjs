@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import console from "node:console";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
@@ -70,6 +70,12 @@ for (const name of selected) {
           createFirstPartyAppSourceDistribution({ appId, source, entry }),
       ),
     ),
+  );
+  const notice = distribution.files.find((file) => file.path === "LICENSE");
+  assert.ok(notice, "projected App source must retain its license notice");
+  assert.equal(
+    new TextDecoder().decode(notice.contents),
+    await readFile(join(repository, "LICENSE"), "utf8"),
   );
   const rootPackage = distribution.files.find(
     (file) => file.path === "package.json",

@@ -19,16 +19,15 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath, URL } from "node:url";
 import test from "node:test";
-import { installRelease, packRelease } from "@fungi.computer/oyster/pack";
-import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
+import { installRelease } from "@fungi.computer/oyster/pack";
 import { createSessionClient } from "@fungi.computer/session-wire";
-import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import { labComputer } from "./lab-computer.fixture.mjs";
 import {
   nativeAppClient,
   nativeWorkflowRoot,
   until,
 } from "./workflow-native.fixture.mjs";
+import { starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -64,22 +63,10 @@ await test("Vault references: only bound sites get the key; the Agent never sees
       throw cause;
     }
     // Grove carries the Agent's Session transport, as in agent-computers.
-    const grove = standaloneAppSet.find(
-      (app) => app.installationId === "grove",
-    );
-    assert.ok(grove, "the maintained App set includes Grove");
-    const directory = `${host.work}/grove-release`;
-    await packRelease({
-      appId: grove.appId,
-      releaseId: "rel_vaultgrove",
-      sourceDirectory: repository,
-      sourceRevision,
-      packageStoreDirectory: execFileSync("pnpm", ["store", "path"], {
-        cwd: repository,
-        encoding: "utf8",
-      }).trim(),
-      recipe: committedAppRecipe(repository, grove, sourceRevision.slice(4)),
-      outDirectory: directory,
+    const directory = await starterRelease({
+      repository,
+      installationId: "grove",
+      revision: sourceRevision.slice("git:".length),
     });
     const installed = await installRelease({
       directory,

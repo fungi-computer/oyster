@@ -38,6 +38,7 @@ export default defineConfig({
       "test/build/build-scratch.test.ts",
       "test/build/shared-workspace.test.ts",
       "test/build/job-log-scan.test.ts",
+      "test/node-runtime.test.ts",
     ],
   },
 });

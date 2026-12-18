@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
 import { URL } from "node:url";
 import {
   Client,
@@ -8,16 +7,8 @@ import {
 import { repoDetail } from "../../../../apps/bonsai/shared/contract.ts";
 
 /** A shipping Bonsai operation, using the real Oyster MCP and installed UI. */
-export async function proveMcpFork({
-  origin,
-  agentKey,
-  ownerKey,
-  browser,
-  shots,
-}) {
+export async function proveMcpFork({ origin, agentKey, ownerKey, browser }) {
   assert.ok(browser, "The shipping MCP proof requires its real App browser");
-  const directory = `${shots}/mcp`;
-  await mkdir(directory, { recursive: true });
   const read = async () => {
     const response = await globalThis.fetch(
       `${origin}/apps/bonsai/methods/repos.get`,
@@ -33,7 +24,7 @@ export async function proveMcpFork({
     assert.equal(response.status, 200);
     return repoDetail.parse(await response.json());
   };
-  const capture = async (phase) => {
+  const expectFork = async (forked) => {
     for (const width of [1440, 390]) {
       const page = await browser.newPage({ viewport: { width, height: 1000 } });
       try {
@@ -43,29 +34,21 @@ export async function proveMcpFork({
         await page.goto(`${origin}/apps/bonsai/`);
         const app = page.frameLocator("#oyster-app");
         await app
-          .getByRole("link", { name: "koi-pond", exact: true })
-          .first()
+          .getByRole("tab", { name: "Repositories", exact: true })
           .click();
+        await app.getByRole("link", { name: "koi-pond", exact: true }).click();
+        await app.getByRole("tab", { name: "Activity", exact: true }).click();
         const network = app.locator('[data-tile="network"]');
         await network
           .getByRole("button", { name: "Fit history", exact: true })
           .waitFor();
         const lane = network.getByRole("button", { name: /morel \/ main/ });
-        if (phase === "after") {
+        if (forked) {
           await lane.waitFor();
           await app
             .getByText("morel forked koi-pond", { exact: true })
             .waitFor();
         } else assert.equal(await lane.count(), 0);
-        await page.evaluate(() => globalThis.document.fonts.ready);
-        await app
-          .locator("html")
-          .evaluate((element) => element.ownerDocument.fonts.ready);
-        await page.screenshot({
-          path: `${directory}/${phase}-${width}.png`,
-          animations: "disabled",
-          fullPage: true,
-        });
       } finally {
         await page.close();
       }
@@ -73,7 +56,7 @@ export async function proveMcpFork({
   };
   const before = await read();
   assert.ok(!before.repo.forks.includes("koi-pond--morel"));
-  await capture("before");
+  await expectFork(false);
   // Like `claude -p`: a bare elicitation capability, and every elicitation is
   // cancelled because no person is there to answer it.
   const client = new Client(
@@ -110,7 +93,7 @@ export async function proveMcpFork({
     assert.match(JSON.stringify(result.content), /koi-pond--morel/);
     const after = await read();
     assert.ok(after.repo.forks.includes("koi-pond--morel"));
-    await capture("after");
+    await expectFork(true);
   } finally {
     await transport.terminateSession();
     await client.close();

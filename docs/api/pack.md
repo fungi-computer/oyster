@@ -633,9 +633,9 @@ credential ever leaves the Oyster. Answers the claim response:
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                       |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | `Readonly`\<\{ `appId`: `string`; `entry`: `string`; `repositoryPath`: `string`; `sourceRevision`: `string`; `recipe`: [`PackOptions`](#packoptions)\[`"recipe"`\]; `url`: `string`; `key`: `string`; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `input`   | `Readonly`\<\{ `appId`: `string`; `sourceSharing?`: `AppSourceSharing`; `entry`: `string`; `repositoryPath`: `string`; `sourceRevision`: `string`; `recipe`: [`PackOptions`](#packoptions)\[`"recipe"`\]; `url`: `string`; `key`: `string`; \}\> |
 
 #### Returns
 

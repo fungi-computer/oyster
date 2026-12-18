@@ -77,7 +77,8 @@ const fingerprintsSchema = z.lazy(() =>
  * Consent approves capabilities, with explicit operation and resource ceilings.
  * A Release adding a method that requires an already-approved capability needs
  * no new consent; a new capability does. Release selection intersects stored
- * operations instead of adding approvals: an operation carries only when its
+ * operations; only the asks a person or the platform accepted (`accepts`) add
+ * to them. An operation carries only when its
  * name and its fingerprint (the host descriptor method entry, or the binding
  * operation, that defines what it does) both match the approval, so a
  * same-named operation whose behavior changed needs approval again, as a new
@@ -194,6 +195,19 @@ export type GrantContext = Readonly<{
   now: number;
   /** Host-attested configured built-in Shell; never a manifest or command field. */
   builtInShell?: boolean;
+  /** Who accepted what the selected Release newly asks for; absent accepts nothing. */
+  accepts?: UpdateAcceptance;
+}>;
+/**
+ * The only way a Release selection adds access. A person accepts every ask they
+ * were shown; the platform accepts for a Default App it configures and updates
+ * itself. Host-supplied; never a manifest, App or command field.
+ */
+export type UpdateAcceptance = Readonly<{
+  /** What the running Release declares; null when it cannot be read. */
+  running: DeclaredOperations | null;
+  /** Whether this one ask is accepted. */
+  accepts: (ask: UpdateAsk) => boolean;
 }>;
 export type GrantRefusal = Readonly<{
   kind: "refused";
@@ -276,7 +290,54 @@ export function carryGrant(
   };
 }
 
-/** One host-independent approval policy; selection only intersects existing grants. */
+/** API method rows record approval detail; an approved capability already covers them. */
+export const isApprovalDetail = (operation: string): boolean =>
+  operation.startsWith("route:app.methods:");
+
+/** Access one capability of a new Release asks for beyond what the owner was already asked. */
+export type UpdateAsk = Readonly<{
+  capability: ApprovedGrant["capability"];
+  operations: readonly string[];
+  /** The running Release did not declare this capability at all. */
+  added: boolean;
+}>;
+
+/**
+ * What a Release asks for that the running one did not: a capability it did not
+ * declare, or a new or changed operation inside an approved capability. Access
+ * the running Release declared and the owner withheld was already asked, so it
+ * is not asked again. With no readable running declaration everything that does
+ * not carry is asked.
+ */
+export function updateAsks(
+  approvedGrants: readonly ApprovedGrant[],
+  running: DeclaredOperations | null,
+  next: DeclaredOperations,
+): readonly UpdateAsk[] {
+  return next.capabilities.flatMap((row): UpdateAsk[] => {
+    const { capability } = row;
+    if (permissionCatalog[capability].consent === "affordance") return [];
+    const before =
+      running === null ? undefined : declaredRow(running, capability);
+    const grant = approvedGrants.find((item) => item.capability === capability);
+    if (grant === undefined)
+      return before === undefined
+        ? [{ capability, operations: row.operations, added: true }]
+        : [];
+    const carried = carryGrant(grant, next).operations;
+    const operations = row.operations.filter(
+      (operation) =>
+        !isApprovalDetail(operation) &&
+        !carried.includes(operation) &&
+        before?.fingerprints[operation] !== row.fingerprints[operation],
+    );
+    return operations.length === 0
+      ? []
+      : [{ capability, operations, added: false }];
+  });
+}
+
+/** One host-independent approval policy; selection adds only accepted asks. */
 export function applyGrantCommand(
   current: AppAuthority | null,
   rawCommand: GrantCommand,
@@ -312,6 +373,7 @@ export function applyGrantCommand(
   const version = (current?.authorityVersion ?? 0) + 1;
   let grants = current?.approvedGrants ?? [];
   let approval = current?.approval ?? null;
+  let accepted = false;
   switch (command.kind) {
     case "install":
       // An approver's install approves the install-class set. A member's
@@ -378,13 +440,74 @@ export function applyGrantCommand(
       ];
       break;
     }
-    case "select-release":
-      grants = grants
-        .filter((grant) =>
-          context.declaration.capabilities.includes(grant.capability),
-        )
-        .map((grant) => carryGrant(grant, context.declaredOperations));
+    case "select-release": {
+      const next = context.declaredOperations;
+      const { accepts } = context;
+      const asks =
+        accepts === undefined
+          ? []
+          : updateAsks(grants, accepts.running, next).filter(accepts.accepts);
+      if (asks.length > 0 && !approves(context.principal.role))
+        return refuse("not_approver");
+      if (
+        asks.some(({ capability }) => capability === "team.shell") &&
+        context.principal.role !== "owner"
+      )
+        return refuse("owner_required");
+      accepted = asks.length > 0;
+      const withOperations = (
+        grant: ApprovedGrant,
+        operations: readonly string[],
+      ): ApprovedGrant => ({
+        ...grant,
+        operations,
+        fingerprints: fingerprintsOf(next, grant.capability, operations),
+      });
+      grants = [
+        ...grants
+          .filter((grant) =>
+            context.declaration.capabilities.includes(grant.capability),
+          )
+          .map((grant) => {
+            const carried = carryGrant(grant, next).operations;
+            const asked =
+              asks.find((ask) => ask.capability === grant.capability)
+                ?.operations ?? [];
+            // Whoever accepts the update takes its unenforced detail with it.
+            const details = declared(grant.capability).filter(isApprovalDetail);
+            const detailed =
+              accepts?.accepts({
+                capability: grant.capability,
+                operations: details,
+                added: false,
+              }) === true;
+            return withOperations(
+              grant,
+              declared(grant.capability).filter(
+                (operation) =>
+                  carried.includes(operation) ||
+                  asked.includes(operation) ||
+                  (detailed && isApprovalDetail(operation)),
+              ),
+            );
+          }),
+        ...asks
+          .filter(({ added }) => added)
+          .map(({ capability, operations }) =>
+            withOperations(
+              {
+                capability,
+                capabilityApproved: true,
+                operations,
+                fingerprints: {},
+                resources: "tenant-scope",
+              },
+              operations,
+            ),
+          ),
+      ];
       break;
+    }
     case "delete":
       grants = [];
       break;
@@ -392,7 +515,8 @@ export function applyGrantCommand(
   if (grants.length === 0) approval = null;
   else if (
     (command.kind === "install" && approves(context.principal.role)) ||
-    command.kind === "change-grants"
+    command.kind === "change-grants" ||
+    accepted
   ) {
     // A member's install records no approval: nobody approved its storage.
     approval = {
@@ -486,6 +610,8 @@ export type InstallationContext = Readonly<{
   identity: Pick<Installation, "installationId" | "instanceId">;
   /** Operator-selected built-in Shell, attested by the executing host, not the App. */
   builtInShell?: boolean;
+  /** Who accepted what the selected Release newly asks for; absent accepts nothing. */
+  accepts?: UpdateAcceptance;
 }>;
 /** Closed refusals: failed commands produce no installation update. */
 export const installationRefusalSchema = z.lazy(() =>
@@ -582,6 +708,7 @@ export function applyInstallationCommand(
           declaredOperations: context.declaredOperations,
           now: context.now,
           builtInShell: context.builtInShell === true,
+          ...(context.accepts !== undefined && { accepts: context.accepts }),
         });
   if (Result.isFailure(authority)) return refuse(authority.failure.code);
   const next = installationSchema.safeParse({

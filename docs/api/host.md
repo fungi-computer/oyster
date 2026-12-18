@@ -125,6 +125,7 @@ type OysterApprovalResult =
         | "approval_expired"
         | "cancelled";
       denialNote?: string;
+      refusalDetail?: string;
     }>;
 ```
 
@@ -259,6 +260,8 @@ type InstanceResult<T> =
         | "TimeoutError"
         | "Other";
       reason?: AppFailureReason;
+      approval?: AppApprovalRequired;
+      where?: AppFailureWhere;
       ref?: string;
     }>;
 ```
@@ -1165,6 +1168,39 @@ type InstallationOperations = Readonly<{
               provenance: Schema.Struct<...>;
            }>;
         };
+      }
+        | {
+        releaseId: string;
+        state: "declined" | "waiting";
+        declaredOperationsDigest: Sha256Digest;
+        asksDigest: Sha256Digest;
+        authorityVersion: number;
+        storeGeneration: string;
+        requestId: string;
+        installationId: string;
+        actor:   | {
+           kind: z.ZodMiniLiteral<"member">;
+           memberId: z.ZodMiniString<string>;
+         }
+           | {
+           kind: z.ZodMiniLiteral<"agent">;
+           agentId: z.ZodMiniString<string>;
+         }
+           | {
+           kind: z.ZodMiniLiteral<"team-key">;
+           keyId: z.ZodMiniString<string>;
+         };
+        intent: "accept-update";
+        origin: "owner-direct";
+        release: {
+           releaseId: Schema.refine<ReleaseId, Schema.String>;
+           appId: Schema.refine<AppId, Schema.String>;
+           artifact: Schema.Struct<{
+              artifactRef: Schema.refine<..., ...>;
+              artifactDigest: Schema.refine<..., ...>;
+              provenance: Schema.Struct<...>;
+           }>;
+        };
       };
      scope: {
         tenantId: string & Brand<"OysterTenantId">;
@@ -1285,6 +1321,41 @@ type InstallationOperations = Readonly<{
      };
    }
     | null>;
+  heldUpdate: Promise<
+     | {
+     release: {
+        releaseId: Schema.refine<ReleaseId, Schema.String>;
+        appId: Schema.refine<AppId, Schema.String>;
+        artifact: Schema.Struct<{
+           artifactRef: Schema.refine<ArtifactRef, Schema.String>;
+           artifactDigest: Schema.refine<Sha256Digest, Schema.String>;
+           provenance: Schema.Struct<{
+              sourceRevision: Schema.refine<..., ...>;
+              sourceTreeDigest: Schema.refine<..., ...>;
+              buildRecipeDigest: Schema.refine<..., ...>;
+           }>;
+        }>;
+     };
+     state: "declined" | "waiting";
+   }
+    | null>;
+  declineUpdate: Promise<void>;
+  hold: Promise<{
+     release: {
+        releaseId: Schema.refine<ReleaseId, Schema.String>;
+        appId: Schema.refine<AppId, Schema.String>;
+        artifact: Schema.Struct<{
+           artifactRef: Schema.refine<ArtifactRef, Schema.String>;
+           artifactDigest: Schema.refine<Sha256Digest, Schema.String>;
+           provenance: Schema.Struct<{
+              sourceRevision: Schema.refine<SourceRevision, Schema.String>;
+              sourceTreeDigest: Schema.refine<Sha256Digest, Schema.String>;
+              buildRecipeDigest: Schema.refine<Sha256Digest, Schema.String>;
+           }>;
+        }>;
+     };
+     state: "declined" | "waiting";
+  }>;
   plan: Promise<{
      admission:   | {
         requestId: string;
@@ -1335,6 +1406,43 @@ type InstallationOperations = Readonly<{
            keyId: z.ZodMiniString<string>;
          };
         intent: "rollback";
+        origin: "owner-direct";
+        release: {
+           releaseId: Schema.refine<ReleaseId, Schema.String>;
+           appId: Schema.refine<AppId, Schema.String>;
+           artifact: Schema.Struct<{
+              artifactRef: Schema.refine<ArtifactRef, Schema.String>;
+              artifactDigest: Schema.refine<Sha256Digest, Schema.String>;
+              provenance: Schema.Struct<{
+                 sourceRevision: ...;
+                 sourceTreeDigest: ...;
+                 buildRecipeDigest: ...;
+              }>;
+           }>;
+        };
+      }
+        | {
+        releaseId: string;
+        state: "declined" | "waiting";
+        declaredOperationsDigest: Sha256Digest;
+        asksDigest: Sha256Digest;
+        authorityVersion: number;
+        storeGeneration: string;
+        requestId: string;
+        installationId: string;
+        actor:   | {
+           kind: z.ZodMiniLiteral<"member">;
+           memberId: z.ZodMiniString<string>;
+         }
+           | {
+           kind: z.ZodMiniLiteral<"agent">;
+           agentId: z.ZodMiniString<string>;
+         }
+           | {
+           kind: z.ZodMiniLiteral<"team-key">;
+           keyId: z.ZodMiniString<string>;
+         };
+        intent: "accept-update";
         origin: "owner-direct";
         release: {
            releaseId: Schema.refine<ReleaseId, Schema.String>;

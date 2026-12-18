@@ -93,6 +93,16 @@ export function r2FileSource(bucket: R2Bucket, prefix: string): FileSource {
     async write(path, content) {
       await bucket.put(key(path), content);
     },
+    async create(path, content) {
+      // A folder is a key prefix here, so a put alone would not see one.
+      const under = await bucket.list({ prefix: dirKey(path), limit: 1 });
+      if (under.objects.length > 0) return "exists";
+      // R2 refuses the put when any object already has this key.
+      const written = await bucket.put(key(path), content, {
+        onlyIf: new Headers({ "If-None-Match": "*" }),
+      });
+      return written === null ? "exists" : "created";
+    },
     async delete(path) {
       await bucket.delete(key(path));
     },

@@ -24,10 +24,19 @@ for (const computerId of [fixtureComputer, null]) {
     stdin: {
       contents: `
       import { mountPlatformControls } from "./apps/tourtois/src/oyster-platform-controls.tsx";
+      import { WORKBENCH_NOTICES } from "./apps/tourtois/src/app-toast.ts";
+      import { Toaster } from "./apps/tourtois/node_modules/@fungi.computer/caps/dist/components/toaster.js";
+      import { createElement } from "./apps/tourtois/node_modules/react/index.js";
+      import { createRoot } from "./apps/tourtois/node_modules/react-dom/client.js";
       import { keyWire } from "./packages/ear-tag/src/keys.ts";
       import { oysterKeyVocabulary } from "./packages/oyster/src/keys.ts";
       import { createShellAppAccess } from "./packages/oyster/src/page/app-access.ts";
+      import { askToSaveInShell } from "./packages/oyster/src/page/save-question.tsx";
+      import { createBrowserActionHandler } from "./packages/nacre/src/browser-actions.ts";
       import { workbenchDirectorySchema } from "./packages/nacre/src/workbench-directory.ts";
+      // The desktop's own place for the shell's toasts.
+      createRoot(document.getElementById("notices")).render(
+        createElement(Toaster, { id: WORKBENCH_NOTICES, closeButton: true }));
       const mounted = await mountPlatformControls(document.getElementById("controls"), {
         teamId: "fixture",
         keysWire: keyWire(oysterKeyVocabulary),
@@ -35,11 +44,28 @@ for (const computerId of [fixtureComputer, null]) {
           workbenchDirectorySchema.parse(await (await fetch("/api/workbench/directory")).json())),
       });
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // Two Apps' frames. One takes focus and saves the moment it is answered.
+      const frame = document.getElementById("app");
+      const act = createBrowserActionHandler({
+        frame, hostWindow: window, signal: new AbortController().signal,
+        askToSave: askToSaveInShell,
+      });
+      // The other App's window is mounted the same way, as on the desktop.
+      createBrowserActionHandler({
+        frame: document.getElementById("other"), hostWindow: window,
+        signal: new AbortController().signal, askToSave: askToSaveInShell,
+      });
+      window.onmessage = async (event) => {
+        if (event.source !== frame.contentWindow || event.data.save !== true) return;
+        document.getElementById("copied").textContent =
+          JSON.stringify(await act({ kind: "saveFile", name: "taken.txt", mime: "text/plain", bytes: new Uint8Array([1]) }, event.data.request));
+      };
       document.getElementById("request").onclick = async () => {
         document.getElementById("outcome").textContent = await mounted.controls.requestAppAccess(
           { surfaceId: "installation:context-probe", title: "Permission probe", computerId: ${JSON.stringify(computerId)} },
           { computers: ["computer.execute"] },
         );
+        frame.contentWindow.postMessage("answered", "*");
       };
       document.getElementById("request").disabled = false;
     `,
@@ -164,7 +190,7 @@ for (const width of [1440, 390]) {
           if (path === "/fixture") {
             await route.fulfill({
               contentType: "text/html",
-              body: '<link rel="stylesheet" href="/stdin.css"><button disabled id="request">Request permission</button><output id="outcome"></output><div id="controls"></div><script type="module" src="/stdin.js"></script>',
+              body: `<link rel="stylesheet" href="/stdin.css"><button disabled id="request">Request permission</button><output id="outcome"></output><output id="copied"></output><iframe id="app" sandbox="allow-scripts" srcdoc="<script>let request=0;onmessage=()=>{focus();setTimeout(()=>{request+=1;parent.postMessage({type:'fungi.app.activation',request},{targetOrigin:'*',includeUserActivation:true});parent.postMessage({save:true,request},'*')},50)}</script>"></iframe><iframe id="other" sandbox="allow-scripts" srcdoc="<button style='width:200px;height:80px'>Other App</button>"></iframe><div id="notices"></div><div id="controls"></div><script type="module" src="/stdin.js"></script>`,
             });
             return;
           }
@@ -242,6 +268,16 @@ for (const width of [1440, 390]) {
             commits,
             commit === "missing-window" ? [] : [commit === "stale" ? 409 : 403],
           );
+          if (commit !== "missing-window") {
+            const notice = page.locator("[data-sonner-toast]").filter({
+              hasText:
+                commit === "stale"
+                  ? "changed somewhere else, so nothing was saved"
+                  : "only an owner can approve this",
+            });
+            await notice.waitFor();
+            assert.equal(await notice.count(), 1);
+          }
           assert.equal(
             await page.locator("#outcome").textContent(),
             "declined",
@@ -278,6 +314,41 @@ for (const width of [1440, 390]) {
         }
         await page.locator("#outcome").filter({ hasText: "granted" }).waitFor();
         assert.deepEqual(commits, [200]);
+        // The click on Approve was the desktop's, so it lets the App save nothing.
+        const copied = page.locator("#copied").filter({ hasText: "kind" });
+        const refusal = { kind: "refused", reason: "no-user-gesture" };
+        await copied.waitFor();
+        assert.deepEqual(JSON.parse(await copied.innerText()), refusal);
+        // A click in another App's window does not let this App save without
+        // asking, even when it sends no proof of its own press (as in Firefox
+        // and Safari, or from an App that leaves the proof out).
+        await page.evaluate(() => {
+          globalThis.document.getElementById("copied").textContent = "";
+          delete globalThis.MessageEvent.prototype.userActivation;
+        });
+        await page.waitForTimeout(5_500);
+        await page.locator("#other").click({ position: { x: 40, y: 40 } });
+        await page.evaluate(() => {
+          globalThis.document
+            .getElementById("app")
+            .contentWindow.postMessage("answered", "*");
+        });
+        const question = page
+          .getByRole("dialog")
+          .filter({ hasText: "Save “taken.txt” from" });
+        // Whichever comes first: the question, or an outcome the App got without one.
+        await question.or(copied).first().waitFor();
+        assert.equal(
+          await page.locator("#copied").innerText(),
+          "",
+          "nothing saved before the answer",
+        );
+        await question.getByRole("button", { name: "Cancel" }).click();
+        await copied.waitFor();
+        assert.deepEqual(JSON.parse(await copied.innerText()), {
+          kind: "refused",
+          reason: "denied",
+        });
         const stored = await app.request(
           "http://oyster.test/api/installations/context-probe/grants",
           { headers: { Accept: "application/json" } },
@@ -317,21 +388,17 @@ for (const width of [1440, 390]) {
           "http://oyster.test/api/installations/context-probe/grants",
         );
         await page
-          .getByRole("heading", { name: "Permission probe permissions" })
+          .getByRole("heading", { name: "“Permission probe” permissions" })
           .waitFor();
-        assert.equal(
-          await page
-            .getByRole("checkbox", { name: "Run commands", exact: true })
-            .isChecked(),
-          true,
-        );
+        // Allowed for the one Computer the App asked about, not all of them.
+        const allowedOnItsComputer = page.getByRole("switch", {
+          name: "fixture-computer: Run commands",
+          exact: true,
+          checked: true,
+        });
+        await allowedOnItsComputer.waitFor();
         await page.reload();
-        assert.equal(
-          await page
-            .getByRole("checkbox", { name: "Run commands", exact: true })
-            .isChecked(),
-          true,
-        );
+        await allowedOnItsComputer.waitFor();
         await page.screenshot({
           path: `${shots}/allow-saved-reloaded-${width}.png`,
           fullPage: true,

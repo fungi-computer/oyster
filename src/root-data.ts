@@ -11,6 +11,7 @@ import type { Release } from "@fungi.computer/puffball";
 import {
   resolveAppRoles,
   type RoleCandidate,
+  appDisplayName,
 } from "@fungi.computer/puffball/app";
 import { createAppStorage } from "./app-storage.js";
 import type { InstallationStore, verifyRelease } from "./host.js";
@@ -120,7 +121,7 @@ export function createOysterRootData(options: OysterRootDataOptions) {
                 installationId: installation.installationId,
                 surfaceId,
                 appId: installation.release.appId,
-                displayName: declaration?.displayName,
+                displayName: appDisplayName(declaration),
                 icon: declaration?.icon ?? null,
                 releaseId: installation.release.releaseId,
                 authorityVersion: installation.authority.authorityVersion,

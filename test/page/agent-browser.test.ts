@@ -172,7 +172,7 @@ it.each([
       );
       requests.push(request);
       url.pathname = url.pathname.slice("/agents/agent_stage".length);
-      return fetchUiResponse(ui, new Request(url, request));
+      return fetchUiResponse(ui, request, url);
     };
     vi.stubGlobal("fetch", admittedFetch);
 

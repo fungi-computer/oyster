@@ -104,7 +104,7 @@ function routedAgents(fetch: OysterAgents["fetch"]): OysterAgents {
   return {
     list: () => Promise.resolve([fresh]),
     setArchived: notInTest,
-    ensureStarter: notInTest,
+    offerStarter: notInTest,
     fetch,
     policyRevision: () => Promise.resolve(null),
     policyStatus: () => Promise.resolve(null),

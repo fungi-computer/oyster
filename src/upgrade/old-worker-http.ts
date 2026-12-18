@@ -1,6 +1,13 @@
 import { ownerKeyCredential } from "../auth.js";
 import { OysterArchivingError } from "./old-worker-readonly.js";
 
+/** Only the bindings consumed by the release-matched export bridge. */
+export type OldRegistryExportEnv = {
+  OYSTER_ORIGIN: string;
+  OYSTER_OWNER_KEY: string;
+  REGISTRY: DurableObjectNamespace;
+};
+
 const path = "/__upgrade/registry-sql";
 const noStore = { "Cache-Control": "no-store" };
 

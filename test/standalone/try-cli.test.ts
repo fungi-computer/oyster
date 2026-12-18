@@ -1,3 +1,4 @@
+import { reportTryFailure } from "../../src/standalone/try-error.js";
 import {
   existsSync,
   watch,
@@ -7,31 +8,40 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { readFile, readdir, rm } from "node:fs/promises";
+import {
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+  mkdir,
+} from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath, URL } from "node:url";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Buffer } from "node:buffer";
 import { encode as encodeBase64Url } from "effect/encoding/Base64Url";
 import * as native from "wrangler";
+import { parse as parseJsonc } from "jsonc-parser";
 import { createCredentialSealer } from "@fungi.computer/veil/credential-store";
 import { PassThrough } from "node:stream";
 import { Cli } from "@fungi.computer/lantern";
 import * as z from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  detectManager,
-  installTryDependencies,
-  reportTryFailure,
   tryOyster,
   prepareTryModelKeyCustody,
   type TrialKeychain,
   type TryEffects,
 } from "../../src/standalone/try-cli.js";
+import {
+  readTrialOwnManifest,
+  trialProjectManifest,
+  resolveTrialPackageDirectories,
+} from "../../src/standalone/trial-dependencies.js";
 import { CleanupError } from "../../src/build/process-group.js";
 import { InstallationObservationError } from "../../src/installation-client.js";
 import { startSignInLink } from "../../src/standalone/sign-in-link.js";
@@ -70,22 +80,6 @@ function effects(overrides: Partial<TryEffects> = {}) {
   const controller = new AbortController();
   const stop = vi.fn(() => Promise.resolve());
   const fake = {
-    installDependencies: vi.fn((directory: string) => {
-      mkdirSync(
-        join(directory, "node_modules/@fungi.computer/oyster/dist/standalone"),
-        {
-          recursive: true,
-        },
-      );
-      writeFileSync(
-        join(
-          directory,
-          "node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
-        ),
-        "",
-      );
-      return Promise.resolve(undefined);
-    }),
     startServer: vi.fn(() =>
       Promise.resolve({ stop, exited: new Promise<number | null>(vi.fn()) }),
     ),
@@ -115,7 +109,117 @@ function effects(overrides: Partial<TryEffects> = {}) {
   return { fake, stop, controller };
 }
 
+it("prepares Hello and Tourtois while Oyster starts, then waits before installing", async () => {
+  const ready = Promise.withResolvers<undefined>();
+  const prepared = new Set<string>();
+  const installed = new Set<string>();
+  const fixture = effects({
+    startServer: async () => {
+      await ready.promise;
+      return {
+        stop: () => Promise.resolve(),
+        exited: new Promise<number | null>(() => undefined),
+      };
+    },
+    installHello: async (input) => {
+      prepared.add("Hello");
+      await input.beforeInstall?.();
+      installed.add("Hello");
+      return 201;
+    },
+    installDesktop: async (input) => {
+      prepared.add("Tourtois");
+      await input.beforeInstall?.();
+      installed.add("Tourtois");
+      return "ready";
+    },
+  });
+  const terminal = plain();
+  const running = runTry(
+    [join(root, "overlap"), "--no-open"],
+    fixture.fake,
+    terminal.ui,
+  );
+  try {
+    await expect
+      .poll(() => terminal.text().includes("Starting Oyster"), {
+        timeout: 10_000,
+      })
+      .toBe(true);
+    await expect
+      .poll(() => [...prepared].sort())
+      .toEqual(["Hello", "Tourtois"]);
+    expect(installed.size).toBe(0);
+    ready.resolve(undefined);
+    await running;
+    expect([...installed].sort()).toEqual(["Hello", "Tourtois"]);
+  } finally {
+    ready.resolve(undefined);
+    fixture.controller.abort();
+    await running;
+  }
+});
+
+it("keeps the selected package's Wrangler pin", async () => {
+  const own = await readTrialOwnManifest();
+  const selected = {
+    ...own,
+    version: "9.8.7",
+    dependencies: { ...own.dependencies, wrangler: "4.173.1" },
+  };
+  const manifest = trialProjectManifest(selected);
+  expect(manifest.dependencies["@fungi.computer/oyster"]).toBe(
+    selected.version,
+  );
+  expect(manifest.dependencies.wrangler).toBe(selected.dependencies.wrangler);
+  expect(manifest).not.toHaveProperty("overrides");
+});
+
 describe("oyster try", () => {
+  it("scaffolds the exact Wrangler version Oyster uses", async () => {
+    const directory = join(root, "wrangler-pin");
+    await runTry([directory, "--no-open"], effects().fake, plain().ui);
+    const schema = z.object({ dependencies: z.record(z.string(), z.string()) });
+    const own = schema.parse(
+      JSON.parse(
+        await readFile(new URL("../../package.json", import.meta.url), "utf8"),
+      ),
+    );
+    const project = schema.parse(
+      JSON.parse(await readFile(join(directory, "package.json"), "utf8")),
+    );
+    expect(project.dependencies.wrangler).toBe(own.dependencies.wrangler);
+  });
+
+  it("aligns Truffle with Wrangler's Miniflare in the trial", async () => {
+    const wrangler = z
+      .object({ dependencies: z.object({ miniflare: z.string() }) })
+      .parse(
+        JSON.parse(
+          await readFile(
+            new URL(
+              "../../node_modules/wrangler/package.json",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        ),
+      );
+    const truffle = z
+      .object({ dependencies: z.object({ miniflare: z.string() }) })
+      .parse(
+        JSON.parse(
+          await readFile(
+            new URL("../../../../runtimes/local/package.json", import.meta.url),
+            "utf8",
+          ),
+        ),
+      );
+    expect(truffle.dependencies.miniflare).toBe(
+      wrangler.dependencies.miniflare,
+    );
+  });
+
   it("shares one private package store across the desktop and starter builds of each trial", async () => {
     const stores: string[] = [];
     for (const name of ["first", "second"]) {
@@ -310,88 +414,42 @@ describe("oyster try", () => {
     }
   });
 
-  it("installs the workspace tarballs a proof names through npm overrides", async () => {
-    const directory = join(root, "overridden");
-    const tarballs = join(root, "tarballs");
-    mkdirSync(tarballs);
-    for (const name of ["oyster.tgz", "computer.tgz", "agar.tgz"])
-      writeFileSync(join(tarballs, name), "");
-    const map = join(tarballs, "overrides.json");
-    writeFileSync(
-      map,
-      JSON.stringify({
-        "@fungi.computer/oyster": join(tarballs, "oyster.tgz"),
-        "@fungi.computer/computer": join(tarballs, "computer.tgz"),
-        "@fungi.computer/agar": join(tarballs, "agar.tgz"),
-      }),
-    );
-    vi.stubEnv("OYSTER_TRY_OVERRIDES", map);
+  it("writes direct links to the fetched runtime without a project lock", async () => {
+    const directory = join(root, "linked");
     await runTry([directory, "--no-open"], effects().fake, plain().ui);
-    const manifest = z
-      .object({
-        dependencies: z.record(z.string(), z.string()),
-        overrides: z.record(z.string(), z.string()),
-      })
-      .parse(
-        JSON.parse(await readFile(join(directory, "package.json"), "utf8")),
+    const directories = await resolveTrialPackageDirectories();
+    for (const [name, target] of Object.entries(directories))
+      expect(await realpath(join(directory, "node_modules", name))).toBe(
+        target,
       );
-    const spec = (name: string) => `file:${join(tarballs, name)}`;
-    expect(manifest.overrides).toEqual({
-      "@fungi.computer/oyster": spec("oyster.tgz"),
-      "@fungi.computer/computer": spec("computer.tgz"),
-      "@fungi.computer/agar": spec("agar.tgz"),
-    });
-    // npm refuses an override that disagrees with a direct dependency.
-    expect(manifest.dependencies["@fungi.computer/oyster"]).toBe(
-      spec("oyster.tgz"),
-    );
-    expect(manifest.dependencies["@fungi.computer/computer"]).toBe(
-      spec("computer.tgz"),
-    );
+    await expect(
+      readFile(join(directory, "package-lock.json"), "utf8"),
+    ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("gives a pnpm trial the same tarballs through its workspace overrides", async () => {
-    const directory = join(root, "pnpm-overridden");
-    const tarballs = join(root, "pnpm-tarballs");
-    mkdirSync(tarballs);
-    const map = join(tarballs, "overrides.json");
-    const agar = join(tarballs, "agar.tgz");
-    writeFileSync(agar, "");
-    writeFileSync(map, JSON.stringify({ "@fungi.computer/agar": agar }));
-    vi.stubEnv("OYSTER_TRY_OVERRIDES", map);
-    vi.stubEnv("npm_config_user_agent", "pnpm/11.1.0 npm/? node/v24.20.0");
+  it("repairs changed runtime links on restart and keeps the owner key", async () => {
+    const directory = join(root, "rebound");
     await runTry([directory, "--no-open"], effects().fake, plain().ui);
-    const workspace = await readFile(
-      join(directory, "pnpm-workspace.yaml"),
-      "utf8",
-    );
-    expect(workspace).toContain("allowBuilds:");
-    expect(workspace.trimEnd().split("\n").at(-1)).toBe(
-      `overrides: ${JSON.stringify({ "@fungi.computer/agar": `file:${agar}` })}`,
+    const owner = await readFile(join(directory, ".oyster-owner"), "utf8");
+    const link = join(directory, "node_modules/pnpm");
+    await rm(link, { recursive: true, force: true });
+    await mkdir(link);
+    await writeFile(join(link, "stale"), "old copy");
+    await runTry([directory, "--no-open"], effects().fake, plain().ui);
+    const directories = await resolveTrialPackageDirectories();
+    expect(await realpath(link)).toBe(directories.pnpm);
+    expect(await readFile(join(directory, ".oyster-owner"), "utf8")).toBe(
+      owner,
     );
   });
 
-  it("refuses a tarball map naming a missing tarball or a non-tarball", async () => {
-    const tarballs = join(root, "bad-tarballs");
-    mkdirSync(tarballs);
-    const map = join(tarballs, "overrides.json");
-    const missing = join(tarballs, "agar.tgz");
-    writeFileSync(map, JSON.stringify({ "@fungi.computer/agar": missing }));
-    vi.stubEnv("OYSTER_TRY_OVERRIDES", map);
-    await expect(
-      runTry([join(root, "missing"), "--no-open"], effects().fake, plain().ui),
-    ).rejects.toThrow(`Override tarball ${missing} does not exist`);
-    const notTarball = join(tarballs, "agar.json");
-    writeFileSync(notTarball, "{}");
-    writeFileSync(map, JSON.stringify({ "@fungi.computer/agar": notTarball }));
-    await expect(
-      runTry([join(root, "json"), "--no-open"], effects().fake, plain().ui),
-    ).rejects.toThrow("an absolute .tgz path");
-  });
-
-  it("writes no overrides without a proof's tarball map", async () => {
+  it("does not force the running Oyster's Miniflare onto an explicitly selected package", async () => {
     const directory = join(root, "plain");
-    await runTry([directory, "--no-open"], effects().fake, plain().ui);
+    await runTry(
+      [directory, "--no-open", "--package", "9.8.7"],
+      effects().fake,
+      plain().ui,
+    );
     expect(
       JSON.parse(await readFile(join(directory, "package.json"), "utf8")),
     ).not.toHaveProperty("overrides");
@@ -410,24 +468,35 @@ describe("oyster try", () => {
     expect(Object.keys(manifest.dependencies)).toEqual(
       expect.arrayContaining([
         "@fungi.computer/oyster",
-        "@fungi.computer/computer",
-        "@fungi.computer/truffle",
+        "pnpm",
         "react",
         "react-dom",
         "wrangler",
       ]),
     );
+    expect(manifest.dependencies).not.toHaveProperty(
+      "@fungi.computer/computer",
+    );
+    expect(manifest.dependencies).not.toHaveProperty("@fungi.computer/truffle");
     await expect(
       readFile(join(directory, "worker.ts"), "utf8"),
     ).resolves.toContain("@fungi.computer/oyster");
     await expect(
       readFile(join(directory, "wrangler.jsonc"), "utf8"),
     ).resolves.toContain("worker.ts");
+    const config = z
+      .object({ define: z.record(z.string(), z.string()) })
+      .parse(
+        parseJsonc(await readFile(join(directory, "wrangler.jsonc"), "utf8")),
+      );
+    expect(config.define["process.env.NODE_ENV"]).toBe(
+      JSON.stringify("production"),
+    );
     const keyPath = join(directory, ".oyster-owner");
     expect(statSync(keyPath).mode & 0o777).toBe(0o600);
     const key = (await readFile(keyPath, "utf8")).trim();
     expect(key).toMatch(/^[0-9a-f]{48}$/u);
-    expect(first.fake.installDependencies).toHaveBeenCalledTimes(1);
+
     expect(first.fake.startServer).toHaveBeenCalledWith(
       expect.objectContaining({
         directory,
@@ -449,7 +518,7 @@ describe("oyster try", () => {
     const second = effects();
     const output = plain();
     await runTry([directory, "--no-open"], second.fake, output.ui);
-    expect(second.fake.installDependencies).not.toHaveBeenCalled();
+
     expect(second.fake.startServer).toHaveBeenCalledWith(
       expect.objectContaining({
         directory,
@@ -484,14 +553,17 @@ describe("oyster try", () => {
         desktopMigrated = true;
         return Promise.resolve("ready" as const);
       }),
-      startComputer: vi.fn(() => {
-        // Attaching initializes MCP, whose catalog reads installed App roots.
-        if (!desktopMigrated)
-          return Promise.reject(
-            new Error("Retired desktop blocks MCP initialization"),
-          );
-        return Promise.resolve({ stop: () => Promise.resolve() });
-      }),
+      startComputer: vi.fn(
+        async (input: Parameters<TryEffects["startComputer"]>[0]) => {
+          await input.beforeAttach?.(input.signal);
+          // Attaching initializes MCP, whose catalog reads installed App roots.
+          if (!desktopMigrated)
+            return Promise.reject(
+              new Error("Retired desktop blocks MCP initialization"),
+            );
+          return Promise.resolve({ stop: () => Promise.resolve() });
+        },
+      ),
       startServer: vi.fn(async () => {
         expect(await readFile(join(directory, "package.json"), "utf8")).toBe(
           manifest,
@@ -512,14 +584,13 @@ describe("oyster try", () => {
     await runTry([directory, "--no-open"], next.fake, output.ui);
     expect(output.text()).not.toContain("The Computer runtime is unavailable");
     expect(next.fake.startComputer).toHaveBeenCalledOnce();
-    expect(next.fake.installDependencies).toHaveBeenCalledOnce();
+
     expect(await readFile(join(directory, ".oyster-owner"), "utf8")).toBe(key);
     expect(
       await readFile(join(directory, "hello-app", "user.ts"), "utf8"),
     ).toBe("// my edits");
     const unchanged = effects();
     await runTry([directory, "--no-open"], unchanged.fake, plain().ui);
-    expect(unchanged.fake.installDependencies).not.toHaveBeenCalled();
   });
 
   it("resets local data seeded for another origin and says so plainly", async () => {
@@ -551,7 +622,7 @@ describe("oyster try", () => {
     } finally {
       vi.restoreAllMocks();
     }
-    expect(again.fake.installDependencies).not.toHaveBeenCalled();
+
     expect(again.fake.startServer).toHaveBeenCalledTimes(1);
   });
 
@@ -563,7 +634,6 @@ describe("oyster try", () => {
     await expect(runTry([directory], fake, plain().ui)).rejects.toThrow(
       /already has files/u,
     );
-    expect(fake.installDependencies).not.toHaveBeenCalled();
   });
 
   it("names a busy port and stops nothing it did not start", async () => {
@@ -646,6 +716,8 @@ describe("oyster try", () => {
       startServer: () => Promise.resolve({ stop, exited: exit.promise }),
       installHello: async ({ signal }) => {
         helloEntered.resolve(undefined);
+        if (signal === undefined)
+          throw new Error("Startup must supply cancellation");
         await waitForExit("hello", signal);
         return 201;
       },
@@ -861,10 +933,23 @@ describe("oyster try", () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
-  it("uses pnpm only when pnpm ran the command", () => {
-    expect(detectManager("pnpm/11.24.0 npm/? node/v24")).toBe("pnpm");
-    expect(detectManager("npm/11.0.0 node/v24")).toBe("npm");
-    expect(detectManager(undefined)).toBe("npm");
+  it("links every public command of the reused Oyster runtime", async () => {
+    const directory = join(root, "commands");
+    await runTry([directory, "--no-open"], effects().fake, plain().ui);
+    const metadata = z
+      .object({ bin: z.record(z.string(), z.string()) })
+      .parse(
+        JSON.parse(
+          await readFile(
+            new URL("../../package.json", import.meta.url),
+            "utf8",
+          ),
+        ),
+      );
+    for (const name of Object.keys(metadata.bin))
+      expect(
+        statSync(join(directory, "node_modules/.bin", name)).isFile(),
+      ).toBe(true);
   });
 });
 
@@ -881,55 +966,15 @@ describe("oyster try output", () => {
     expect(text).not.toContain(key);
     for (const step of [
       "Creating plain",
-      "Installing dependencies with",
       "Starting Oyster",
-      "Installing Hello and building Tourtois",
+      "Installing Hello",
+      "Installing Tourtois",
       "Preparing desktop sign-in",
       "Oyster is running",
       "Stopped.",
     ])
       expect(text).toContain(step);
     expect(text).toContain(join(directory, ".oyster-owner"));
-  });
-
-  it("keeps an interrupted dependency install rerunnable without losing source", async () => {
-    const directory = join(root, "broken");
-    const output = plain();
-    const { fake } = effects({
-      installDependencies: () =>
-        Promise.reject(new Error("npm install failed (exit 1).")),
-    });
-    const failure = await runTry([directory], fake, output.ui).catch(
-      (cause: unknown) => cause,
-    );
-    reportTryFailure(failure, output.ui);
-    const text = output.text();
-    expect(text).toContain("error: npm install failed (exit 1).");
-    expect(text).toContain(join(directory, ".oyster", "install.log"));
-    expect(text).not.toContain("delete ");
-    const key = await readFile(join(directory, ".oyster-owner"), "utf8");
-    writeFileSync(join(directory, "my-notes.txt"), "keep me");
-    mkdirSync(
-      join(directory, "node_modules/@fungi.computer/oyster/dist/standalone"),
-      {
-        recursive: true,
-      },
-    );
-    writeFileSync(
-      join(
-        directory,
-        "node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
-      ),
-      "partial install",
-    );
-    const retry = effects();
-    await runTry([directory, "--no-open"], retry.fake, plain().ui);
-    expect(retry.fake.installDependencies).toHaveBeenCalledOnce();
-    expect(await readFile(join(directory, ".oyster-owner"), "utf8")).toBe(key);
-    expect(await readFile(join(directory, "my-notes.txt"), "utf8")).toBe(
-      "keep me",
-    );
-    expect(fake.startServer).not.toHaveBeenCalled();
   });
 
   it("shows a busy port as a title and the exact command to retry", async () => {
@@ -948,85 +993,6 @@ describe("oyster try output", () => {
     );
   });
 
-  it("explains a real npm registry refusal and retains a retryable project", async () => {
-    const directory = join(root, "registry-refused");
-    mkdirSync(directory);
-    writeFileSync(join(directory, ".oyster-owner"), "retained-owner");
-    writeFileSync(join(directory, "notes.txt"), "keep me");
-    writeFileSync(
-      join(directory, "package.json"),
-      JSON.stringify({
-        private: true,
-        dependencies: { "@fungi.computer/oyster": "0.13.0" },
-      }),
-    );
-    const listener = createServer();
-    await new Promise<void>((done) => listener.listen(0, "127.0.0.1", done));
-    const address = z.object({ port: z.number() }).parse(listener.address());
-    await new Promise<void>((done, fail) =>
-      listener.close((error) => {
-        if (error) fail(error);
-        else done();
-      }),
-    );
-    vi.stubEnv(
-      "npm_config_registry",
-      `http://127.0.0.1:${String(address.port)}`,
-    );
-    vi.stubEnv("npm_config_cache", join(root, "npm-cache"));
-    vi.stubEnv("npm_config_userconfig", join(root, ".npmrc"));
-    vi.stubEnv("npm_config_fetch_retries", "0");
-    try {
-      const output = plain();
-      const fixture = effects({
-        installDependencies: async (project, manager, verbose, signal) => {
-          // Source manifests carry workspace:*; npm receives resolved versions
-          // in the published package. Exercise its real network failure with
-          // the smallest published dependency, after the CLI refreshes files.
-          writeFileSync(
-            join(project, "package.json"),
-            JSON.stringify({
-              private: true,
-              dependencies: { "@fungi.computer/oyster": "0.13.0" },
-            }),
-          );
-          await installTryDependencies(project, manager, verbose, signal);
-        },
-      });
-      const failure = await runTry(
-        [directory, "--port", String(address.port), "--no-open"],
-        fixture.fake,
-        output.ui,
-      ).catch((cause: unknown) => cause);
-      reportTryFailure(failure, output.ui);
-      expect(output.text()).toContain(
-        "npm could not reach its package registry (ECONNREFUSED).",
-      );
-      expect(output.text()).toContain(
-        "Check your connection and npm registry/proxy settings",
-      );
-      expect(output.text()).toContain(
-        `npx @fungi.computer/oyster try '${directory}' --port ${String(address.port)} --no-open`,
-      );
-      expect(output.text()).toContain("your key and files stay in place");
-      expect(await readFile(join(directory, ".oyster-owner"), "utf8")).toBe(
-        "retained-owner",
-      );
-      expect(await readFile(join(directory, "notes.txt"), "utf8")).toBe(
-        "keep me",
-      );
-      expect(await readdir(join(directory, ".oyster"))).toContain(
-        "install.pending",
-      );
-      expect(
-        await readFile(join(directory, ".oyster/install.log"), "utf8"),
-      ).toContain("ECONNREFUSED");
-    } finally {
-      vi.unstubAllEnvs();
-      vi.stubEnv("HOME", home);
-    }
-  });
-
   it("reports elapsed phases and clears its heartbeat on success and failure", async () => {
     vi.useFakeTimers();
     try {
@@ -1040,12 +1006,8 @@ describe("oyster try output", () => {
       await expect(
         runTry([join(root, "clock"), "--port", "12345"], fake.fake, output.ui),
       ).rejects.toThrow("packing refused");
-      expect(output.text()).toContain(
-        "Installing Hello and building Tourtois · 5.0s elapsed",
-      );
-      expect(output.text()).toContain(
-        "Installing Hello and building Tourtois · failed after 5.1s",
-      );
+      expect(output.text()).toContain("Installing Hello · 5.0s elapsed");
+      expect(output.text()).toContain("Installing Hello · failed after 5.1s");
       expect(output.text()).toContain("Stopping Oyster · done in");
       expect(vi.getTimerCount()).toBe(0);
     } finally {
@@ -1088,10 +1050,18 @@ describe("oyster try output", () => {
         effects().fake,
         output.ui,
       ).catch((cause: unknown) => cause);
+      expect(failure).toMatchObject({
+        cause: {
+          code: "unsupported_node_version",
+          actualVersion: "22.1.0",
+          requiredRange: ">=24.2",
+        },
+      });
       reportTryFailure(failure, output.ui);
       expect(output.text()).toContain(
-        "Oyster needs Node 24 or newer; this is Node 22.1.0.",
+        "Oyster needs Node 24.2.0 or newer; this is Node 22.1.0.",
       );
+      expect(output.text().match(/this is Node 22\.1\.0/gu)).toHaveLength(1);
       expect(output.text()).toContain("https://nodejs.org");
       expect(output.text()).toContain(
         `${join(root, "n")}' --port 19009 --no-open`,
@@ -1283,7 +1253,7 @@ describe("startup cancellation ownership", () => {
       try {
         await runTry([directory, "--no-open"], fixture.fake, plain().ui);
         expect(observedBeforeKey).toBe(true);
-        expect(fixture.fake.installDependencies).not.toHaveBeenCalled();
+
         expect(await readdir(root)).toEqual(emptyTarget ? ["fresh"] : []);
         if (emptyTarget) expect(await readdir(directory)).toEqual([]);
       } finally {
@@ -1292,16 +1262,20 @@ describe("startup cancellation ownership", () => {
     },
   );
 
-  it("awaits dependency cleanup, preserves resumable files, and prints one exact retry", async () => {
+  it("awaits startup cleanup, preserves project files, and prints one exact retry", async () => {
     const directory = join(root, "owner's project");
     const output = plain();
     const entered = Promise.withResolvers<undefined>();
     const released = Promise.withResolvers<undefined>();
     const fixture = effects({
-      installDependencies: async (_directory, _manager, _verbose, signal) => {
+      startServer: async ({ signal }) => {
         entered.resolve(undefined);
         await released.promise;
         signal.throwIfAborted();
+        return {
+          stop: () => Promise.resolve(),
+          exited: new Promise<number | null>(() => undefined),
+        };
       },
     });
     const listeners = [
@@ -1332,12 +1306,11 @@ describe("startup cancellation ownership", () => {
       "--port 19011 --no-open --package 'file:/candidate'\"'\"'s oyster.tgz'",
     );
     expect(output.text()).not.toContain("Oyster is running");
-    expect(fixture.fake.startServer).not.toHaveBeenCalled();
     expect(await readFile(join(directory, ".oyster-owner"), "utf8")).toBe(key);
     expect(await readFile(join(directory, "notes.txt"), "utf8")).toBe(
       "keep this",
     );
-    expect(await readdir(join(directory, ".oyster"))).toContain(
+    expect(await readdir(join(directory, ".oyster"))).not.toContain(
       "install.pending",
     );
     expect(await readdir(root)).toEqual(["owner's project"]);
@@ -1459,16 +1432,18 @@ describe("trial model-key custody", () => {
   it("keeps the wrapping key in one 0600 fallback file on headless Linux and warns once", async () => {
     project();
     const warning = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const notice = vi.fn<(message: string) => void>();
     try {
-      const first = await prepareTryModelKeyCustody(root, headless);
-      const second = await prepareTryModelKeyCustody(root, headless);
+      const first = await prepareTryModelKeyCustody(root, headless, notice);
+      const second = await prepareTryModelKeyCustody(root, headless, notice);
       expect(first).toEqual(second);
       expect(first).toMatchObject({ activeKeyId: "local" });
       expect(bindings().OYSTER_CREDENTIAL_KEY).toBeUndefined();
-      const messages = warning.mock.calls
-        .map(([text]) => String(text))
-        .filter((text) => text.includes("No OS keychain"));
-      expect(messages).toHaveLength(1);
+      expect(notice).toHaveBeenCalledOnce();
+      expect(notice.mock.calls[0]?.[0]).toContain("private files");
+      expect(
+        warning.mock.calls.map(([text]) => String(text)).join(""),
+      ).not.toContain("No OS keychain");
       const files = await readdir(
         join(home, ".config", "fungi", "oyster-trials"),
       );
@@ -1499,21 +1474,25 @@ describe("trial model-key custody", () => {
       project();
       const bus = await privateSessionBus();
       const warning = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      const noticed = vi.fn<(message: string) => void>();
       try {
         vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", bus.address);
         vi.stubEnv("DISPLAY", undefined);
-        const first = await prepareTryModelKeyCustody(root);
+        const first = await prepareTryModelKeyCustody(root, undefined, noticed);
         expect(first).toMatchObject({ activeKeyId: "local" });
-        expect(await prepareTryModelKeyCustody(root)).toEqual(first);
-        const notice = warning.mock.calls
-          .map(([text]) => String(text))
-          .find((text) => text.includes("No OS keychain"));
-        expect(notice).toContain("local wrapping key is unencrypted");
-        expect(notice).toContain("(0600)");
+        expect(
+          await prepareTryModelKeyCustody(root, undefined, noticed),
+        ).toEqual(first);
+        const notice = noticed.mock.calls[0]?.[0];
+        expect(noticed).toHaveBeenCalledOnce();
+        expect(notice).toContain("Your system has no keychain");
+        expect(notice).toContain("private files");
         expect(notice).not.toContain("WARNING");
         expect(notice).not.toContain("UNENCRYPTED");
         expect(notice?.trim().split("\n")).toHaveLength(1);
-        expect(notice?.trim().length).toBeLessThanOrEqual(80);
+        expect(
+          warning.mock.calls.map(([text]) => String(text)).join(""),
+        ).not.toContain("No OS keychain");
       } finally {
         warning.mockRestore();
         bus.stop();

@@ -1,3 +1,4 @@
+import { failureMessage } from "@fungi.computer/agar/errors";
 import { appCallMethodLabel } from "@fungi.computer/nacre/app-directory";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Alert } from "@fungi.computer/caps/components/alert";
@@ -15,6 +16,8 @@ import { Toaster, toast } from "@fungi.computer/caps/components/toaster";
 import { Status } from "@fungi.computer/caps/components/status";
 import { Sigil } from "@fungi.computer/sigils";
 import { permissionCatalog } from "../apps/catalog.js";
+import { quotedAppName, type UpdateDecision } from "../apps/held-updates.js";
+import { AppUpdateCard } from "./app-update-card.js";
 import {
   draftOf,
   editPermissions,
@@ -222,7 +225,7 @@ function PermissionEditor({
   const [retired, setRetired] = useState(false);
   const [refreshNeeded, setRefreshNeeded] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [otherOpen, setOtherOpen] = useState(false);
   const asked = useRef<ReadonlySet<PermissionGroup["id"]> | null>(null);
@@ -239,7 +242,7 @@ function PermissionEditor({
   useEffect(() => {
     mounted.current = true;
     let current = true;
-    setLoadError(false);
+    setLoadError(null);
     void port.read(appKey).then(
       (next) => {
         if (!current) return;
@@ -250,8 +253,11 @@ function PermissionEditor({
         setView(next);
         setDraft(draftOf(next.permissions.authority));
       },
-      () => {
-        if (current) setLoadError(true);
+      (cause: unknown) => {
+        if (current)
+          setLoadError(
+            failureMessage("Permissions could not be loaded", cause),
+          );
       },
     );
     return () => {
@@ -272,19 +278,17 @@ function PermissionEditor({
           : "clean";
   useEffect(() => onStateChange?.(leaveState), [onStateChange, leaveState]);
 
-  async function refreshAfterAcceptance() {
+  async function refreshAfterAcceptance(saved = "Permissions saved") {
     try {
       await onAccepted?.();
       if (!mounted.current) return;
       setRefreshNeeded(false);
-      toast.success("Permissions saved", { toasterId: describeId });
+      toast.success(saved, { toasterId: describeId });
     } catch (cause) {
       console.error("App permissions surrounding-screen refresh failed", cause);
       if (!mounted.current) return;
       setRefreshNeeded(true);
-      toastError(
-        "Permissions saved. The surrounding screen could not refresh.",
-      );
+      toastError(`${saved}. The surrounding screen could not refresh.`);
     }
   }
 
@@ -300,6 +304,7 @@ function PermissionEditor({
   async function save(
     nextDraft: PermissionDraft = draft,
     confirmation?: string,
+    decision?: Readonly<{ answer: UpdateDecision; done: string }>,
   ) {
     const isMounted = () => mounted.current;
     if (view === null || saving || retired || !view.canEdit) return;
@@ -308,18 +313,28 @@ function PermissionEditor({
     setMessage(null);
     try {
       if (!uncertain) {
-        const result = await port.submit(
-          appKey,
-          {
-            storeGeneration: view.storeGeneration,
-            authorityVersion: view.permissions.authority.authorityVersion,
-            artifactDigest: view.artifactDigest,
-            declaredOperationsDigest:
-              view.permissions.declaredOperations.digest,
-          },
-          planGrantChange(view.permissions.authority, nextDraft),
-        );
+        const pins = {
+          storeGeneration: view.storeGeneration,
+          authorityVersion: view.permissions.authority.authorityVersion,
+          artifactDigest: view.artifactDigest,
+          declaredOperationsDigest: view.permissions.declaredOperations.digest,
+        };
+        const { result, reason } =
+          decision === undefined
+            ? {
+                result: await port.submit(
+                  appKey,
+                  pins,
+                  planGrantChange(view.permissions.authority, nextDraft),
+                ),
+                reason: null,
+              }
+            : await port.decide(appKey, pins, decision.answer);
         if (!isMounted()) return;
+        if (reason !== null) {
+          toastError(reason);
+          return;
+        }
         if (result === "unavailable") {
           retire();
           return;
@@ -355,7 +370,7 @@ function PermissionEditor({
           setUncertain(false);
           if (confirmation !== undefined)
             toast.success(confirmation, { toasterId: describeId });
-          await refreshAfterAcceptance();
+          await refreshAfterAcceptance(decision?.done);
           return;
         }
       }
@@ -375,7 +390,9 @@ function PermissionEditor({
       );
       setUncertain(false);
       toast.warning(
-        "Current permissions loaded. Review your edits before saving again.",
+        decision === undefined
+          ? "Current permissions loaded. Review your edits before saving again."
+          : "Your answer was not saved, because this App or its update changed in the meantime. Review what is shown now.",
         { toasterId: describeId, closeButton: true },
       );
     } catch (cause) {
@@ -383,7 +400,7 @@ function PermissionEditor({
       if (isMounted()) {
         setUncertain(true);
         toastError(
-          "The change could not be confirmed. Review current permissions before trying again.",
+          `${failureMessage("The change could not be confirmed", cause)} Review current permissions before trying again.`,
         );
       }
     } finally {
@@ -391,10 +408,10 @@ function PermissionEditor({
     }
   }
 
-  if (loadError)
+  if (loadError !== null)
     return (
       <div role="alert">
-        Permissions could not be loaded.
+        {loadError}
         <Button
           type="button"
           onClick={() => {
@@ -411,6 +428,8 @@ function PermissionEditor({
     ) : (
       <LoadingState message="Loading permissions…" />
     );
+  // The App wrote its own name, so every sentence here quotes it.
+  const name = quotedAppName(view.appName);
   const authority = {
     ...view.permissions.authority,
     approvedGrants: [...draft].flatMap(([capability, grant]) =>
@@ -477,6 +496,34 @@ function PermissionEditor({
     >
       <Toaster id={describeId} />
       {!screen.canEdit && <p>Only an owner can change these permissions.</p>}
+      {view.update !== null && (
+        <AppUpdateCard
+          appName={view.appName}
+          update={view.update}
+          canDecide={screen.canEdit}
+          disabled={disabled || changes.length > 0}
+          onDecide={(decision) => {
+            if (view.update === null) return;
+            const { releaseId, state, declaredOperationsDigest, asksDigest } =
+              view.update;
+            void save(draft, undefined, {
+              answer: {
+                decision,
+                releaseId,
+                state,
+                declaredOperationsDigest,
+                asksDigest,
+              },
+              done:
+                decision === "accept"
+                  ? `${name} updated`
+                  : view.update.followsDefault === true
+                    ? `${name} will not take this update`
+                    : `${name} stays on its current version`,
+            });
+          }}
+        />
+      )}
       {pending.length > 0 && (
         <Alert
           tone="warning"
@@ -516,7 +563,7 @@ function PermissionEditor({
                       return label.charAt(0).toLowerCase() + label.slice(1);
                     }),
                   );
-                  void save(allowed, `${view.appName} can now ${abilities}.`);
+                  void save(allowed, `${name} can now ${abilities}.`);
                 }}
               >
                 {pending.length === 1 ? "Allow" : "Allow all"}
@@ -550,15 +597,13 @@ function PermissionEditor({
       )}
       {first.length > 0 && (
         <PermissionGrid
-          caption={`${view.appName} permissions`}
+          caption={`${name} permissions`}
           headings={gridHeadings}
           sections={[
             {
               id: "first",
               label:
-                later.length > 0
-                  ? `${view.appName} asks for`
-                  : `${view.appName} permissions`,
+                later.length > 0 ? `${name} asks for` : `${name} permissions`,
               rows: first,
             },
             ...(later.length > 0

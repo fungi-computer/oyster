@@ -403,6 +403,7 @@ test("multiple Computers create list and start retain identities across standalo
   const tenants = new StandaloneTenants(state(tenantsDatabase));
   const started = [];
   const stopped = [];
+  const restarted = [];
   const internetAccess = new Map();
   const keepAwake = new Map();
   const settingsCalls = [];
@@ -426,6 +427,12 @@ test("multiple Computers create list and start retain identities across standalo
         },
         initializeFleetBackings: async (backings) => {
           assert.deepEqual(backings, [{ kind: "platform-container" }]);
+        },
+        restartHostedComputer: async (grant, runtimeId) => {
+          assert.deepEqual([...grant.actions], ["stop", "start"]);
+          assert.equal(grant.computerId, computerId);
+          restarted.push({ computerId, runtimeId });
+          return { state: "running" };
         },
         stopHostedComputer: async (grant) => {
           assert.equal(grant.computerId, computerId);
@@ -463,9 +470,13 @@ test("multiple Computers create list and start retain identities across standalo
     };
     let principal = owner;
     const routes = serveHost(
-      standaloneComputerFleetRoutes(() => registry),
+      standaloneComputerFleetRoutes(() => registry, "https://owner.test"),
       () => Promise.resolve({ kind: "admitted", principal }),
-      { liveKey: async () => null, appToolPolicy: () => null },
+      {
+        liveKey: async () => null,
+        appToolPolicy: () => null,
+        publicOrigin: "https://owner.test",
+      },
     );
     const createA = {
       operation: "create",
@@ -498,6 +509,63 @@ test("multiple Computers create list and start retain identities across standalo
       });
       assert.equal(refused.status, 403);
     }
+    const restart = (confirmUnsavedFileLoss, origin = "http://localhost") => {
+      const headers = { "Content-Type": "application/json" };
+      if (origin !== null) headers.Origin = origin;
+      return routes.request(`/api/computers/${a.computerId}/start`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          operation: "restart",
+          runtimeId: "current",
+          confirmUnsavedFileLoss,
+        }),
+      });
+    };
+    const warning = await restart(false);
+    assert.equal(warning.status, 409);
+    assert.match((await warning.json()).message, /unsaved files may be lost/i);
+    assert.equal((await restart(true, "https://foreign.test")).status, 403);
+    const missing = await restart(true, null);
+    assert.equal(missing.status, 403);
+    assert.deepEqual(await missing.json(), { error: "cross_origin" });
+    assert.deepEqual(restarted, []);
+    assert.equal((await restart(true, "https://owner.test")).status, 200);
+    assert.deepEqual(restarted, [
+      { computerId: a.computerId, runtimeId: "current" },
+    ]);
+    // A browser's Start sends a POST whose body is present but empty: it is a
+    // plain Start, never a restart and never a refusal.
+    const plain = await routes.request(
+      new globalThis.Request(
+        `http://localhost/api/computers/${a.computerId}/start`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "",
+        },
+      ),
+    );
+    assert.equal(plain.status, 200, await plain.clone().text());
+    assert.deepEqual(await plain.json(), { state: "running" });
+    assert.deepEqual(started, [a.computerId]);
+    assert.equal(restarted.length, 1);
+    // Anything else in the body must be a restart request.
+    const garbled = await routes.request(
+      `/api/computers/${a.computerId}/start`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://owner.test",
+        },
+        body: "{",
+      },
+    );
+    assert.equal(garbled.status, 400);
+    assert.deepEqual(await garbled.json(), { error: "invalid_input" });
+    assert.deepEqual(started, [a.computerId]);
+    assert.equal(restarted.length, 1);
     const internetPath = (computerId) =>
       `/api/computers/${computerId}/internet-access`;
     const setInternetAccess = (computerId, enabled) =>
@@ -706,7 +774,7 @@ test("multiple Computers create list and start retain identities across standalo
       }),
       { error: "owner_required" },
     );
-    assert.deepEqual(started, [a.computerId, b.computerId]);
+    assert.deepEqual(started, [a.computerId, a.computerId, b.computerId]);
     assert.deepEqual(
       await reopened.computerFleet(owner.actor.memberId, {
         operation: "stop",
@@ -746,6 +814,8 @@ test("multiple Computers create list and start retain identities across standalo
     assert.equal(conflict.status, 409);
     assert.deepEqual(await conflict.json(), { error: "request_conflict" });
     principal = { ...owner, role: "member" };
+    assert.equal((await restart(true)).status, 403);
+    assert.equal(restarted.length, 1);
     const beforeForbidden = settingsCalls.length;
     assert.equal((await setInternetAccess(a.computerId, true)).status, 403);
     assert.equal(
@@ -760,7 +830,7 @@ test("multiple Computers create list and start retain identities across standalo
       },
     );
     assert.equal(forbidden.status, 403);
-    assert.deepEqual(started, [a.computerId, b.computerId]);
+    assert.deepEqual(started, [a.computerId, a.computerId, b.computerId]);
   } finally {
     tenantsDatabase.close();
     registryDatabase.close();

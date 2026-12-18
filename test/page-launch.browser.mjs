@@ -21,7 +21,7 @@ import { computerHost } from "./computer-host.fixture.mjs";
 import { approvedInstallation } from "../dist/testing/index.js";
 import { instanceIds } from "../dist/index.js";
 
-async function wasmAssetHost(mainSource) {
+async function wasmAssetHost(mainSource, capabilities = [], named = {}) {
   const artifacts = new Map();
   const encode = (text) => new globalThis.TextEncoder().encode(text);
   async function put(bytes) {
@@ -73,17 +73,22 @@ async function wasmAssetHost(mainSource) {
   const ui = await put(
     encode(JSON.stringify({ format: "fungi-assets-v1", base: "./", assets })),
   );
+  const declaration = { ...emptyAppDeclaration, capabilities, ...named };
   const root = await put(
     encode(
       JSON.stringify(
-        createAppBuild({ ...ui, mediaType: assetBuildMediaType }, null),
+        createAppBuild(
+          { ...ui, mediaType: assetBuildMediaType },
+          null,
+          declaration,
+        ),
       ),
     ),
   );
-  const installation = await approvedInstallation({
+  let installation = await approvedInstallation({
     installationId: "wasm-probe",
     instanceId: instanceIds.instance.generate(),
-    declaration: emptyAppDeclaration,
+    declaration,
     release: {
       appId: "app_wasmprobe",
       releaseId: "rel_wasmprobe",
@@ -98,6 +103,11 @@ async function wasmAssetHost(mainSource) {
       },
     },
   });
+  // Declared rights start unapproved, so the App has something to ask for.
+  installation = {
+    ...installation,
+    authority: { ...installation.authority, approvedGrants: [] },
+  };
   return createOyster({
     tenantId: "default",
     bootUi: () => Promise.resolve({ kind: "passed" }),
@@ -112,8 +122,15 @@ async function wasmAssetHost(mainSource) {
     },
     artifacts: { get: async (ref) => artifacts.get(ref) ?? null },
     installations: {
+      generation: async () => "fixture-generation",
       get: async (id) =>
         id === installation.installationId ? installation : null,
+      compareAndPut: async (next, expected) => {
+        if (expected !== installation.authority.authorityVersion)
+          return { ok: false, code: "stale_authority" };
+        installation = next;
+        return { ok: true };
+      },
     },
     instances: {
       get: () => {
@@ -354,6 +371,757 @@ async function assertContextLaunch(previous) {
   }
 }
 
+async function directAppGuest(contents, capabilities, named) {
+  const guest = await build({
+    stdin: {
+      contents,
+      resolveDir: new globalThis.URL("..", import.meta.url).pathname,
+    },
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    write: false,
+  });
+  return wasmAssetHost(guest.outputFiles[0].text, capabilities, named);
+}
+
+async function openDirectApp(browser, app, width, height = 900) {
+  const page = await browser.newPage({ viewport: { width, height } });
+  await page.route("https://oyster.test/**", async (route) => {
+    const request = route.request();
+    const response = await app.request(request.url(), {
+      method: request.method(),
+      headers: request.headers(),
+      body: request.postDataBuffer() ?? undefined,
+    });
+    await route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
+    });
+  });
+  await page.goto("https://oyster.test/apps/wasm-probe/");
+  await page
+    .frameLocator("#oyster-app")
+    .locator("output")
+    .filter({ hasText: "ready" })
+    .waitFor();
+  return page;
+}
+
+test("an App opened on its own page shows the path and commands it publishes, on a desktop and a phone", async () => {
+  const app = await directAppGuest(`
+    import { connectApp } from "@fungi.computer/agar-browser";
+    const app = await connectApp({ host: "parent" });
+    const output = document.createElement("output");
+    document.body.append(output);
+    const { navigation } = app.window;
+    navigation.onBack(() => {
+      output.textContent = "back";
+      void navigation.publish({ canGoBack: false, canGoForward: true });
+      return true;
+    });
+    navigation.onForward(() => false);
+    navigation.onActivate((activation) => {
+      output.textContent = activation.actionId ?? activation.crumbId;
+      return true;
+    });
+    await navigation.publish({
+      canGoBack: true,
+      canGoForward: false,
+      crumbs: [{ id: "home", label: "Bonsai" }, { id: "change", label: "#2" }],
+      primary: [
+        { id: "approve", label: "Approve", variant: "outline" },
+        { id: "merge", label: "Merge into main", variant: "primary" },
+      ],
+      menu: [{ id: "new", label: "New repository" }],
+    });
+    output.textContent = "ready";
+  `);
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+  });
+  try {
+    for (const width of [1440, 390]) {
+      const page = await openDirectApp(browser, app, width);
+      const output = page.frameLocator("#oyster-app").locator("output");
+      const heard = (text) => output.filter({ hasText: text }).waitFor();
+      const header = page.locator("header.caps-window-header");
+      await header.waitFor();
+      const [bar, frame] = await Promise.all([
+        header.boundingBox(),
+        page.locator("#oyster-app").boundingBox(),
+      ]);
+      assert.ok(bar.height <= 32, `the header is one row at ${width}px`);
+      assert.equal(frame.y, bar.height, "the App starts under its header");
+      assert.equal(frame.y + frame.height, 900, "the App fills the rest");
+      await header.getByRole("button", { name: "Approve" }).click();
+      await heard("approve");
+      if (width === 1440) {
+        await header.getByRole("button", { name: "Merge into main" }).click();
+        await heard("merge");
+      }
+      await header.getByRole("button", { name: "More", exact: true }).click();
+      const folded = width === 390 ? "Merge into main" : "New repository";
+      await page.getByRole("menuitem", { name: folded, exact: true }).click();
+      await heard(width === 390 ? "merge" : "new");
+      await header.getByRole("button", { name: "Bonsai", exact: true }).click();
+      await heard("home");
+      // Back asks the App. At its first place the button is off, and the
+      // browser's own page never moved.
+      const before = await page.evaluate(() => [
+        globalThis.location.href,
+        globalThis.history.length,
+      ]);
+      const back = header.getByRole("button", { name: /^Back in / });
+      await back.click();
+      await heard("back");
+      await header
+        .getByRole("button", { name: /^Back in /, disabled: true })
+        .waitFor();
+      assert.deepEqual(
+        await page.evaluate(() => [
+          globalThis.location.href,
+          globalThis.history.length,
+        ]),
+        before,
+      );
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an App opened on its own page shows and answers its status bar, in one row on a phone", async () => {
+  const app = await directAppGuest(`
+    import { connectApp } from "@fungi.computer/agar-browser";
+    const app = await connectApp({ host: "parent" });
+    const output = document.createElement("output");
+    document.body.append(output);
+    app.ui.onStatusAction((action) => {
+      output.textContent = JSON.stringify(action);
+      if (action.itemId === "clear") void app.ui.reportStatus([]);
+      return true;
+    });
+    await app.ui.reportStatus([
+      { kind: "button", id: "agents", text: "Agents and conversations", opens: "dialog", expanded: false },
+      { kind: "menu", id: "sort", text: "Sort", options: [{ id: "new", text: "Newest", checked: true }, { id: "old", text: "Oldest", checked: false }] },
+      { kind: "text", id: "files", text: "3 open files", priority: "low" },
+      { kind: "button", id: "clear", text: "Clear" },
+      { kind: "text", id: "save", text: "2 unsaved", end: true },
+    ]);
+    output.textContent = "ready";
+  `);
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+  });
+  try {
+    for (const width of [1440, 390]) {
+      const page = await openDirectApp(browser, app, width);
+      const output = page.frameLocator("#oyster-app").locator("output");
+      const bar = page.getByRole("contentinfo", { name: "wasm-probe status" });
+      await bar.getByText("2 unsaved").waitFor();
+      const [row, frame] = await Promise.all([
+        bar.boundingBox(),
+        page.locator("#oyster-app").boundingBox(),
+      ]);
+      assert.ok(row.height <= 32, `the status bar is one row at ${width}px`);
+      assert.equal(row.y + row.height, 900, "it sits at the page's foot");
+      assert.equal(frame.y + frame.height, row.y, "the App ends above it");
+      assert.equal(
+        await bar.getByText("3 open files").count(),
+        width === 390 ? 0 : 1,
+        "a phone drops what the App calls low priority",
+      );
+
+      const agents = bar.getByRole("button", {
+        name: "Agents and conversations",
+      });
+      const key = await agents.boundingBox();
+      await agents.click();
+      await output.filter({ hasText: '"itemId":"agents"' }).waitFor();
+      assert.deepEqual(JSON.parse(await output.textContent()), {
+        itemId: "agents",
+        anchor: { start: key.x, width: key.width },
+      });
+      await bar.getByRole("button", { name: "Sort" }).click();
+      await page.getByRole("menuitemradio", { name: "Oldest" }).click();
+      await output.filter({ hasText: '"optionId":"old"' }).waitFor();
+
+      await bar.getByRole("button", { name: "Clear" }).click();
+      await bar.waitFor({ state: "detached" });
+      assert.equal(
+        (await page.locator("#oyster-app").boundingBox()).height,
+        900,
+        "an App that reports nothing gets the whole page",
+      );
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an App asking for access on its own page gets only what the owner saves", async () => {
+  const source = `
+    import { connectApp } from "@fungi.computer/agar-browser";
+    const app = await connectApp({ host: "parent" });
+    const output = document.createElement("output");
+    document.body.append(output);
+    app.window.navigation.onActivate(() => {
+      output.textContent = "asking";
+      app.ui.requestAppPermissions({ workflows: ["workflow.run"] }).then(
+        (outcome) => { output.textContent = outcome; },
+        (cause) => { output.textContent = cause.message; },
+      );
+      return true;
+    });
+    await app.window.navigation.publish({
+      canGoBack: false,
+      canGoForward: false,
+      primary: [{ id: "access", label: "Approve access", variant: "primary" }],
+    });
+    output.textContent = "ready";
+  `;
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+  });
+  try {
+    for (const width of [1440, 390]) {
+      const app = await directAppGuest(source, ["workflow.run"]);
+      const page = await openDirectApp(browser, app, width);
+      const output = page.frameLocator("#oyster-app").locator("output");
+      const ask = page.getByRole("button", { name: "Approve access" });
+      const dialog = page.getByRole("dialog");
+      const approved = async () =>
+        (
+          await (
+            await app.request(
+              "https://oyster.test/api/installations/wasm-probe/grants",
+              { headers: { Accept: "application/json" } },
+            )
+          ).json()
+        ).permissions.authority.approvedGrants.map((row) => row.capability);
+
+      const choose = (name) =>
+        dialog.getByRole("button", { name, exact: true }).click();
+      const answer = (text) => output.filter({ hasText: text }).waitFor();
+
+      // The sheet names the App and each right before anything is saved, and
+      // a click already under way cannot land on Approve.
+      await ask.click();
+      await dialog.getByText("Approve wasm-probe's permissions?").waitFor();
+      await dialog.getByText("start Workflows.").waitFor();
+      assert.ok(
+        await dialog
+          .getByRole("button", { name: "Approve", exact: true })
+          .isDisabled(),
+      );
+      assert.equal(
+        await dialog
+          .getByRole("button", { name: "Not now" })
+          .evaluate((button) => button === globalThis.document.activeElement),
+        true,
+      );
+      await choose("Not now");
+      await answer("declined");
+      assert.deepEqual(await approved(), [], "Not now approves nothing");
+
+      // Customize opens the same editor as desktop Settings.
+      await ask.click();
+      await choose("Customize…");
+      await answer("customize");
+      await dialog.getByText("1 permission needs your OK").waitFor();
+      await choose("Done");
+
+      await ask.click();
+      await choose("Approve");
+      await answer("granted");
+      assert.deepEqual(await approved(), ["workflow.run"]);
+
+      await ask.click();
+      await output.filter({ hasText: "granted" }).waitFor();
+      assert.equal(await dialog.count(), 0, "a saved right is not asked twice");
+      await page.close();
+    }
+    // A right the Release never declared is refused without a question, and
+    // an App that keeps hearing no stops being able to ask.
+    const app = await directAppGuest(source, ["git.repository"]);
+    const page = await openDirectApp(browser, app, 1440);
+    const output = page.frameLocator("#oyster-app").locator("output");
+    await page.getByRole("button", { name: "Approve access" }).click();
+    await output.filter({ hasText: "declined" }).waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await page.close();
+    const eager = await directAppGuest(source, ["workflow.run"]);
+    const nagged = await openDirectApp(browser, eager, 1440);
+    const ask = nagged.getByRole("button", { name: "Approve access" });
+    const later = nagged.getByRole("button", { name: "Not now", exact: true });
+    for (let asked = 0; asked < 5; asked += 1) {
+      await ask.click();
+      await later.click();
+      await later.waitFor({ state: "detached" });
+    }
+    await ask.click();
+    const told = nagged.getByText("can't ask for access again until");
+    await told.waitFor();
+    assert.equal(await later.count(), 0);
+    await ask.click();
+    await nagged.waitForTimeout(300);
+    assert.equal(await told.count(), 1, "the owner hears it once");
+  } finally {
+    await browser.close();
+  }
+});
+
+/** An App with one header command per step, each writing its outcome. */
+const steppedApp = (steps) => `
+  import { connectApp } from "@fungi.computer/agar-browser";
+  const app = await connectApp({ host: "parent" });
+  const output = document.createElement("output");
+  document.body.append(output);
+  const ask = (right) =>
+    app.ui.requestAppPermissions(
+      right === "start" ? { workflows: ["workflow.run"] } : { events: ["app.events.emit"] },
+    );
+  const steps = { ${steps} };
+  app.window.navigation.onActivate(({ actionId }) => {
+    output.textContent = "working";
+    steps[actionId]().then(
+      (outcome) => { output.textContent = String(outcome); },
+      (cause) => { output.textContent = "failed: " + cause.message; },
+    );
+    return true;
+  });
+  await app.window.navigation.publish({
+    canGoBack: false,
+    canGoForward: false,
+    primary: Object.keys(steps).slice(0, 2).map((id) => ({ id, label: id, variant: "outline" })),
+    menu: Object.keys(steps).slice(2).map((id) => ({ id, label: id })),
+  });
+  output.textContent = "ready";
+`;
+
+test("an App's notices stay off the screen while its permission question or the editor is open", async () => {
+  const app = await directAppGuest(
+    steppedApp(`
+      Ask: async () => {
+        await app.ui.notify({ tone: "error", title: "Before the question" });
+        const asked = ask("start");
+        setTimeout(() => {
+          void app.ui.notify({ tone: "error", title: "Press Approve to continue" });
+        }, 400);
+        return asked;
+      },
+    `),
+    ["workflow.run"],
+  );
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+  });
+  try {
+    const page = await openDirectApp(browser, app, 375, 600);
+    const notices = page.locator("[data-sonner-toast]");
+    const dialog = page.getByRole("dialog");
+    const choose = (name) =>
+      dialog.getByRole("button", { name, exact: true }).click();
+    const both = async () => {
+      await notices.filter({ hasText: "Before the question" }).waitFor();
+      await notices.filter({ hasText: "Press Approve to continue" }).waitFor();
+    };
+    /** Long enough for a sent notice to arrive and a dismissed one to leave. */
+    const settle = () => page.waitForTimeout(1_000);
+
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await dialog.getByText("Approve wasm-probe's permissions?").waitFor();
+    await settle();
+    assert.equal(await notices.count(), 0, "no App notice over the question");
+
+    // The editor takes the question's place, and the notices still wait.
+    await choose("Customize…");
+    await dialog.getByText("1 permission needs your OK").waitFor();
+    await settle();
+    assert.equal(await notices.count(), 0, "no App notice over the editor");
+    await choose("Done");
+    await both();
+
+    // The host's own words are never held back.
+    await page.route("**/grants", async (route) => {
+      if (route.request().method() === "PUT")
+        await route.fulfill({ status: 503, body: "" });
+      else await route.fallback();
+    });
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await choose("Approve");
+    await notices
+      .filter({ hasText: "Access could not be saved: Oyster answered with" })
+      .waitFor();
+    assert.equal(await dialog.count(), 1, "a failure worth a retry stays open");
+    assert.equal(await notices.count(), 1);
+  } finally {
+    await browser.close();
+  }
+});
+
+/** An App with its own Save and Copy buttons, beside its header commands. */
+const savingApp = (steps) => `${steppedApp(steps)}
+  const bytes = new TextEncoder().encode("{}");
+  const act = {
+    Save: () => app.ui.requestBrowserAction({ kind: "saveFile", name: "pond.json", mime: "application/json", bytes }),
+    Copy: () => app.ui.requestBrowserAction({ kind: "copyText", text: "Pond" }),
+  };
+  for (const label of Object.keys(act)) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.onclick = async () => {
+      const started = performance.now();
+      const outcome = await act[label]();
+      output.textContent = JSON.stringify({ ...outcome, ms: performance.now() - started });
+    };
+    // Before the outcome, whose length would move it.
+    output.before(button);
+  }
+`;
+
+/** Read an outcome without Playwright's own read counting as a press first. */
+async function outcomeOf(page) {
+  const output = page.frameLocator("#oyster-app").locator("output");
+  await output.filter({ hasText: "kind" }).waitFor();
+  return JSON.parse(await output.innerText());
+}
+
+test("the click that answers a permission question authorizes no copy or download", async () => {
+  const app = await directAppGuest(
+    savingApp(`
+      Ask: async () => {
+        await ask("start");
+        window.focus();
+        const outcomes = [await act.Copy(), await act.Save()];
+        return JSON.stringify({ kind: "both", outcomes });
+      },
+    `),
+    ["workflow.run"],
+  );
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+    channel: "chromium",
+  });
+  try {
+    for (const answer of ["Not now", "Approve"]) {
+      const page = await openDirectApp(browser, app, 1440);
+      const downloads = [];
+      page.on("download", (download) => downloads.push(download));
+      // Opening the page read the App's frame, which counts as a press in it.
+      await page.waitForTimeout(5_500);
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: answer, exact: true })
+        .click();
+      await page.waitForTimeout(1_000);
+      const refusal = { kind: "refused", reason: "no-user-gesture" };
+      assert.deepEqual((await outcomeOf(page)).outcomes, [refusal, refusal]);
+      assert.equal(downloads.length, 0);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Copy and Save work on the first press right after a click on the host's header", async () => {
+  const app = await directAppGuest(
+    savingApp(`Ready: () => Promise.resolve("primed")`),
+    [],
+  );
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+    channel: "chromium",
+  });
+  try {
+    for (const [label, kind] of [
+      ["Copy", "copied"],
+      ["Save", "saved"],
+    ]) {
+      const page = await openDirectApp(browser, app, 1440);
+      const button = page
+        .frameLocator("#oyster-app")
+        .getByRole("button", { name: label, exact: true });
+      const at = await button.boundingBox();
+      await page.getByRole("button", { name: "Ready", exact: true }).click();
+      await page.waitForTimeout(100);
+      await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      await page.waitForTimeout(600);
+      const { ms, ...outcome } = await outcomeOf(page);
+      assert.deepEqual(outcome, { kind });
+      assert.ok(ms < 300, `${label} took ${String(ms)} ms`);
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a save the browser can't vouch for is asked about after a host click, and Cancel ends it", async () => {
+  const app = await directAppGuest(
+    savingApp(`Ready: () => Promise.resolve("primed")`),
+    [],
+  );
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+    channel: "chromium",
+  });
+  try {
+    for (const width of [1440, 390]) {
+      const page = await openDirectApp(browser, app, width);
+      // What Firefox and Safari do, and what an App that sends no evidence gets.
+      await page.evaluate(() => {
+        delete globalThis.MessageEvent.prototype.userActivation;
+      });
+      const downloads = [];
+      page.on("download", (download) => downloads.push(download));
+      const button = page
+        .frameLocator("#oyster-app")
+        .getByRole("button", { name: "Save", exact: true });
+      const at = await button.boundingBox();
+      const pressSave = () =>
+        page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      const dialog = page.getByRole("dialog");
+      const choose = (name) =>
+        dialog.getByRole("button", { name, exact: true });
+
+      await page.getByRole("button", { name: "Ready", exact: true }).click();
+      await pressSave();
+      await dialog.getByText("Save “pond.json” from wasm-probe?").waitFor();
+      assert.equal(downloads.length, 0, "the question comes before the file");
+      assert.equal(await choose("Save").isDisabled(), true);
+      assert.equal(
+        await choose("Cancel").evaluate(
+          (element) =>
+            element === globalThis.document.activeElement &&
+            element.matches(":focus-visible"),
+        ),
+        true,
+        "Cancel has focus, and shows it, though a click opened the question",
+      );
+      await choose("Cancel").click();
+      await dialog.waitFor({ state: "detached" });
+      assert.equal((await outcomeOf(page)).reason, "denied");
+
+      // The press on Cancel buys no second question.
+      await page.waitForTimeout(300);
+      await pressSave();
+      await page.waitForTimeout(600);
+      assert.equal(await dialog.count(), 0);
+      assert.equal((await outcomeOf(page)).reason, "no-user-gesture");
+
+      // Once that press has expired, the App's own press saves at once.
+      await page.waitForTimeout(5_500);
+      await pressSave();
+      await page.waitForTimeout(600);
+      assert.equal((await outcomeOf(page)).kind, "saved");
+      assert.equal(downloads.length, 1);
+
+      await page.getByRole("button", { name: "Ready", exact: true }).click();
+      await pressSave();
+      await choose("Save").click();
+      await page.waitForTimeout(300);
+      assert.equal((await outcomeOf(page)).kind, "saved");
+      assert.equal(downloads.length, 2);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("only the owner's own approval lets an App that keeps hearing no ask again", async () => {
+  const app = await directAppGuest(
+    steppedApp(`Start: () => ask("start"), Publish: () => ask("publish")`),
+    ["workflow.run", "app.events.emit"],
+  );
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+  });
+  try {
+    const page = await openDirectApp(browser, app, 1440);
+    const output = page.frameLocator("#oyster-app").locator("output");
+    const dialog = page.getByRole("dialog");
+    const step = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    const hear = (text) => output.filter({ hasText: text }).waitFor();
+    const answer = async (name, outcome) => {
+      await dialog.getByRole("button", { name, exact: true }).click();
+      await hear(outcome);
+      await dialog.waitFor({ state: "detached" });
+    };
+    for (let asked = 0; asked < 4; asked += 1) {
+      await step("Publish");
+      await answer("Not now", "declined");
+    }
+    await step("Start");
+    await answer("Approve", "granted");
+    // The approval starts the count again; an answer already given does not.
+    for (let asked = 0; asked < 5; asked += 1) {
+      await step("Publish");
+      await answer("Not now", "declined");
+      await step("Start");
+      await hear("granted");
+    }
+    await step("Publish");
+    await page.getByText("can't ask for access again until").waitFor();
+    assert.equal(await dialog.count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Approve waits until the owner has had the page in front of them", async () => {
+  const app = await directAppGuest(steppedApp(`Ask: () => ask("start")`), [
+    "workflow.run",
+  ]);
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+  });
+  try {
+    const page = await openDirectApp(browser, app, 1440);
+    const approve = page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Approve", exact: true });
+    /** Put another window in front of this page, or take it away. */
+    const front = (focused) =>
+      page.evaluate((value) => {
+        globalThis.document.hasFocus = () => value;
+        globalThis.dispatchEvent(
+          new globalThis.Event(value ? "focus" : "blur"),
+        );
+      }, focused);
+    await front(false);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await approve.waitFor();
+    await page.waitForTimeout(900);
+    assert.equal(await approve.isDisabled(), true, "time away does not count");
+    await front(true);
+    assert.equal(await approve.isDisabled(), true, "coming back starts it");
+    await page.waitForTimeout(900);
+    assert.equal(await approve.isDisabled(), false);
+    await front(false);
+    await front(true);
+    assert.equal(await approve.isDisabled(), true, "and starts it again");
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a save the host refuses tells the owner why once and the App only that it was declined", async () => {
+  const app = await directAppGuest(steppedApp(`Ask: () => ask("start")`), [
+    "workflow.run",
+  ]);
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+  });
+  try {
+    for (const [status, reason] of [
+      [409, "changed somewhere else, so nothing was saved"],
+      [403, "only an owner can approve this"],
+      [401, "you're signed out"],
+    ]) {
+      const page = await openDirectApp(browser, app, 1440);
+      await page.route("**/grants", async (route) => {
+        if (route.request().method() === "PUT")
+          await route.fulfill({ status, body: "" });
+        else await route.fallback();
+      });
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Approve", exact: true })
+        .click();
+      const notices = page.locator("[data-sonner-toast]");
+      await notices.filter({ hasText: reason }).waitFor();
+      assert.equal(await notices.count(), 1);
+      const output = page.frameLocator("#oyster-app").locator("output");
+      await output.filter({ hasText: /^declined$/ }).waitFor();
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await page.close();
+    }
+    // The editor names the same causes when it cannot read or save.
+    for (const [status, method, reason] of [
+      [401, "GET", "Permissions could not be loaded: you're signed out"],
+      [403, "GET", "Permissions could not be loaded: only an owner can"],
+      [401, "PUT", "could not be confirmed: you're signed out"],
+      [403, "PUT", "Only an owner may approve"],
+    ]) {
+      const page = await openDirectApp(browser, app, 1440);
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("Approve wasm-probe's permissions?").waitFor();
+      await page.route("**/grants", async (route) => {
+        if (route.request().method() === method)
+          await route.fulfill({ status, body: "" });
+        else await route.fallback();
+      });
+      await dialog.getByRole("button", { name: "Customize…" }).click();
+      if (method === "PUT") {
+        await dialog.getByText("1 permission needs your OK").waitFor();
+        await dialog
+          .getByRole("button", { name: /^Allow/u })
+          .first()
+          .click();
+      }
+      await page.getByText(reason).first().waitFor();
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an App stored with a disguised name still opens, and is asked about by its cleaned name", async () => {
+  const app = await directAppGuest(
+    steppedApp(`Ask: () => ask("start")`),
+    ["workflow.run"],
+    { displayName: "Notes\u202e\n by Fungi" },
+  );
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+  });
+  try {
+    const page = await openDirectApp(browser, app, 1440);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    const title = page.getByRole("dialog").getByRole("heading").first();
+    await title.waitFor();
+    assert.equal(
+      await title.textContent(),
+      "Approve Notes by Fungi's permissions?",
+    );
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an App that publishes no path or commands keeps the whole page", async () => {
+  const app = await directAppGuest(`
+    import { connectApp } from "@fungi.computer/agar-browser";
+    await connectApp({ host: "parent" });
+    const output = document.createElement("output");
+    output.textContent = "ready";
+    document.body.append(output);
+  `);
+  const browser = await launchIsolatedChromium(chromium, [], {
+    headless: true,
+  });
+  try {
+    const page = await openDirectApp(browser, app, 1440);
+    assert.equal(await page.locator("header").count(), 0);
+    assert.equal((await page.locator("#oyster-app").boundingBox()).height, 900);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("host browser actions save exact bytes and copy text from an opaque App click", async () => {
   const guest = await build({
     stdin: {
@@ -486,23 +1254,6 @@ test("host browser actions save exact bytes and copy text from an opaque App cli
       await frame.locator("body").evaluate(() => globalThis.origin),
       "null",
     );
-    // A click in the host page must not authorize an unfocused App.
-    await page.locator("#oyster-app").evaluate((element) => {
-      element.style.height = "50%";
-    });
-    await page.locator("body").click({ position: { x: 8, y: 590 } });
-    await output.evaluate((element) => {
-      element.textContent = "";
-    });
-    await frame
-      .getByRole("button", { name: "Save", exact: true })
-      .evaluate((button) => button.click());
-    await output.filter({ hasText: /./ }).waitFor();
-    assert.deepEqual(JSON.parse(await output.innerText()), {
-      kind: "refused",
-      reason: "no-user-gesture",
-    });
-    assert.equal(downloads.length, 1);
   } finally {
     await browser.close();
   }

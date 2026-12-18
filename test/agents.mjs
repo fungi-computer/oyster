@@ -1,3 +1,12 @@
+import { oysterAppCapabilities } from "../dist/page/mount.js";
+import {
+  agentExtensions,
+  agentToolPolicy,
+  agentRename,
+  agentAvatar,
+  agentInstructions,
+} from "@fungi.computer/agar/agents";
+import { RpcStub } from "@fungi.computer/capnweb";
 /* global Request, URL, Headers, console, fetch */
 import assert from "node:assert/strict";
 import { mock } from "node:test";
@@ -7,6 +16,7 @@ import { seededAvatar } from "@fungi.computer/sprite/avatar";
 
 const owner = { actor: { kind: "member", memberId: "owner" }, role: "owner" };
 const agents = [];
+const createdByRequest = new Map();
 const archived = new Set();
 const forwarded = [];
 let approvalWrites = 0;
@@ -37,7 +47,7 @@ const adapter = {
         ? archived.has(agent.agentId)
         : !archived.has(agent.agentId),
     ),
-  ensureStarter: async (principal) => {
+  offerStarter: async (principal) => {
     assert.deepEqual(principal, owner);
     starterOffers += 1;
     return "already-offered";
@@ -53,15 +63,15 @@ const adapter = {
   create: async (name, requestId, principal, actor, avatar) => {
     assert.equal(actor, "owner-direct");
     assert.deepEqual(principal, owner);
-    const found = agents.find((agent) => agent.requestId === requestId);
+    const found = createdByRequest.get(requestId);
     if (found) return found;
     const agent = {
       agentId: `agent_${agents.length + 1}`,
       name,
       avatar: avatar ?? seededAvatar(`agent_${agents.length + 1}`),
       sessionOperations: ["agent.read", "agent.send", "agent.manage"],
-      requestId,
     };
+    createdByRequest.set(requestId, agent);
     agents.push(agent);
     return agent;
   },
@@ -271,6 +281,7 @@ assert.equal((await call("/agents", {}, "anonymous")).status, 401);
 assert.equal((await create("key")).status, 403);
 const created = await (await create("owner")).json();
 assert.equal(created.agentId, "agent_1");
+assert.equal("requestId" in created, false);
 assert.equal((await (await create("owner")).json()).agentId, "agent_1");
 assert.deepEqual(await (await call("/agents", {}, "key")).json(), []);
 assert.equal(starterOffers, 0, "a key's read never offers the starter Agent");
@@ -938,6 +949,96 @@ assert.equal(
   ),
   true,
 );
+
+const pageConfig = await (
+  await host.app.request("https://oyster.test/apps/capability-fixture/", {
+    headers: { Accept: "application/json", "x-who": "owner" },
+  })
+).json();
+const pageSignal = new globalThis.AbortController();
+const pageFetch = mock.method(globalThis, "fetch", async (path, init) => {
+  assert.equal(
+    new Headers(init.headers).get("X-Oyster-Installation"),
+    "capability-fixture",
+  );
+  return call(path, init);
+});
+try {
+  const page = await oysterAppCapabilities({
+    config: pageConfig,
+    signal: pageSignal.signal,
+  });
+  const capability = (contract) => {
+    const granted = page.find((entry) => entry.id === contract.id);
+    assert.ok(granted, contract.id);
+    return contract.schema.parse(new RpcStub(granted.handle));
+  };
+  const subject = { agentId: "agent_1" };
+  const policy = capability(agentToolPolicy);
+  const current = await policy.status(subject);
+  assert.equal(current.status, "approved");
+  assert.deepEqual(
+    await policy.approve({
+      ...subject,
+      level: "read",
+      expectedRevision: "stale",
+    }),
+    { error: "revision_conflict" },
+  );
+  assert.deepEqual(
+    await policy.approve({
+      ...subject,
+      level: "read",
+      expectedRevision: current.revision,
+    }),
+    { status: "approved", revision: "agent_1:approved" },
+  );
+  const extensions = capability(agentExtensions);
+  assert.equal(await extensions.list({ agentId: "agent_9" }), null);
+  const extension = { ...subject, installationId: "notes" };
+  assert.ok(
+    (await extensions.attach(extension)).attached.some(
+      (item) => item.installationId === "notes",
+    ),
+  );
+  assert.ok(
+    (await extensions.detach(extension)).available.some(
+      (item) => item.installationId === "notes",
+    ),
+  );
+  assert.equal(
+    (await capability(agentRename).rename({ ...subject, name: "Page proof" }))
+      .name,
+    "Page proof",
+  );
+  assert.deepEqual(
+    (await capability(agentAvatar).setAvatar({ ...subject, avatar: cat }))
+      .avatar,
+    cat,
+  );
+  const files = capability(agentInstructions);
+  const previous = await files.read(subject);
+  assert.equal(
+    (
+      await files.set({
+        ...subject,
+        expectedContent: previous.content,
+        content: "Page edit",
+      })
+    ).content,
+    "Page edit",
+  );
+  await assert.rejects(
+    files.set({ ...subject, expectedContent: "stale", content: "Lost" }),
+    { code: "CONFLICT" },
+  );
+  pageSignal.abort();
+  const count = pageFetch.mock.calls.length;
+  await assert.rejects(files.read(subject));
+  assert.equal(pageFetch.mock.calls.length, count);
+} finally {
+  pageFetch.mock.restore();
+}
 
 await host.removeDeclaration();
 assert.equal((await call("/agents")).status, 403);

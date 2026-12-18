@@ -6,6 +6,7 @@ import { build } from "esbuild";
 import { chromium } from "playwright";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import { launchIsolatedChromium } from "../../../tooling/proof-runner/isolated-chromium.mjs";
 import { storageWatchStream } from "../src/storage-watch-stream.js";
 
 // Plain `http://` hosts speak HTTP/1.1, where a browser opens at most six
@@ -80,7 +81,9 @@ const server = createServer(async (request, response) => {
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const base = `http://127.0.0.1:${String(server.address().port)}`;
-const browser = await chromium.launch();
+// The starved request waits in Chromium's queue, which a container starting
+// elsewhere on this box would otherwise flush.
+const browser = await launchIsolatedChromium(chromium, [server.address().port]);
 
 async function outcome(open) {
   const page = await browser.newPage();

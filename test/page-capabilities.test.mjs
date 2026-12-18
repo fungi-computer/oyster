@@ -1428,3 +1428,74 @@ test("the maintained page binds instrument Usage and Stop to the admitted Comput
       "workspace",
     );
 });
+
+test("page closure aborts a generic descriptor transport and prevents new requests", async (context) => {
+  const page = new globalThis.AbortController();
+  const signals = [];
+  context.mock.method(globalThis, "fetch", (_url, init) => {
+    signals.push(init.signal);
+    const body = new globalThis.ReadableStream({
+      start(controller) {
+        init.signal.addEventListener(
+          "abort",
+          () => controller.error(init.signal.reason),
+          { once: true },
+        );
+      },
+    });
+    return Promise.resolve(new globalThis.Response(body));
+  });
+  const descriptor = agentCapabilities({}).find(
+    ({ id }) => id === agentSessionRead.id,
+  );
+  const handle = await registeredCapabilityHandle(
+    { contract: agentSessionRead },
+    descriptor,
+    "grove",
+    undefined,
+    page.signal,
+  );
+  const transport = await handle.open({ agentId: "amber" });
+  const sessions = () =>
+    transport.fetch(
+      new globalThis.Request("https://agent-session.fungi.invalid/sessions", {
+        headers: { accept: "text/event-stream" },
+      }),
+    );
+  try {
+    const response = await sessions();
+    assert.equal(signals[0].aborted, false);
+    page.abort();
+    assert.equal(signals[0].aborted, true);
+    await assert.rejects(response.body.getReader().read(), {
+      name: "AbortError",
+    });
+    await assert.rejects(sessions(), { name: "AbortError" });
+    assert.equal(signals.length, 1);
+  } finally {
+    await transport.close();
+  }
+});
+
+test("Agent settings reject oversized Agent and installation identities before dispatch", async (context) => {
+  const requests = [];
+  context.mock.method(globalThis, "fetch", (url) => {
+    requests.push(url);
+    return Promise.resolve(new globalThis.Response(null, { status: 404 }));
+  });
+  const handles = await oysterAppCapabilities({
+    config: { installationId: "grove", capabilities: agentCapabilities({}) },
+    signal: new globalThis.AbortController().signal,
+  });
+  const policy = handles.find(({ id }) => id === "agent.toolPolicy").handle;
+  const extensions = handles.find(({ id }) => id === "agent.extensions").handle;
+  const agentId = "a".repeat(256);
+  assert.equal(await policy.status({ agentId }), null);
+  assert.equal(requests.length, 1);
+  await assert.rejects(policy.status({ agentId: agentId + "a" }));
+  await assert.rejects(extensions.list({ agentId: agentId + "a" }));
+  await assert.rejects(
+    extensions.attach({ agentId, installationId: "i".repeat(257) }),
+  );
+  assert.equal(requests.length, 1);
+});

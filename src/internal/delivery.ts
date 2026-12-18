@@ -15,8 +15,9 @@ import {
   type BackgroundWake,
 } from "@fungi.computer/puffball/background-replay";
 import { z } from "zod";
-import { admits, type InvocationGrants } from "../apps/gate.js";
+import { admits, grantsFor, type InvocationGrants } from "../apps/gate.js";
 import type { Installation } from "../apps/installation.js";
+import { deriveDeclaredOperations } from "../apps/operations.js";
 import { backgroundWakeKey } from "../git-journal.js";
 import { guestLimits } from "../guest-policy.js";
 import type { OysterHost } from "../host.js";
@@ -53,7 +54,18 @@ async function admitGitPush(
   const { declaration } = release;
   if (
     !declaration?.receives?.includes("git.push") ||
-    !declaration.capabilities.includes("git.repository")
+    // A push is repository data: the owner's approval admits it, not the
+    // Release that asks to receive it.
+    grantsFor(
+      {
+        status: installation.status,
+        authority: installation.authority,
+        artifactDigest: installation.release.artifact.artifactDigest,
+      },
+      declaration,
+      await deriveDeclaredOperations(installation.release, declaration, []),
+      "git.repository",
+    ) === null
   )
     return null;
   const current = await host.installations.get(installationId);

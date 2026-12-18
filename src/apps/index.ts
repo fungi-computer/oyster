@@ -28,7 +28,23 @@ export {
   type InstallationUpdate,
   type ResourceRef,
   unstampedFingerprint,
+  updateAsks,
+  type UpdateAcceptance,
+  type UpdateAsk,
 } from "./installation.js";
+export {
+  createHeldUpdates,
+  heldUpdatesSchemaStatements,
+  quotedAppName,
+  type AnsweredUpdate,
+  type HeldUpdate,
+  type UpdateDecision,
+} from "./held-updates.js";
+export {
+  answersUpdate,
+  describeUpdate,
+  type DescribedUpdate,
+} from "./update-asks.js";
 export {
   permissionPinsSchema,
   permissionSaveSchema,
@@ -45,6 +61,8 @@ export {
   type PermissionScreen,
   type AppPermissionsWire,
   type AppPermissionsPort,
+  type PermissionSubmission,
+  type UpdateAnswer,
   type AppPermissionsViewData,
   grantRequestFor,
   pendingCapabilities,

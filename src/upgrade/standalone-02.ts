@@ -1,10 +1,12 @@
-import type { StandaloneEnv } from "@fungi.computer/oyster-old-02/standalone";
 import { WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
 import {
   defaultTenant,
   tenantScope,
 } from "@fungi.computer/oyster-old-02/tenant";
-import { oldRegistrySqlRequest } from "./old-worker-http.js";
+import {
+  oldRegistrySqlRequest,
+  type OldRegistryExportEnv,
+} from "./old-worker-http.js";
 import {
   OysterArchivingError,
   ReadOnlyOldOysterDO,
@@ -43,7 +45,7 @@ export class StandaloneGraphWorkflow extends WorkflowEntrypoint {
 }
 
 export default {
-  fetch(request: Request, env: StandaloneEnv) {
+  fetch(request: Request, env: OldRegistryExportEnv) {
     return oldRegistrySqlRequest(request, env.OYSTER_OWNER_KEY, () => {
       const scope = tenantScope(defaultTenant, env.OYSTER_ORIGIN);
       // The release-matched bridge binds REGISTRY to the OysterRegistry

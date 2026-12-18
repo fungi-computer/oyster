@@ -95,30 +95,85 @@ import {
   computerContractCases,
   computerContractReply,
 } from "../src/testing/page-capability-contract.ts";
+
+async function computerHandles() {
+  const descriptors = Object.values(computerSlots).filter(
+    (d) => d.id !== "computer.terminal" && d.id !== "computer.readFile",
+  );
+  return oysterAppCapabilities({
+    config: {
+      installationId: "proof",
+      computerId: "computer-one",
+      capabilities: descriptors,
+    },
+  });
+}
+
+test("detects a second Computer registration after the shared handle", async () => {
+  const handles = await computerHandles();
+  const list = handles.find(({ id }) => id === computerSlots.list.id);
+  assert.ok(list);
+  assert.throws(
+    () => assertComputerContractHandles([...handles, list]),
+    /exactly one computer\.list/,
+  );
+});
+
 for (const law of computerContractCases) {
   test(law.name, async (context) => {
     const requests = [];
     context.mock.method(globalThis, "fetch", async (input, init = {}) => {
       const url = new globalThis.URL(input, "https://oyster.test");
       requests.push({ url, init });
-      if (
-        url.pathname.endsWith("/processes/start") &&
-        init.body === '{"command":"conflict"}'
-      )
-        return globalThis.Response.json({ error: "conflict" }, { status: 409 });
-      return computerContractReply(url);
+      return computerContractReply(url, init);
     });
-    const descriptors = Object.values(computerSlots).filter(
-      (d) => d.id !== "computer.terminal" && d.id !== "computer.readFile",
-    );
-    const handles = await oysterAppCapabilities({
-      config: {
-        installationId: "proof",
-        computerId: "computer-one",
-        capabilities: descriptors,
-      },
-    });
+    const handles = await computerHandles();
     assertComputerContractHandles(handles);
     await law.run({ handles, requests, logs: true });
   });
 }
+
+import { agentCapabilities } from "../dist/agents.js";
+import {
+  agentPageFixture,
+  assertAgentPageContract,
+} from "../src/testing/page-capability-contract.ts";
+
+async function agentPage(context, descriptors) {
+  const fixture = agentPageFixture(false);
+  context.mock.method(globalThis, "fetch", fixture.fetch);
+  const handles = await oysterAppCapabilities({
+    config: { installationId: "grove", capabilities: descriptors },
+    signal: new globalThis.AbortController().signal,
+  });
+  return { handles, fixture };
+}
+
+test("Oyster serves the shared Agent page contract", async (context) => {
+  const { handles, fixture } = await agentPage(context, agentCapabilities({}));
+  await assertAgentPageContract(handles, fixture, false);
+});
+test("Oyster registers all and only the advertised Agent capabilities", async (context) => {
+  const descriptors = agentCapabilities({});
+  const { handles } = await agentPage(context, descriptors);
+  assert.deepEqual(
+    handles
+      .map((h) => h.id)
+      .filter((id) => id.startsWith("agent."))
+      .sort(),
+    descriptors.map((d) => d.id).sort(),
+  );
+});
+
+test("a single Agent descriptor grants no sibling handles", async () => {
+  for (const descriptor of agentCapabilities({})) {
+    const handles = await oysterAppCapabilities({
+      config: { installationId: "grove", capabilities: [descriptor] },
+      signal: new globalThis.AbortController().signal,
+    });
+    assert.deepEqual(
+      handles.map((entry) => entry.id).filter((id) => id.startsWith("agent.")),
+      [descriptor.id],
+    );
+  }
+});

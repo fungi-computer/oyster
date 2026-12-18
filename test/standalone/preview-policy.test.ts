@@ -9,6 +9,7 @@ import { serveHost } from "../../src/authorization.js";
 import {
   createStandalonePreview,
   previewOrigins,
+  PreviewConfigurationError,
   standalonePortEntryRoutes,
   standalonePreviewRequest,
   type StandalonePreviewEnv,
@@ -39,7 +40,7 @@ async function fixture(
     "INSERT INTO computer_exposed_ports VALUES (5173,NULL), (5174,NULL)",
   );
   const origins = await previewOrigins(bindings);
-  if (origins === null)
+  if (origins instanceof PreviewConfigurationError)
     throw new Error("Fixture preview configuration rejected");
   const seen: Request[] = [];
   let issueCount = 0;
@@ -207,6 +208,45 @@ describe("Oyster private port previews", () => {
     ).toBe(401);
     expect(f.seen).toHaveLength(0);
   });
+  it.each([
+    [{}, "owner_origin_missing"],
+    [{ ...env, OYSTER_ORIGIN: "broken" }, "owner_origin_invalid"],
+    [{ OYSTER_ORIGIN: env.OYSTER_ORIGIN }, "preview_domain_missing"],
+    [
+      {
+        OYSTER_ORIGIN: env.OYSTER_ORIGIN,
+        OYSTER_PREVIEW_ORIGIN: "https://shared.example.net",
+      },
+      "preview_origin_retired",
+    ],
+    [
+      { ...env, OYSTER_PREVIEW_DOMAIN: "preview.example.net/api" },
+      "preview_domain_invalid",
+    ],
+    [
+      { ...env, OYSTER_PREVIEW_DOMAIN: "preview.example.net:443" },
+      "preview_domain_invalid",
+    ],
+    [{ ...env, OYSTER_PREVIEW_DOMAIN: "other.example.com" }, "same_site"],
+    [{ ...env, OYSTER_ORIGIN: "https://localhost" }, "owner_site_invalid"],
+    [{ ...env, OYSTER_PREVIEW_DOMAIN: "localhost" }, "preview_site_invalid"],
+  ] as const)(
+    "names the preview configuration refusal for %j",
+    async (bindings, reason) => {
+      expect(await previewOrigins(bindings)).toMatchObject({ reason });
+    },
+  );
+  it("carries the origin decoder's cause across the configuration boundary", async () => {
+    expect(
+      await previewOrigins({ ...env, OYSTER_ORIGIN: "broken" }),
+    ).toHaveProperty("cause", expect.any(z.ZodError));
+    expect(
+      await previewOrigins({
+        ...env,
+        OYSTER_PREVIEW_DOMAIN: "preview.example.net/api",
+      }),
+    ).toHaveProperty("cause", expect.any(z.ZodError));
+  });
   it("requires isolated hosts on a different site and fences broken configurations", async () => {
     expect(await previewOrigins(env)).toEqual({
       owner: env.OYSTER_ORIGIN,
@@ -220,7 +260,7 @@ describe("Oyster private port previews", () => {
     ])
       expect(
         await previewOrigins({ ...env, OYSTER_PREVIEW_DOMAIN: domain }),
-      ).toBeNull();
+      ).toBeInstanceOf(PreviewConfigurationError);
     for (const [owner, domain] of [
       ["https://one.account.workers.dev", "two.account.workers.dev"],
       ["https://one.project.pages.dev", "two.project.pages.dev"],
@@ -230,7 +270,7 @@ describe("Oyster private port previews", () => {
           OYSTER_ORIGIN: owner,
           OYSTER_PREVIEW_DOMAIN: domain,
         }),
-      ).toBeNull();
+      ).toMatchObject({ reason: "same_site" });
     for (const bindings of [
       { OYSTER_PREVIEW_DOMAIN: env.OYSTER_PREVIEW_DOMAIN },
       { ...env, OYSTER_ORIGIN: "broken" },
@@ -261,7 +301,9 @@ describe("Oyster private port previews", () => {
       OYSTER_ORIGIN: env.OYSTER_ORIGIN,
       OYSTER_PREVIEW_ORIGIN: "https://shared.example.net",
     };
-    expect(await previewOrigins(legacy)).toBeNull();
+    expect(await previewOrigins(legacy)).toMatchObject({
+      reason: "preview_origin_retired",
+    });
     for (const computer of ["a", "b"]) {
       const result = await standalonePreviewRequest(
         new Request(
@@ -512,7 +554,9 @@ describe("Oyster private port previews", () => {
       OYSTER_ORIGIN: "https://a.workers.dev",
       OYSTER_PREVIEW_DOMAIN: "b.workers.dev",
     };
-    expect(await previewOrigins(bindings)).not.toBeNull();
+    expect(await previewOrigins(bindings)).not.toBeInstanceOf(
+      PreviewConfigurationError,
+    );
     const f = await fixture(bindings);
     const issued = await f.preview.issueOwner("owner", 5173);
     expect(new URL(issued.previewUrl).hostname).toBe(

@@ -1,10 +1,15 @@
 /* global Request, ReadableStream, TextEncoder, TextDecoder, console */
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { expectOriginalFileConformance } from "./file-response-conformance.fixture.ts";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { Miniflare } from "miniflare";
+import {
+  ComputerFileExistsError,
+  ComputerFileWriteError,
+} from "@fungi.computer/computer-contract";
 import { fileCapabilities, normalizeFilePath } from "../dist/files.js";
 import { capabilityFixture } from "../dist/testing/index.js";
 import { r2FileSource } from "../dist/r2-files.js";
@@ -107,21 +112,28 @@ try {
   assert.equal(await metadataOnly.stat("/absent.mp3"), null);
 
   // Routes: visitors are refused; the owner reaches files; paths cannot escape.
-  const { app: routes } = await capabilityFixture({
-    adapters: fileCapabilities(source),
-    capabilities: ["computer.list", "computer.readFile", "computer.writeFile"],
-  });
-  const call = (path, init = {}, who = "owner") =>
-    routes.fetch(
-      new Request(`https://oyster.test${path}`, {
-        ...init,
-        headers: {
-          ...init.headers,
-          "x-who": who,
-          "X-Oyster-Installation": "capability-fixture",
-        },
-      }),
-    );
+  const filesFixture = async (files) => {
+    const { app: routes } = await capabilityFixture({
+      adapters: fileCapabilities(files),
+      capabilities: [
+        "computer.list",
+        "computer.readFile",
+        "computer.writeFile",
+      ],
+    });
+    return (path, init = {}, who = "owner") =>
+      routes.fetch(
+        new Request(`https://oyster.test${path}`, {
+          ...init,
+          headers: {
+            ...init.headers,
+            "x-who": who,
+            "X-Oyster-Installation": "capability-fixture",
+          },
+        }),
+      );
+  };
+  const call = await filesFixture(source);
   assert.equal((await call("/files/list?path=/", {}, "anonymous")).status, 401);
   assert.equal((await call("/files/list?path=/../x")).status, 400);
   assert.equal(
@@ -156,9 +168,67 @@ try {
   assert.equal(committed.status, 200);
   assert.deepEqual(await committed.json(), { path: "/n.md", bytes: 5 });
 
+  // A create-only upload never replaces a file or takes a folder's name.
+  const create = (path, content) =>
+    call(`/files/content?path=${path}&exclusive=true`, {
+      method: "PUT",
+      body: content,
+    });
+  assert.equal((await create("/made.txt", "first")).status, 204);
+  const taken = await create("/made.txt", "second");
+  assert.equal(taken.status, 409);
+  assert.deepEqual(await taken.json(), { error: "exists" });
+  assert.equal(
+    await (await call("/files/content?path=/made.txt")).text(),
+    "first",
+  );
+  await source.write("/shelf/book.txt", encode("book"));
+  assert.equal((await create("/shelf", "x")).status, 409);
+
+  // Every save route answers the Computer's refusal with its cause. Workers RPC
+  // delivers the error with its fields but without its class.
+  const acrossRpc = (cause) =>
+    Object.assign(new Error(cause.message), { ...cause, name: cause.name });
+  for (const [cause, status, error] of [
+    [new ComputerFileWriteError("read_only"), 400, "read_only"],
+    [new ComputerFileWriteError("storage_full"), 400, "storage_full"],
+    [new ComputerFileExistsError("/a"), 409, "exists"],
+    [
+      Object.assign(new Error("no such path"), { code: "ENOENT" }),
+      404,
+      "not_found",
+    ],
+  ]) {
+    const refuse = () => Promise.reject(acrossRpc(cause));
+    const refusing = await filesFixture({
+      ...source,
+      write: refuse,
+      create: refuse,
+      mkdir: refuse,
+      replace: refuse,
+    });
+    const json = (body) => ({
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    for (const [path, init] of [
+      ["content?path=/a", { method: "PUT", body: "x" }],
+      ["content?path=/a&exclusive=true", { method: "PUT", body: "x" }],
+      ["mkdir", json({ path: "/a" })],
+      ["replace", json({ path: "/a", expectedContent: "", content: "x" })],
+    ]) {
+      const refused = await refusing(`/files/${path}`, init);
+      assert.equal(refused.status, status, `${path} ${error}`);
+      assert.equal((await refused.json()).error, error);
+    }
+  }
+
   await source.write("/photo.png", encode("original image"));
   await source.write("/video.mp4", encode("original video"));
   for (const [path, contentType, content] of [
+    ["/page.html", "text/html", "<script>alert(1)</script>"],
+    ["/drawing.svg", "image/svg+xml", '<svg onload="alert(1)"/>'],
     ["/photo.png", "image/png", "original image"],
     ["/video.mp4", "video/mp4", "original video"],
     ["/unknown.bin", "application/octet-stream", "unknown"],
@@ -177,32 +247,35 @@ try {
     (_, i) => i % 251,
   );
   await source.write("/large.mp4", video);
-  for (const [range, start, end] of [
-    ["bytes=0-1023", 0, 1023],
-    ["bytes=15728640-15729663", 15728640, 15729663],
-    ["bytes=-1024", video.length - 1024, video.length - 1],
-    [`bytes=${video.length - 1024}-`, video.length - 1024, video.length - 1],
-  ]) {
-    const response = await call("/files/content?path=/large.mp4", {
-      headers: { Range: range },
-    });
-    assert.equal(response.status, 206);
-    assert.equal(response.headers.get("Accept-Ranges"), "bytes");
-    assert.equal(
-      response.headers.get("Content-Range"),
-      `bytes ${start}-${end}/${video.length}`,
-    );
-    assert.equal(
-      response.headers.get("Content-Length"),
-      String(end - start + 1),
-    );
-    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
-    assert.equal(response.headers.get("Content-Security-Policy"), "sandbox");
-    assert.deepEqual(
-      new Uint8Array(await response.arrayBuffer()),
-      video.subarray(start, end + 1),
-    );
-  }
+  await test("streams video with bytes or Bytes", async () => {
+    for (const [range, start, end] of [
+      ["bytes=0-1023", 0, 1023],
+      ["Bytes=0-1023", 0, 1023],
+      ["bytes=15728640-15729663", 15728640, 15729663],
+      ["bytes=-1024", video.length - 1024, video.length - 1],
+      [`bytes=${video.length - 1024}-`, video.length - 1024, video.length - 1],
+    ]) {
+      const response = await call("/files/content?path=/large.mp4", {
+        headers: { Range: range },
+      });
+      assert.equal(response.status, 206, range);
+      assert.equal(response.headers.get("Accept-Ranges"), "bytes");
+      assert.equal(
+        response.headers.get("Content-Range"),
+        `bytes ${start}-${end}/${video.length}`,
+      );
+      assert.equal(
+        response.headers.get("Content-Length"),
+        String(end - start + 1),
+      );
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.equal(response.headers.get("Content-Security-Policy"), "sandbox");
+      assert.deepEqual(
+        new Uint8Array(await response.arrayBuffer()),
+        video.subarray(start, end + 1),
+      );
+    }
+  });
   await expectOriginalFileConformance({
     write: (path, bytes) => source.write(path, bytes),
     read: (path, window) =>
@@ -214,22 +287,27 @@ try {
         }),
       }),
   });
-  for (const range of [
-    "malformed",
-    "bytes=oops",
-    "bytes=31457280-",
-    "bytes=10-1",
-    "bytes=0-1,4-5",
-  ]) {
-    const response = await call("/files/content?path=/large.mp4", {
-      headers: { Range: range },
-    });
-    assert.equal(response.status, 416);
-    assert.equal(
-      response.headers.get("Content-Range"),
-      `bytes */${video.length}`,
-    );
-  }
+  await test("rejects invalid and multiple video ranges", async () => {
+    for (const range of [
+      "malformed",
+      "bytes=oops",
+      "bytes=31457280-",
+      "bytes=10-1",
+      "bytes=0-1,4-5",
+      "bytes=0-1,2-3",
+      "bytes=0-3,1-2",
+      "bytes=0-1,31457280-",
+    ]) {
+      const response = await call("/files/content?path=/large.mp4", {
+        headers: { Range: range },
+      });
+      assert.equal(response.status, 416, range);
+      assert.equal(
+        response.headers.get("Content-Range"),
+        `bytes */${video.length}`,
+      );
+    }
+  });
   const wholeVideo = await call("/files/content?path=/large.mp4");
   assert.equal(wholeVideo.status, 200);
   assert.equal(wholeVideo.headers.get("Content-Length"), String(video.length));

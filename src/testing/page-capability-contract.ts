@@ -192,6 +192,7 @@ export function readFileContractFetch(
 
 import {
   listComputerFiles,
+  createComputerFile,
   writeComputerFile,
   computerList,
   computerWriteFile,
@@ -226,7 +227,7 @@ const computerContractProcess = {
   sync: "unknown",
 };
 /** Native route fixture for page-to-wire laws; file route laws also use real servers. */
-export function computerContractReply(url: URL): Response {
+export function computerContractReply(url: URL, init: RequestInit): Response {
   const path = url.pathname;
   if (path.endsWith("/list"))
     return Response.json({ path: "/", entries: [], nextOffset: null });
@@ -243,8 +244,14 @@ export function computerContractReply(url: URL): Response {
   if (path.endsWith("/unexpose"))
     return Response.json({ port: 3000, removed: true });
   if (path.endsWith("/ports")) return Response.json({ ports: [] });
-  if (path.endsWith("/processes/start"))
-    return Response.json(computerContractProcess);
+  if (path.endsWith("/processes/start")) {
+    const { command } = Schema.decodeUnknownSync(
+      Schema.fromJsonString(Schema.Struct({ command: Schema.String })),
+    )(init.body);
+    return command === "conflict"
+      ? Response.json({ error: "conflict" }, { status: 409 })
+      : Response.json(computerContractProcess);
+  }
   if (path.endsWith("/processes/kill"))
     return Response.json({ process: computerContractProcess, signalled: true });
   if (path.endsWith("/processes/logs"))
@@ -349,6 +356,15 @@ export const computerContractCases: readonly ComputerContractCase[] = [
         {},
       );
       assert.equal(h.requests.at(-1)?.url.searchParams.get("path"), "/three");
+      assert.equal(h.requests.at(-1)?.url.searchParams.has("exclusive"), false);
+      await createComputerFile(
+        directory,
+        { path: "/four", content: new Blob(["proof"]) },
+        {},
+      );
+      const created = h.requests.at(-1)?.url.searchParams;
+      assert.equal(created?.get("path"), "/four");
+      assert.equal(created.get("exclusive"), "true");
     },
   },
   {
@@ -468,6 +484,42 @@ export const computerContractCases: readonly ComputerContractCase[] = [
     },
   },
   {
+    name: "instrument read denies every control before dispatch",
+    async run(h) {
+      const read = handle(h, computerInstrumentRead.id);
+      assert.ok(read instanceof ComputerInstrumentHandle);
+      // An App can invoke a target's exported RPC methods without using the SDK's
+      // read-only facade. Its slot still must deny controls with valid wire inputs.
+      const controls = [
+        { method: "start", invoke: () => read.start() },
+        { method: "stop", invoke: () => read.stop() },
+        {
+          method: "setInternetAccess",
+          invoke: () => read.setInternetAccess(true),
+        },
+        {
+          method: "setInternetAccess",
+          invoke: () => read.setInternetAccess(false),
+        },
+        {
+          method: "detachLocal",
+          invoke: () => read.detachLocal("local-abcdefghijklmnop"),
+        },
+      ];
+      assert.deepEqual(
+        [...new Set(controls.map(({ method }) => method))].sort(),
+        Object.keys(computerSlots.instrumentControl.methods).sort(),
+      );
+      for (const control of controls) {
+        await assert.rejects(control.invoke(), {
+          code: "CAPABILITY_DENIED",
+          retryable: false,
+        });
+      }
+      assert.equal(h.requests.length, 0);
+    },
+  },
+  {
     name: "instrument read and controls retain their typed outcomes",
     async run(h) {
       const read = computerInstrumentRead.schema.parse(
@@ -516,6 +568,7 @@ export const computerContractCases: readonly ComputerContractCase[] = [
 ];
 
 import {
+  computerSlots,
   ComputerListHandle,
   ComputerWriteFileHandle,
   ComputerPortsHandle,
@@ -536,9 +589,205 @@ export function assertComputerContractHandles(
     [computerInstrumentControl.id, ComputerInstrumentHandle],
     [computerFleetCreate.id, ComputerFleetHandle],
   ] as const;
-  for (const [id, owner] of owners)
+  for (const [id, owner] of owners) {
+    const matches = handles.filter((entry) => entry.id === id);
+    assert.equal(matches.length, 1, `page must register exactly one ${id}`);
     assert.ok(
-      handle({ handles, requests: [], logs: false }, id) instanceof owner,
+      matches[0]?.handle instanceof owner,
       `page must register Oyster's shared ${id} handle`,
     );
+  }
+}
+
+import {
+  agentList,
+  agentManage,
+  agentSessionRead,
+  agentSessionWrite,
+  agentAvatar,
+  agentRename,
+  agentInstructions,
+} from "@fungi.computer/agar/agents";
+import { seededAvatar } from "@fungi.computer/sprite/avatar";
+
+const subject = { agentId: "agent_one" };
+const agentRecord = {
+  ...subject,
+  name: "One",
+  avatar: seededAvatar(subject.agentId),
+  sessionOperations: ["agent.read", "agent.send", "agent.manage"],
+};
+const instructions = {
+  ...subject,
+  home: { name: "Home" },
+  content: "ok",
+  bytes: 2,
+  limit: 32000,
+};
+
+/** The two native directory shapes, observed through the actual page factories. */
+export function agentPageFixture(enveloped: boolean) {
+  const requests: { url: URL; init: RequestInit }[] = [];
+  let malformed = false;
+  return {
+    sendMalformedReplies() {
+      malformed = true;
+    },
+    requests,
+    fetch: async (input: string | URL, init: RequestInit = {}) => {
+      const url = new URL(input, "https://oyster.test");
+      requests.push({ url, init });
+      if (malformed) return Response.json({ unexpected: true });
+      const path = url.pathname;
+      if (path.endsWith("/agents")) {
+        if (init.method === "POST")
+          assert.deepEqual(
+            await new Request(url, init).json(),
+            enveloped
+              ? { name: "One" }
+              : { name: "One", requestId: "create-one" },
+          );
+        if (init.method === "POST")
+          return Response.json(
+            enveloped ? { agent: agentRecord } : agentRecord,
+          );
+        return Response.json(
+          enveloped ? { agents: [agentRecord] } : [agentRecord],
+        );
+      }
+      if (path.endsWith("/agent-computers"))
+        return Response.json(enveloped ? { computers: [] } : null);
+      if (path.endsWith("/agent-instructions/agent_one"))
+        return Response.json(instructions);
+      if (
+        path.endsWith("/agent-names/agent_one") ||
+        path.endsWith("/agent-avatars/agent_one")
+      )
+        return Response.json(agentRecord);
+      if (path.endsWith("/sessions") || path.endsWith("/inbox"))
+        return Response.json({ ok: true });
+      throw new Error(`Unexpected Agent route ${path}`);
+    },
+  };
+}
+
+/** Both page factories must honor individual Agent grants, even when held together. */
+export async function assertAgentPageContract(
+  handles: AppHostLaunch["capabilities"],
+  fixture: ReturnType<typeof agentPageFixture>,
+  enveloped: boolean,
+) {
+  const get = (id: string) => {
+    const entries = handles.filter((entry) => entry.id === id);
+    assert.equal(entries.length, 1, id);
+    return entries[0]?.handle;
+  };
+  const list = agentList.schema.parse(get(agentList.id));
+  assert.deepEqual(await list.list(), [agentRecord]);
+  const manage = agentManage.schema.parse(get(agentManage.id));
+  assert.deepEqual(await manage.computers(), enveloped ? [] : null);
+  assert.deepEqual(
+    await manage.create({ name: "One", requestId: "create-one" }),
+    agentRecord,
+  );
+  const create = fixture.requests.at(-1);
+  assert.ok(create);
+  assert.deepEqual(
+    requestBody(create),
+    enveloped ? { name: "One" } : { name: "One", requestId: "create-one" },
+  );
+  if (enveloped)
+    assert.equal(
+      new Headers(create.init.headers).get("x-request-id"),
+      "create-one",
+    );
+  const read = agentSessionRead.schema.parse(get(agentSessionRead.id));
+  const send = agentSessionWrite.schema.parse(get(agentSessionWrite.id));
+  for (const [client, method] of [
+    [read, "GET"],
+    [send, "POST"],
+    [manage, "POST"],
+  ] as const) {
+    const stream = await client.open(subject);
+    const url = "https://agent-session.fungi.invalid/sessions";
+    try {
+      assert.equal(
+        (
+          await stream.fetch(
+            new Request(url, { method, headers: { Authorization: "forged" } }),
+          )
+        ).status,
+        200,
+      );
+      const last = fixture.requests.at(-1);
+      assert.ok(last);
+      assert.equal(last.url.pathname, "/agents/agent_one/sessions");
+      assert.equal(last.init.method, method);
+      assert.equal(new Headers(last.init.headers).has("authorization"), false);
+      if (method === "GET") {
+        const count = fixture.requests.length;
+        await assert.rejects(
+          stream.fetch(new Request(url, { method: "POST" })),
+          { code: "CAPABILITY_DENIED" },
+        );
+        assert.equal(fixture.requests.length, count);
+      }
+    } finally {
+      await stream.close();
+    }
+  }
+  for (const client of [read, send]) {
+    const inbox = await client.openInbox();
+    try {
+      assert.equal(
+        (
+          await inbox.fetch(
+            new Request("https://agent-session.fungi.invalid/inbox"),
+          )
+        ).status,
+        200,
+      );
+    } finally {
+      await inbox.close();
+    }
+  }
+  assert.deepEqual(
+    await agentRename.schema
+      .parse(get(agentRename.id))
+      .rename({ ...subject, name: "One" }),
+    agentRecord,
+  );
+  assert.deepEqual(
+    await agentAvatar.schema
+      .parse(get(agentAvatar.id))
+      .setAvatar({ ...subject, avatar: agentRecord.avatar }),
+    agentRecord,
+  );
+  const edits = agentInstructions.schema.parse(get(agentInstructions.id));
+  assert.deepEqual(await edits.read(subject), instructions);
+  assert.deepEqual(
+    await edits.set({ ...subject, expectedContent: null, content: "ok" }),
+    instructions,
+  );
+  assert.deepEqual(requestBody(fixture.requests.at(-1)), {
+    expectedContent: null,
+    content: "ok",
+  });
+  const count = fixture.requests.length;
+  await assert.rejects(async () => await read.open({ agentId: ".." }), {
+    code: "INVALID_ARGUMENT",
+  });
+  assert.equal(fixture.requests.length, count);
+  fixture.sendMalformedReplies();
+  for (const call of [
+    () => list.list(),
+    () => manage.computers(),
+    () => manage.create({ name: "One", requestId: "create-one" }),
+    () => edits.read(subject),
+  ]) {
+    await assert.rejects(call(), {
+      name: "AppError",
+      code: "INVALID_ARGUMENT",
+    });
+  }
 }

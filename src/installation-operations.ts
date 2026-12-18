@@ -11,10 +11,17 @@ import { hostActorSchema } from "@fungi.computer/puffball/app-method-runtime";
 import {
   installationIdSchema,
   installationSchema,
+  isApprovalDetail,
   isCommittedInstallation,
   ownerCodec,
   type Installation,
 } from "./apps/installation.js";
+import {
+  createHeldUpdates,
+  heldUpdatesSchemaStatements,
+  updateDecisionSchema,
+  type AnsweredUpdate,
+} from "./apps/held-updates.js";
 import { instanceIds, instanceIdSchema } from "./instance-id.js";
 import { migrateCommandRows } from "./installation-migration.js";
 import { tenantIdSchema, tenantScope } from "./tenant.js";
@@ -141,14 +148,32 @@ const rollbackAdmissionSchema = installationRecoverySelectionSchema.extend({
   intent: z.literal("rollback"),
   origin: z.literal("owner-direct"),
 });
+const updateAnswer = updateDecisionSchema.omit({ decision: true }).shape;
+/** An owner accepts the held update they read; the owner holds its Release. */
+const acceptUpdateAdmissionSchema = installationRecoverySelectionSchema.extend({
+  requestId: installationRequestIdSchema,
+  installationId: installationIdSchema,
+  actor: hostActorSchema,
+  intent: z.literal("accept-update"),
+  origin: z.literal("owner-direct"),
+  ...updateAnswer,
+});
 const installationAdmissionSchema = z.discriminatedUnion("intent", [
   directInstallationAdmissionSchema,
   rollbackAdmissionSchema,
+  acceptUpdateAdmissionSchema,
 ]);
 const resolvedAdmissionSchema = z.discriminatedUnion("intent", [
   directInstallationAdmissionSchema,
   rollbackAdmissionSchema.extend({ release: releaseCodec }),
+  acceptUpdateAdmissionSchema.extend({ release: releaseCodec }),
 ]);
+/** The Release waiting for the owner, and whether they already declined it. */
+const heldReleaseSchema = z.strictObject({
+  release: releaseCodec,
+  state: z.enum(["waiting", "declined"]),
+});
+export type HeldRelease = z.output<typeof heldReleaseSchema>;
 export type InstallationAdmission = z.output<
   typeof installationAdmissionSchema
 >;
@@ -216,10 +241,13 @@ const inputDigest = (
   createHash("sha256")
     .update(
       JSON.stringify(
-        // A resolved rollback adds the owner's Release, not caller input.
+        // A resolved rollback or accepted update adds the owner's Release, not
+        // caller input.
         (input.intent === "rollback"
           ? rollbackAdmissionSchema.strip()
-          : directInstallationAdmissionSchema
+          : input.intent === "accept-update"
+            ? acceptUpdateAdmissionSchema.strip()
+            : directInstallationAdmissionSchema
         ).parse(input),
       ),
     )
@@ -248,6 +276,16 @@ export type InstallationOperations = Readonly<{
   ): Promise<InstallationOperation | null>;
   /** Only pending recovery is executable; terminal history returns null. */
   load(requestId: string): Promise<RetainedInstallationCommand | null>;
+  /** The update waiting for the owner on this installation, if any. */
+  heldUpdate(installationId: string): Promise<HeldRelease | null>;
+  /** Keep the running Release; the same update does not ask again. */
+  declineUpdate(
+    installationId: string,
+    answered: AnsweredUpdate,
+    fence: z.output<typeof installationRecoverySelectionSchema>,
+  ): Promise<void>;
+  /** Hold this unplanned command's Release for the owner, changing nothing else. */
+  hold(requestId: string): Promise<HeldRelease>;
   /** Record the executor's one reduced installation for this command. */
   plan(
     requestId: string,
@@ -307,6 +345,25 @@ const installationOperationRequestSchema = z.lazy(() =>
       requestId: installationRequestIdSchema,
     }),
     z.strictObject({
+      action: z.literal("held-update"),
+      scope: scopeSchema,
+      installationId: installationIdSchema,
+    }),
+    installationRecoverySelectionSchema.extend({
+      action: z.literal("decline-update"),
+      scope: scopeSchema,
+      installationId: installationIdSchema,
+      answered: z.strictObject({
+        releaseId: updateAnswer.releaseId,
+        state: updateAnswer.state,
+      }),
+    }),
+    z.strictObject({
+      action: z.literal("hold"),
+      scope: scopeSchema,
+      requestId: installationRequestIdSchema,
+    }),
+    z.strictObject({
       action: z.literal("plan"),
       scope: scopeSchema,
       requestId: installationRequestIdSchema,
@@ -329,6 +386,10 @@ const installationOperationReplySchema = z.lazy(() =>
     z.strictObject({
       kind: z.literal("recovery"),
       recovery: installationRecoverySchema.nullable(),
+    }),
+    z.strictObject({
+      kind: z.literal("held"),
+      held: heldReleaseSchema.nullable(),
     }),
     z.strictObject({
       kind: z.literal("refused"),
@@ -432,6 +493,33 @@ export function installationOperationsPort(
         throw new InstallationOperationError("unavailable");
       return reply.command;
     },
+    async heldUpdate(installationId) {
+      const reply = await call({
+        action: "held-update",
+        scope,
+        installationId,
+      });
+      if (reply.kind !== "held")
+        throw new InstallationOperationError("unavailable");
+      return reply.held;
+    },
+    async declineUpdate(installationId, answered, fence) {
+      const reply = await call({
+        action: "decline-update",
+        scope,
+        installationId,
+        answered,
+        ...fence,
+      });
+      if (reply.kind !== "held")
+        throw new InstallationOperationError("unavailable");
+    },
+    async hold(requestId) {
+      const reply = await call({ action: "hold", scope, requestId });
+      if (reply.kind !== "held" || reply.held === null)
+        throw new InstallationOperationError("unavailable");
+      return reply.held;
+    },
     async plan(requestId, installation, hasBackend) {
       const reply = await call({
         action: "plan",
@@ -508,8 +596,10 @@ function reusesApproval(baseline: Installation | null, next: Installation) {
         (held) =>
           held.capability === grant.capability &&
           same(held.resources, grant.resources) &&
-          grant.operations.every((operation) =>
-            held.operations.includes(operation),
+          grant.operations.every(
+            (operation) =>
+              isApprovalDetail(operation) ||
+              held.operations.includes(operation),
           ),
       ),
     ) &&
@@ -533,6 +623,8 @@ export async function createInstallationOperations(
       expectedVersion: number,
       generation: string,
       scope: RetainedInstallationCommand["scope"],
+      /** The held update this commit accepts; it must still be the one kept. */
+      answered: AnsweredUpdate | null,
     ): Promise<InstallationCommit>;
     execute(command: RetainedInstallationCommand): Promise<InstallationOutcome>;
     scheduleWake(at: number): Promise<void>;
@@ -603,6 +695,40 @@ export async function createInstallationOperations(
           storeGeneration: recorded.generation,
         };
   };
+  for (const statement of heldUpdatesSchemaStatements)
+    owner.sql.exec(statement);
+  // What the owner answered, beside its command and never in it: an older
+  // Oyster reads the command as the owner's ordinary install of that Release.
+  owner.sql.exec(
+    `CREATE TABLE IF NOT EXISTS installation_update_answers (
+      request_id TEXT PRIMARY KEY, answer TEXT NOT NULL
+    ) STRICT`,
+  );
+  const heldUpdates = createHeldUpdates(owner.sql);
+  const heldRelease = (installationId: string): HeldRelease | null => {
+    const current = ports.get(installationId);
+    const held =
+      current === null || current.status === "deleted"
+        ? null
+        : heldUpdates.read(installationId, current.release.releaseId);
+    return held === null
+      ? null
+      : { release: readStored(releaseCodec, held.target), state: held.state };
+  };
+  /** A decision is fenced to the store and authority version the owner read. */
+  const requireFence = (
+    installation: Installation | null,
+    fence: z.output<typeof installationRecoverySelectionSchema>,
+  ): Installation => {
+    if (
+      installation === null ||
+      installation.status === "deleted" ||
+      version(installation) !== fence.authorityVersion ||
+      ports.generation() !== fence.storeGeneration
+    )
+      throw new InstallationOperationError("stale_authority");
+    return installation;
+  };
   const load = (requestId: string): StoredCommand | null => {
     const row = owner.sql
       .exec(
@@ -616,10 +742,62 @@ export async function createInstallationOperations(
     // invisibly pending until an alarm tries to settle it.
     if (stored.provisional_outcome !== null)
       readStored(installationOutcomeSchema, stored.provisional_outcome);
-    return readStored(storedCommandSchema, stored.command);
+    const command = readStored(storedCommandSchema, stored.command);
+    return "admission" in command
+      ? { ...command, admission: withAnswer(requestId, command.admission) }
+      : command;
+  };
+  /** The admission as the owner sent it; only an accepted update kept more. */
+  const withAnswer = (
+    requestId: string,
+    admission: RetainedInstallationCommand["admission"],
+  ): RetainedInstallationCommand["admission"] => {
+    const row = owner.sql
+      .exec(
+        "SELECT answer FROM installation_update_answers WHERE request_id=?",
+        requestId,
+      )
+      .toArray()[0];
+    return row === undefined
+      ? admission
+      : {
+          ...readStored(
+            acceptUpdateAdmissionSchema,
+            z.strictObject({ answer: z.string() }).parse(row).answer,
+          ),
+          release: admission.release,
+        };
   };
   const save = (command: StoredCommand) => {
-    const stored = storedCommandSchema.parse(command);
+    const current = storedCommandSchema.parse(command);
+    const { requestId } = current.operation;
+    let stored = current;
+    if ("kind" in current)
+      owner.sql.exec(
+        "DELETE FROM installation_update_answers WHERE request_id=?",
+        requestId,
+      );
+    else if (current.admission.intent === "accept-update") {
+      const { installationId, release, actor } = current.admission;
+      owner.sql.exec(
+        "INSERT OR IGNORE INTO installation_update_answers(request_id,answer) VALUES(?,?)",
+        requestId,
+        JSON.stringify(
+          acceptUpdateAdmissionSchema.strip().parse(current.admission),
+        ),
+      );
+      stored = {
+        ...current,
+        admission: {
+          requestId,
+          installationId,
+          release,
+          actor,
+          intent: "install-or-select",
+          origin: "owner-direct",
+        },
+      };
+    }
     if ("kind" in stored)
       owner.sql.exec(
         `UPDATE installation_commands
@@ -674,6 +852,11 @@ export async function createInstallationOperations(
           "DELETE FROM installation_commands WHERE request_id=? AND retention_due_at=?",
           row.request_id,
           row.retention_due_at,
+        );
+        // An older Oyster settles a command without knowing about its answer.
+        owner.sql.exec(
+          "DELETE FROM installation_update_answers WHERE request_id=?",
+          row.request_id,
         );
       }
     });
@@ -948,15 +1131,21 @@ export async function createInstallationOperations(
           throw new InstallationOperationError("unavailable");
         const requested = ports.get(request.input.installationId);
         const admission = (() => {
-          if (request.input.intent !== "rollback") return request.input;
           if (
-            requested === null ||
-            requested.status === "deleted" ||
-            requested.authority.authorityVersion !==
-              request.input.authorityVersion ||
-            ports.generation() !== request.input.storeGeneration
+            request.input.intent !== "rollback" &&
+            request.input.intent !== "accept-update"
           )
-            throw new InstallationOperationError("stale_authority");
+            return request.input;
+          requireFence(requested, request.input);
+          if (request.input.intent === "accept-update") {
+            const held = heldRelease(request.input.installationId);
+            if (
+              held?.release.releaseId !== request.input.releaseId ||
+              held.state !== request.input.state
+            )
+              throw new InstallationOperationError("stale_authority");
+            return { ...request.input, release: held.release };
+          }
           const recovery = recoveryOf(
             request.input.installationId,
             request.scope,
@@ -1018,6 +1207,25 @@ export async function createInstallationOperations(
       wake(request.input.requestId);
       return admitted;
     }
+    if (request.action === "held-update")
+      return { kind: "held", held: heldRelease(request.installationId) };
+    if (request.action === "decline-update") {
+      owner.transactionSync(() => {
+        const current = requireFence(
+          ports.get(request.installationId),
+          request,
+        );
+        if (
+          !heldUpdates.decline(
+            request.installationId,
+            current.release.releaseId,
+            request.answered,
+          )
+        )
+          throw new InstallationOperationError("stale_authority");
+      });
+      return { kind: "held", held: heldRelease(request.installationId) };
+    }
     if (request.action === "load") {
       const command = load(request.requestId);
       return {
@@ -1052,6 +1260,28 @@ export async function createInstallationOperations(
       return { kind: "operation", operation: observed(request) };
     }
     const command = requireCommand(request.requestId, request.scope);
+    if (request.action === "hold") {
+      return owner.transactionSync(() => {
+        const current = ports.get(command.installationId);
+        if (
+          current === null ||
+          command.plan !== null ||
+          ports.generation() !== command.generation ||
+          version(current) !== version(command.baseline)
+        )
+          throw new InstallationOperationError("stale_authority");
+        heldUpdates.offer(
+          command.installationId,
+          current.release.releaseId,
+          {
+            releaseId: command.admission.release.releaseId,
+            target: JSON.stringify(command.admission.release),
+          },
+          command.acceptedAt,
+        );
+        return { kind: "held", held: heldRelease(command.installationId) };
+      });
+    }
     if (request.action === "plan") {
       const next = request.installation;
       if (
@@ -1110,6 +1340,9 @@ export async function createInstallationOperations(
           version(command.baseline),
           command.generation,
           command.scope,
+          command.admission.intent === "accept-update"
+            ? command.admission
+            : null,
         );
     return { kind: "commit", commit };
   };

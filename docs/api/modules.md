@@ -37,6 +37,7 @@
 | [media](media.md)                                         | -           |
 | [pack](pack.md)                                           | -           |
 | [page/mount](page/mount.md)                               | -           |
+| [page/save-question](page/save-question.md)               | -           |
 | [request-failure](request-failure.md)                     | -           |
 | [root-data](root-data.md)                                 | -           |
 | [tenancy/auth0](tenancy/auth0.md)                         | -           |

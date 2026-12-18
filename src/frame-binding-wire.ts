@@ -20,6 +20,43 @@ const frameStubsSchema = z.lazy(() =>
 );
 type FrameBindingStubs = z.output<typeof frameStubsSchema>;
 
+/** What a guest sees of a host refusal: its code, after this prefix. */
+const localRefusalPrefix = "App binding refused: ";
+/** A refusal as it reaches the host again: native RPC keeps name and message. */
+const thrownRefusalSchema = z.object({
+  name: z.literal("AppInstanceError"),
+  message: z.string(),
+  code: z.optional(z.unknown()),
+});
+const chainedCauseSchema = z.object({ cause: z.unknown() });
+
+/**
+ * Whether a guest's uncaught failure is the host's own refusal with `code`,
+ * thrown on unchanged. The guest names it, so this only says which of the
+ * host's recorded reasons to report, never what the guest may do.
+ */
+export function guestRethrewRefusal(cause: unknown, code: string): boolean {
+  // A guest object's getter may throw while it is read; that is not a refusal.
+  try {
+    let seen = cause;
+    for (let depth = 0; depth < 4; depth += 1) {
+      const refusal = thrownRefusalSchema.safeParse(seen);
+      if (
+        refusal.success &&
+        (refusal.data.code === code ||
+          refusal.data.message === localRefusalPrefix + code)
+      )
+        return true;
+      const chained = chainedCauseSchema.safeParse(seen);
+      if (!chained.success) return false;
+      seen = chained.data.cause;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /** The host supplies its one closed refusal vocabulary to both copies of this decoder. */
 export function createFrameBindingWire<
   const Codes extends readonly [string, ...string[]],
@@ -31,7 +68,7 @@ export function createFrameBindingWire<
   class LocalRefusal extends Error {
     override readonly name = "AppInstanceError";
     constructor(readonly code: string) {
-      super(`App binding refused: ${code}`);
+      super(localRefusalPrefix + code);
     }
   }
   const decode = (raw: unknown) => replySchema.parse(raw);

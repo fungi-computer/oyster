@@ -81,7 +81,9 @@ export function isBuildGitPrincipal<P extends Readonly<{ kind: string }>>(
  * `PUT /jobs/:id/objects/sha256-<hex>`. `admitBuild` is the host's own
  * live-job lookup; `admitObject` admits one object upload for a live job's
  * grant and answers its size bound (and whatever else the host's store needs,
- * such as the owner namespace); `storeObject` streams an admitted object into
+ * such as the owner namespace). An unavailable host keeps the grant's size
+ * bound and reports the failure only for an otherwise valid upload.
+ * `storeObject` streams an admitted object into
  * the host's content-addressed store, which verifies its digest;
  * `submitCandidate` hands an admitted manifest to the host's Publisher
  * custody; `record` delivers a reported fact to the host's own projection.
@@ -95,7 +97,16 @@ export function createBuildEgress<
     admitBuild: (
       jobId: string,
     ) => Promise<Readonly<{ credentialId: string }> | null>;
-    admitObject: (jobId: string, grant: string) => Promise<Admission | null>;
+    admitObject: (
+      jobId: string,
+      grant: string,
+    ) => Promise<
+      | Admission
+      | NoInfer<
+          Readonly<{ maxObjectBytes: number; reportUnavailable: () => void }>
+        >
+      | null
+    >;
     storeObject: (
       object: CandidateObject,
       body: ReadableStream<Uint8Array> | null,
@@ -126,11 +137,16 @@ export function createBuildEgress<
       jobId,
       request.headers.get("X-Team-App-Build") ?? "",
     );
-    if (admitted === null) return new Response(null, { status: 403 });
+    if (admitted === null) {
+      await request.body?.cancel();
+      return new Response(null, { status: 403 });
+    }
     // The stated length bounds what the store takes before a byte moves.
     const length = request.headers.get("Content-Length") ?? "";
-    if (!/^(0|[1-9][0-9]{0,14})$/u.test(length))
+    if (!/^(0|[1-9][0-9]{0,14})$/u.test(length)) {
+      await request.body?.cancel();
       return new Response(null, { status: 411 });
+    }
     const byteLength = Number(length);
     if (byteLength > admitted.maxObjectBytes) {
       await request.body?.cancel();
@@ -142,6 +158,11 @@ export function createBuildEgress<
     if (mediaType === null) {
       await request.body?.cancel();
       return new Response(null, { status: 415 });
+    }
+    if ("reportUnavailable" in admitted) {
+      await request.body?.cancel();
+      admitted.reportUnavailable();
+      return new Response(null, { status: 503 });
     }
     const stored = await options.storeObject(
       Schema.decodeUnknownSync(candidateObjectSchema)({

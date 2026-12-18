@@ -1,3 +1,4 @@
+import * as Redacted from "effect/Redacted";
 import { agentDirectoryForScope } from "./agent-directory.js";
 import type { StandaloneAgentsEnv } from "./agents.js";
 import { causeClass } from "../cause-class.js";
@@ -24,6 +25,8 @@ import { tenantScope, type TenantScope, type TenantId } from "../tenant.js";
 import { artifactsOf, type OysterGitEnv } from "../workers-git.js";
 import {
   forkAppSource,
+  createAppSourceForkRequests,
+  appSourceForkRefusals,
   recordTemplateSeed,
   TemplateSeedUnavailableError,
   selfHostTemplateNaming,
@@ -39,10 +42,8 @@ import {
   createCloudflareArtifacts,
   type CloudflareArtifactsOptions,
 } from "@fungi.computer/burrow/cloudflare";
-import { defineIdFamily } from "@fungi.computer/cairn/id";
 import * as Schema from "effect/Schema";
 import { parseAppId } from "@fungi.computer/puffball";
-import { appIdSchema } from "@fungi.computer/puffball/effect";
 import {
   createOysterAppBuilds,
   OysterBuildStartError,
@@ -89,12 +90,6 @@ export type BuildTarget = Readonly<{
   repository: string;
   scope: "read" | "write";
 }>;
-
-const standaloneAppForkIds = defineIdFamily({
-  family: "oyster-app-fork",
-  version: 1,
-  kinds: { app: { prefix: "app" } },
-});
 
 /** The Git transports of the maintained Artifacts owner, which the host's
  * composition may supply; absent, Git goes to the provider's own remotes. */
@@ -162,6 +157,8 @@ export abstract class StandaloneRegistry
   readonly #env: StandaloneRegistryEnv;
   readonly #git: StandaloneRegistryGit;
   #builds: Promise<OysterAppBuilds> | undefined;
+  readonly #sourceArtifacts:
+    import("@fungi.computer/burrow").Artifacts | undefined;
   readonly #computers: ReturnType<typeof createFleetComputers>;
   readonly #fleetStorage: DurableObjectStorage;
   readonly #trial: ReturnType<typeof createTrialStarters>;
@@ -170,10 +167,12 @@ export abstract class StandaloneRegistry
     state: DurableObjectState,
     env: StandaloneRegistryEnv,
     git: StandaloneRegistryGit = {},
+    sourceArtifacts?: import("@fungi.computer/burrow").Artifacts,
   ) {
     super(state, env);
     this.#env = env;
     this.#git = git;
+    this.#sourceArtifacts = sourceArtifacts;
     this.#fleetStorage = state.storage;
     this.#trial = createTrialStarters({
       starters: {
@@ -333,6 +332,19 @@ export abstract class StandaloneRegistry
           expiresAt: Date.now() + 60_000,
           provenance: { actor: memberId },
         });
+      case "restart":
+        if (!this.ownsComputer(input.computerId)) return null;
+        return this.#env.COMPUTER.getByName(
+          input.computerId,
+        ).restartHostedComputer(
+          {
+            computerId: input.computerId,
+            actions: new Set(["stop", "start"]),
+            expiresAt: Date.now() + 60_000,
+            provenance: { actor: memberId },
+          },
+          input.runtimeId,
+        );
       case "stop":
         if (!this.ownsComputer(input.computerId)) return null;
         return this.#env.COMPUTER.getByName(
@@ -566,11 +578,14 @@ export abstract class StandaloneRegistry
   }
 
   #artifacts() {
-    return createCloudflareArtifacts({
-      ...this.#git,
-      namespace: artifactsOf(this.#env),
-      repositories: this.artifactsRepositories,
-    });
+    return (
+      this.#sourceArtifacts ??
+      createCloudflareArtifacts({
+        ...this.#git,
+        namespace: artifactsOf(this.#env),
+        repositories: this.artifactsRepositories,
+      })
+    );
   }
 
   /** Operator-only: one smart-HTTP exchange with an App's template
@@ -620,8 +635,18 @@ export abstract class StandaloneRegistry
           repository: templateRepositoryForApp(appId),
           branch: "main",
         },
+        sourceSharing: claim.sourceSharing,
       });
       if (registered.kind === "conflict") return { kind: "conflict" as const };
+      if (
+        claim.sourceSharing !== undefined &&
+        (await this.appRegistrations.setSourceSharing(
+          appId,
+          teamId,
+          claim.sourceSharing,
+        )) !== "updated"
+      )
+        return { kind: "conflict" as const };
       const receipt = await this.appSourceReceipts.read(
         appId,
         result.receipt.seedRevision,
@@ -637,7 +662,7 @@ export abstract class StandaloneRegistry
     return result;
   }
 
-  /** Fork a published platform App's source into its own Team-owned App,
+  /** Fork an installed App's shared source into a distinct Team-owned App,
    * as repository `name` of the calling installation's Git (so its owner
    * edits and merges it there), and register that repository as the new
    * App's build source with the template's pinned recipe, so a merged
@@ -645,54 +670,90 @@ export abstract class StandaloneRegistry
   async forkApp(
     input: Readonly<{
       teamId: string;
+      memberId: string;
       platformAppId: string;
-      /** The installation whose Git holds the fork, e.g. Bonsai. */
       installationId: string;
-      /** That installation's provider repository prefix (`TenantScope`). */
       repositoryPrefix: string;
       name: string;
     }>,
   ): Promise<AppSourceForkResult> {
-    const appId = Schema.decodeUnknownSync(appIdSchema)(
-      standaloneAppForkIds.app.generate(),
-    );
-    const platformAppId = parseAppId(input.platformAppId);
-    const forked = await forkAppSource(
-      {
-        teamId: input.teamId,
-        platformAppId,
-        appId,
-        repository: `${input.repositoryPrefix}${input.name}`,
+    const shared = await standaloneTenancy(this.#env);
+    const recordFailure = (
+      failure: import("../source/index.js").AppSourceForkError,
+    ) => {
+      console.warn(
+        "App source fork failed",
+        { code: failure.code },
+        Redacted.make(failure),
+      );
+    };
+    const owner = createAppSourceForkRequests({
+      teamId: input.teamId,
+      sql: this.ctx.storage.sql,
+      commit: (body) => Promise.resolve(this.ctx.storage.transactionSync(body)),
+      authorize: async (actor) =>
+        input.teamId === shared.tenantId &&
+        (await shared.owner())?.actor.memberId === actor
+          ? null
+          : "owner_required",
+      installedSource: (_actor, appId) => {
+        const selected = this.list().find(
+          (entry) => entry.status !== "deleted" && entry.appId === appId,
+        );
+        return Promise.resolve(
+          selected === undefined
+            ? { kind: "absent" as const }
+            : { kind: "installed" as const, release: selected.release },
+        );
       },
-      {
-        registry: this.appRegistrations,
-        artifacts: this.#artifacts(),
-        receipts: this.appSourceReceipts,
-        naming: selfHostTemplateNaming,
+      repository: () => `${input.repositoryPrefix}${input.name}`,
+      recordFailure,
+      forkAndRegister: async ({ release, ...request }) => {
+        const forked = await forkAppSource(request, {
+          registry: this.appRegistrations,
+          artifacts: this.#artifacts(),
+          receipts: this.appSourceReceipts,
+          naming: selfHostTemplateNaming,
+          recordFailure,
+          releaseForApp: () => Promise.resolve(release),
+        });
+        if (forked.kind !== "forked") return forked;
+        const registration = await this.appRegistrations.read(request.appId);
+        const seed =
+          registration.kind === "found"
+            ? registration.registration.templateSeed
+            : undefined;
+        const receipt =
+          seed === undefined
+            ? null
+            : await this.appSourceReceipts.read(seed.appId, seed.revision);
+        if (receipt === null)
+          return {
+            kind: "refused",
+            code: "build_recipe_unavailable",
+            message: appSourceForkRefusals.build_recipe_unavailable.message,
+          };
+        (await this.#appBuilds()).registerSource({
+          appId: request.appId,
+          location: {
+            kind: "installation",
+            installationId: input.installationId,
+            repository: input.name,
+          },
+          recipe: receipt.recipe,
+          buildRecipeDigest: receipt.buildRecipeDigest,
+        });
+        return forked;
       },
-    );
-    if (forked.kind !== "forked") return forked;
-    const registration = await this.appRegistrations.read(appId);
-    const seed =
-      registration.kind === "found"
-        ? registration.registration.templateSeed
-        : undefined;
-    const receipt =
-      seed === undefined
-        ? null
-        : await this.appSourceReceipts.read(seed.appId, seed.revision);
-    if (receipt === null) return { kind: "conflict" };
-    (await this.#appBuilds()).registerSource({
-      appId,
-      location: {
-        kind: "installation",
-        installationId: input.installationId,
-        repository: input.name,
-      },
-      recipe: receipt.recipe,
-      buildRecipeDigest: receipt.buildRecipeDigest,
     });
-    return { kind: "forked", appId, repository: input.name };
+    const result = await owner.fork({
+      actorUserId: input.memberId,
+      requestId: `${input.installationId}:${input.name}`,
+      platformAppId: parseAppId(input.platformAppId),
+    });
+    return result.kind === "forked"
+      ? { ...result, repository: input.name }
+      : result;
   }
 
   /** The tenant's App build owner on its one fixed Computer. */

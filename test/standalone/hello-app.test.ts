@@ -2,6 +2,7 @@ import { helloAppScript } from "#hello-app-script";
 import { describe, expect, it } from "vitest";
 import {
   helloPage,
+  installHelloApp,
   prepareHelloSource,
 } from "../../src/standalone/hello-app.js";
 
@@ -17,6 +18,54 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import * as z from "zod";
+
+it("packs Hello while Oyster starts, waits before upload, and keeps the readiness failure", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "hello-readiness-"));
+  const first = Promise.withResolvers<"packed" | "uploaded">();
+  const ready = Promise.withResolvers<undefined>();
+  const unavailable = new Error("Oyster startup failed");
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests += 1;
+    first.resolve("uploaded");
+    response.writeHead(503).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = z.object({ port: z.number() }).parse(server.address());
+  const input = {
+    directory,
+    url: `http://127.0.0.1:${String(address.port)}`,
+    key: "test-owner-key",
+    beforeInstall: () => {
+      first.resolve("packed");
+      return ready.promise;
+    },
+  };
+  const installing = installHelloApp(input).catch((cause: unknown) => cause);
+  try {
+    expect(
+      await Promise.race([first.promise, installing.then(() => "failed")]),
+    ).toBe("packed");
+    ready.reject(unavailable);
+    expect(await installing).toBe(unavailable);
+    expect(requests).toBe(0);
+  } finally {
+    // Release every wait even when the counterfactual assertion fails.
+    ready.resolve(undefined);
+    await installing;
+    await new Promise<void>((resolve, reject) => {
+      server.close((cause) => {
+        if (cause === undefined) resolve();
+        else reject(cause);
+      });
+    });
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 describe("starter Hello App", () => {
   it("loads a script that connects the page to Oyster", () => {

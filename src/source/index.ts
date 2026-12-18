@@ -33,4 +33,17 @@ export {
   isTemplateSeedHistory,
   type TemplateSeedCommit,
 } from "./template-seed-commit.js";
-export { forkAppSource, type AppSourceForkResult } from "./fork.js";
+export {
+  forkAppSource,
+  AppSourceForkError,
+  appSourceForkRefusals,
+  type AppSourceForkRefusal,
+  type AppSourceForkResult,
+} from "./fork.js";
+
+export {
+  createAppSourceForkRequests,
+  appSourceForkSchemaStatements,
+  type AppSourceForkRequest,
+  type InstalledForkSource,
+} from "./requests.js";

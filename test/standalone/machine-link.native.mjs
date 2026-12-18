@@ -4,6 +4,7 @@
 // A first-boundary RED does not qualify the later assertions.
 // Only the hosted and Local models are deterministic. No fake enrollment,
 // machine authority, mail, Accepted identity, replay store or settlement.
+import { signalProcessGroup } from "../../../../tooling/proof-runner/process-group.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -332,10 +333,10 @@ export class StandaloneAgent extends ProductionAgent {
             oysterProcess.exitCode === null &&
             oysterProcess.signalCode === null
           ) {
-            process.kill(-oysterProcess.pid, "SIGTERM");
+            signalProcessGroup(oysterProcess.pid, "SIGTERM");
             await Promise.race([oysterClosed, delay(5_000)]);
             try {
-              process.kill(-oysterProcess.pid, "SIGKILL");
+              signalProcessGroup(oysterProcess.pid, "SIGKILL");
             } catch (error) {
               if (error.code !== "ESRCH") throw error;
             }

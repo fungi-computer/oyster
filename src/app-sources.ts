@@ -1,3 +1,7 @@
+import {
+  appSourceSharingSchema,
+  type TeamAppPublisherRegistration,
+} from "@fungi.computer/puffball/publisher";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
@@ -20,6 +24,7 @@ import {
   digestPinnedRecipe,
 } from "./build-contract.js";
 import {
+  appSourceForkSchemaStatements,
   sameReceipt,
   seedReceiptInputSchema,
   templateRepositoryForApp,
@@ -37,6 +42,7 @@ import { parseAppId } from "@fungi.computer/puffball";
  * and identically correct over a Durable Object's `ctx.storage.sql`.
  */
 export function ensureAppSourceTables(sql: WatchdogSqliteOwner["sql"]): void {
+  for (const statement of appSourceForkSchemaStatements) sql.exec(statement);
   sql.exec(
     `CREATE TABLE IF NOT EXISTS oyster_app_sources (
       app_id TEXT NOT NULL,
@@ -199,12 +205,34 @@ export function createOysterAppRegistrations(
       const current = await read(registration.appId);
       if (current.kind === "absent")
         throw new Error("Oyster App registration was not retained");
-      const matches = JSON.stringify(current.registration) === record;
+      const identity = (value: TeamAppPublisherRegistration) =>
+        JSON.stringify({
+          appId: value.appId,
+          teamId: value.teamId,
+          source: value.source,
+          templateSeed: value.templateSeed,
+          forkedFrom: value.forkedFrom,
+        });
+      const matches = identity(current.registration) === identity(registration);
       if (!matches) return { kind: "conflict" };
       return {
         kind: inserted.length > 0 ? "created" : "existing",
         registration: current.registration,
       };
+    },
+    setSourceSharing: (appId, teamId, sharing) => {
+      const parsed = Schema.decodeUnknownSync(appSourceSharingSchema, {
+        onExcessProperty: "error",
+      })(sharing);
+      const rows = sql
+        .exec(
+          "UPDATE oyster_app_registrations SET record=json_set(record,'$.sourceSharing',json(?)) WHERE app_id=? AND json_extract(record,'$.teamId')=? RETURNING app_id",
+          JSON.stringify(parsed),
+          appId,
+          teamId,
+        )
+        .toArray();
+      return Promise.resolve(rows.length === 0 ? "denied" : "updated");
     },
     authorize: async (appId, teamId) => {
       const current = await read(appId);

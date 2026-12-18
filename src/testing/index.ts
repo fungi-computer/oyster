@@ -49,3 +49,14 @@ export {
   appOpenHostConformance,
   type AppOpenHostHarness,
 } from "./app-open-host-conformance.js";
+
+export {
+  appUpdateHostConformance,
+  type AppUpdateHostHarness,
+  type AppUpdateOutcome,
+  type AppUpdateVersion,
+} from "./app-update-host-conformance.js";
+export {
+  agentPageFixture,
+  assertAgentPageContract,
+} from "./page-capability-contract.js";

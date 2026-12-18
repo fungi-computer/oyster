@@ -5,6 +5,7 @@ import {
   type AppRegionEvent,
   type AppRegionReply,
 } from "@fungi.computer/agar/backend-definition";
+import { defineAppGill } from "@fungi.computer/agar/gills";
 
 /** The App's own facet: its isolated SQLite holds the whole Region state. */
 export type RegionContext = Readonly<{
@@ -98,5 +99,24 @@ export const appBackend = defineAppBackend<RegionContext>({
       handler: (_input, context: RegionContext) => read(context),
     }),
   },
+  gills: [
+    defineAppGill({
+      view: "rows",
+      id: "counter",
+      title: "Counter",
+      source: "status",
+      sizes: ["S", "M"],
+      limit: 1,
+      input: ({ limit }) => ({ limit }),
+      rows: (value) => ({
+        viewId: "counter",
+        title: "Counter",
+        state: "full",
+        rows: [
+          { id: "counter", title: "Counter", detail: JSON.stringify(value) },
+        ],
+      }),
+    }),
+  ],
   region: onRegion,
 });

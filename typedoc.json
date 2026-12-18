@@ -31,6 +31,7 @@
     "src/computer-api.ts",
     "src/root-data.ts",
     "src/page/mount.ts",
+    "src/page/save-question.tsx",
     "src/tenant.ts",
     "src/auth.ts",
     "src/apps/index.ts",

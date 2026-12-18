@@ -11,6 +11,7 @@ const inputSchema = z.strictObject({
   directory: z.string().min(1),
   port: z.number().int().min(1).max(65535),
   key: z.string().min(1),
+  launchId: z.uuid(),
   credentialKeyring: z.strictObject({
     activeKeyId: z.string().min(1),
     keys: z.record(z.string(), z.string()),
@@ -59,6 +60,7 @@ export function trialWorkerConfiguration(input: {
   directory: string;
   port: number;
   key: string;
+  launchId: string;
   credentialKeyring: CredentialKeyring;
 }): Parameters<typeof unstable_startWorker>[0] {
   const { activeKeyId, keys } = input.credentialKeyring;
@@ -73,6 +75,7 @@ export function trialWorkerConfiguration(input: {
     build: { bundle: false, minify: false },
     sendMetrics: false,
     bindings: {
+      OYSTER_TRIAL_LAUNCH_ID: { type: "plain_text", value: input.launchId },
       OYSTER_OWNER_KEY: { type: "secret_text", value: input.key },
       OYSTER_CREDENTIAL_KEY: { type: "secret_text", value: activeKey },
       OYSTER_CREDENTIAL_KEY_ID: { type: "plain_text", value: activeKeyId },

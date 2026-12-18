@@ -12,6 +12,7 @@ import {
   symlink,
   writeFile,
   chmod,
+  stat,
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
@@ -153,4 +154,16 @@ export async function prepareTrialSecretFile(
 ): Promise<string> {
   await protect(directory, await ownerStore(directory), name, "file");
   return join(directory, name);
+}
+
+/** Only a missing trial path is absence; preserve every other native failure. */
+export async function trialPathExists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch (cause) {
+    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT")
+      return false;
+    throw cause;
+  }
 }

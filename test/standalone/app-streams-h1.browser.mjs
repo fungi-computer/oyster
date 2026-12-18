@@ -6,15 +6,12 @@
 // plain request hung once Prints opened. The long-lived streams of a busy
 // desktop must leave room for ordinary requests.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { error, log } from "node:console";
-import { access, readFile, writeFile } from "node:fs/promises";
-import process from "node:process";
+import { readFile, writeFile } from "node:fs/promises";
 import { URL, fileURLToPath } from "node:url";
 import { chromium } from "playwright/test";
-import { packRelease, installRelease } from "@fungi.computer/oyster/pack";
+import { installRelease } from "@fungi.computer/oyster/pack";
 import { standaloneAppSet } from "@fungi.computer/oyster/starter-apps";
-import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import { grantDeclaredAppCapabilities } from "./owner-grants.fixture.mjs";
 import {
   launchIsolatedChromium,
@@ -24,6 +21,7 @@ import {
   nativeAppClient,
   nativeWorkflowRoot,
 } from "./workflow-native.fixture.mjs";
+import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -38,32 +36,13 @@ const host = await nativeWorkflowRoot({
 let browser;
 try {
   await host.ready();
-  const revision = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: repository,
-    encoding: "utf8",
-  }).trim();
-  const store = execFileSync("pnpm", ["store", "path"], {
-    cwd: repository,
-    encoding: "utf8",
-  }).trim();
-  const cache = process.env.APP_STREAMS_RELEASE_CACHE;
+  const revision = headRevision(repository);
   for (const app of standaloneAppSet) {
-    const directory = `${cache ?? host.work}/${app.installationId}-release`;
-    const cached =
-      cache !== undefined &&
-      (await access(directory).then(
-        () => true,
-        () => false,
-      ));
-    if (!cached)
-      await packRelease({
-        appId: app.appId,
-        sourceDirectory: repository,
-        sourceRevision: `git:${revision}`,
-        packageStoreDirectory: store,
-        recipe: committedAppRecipe(repository, app, revision),
-        outDirectory: directory,
-      });
+    const directory = await starterRelease({
+      repository,
+      installationId: app.installationId,
+      revision,
+    });
     const installed = await installRelease({
       url: host.origin,
       key: host.key,
@@ -195,9 +174,17 @@ try {
     "Bonsai",
   ]) {
     await page.getByRole("button", { name: "Apps", exact: true }).click();
-    await page.getByRole("searchbox", { name: "Search Apps" }).waitFor();
-    await page.keyboard.type(name);
-    await page.keyboard.press("Enter");
+    // The launcher moves focus to its search over a few frames; type into the
+    // search itself so no keystroke lands in the previous App's window.
+    const search = page.getByRole("searchbox", { name: "Search Apps" });
+    await search.fill(name);
+    await search.press("Enter");
+    // A loaded host can take longer than the streams' settling time to open
+    // the window; the next App waits until this one is open.
+    await page
+      .locator("[data-window-id]")
+      .nth(windows)
+      .waitFor({ timeout: 30_000 });
     await page.waitForTimeout(2500);
     windows = await snapshot(`after ${name}`);
     // A plain request must still be answered while the streams are open, and

@@ -18,6 +18,7 @@ import {
   type AppPermissionsViewData,
 } from "./apps/permissions.js";
 import { permissionCatalog } from "./apps/catalog.js";
+import { quotedAppName } from "./apps/held-updates.js";
 import {
   portPreviewReferrerPolicy,
   portPreviewRefusalMessage,
@@ -189,6 +190,8 @@ export type HostPageOptions = Readonly<{
     id: string;
     name: string;
     accessHref?: string;
+    /** An update asks for more access and waits for the owner. */
+    updateWaiting?: boolean;
   }>[];
   reset?: boolean;
   /** Login only: this browser has signed in to this Oyster before. */
@@ -271,7 +274,7 @@ function pageContent(options: HostPageOptions, url: (path: string) => string) {
       canEdit: config.canEdit,
     });
     content.push(
-      h("h2", null, `${config.appName} permissions`),
+      h("h2", null, `${quotedAppName(config.appName)} permissions`),
       h(
         "p",
         { className: "detail" },
@@ -501,7 +504,13 @@ function pageContent(options: HostPageOptions, url: (path: string) => string) {
                 ? h(
                     CardContent,
                     null,
-                    h("a", { href: url(app.accessHref) }, "App access"),
+                    h(
+                      "a",
+                      { href: url(app.accessHref) },
+                      app.updateWaiting === true
+                        ? "Review update: it asks for more access"
+                        : "App access",
+                    ),
                   )
                 : null,
             ),

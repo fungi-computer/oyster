@@ -1,10 +1,12 @@
-import type { OysterWorkerEnv } from "@fungi.computer/oyster-old-001/workers";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import {
   defaultTenant,
   tenantScope,
 } from "@fungi.computer/oyster-old-001/tenant";
-import { oldRegistrySqlRequest } from "./old-worker-http.js";
+import {
+  oldRegistrySqlRequest,
+  type OldRegistryExportEnv,
+} from "./old-worker-http.js";
 import { ReadOnlyOldOysterDO } from "./old-worker-readonly.js";
 import { streamOldSql } from "./old-worker-stream.js";
 
@@ -24,7 +26,7 @@ export class OysterRegistry extends ReadOnlyOldOysterDO {
 }
 
 export default {
-  fetch(request: Request, env: OysterWorkerEnv) {
+  fetch(request: Request, env: OldRegistryExportEnv) {
     return oldRegistrySqlRequest(request, env.OYSTER_OWNER_KEY, () => {
       const scope = tenantScope(defaultTenant, env.OYSTER_ORIGIN);
       // The release-matched bridge binds REGISTRY to the OysterRegistry

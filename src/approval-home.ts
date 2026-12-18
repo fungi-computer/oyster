@@ -65,6 +65,7 @@ export type OysterApprovalResult =
         | "approval_expired"
         | "cancelled";
       denialNote?: string;
+      refusalDetail?: string;
     }>;
 
 /** Ledger lifecycle names stay internal; every tool uses the same expiry code. */
@@ -271,8 +272,16 @@ export class OysterApprovalHome {
           (await this.host.discord?.channel(actor.agentId, target.sessionId)) ??
           null;
       } catch (cause) {
+        // Without the lookup this write cannot be told from a channel's, so the
+        // channel's pending cap could not apply; refuse rather than skip it.
         const reportCatchFailure = this.host.discord?.report;
         reportCatchFailure?.("discord-approval.channel", cause);
+        return {
+          kind: "refused",
+          reason: "pending",
+          refusalDetail:
+            "This request could not be checked against its Discord channel's pending approval limit, so nothing was queued. Try again shortly.",
+        };
       }
     }
     const request: ApprovalRequest = {
@@ -307,10 +316,21 @@ export class OysterApprovalHome {
           };
     const staged = await this.host.commit(
       () =>
-        ledger.request(attested, undefined, undefined, (record) => {
-          if (channel !== null && record.state === "pending")
-            this.channels.park(record.recordId, channel.bindingId, Date.now());
-        }),
+        ledger.request(
+          attested,
+          undefined,
+          channel === null
+            ? undefined
+            : () => this.channels.admission(channel.bindingId, Date.now()),
+          (record) => {
+            if (channel !== null && record.state === "pending")
+              this.channels.park(
+                record.recordId,
+                channel.bindingId,
+                Date.now(),
+              );
+          },
+        ),
       () => this.nextWakeAt(),
     );
     if (staged.kind === "refused") return callOutcome(staged);

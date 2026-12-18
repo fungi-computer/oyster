@@ -52,6 +52,7 @@ import { createBuildJobLog } from "../build/job-log.js";
 import {
   createStandalonePreview,
   previewOrigins,
+  PreviewConfigurationError,
   previewSelectorSchema,
   PreviewRefused,
   type PreviewSelector,
@@ -92,7 +93,9 @@ import {
 import {
   ComputerFileConflict,
   ComputerFileMoveError,
+  ComputerFileExistsError,
   ComputerFileRemoveError,
+  type ComputerFileWriteBytesInput,
   computerExecutionRequestSchema,
   computerValueSchema,
   computerPortInputSchema,
@@ -117,6 +120,11 @@ import {
   processLogsOutputSchema,
   processWaitOutputSchema,
   computerOperationResultSchema,
+  gitChangesCommand,
+  gitChangesInputSchema,
+  gitChangesOutputSchema,
+  readGitChanges,
+  type GitChangesOutput,
   mintComputerRequestId,
   processIdInputSchema,
   type ComputerExecutionHostHooks,
@@ -212,9 +220,12 @@ export type StandaloneComputerResult =
       truncated: boolean;
     }>
   | Readonly<{ error: "conflict" | "no_runtime" | "not_found" | "invalid" }>
+  | Readonly<{ error: "into_itself" | "workspace_folder" | "read_only" }>
+  | Readonly<{ error: "backend_unavailable" | "timeout" | "unavailable" }>
   | z.output<typeof writeOutputSchema>
   | z.output<typeof moveOutputSchema>
   | z.output<typeof removeOutputSchema>
+  | GitChangesOutput
   | z.output<typeof mkdirOutputSchema>
   | z.output<typeof computerPortsOutputSchema>
   | z.output<typeof computerPortOutputSchema>
@@ -234,6 +245,10 @@ export type StandaloneComputerResult =
   | z.output<typeof computerToolResultSchema>;
 
 const missingFile = z.lazy(() => z.object({ code: z.literal("ENOENT") }));
+/** No machine is attached, or the attached one is offline. */
+const noBackend = z.lazy(() =>
+  z.object({ code: z.enum(["no_backend", "backend_unavailable"]) }),
+);
 // Request validators belong to the first Computer call, not Worker startup.
 const workspaceId = z.lazy(() => computerGrantSchema.shape.computerId);
 const command = z.lazy(() =>
@@ -279,6 +294,12 @@ const bindingMkdir = z.lazy(() =>
 );
 const bindingRemove = z.lazy(() =>
   removeInputSchema.refine(
+    (input) => !input.path.split("/").includes(".."),
+    "A path with .. is refused",
+  ),
+);
+const bindingGitChanges = z.lazy(() =>
+  gitChangesInputSchema.refine(
     (input) => !input.path.split("/").includes(".."),
     "A path with .. is refused",
   ),
@@ -459,6 +480,11 @@ export type StandaloneAgentComputerRpc = ComputerFilesRpc &
       path: string,
       bytes: Uint8Array,
     ): Promise<void>;
+    fileCreate(
+      authority: ComputerGrant,
+      path: string,
+      bytes: Uint8Array,
+    ): Promise<"created" | "exists">;
   }>;
 
 const sizeTable =
@@ -696,10 +722,29 @@ export class ComputerDO
         ? state
         : { error: "no_runtime" as const };
     }
-    return this.#fleetLifecycle().startHostedComputer(async (_backing, run) => {
-      this.#accept(authority, "start");
-      await run();
-    });
+    try {
+      return await this.#fleetLifecycle().startHostedComputer(
+        async (_backing, run) => {
+          this.#accept(authority, "start");
+          await run();
+        },
+      );
+    } catch (cause) {
+      return this.unresponsiveComputer(cause);
+    }
+  }
+
+  /** The registry admits only a direct owner who confirmed possible file loss. */
+  async restartHostedComputer(authority: ComputerGrant, runtimeId: string) {
+    this.#accept(authority, "stop");
+    this.#accept(authority, "start");
+    const route = this.hostedRoute();
+    if (!route || !runtimeId) return { error: "no_runtime" as const };
+    if (this.#fleetLifecycle().hasPendingOperations)
+      return { error: "busy" as const };
+    if (!(await this.discardHostedRuntime(authority, runtimeId)))
+      return { error: "runtime_changed" as const };
+    return this.startHostedComputer(authority);
   }
 
   /** An admitted fleet control stops exactly this Computer's hosted backend. */
@@ -707,7 +752,11 @@ export class ComputerDO
     this.#accept(authority, "stop");
     if (this.previewBindings.OYSTER_COMPUTER_BACKEND === "local")
       return { error: "no_runtime" as const };
-    return this.#fleetLifecycle().stopHostedComputer();
+    try {
+      return await this.#fleetLifecycle().stopHostedComputer();
+    } catch (cause) {
+      return this.unresponsiveComputer(cause);
+    }
   }
 
   /** Runtime facts for the host's owner-admitted setup read. */
@@ -729,9 +778,11 @@ export class ComputerDO
   }
 
   /** Observe an admitted fleet Computer without starting its backend. */
-  readHostedComputerState(authority: ComputerGrant) {
+  async readHostedComputerState(authority: ComputerGrant) {
     this.#accept(authority, "start");
-    return this.#fleetLifecycle().readComputerState();
+    const state = await this.#fleetLifecycle().readComputerState();
+    if (state.state !== "running") return state;
+    return { ...state, ...(await this.hostedRuntimeState()) };
   }
 
   #previewGrant(ownerId: string): ComputerGrant {
@@ -783,7 +834,8 @@ export class ComputerDO
   async #previewOwner() {
     if (this.#preview !== undefined) return this.#preview;
     const origins = await previewOrigins(this.previewBindings);
-    if (origins === null) throw new PreviewRefused("preview_not_configured");
+    if (origins instanceof PreviewConfigurationError)
+      throw new PreviewRefused("preview_not_configured", { cause: origins });
     await this.listPortsAfterAcceptance(() => undefined);
     this.#preview = createStandalonePreview(
       this.state.storage,
@@ -1290,7 +1342,7 @@ export class ComputerDO
                   ? "conflict"
                   : error.reason === "missing"
                     ? "not_found"
-                    : "invalid",
+                    : error.reason,
             };
           throw error;
         }
@@ -1302,7 +1354,7 @@ export class ComputerDO
         } catch (error) {
           if (error instanceof ComputerFileRemoveError)
             return {
-              error: error.reason === "missing" ? "not_found" : "invalid",
+              error: error.reason === "missing" ? "not_found" : error.reason,
             };
           throw error;
         }
@@ -1461,8 +1513,31 @@ export class ComputerDO
     path: string,
     bytes: Uint8Array,
   ): Promise<void> {
+    await this.#writeBytes(authority, { path }, bytes);
+  }
+
+  /** Write a file only where nothing exists; `exists` wrote nothing. */
+  async fileCreate(
+    authority: ComputerGrant,
+    path: string,
+    bytes: Uint8Array,
+  ): Promise<"created" | "exists"> {
+    try {
+      await this.#writeBytes(authority, { path, exclusive: true }, bytes);
+      return "created";
+    } catch (error) {
+      if (error instanceof ComputerFileExistsError) return "exists";
+      throw error;
+    }
+  }
+
+  async #writeBytes(
+    authority: ComputerGrant,
+    input: ComputerFileWriteBytesInput,
+    bytes: Uint8Array,
+  ): Promise<void> {
     await this.writeFileAfterAcceptance(
-      { path },
+      input,
       new ReadableStream({
         start(controller) {
           controller.enqueue(bytes);
@@ -1594,6 +1669,7 @@ export function standaloneWorkspace(
       readStream: (path, offset, length) =>
         computer().fileStream(authority(), path, offset, length),
       write: (path, bytes) => computer().fileWrite(authority(), path, bytes),
+      create: (path, bytes) => computer().fileCreate(authority(), path, bytes),
       delete: (path) => computer().fileDelete(authority(), path),
       mkdir: async (path) => {
         await computer().value(authority(), "mkdir", { path, recursive: true });
@@ -1857,8 +1933,12 @@ export function standaloneComputerCapabilities(
     "/ports",
     owner("direct-or-app"),
     async (context, { principal }) => {
-      if ((await previewOrigins(env)) === null)
-        return context.json({ error: "port_previews_not_configured" });
+      const origins = await previewOrigins(env);
+      if (origins instanceof PreviewConfigurationError)
+        return context.json({
+          error: "port_previews_not_configured",
+          setup: origins.reason,
+        });
       const { installation } = context.env;
       const ownerId = oysterPrincipalId(principal);
       const ownerAuthority = authority(principal);
@@ -2018,6 +2098,19 @@ export const computerFrameMethods: ComputerFrameMethods = {
           .parse(value),
       requiredOperations: () => ["read"],
     },
+    gitChanges: {
+      decodeArgs: (args) => z.tuple([bindingGitChanges]).parse(args),
+      decodeResult: (value) =>
+        z
+          .union([
+            gitChangesOutputSchema,
+            z.strictObject({
+              error: z.enum(["backend_unavailable", "timeout", "unavailable"]),
+            }),
+          ])
+          .parse(value),
+      requiredOperations: () => ["gitChanges"],
+    },
     write: {
       decodeArgs: (args) => z.tuple([bindingWrite]).parse(args),
       decodeResult: (value) =>
@@ -2041,7 +2134,13 @@ export const computerFrameMethods: ComputerFrameMethods = {
           .union([
             moveOutputSchema,
             z.strictObject({
-              error: z.enum(["conflict", "not_found", "invalid"]),
+              error: z.enum([
+                "conflict",
+                "not_found",
+                "into_itself",
+                "workspace_folder",
+                "invalid",
+              ]),
             }),
           ])
           .parse(value),
@@ -2053,7 +2152,14 @@ export const computerFrameMethods: ComputerFrameMethods = {
         z
           .union([
             removeOutputSchema,
-            z.strictObject({ error: z.enum(["not_found", "invalid"]) }),
+            z.strictObject({
+              error: z.enum([
+                "not_found",
+                "read_only",
+                "workspace_folder",
+                "invalid",
+              ]),
+            }),
           ])
           .parse(value),
       requiredOperations: () => ["remove"],
@@ -2219,7 +2325,19 @@ export async function computerInvocation(
         : actor.keyId;
   let action: ComputerAction;
   let input: ComputerValue;
+  let changesPath: string | undefined;
   switch (method) {
+    case "gitChanges": {
+      const [parsed] = z.tuple([bindingGitChanges]).parse(args);
+      changesPath = parsed.path;
+      action = "exec";
+      input = {
+        command: gitChangesCommand,
+        cwd: parsed.path,
+        timeoutMs: 10_000,
+      };
+      break;
+    }
     case "list":
       action = "files.list";
       [input] = z.tuple([listInputSchema]).parse(args);
@@ -2300,7 +2418,7 @@ export async function computerInvocation(
   }
   // A Workflow Git step's native commands carry only its public grant.
   const grant =
-    action === "exec" || action === "processStart"
+    method === "exec" || method === "processStart"
       ? await workflowGitStepGrant(
           env,
           env.REGISTRY.getByName(scope.durableName("registry")),
@@ -2310,7 +2428,7 @@ export async function computerInvocation(
   const native = env.COMPUTER.getByName(computerId);
   frame.signal.throwIfAborted();
   try {
-    return await native.value(
+    const reply = await native.value(
       {
         computerId,
         actions: new Set([action]),
@@ -2325,7 +2443,17 @@ export async function computerInvocation(
             JSON.parse(JSON.stringify({ workflowGit: grant })),
           ),
     );
+    if (changesPath === undefined) return reply;
+    const { output } = computerOperationResultSchema.parse(reply);
+    // The command always exits 0, so a cancelled one was stopped at its limit.
+    return (
+      readGitChanges(output, changesPath) ?? {
+        error: output?.status === "cancelled" ? "timeout" : "unavailable",
+      }
+    );
   } catch (cause) {
+    if (changesPath !== undefined && noBackend.safeParse(cause).success)
+      return { error: "backend_unavailable" };
     // A missing file or parent folder is a domain answer. Rethrown, native RPC
     // reports it to an Agent only as an unrecognized sandbox failure.
     if (

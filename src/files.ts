@@ -18,6 +18,7 @@ import {
   createFilePreview,
   type FilePreview,
 } from "@fungi.computer/darkroom/file-preview";
+import { computerFileWriteRefusalReply } from "@fungi.computer/computer-contract";
 import type { CapabilityEnv, OysterCapability } from "./host.js";
 
 /** One entry of a directory listing, in Agar's `computer.list` contract. */
@@ -70,6 +71,8 @@ export type FileSource = Readonly<{
   }> | null>;
   /** Create or replace a file. */
   write(path: string, content: Uint8Array): Promise<void>;
+  /** Create a file only where nothing exists; `exists` wrote nothing. */
+  create(path: string, content: Uint8Array): Promise<"created" | "exists">;
   /** Delete one file; resolves when nothing is left at the path. */
   delete(path: string): Promise<void>;
   /** Create a directory. */
@@ -108,6 +111,10 @@ const replaceSchema = Schema.Struct({
   content: Schema.String,
 });
 const mkdirSchema = Schema.Struct({ path: Schema.String });
+/** What an `ENOENT` from the Computer keeps across Workers RPC. */
+const missingPath = z.object({ code: z.literal("ENOENT") });
+/** A name that holds a folder, refused by the Computer's own write. */
+const nameTaken = z.object({ name: z.literal("ComputerFileExistsError") });
 // Workers RPC preserves the error name, not the Computer's custom prototype.
 const fileReadTooLarge = z.object({
   name: z.literal("ComputerFileTooLargeError"),
@@ -118,6 +125,23 @@ function refusal(status: number, error: string): Response {
     { error },
     { status, headers: { "Cache-Control": "private, no-store" } },
   );
+}
+
+/** Run one write and answer its refusal; an undescribed failure is rethrown. */
+async function answerWrite(write: () => Promise<Response>): Promise<Response> {
+  try {
+    return await write();
+  } catch (cause) {
+    const refused = computerFileWriteRefusalReply(cause);
+    if (refused !== null)
+      return Response.json(refused.body, {
+        status: refused.status,
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    if (missingPath.safeParse(cause).success) return refusal(404, "not_found");
+    if (nameTaken.safeParse(cause).success) return refusal(409, "exists");
+    throw cause;
+  }
 }
 
 /** File capabilities sharing the existing `/files/` wire and one file source. */
@@ -182,12 +206,16 @@ function createFileRoutes(
       const probe = await source.readStream(path);
       if (probe === null) return refusal(404, "No such file");
       await probe.body.cancel();
-      const ranges = rangeParser(probe.total, range, { combine: true });
-      // This endpoint serves one byte window, never a multipart representation.
+      // Reject lists up front. range-parser drops unsatisfiable members,
+      // so even one parsed window could have come from a multi-range request.
+      const ranges = range.includes(",")
+        ? undefined
+        : rangeParser(probe.total, range);
       if (
+        ranges === undefined ||
         ranges === -1 ||
         ranges === -2 ||
-        ranges.type !== "bytes" ||
+        ranges.type.toLowerCase() !== "bytes" ||
         ranges.length !== 1
       ) {
         const response = refusal(416, "Invalid byte range");
@@ -217,8 +245,14 @@ function createFileRoutes(
     async (context) => {
       const path = pathOf(context.req.query("path"));
       if (path === null || path === "/") return refusal(400, "Invalid path");
-      await source.write(path, new Uint8Array(await context.req.arrayBuffer()));
-      return new Response(null, { status: 204 });
+      const content = new Uint8Array(await context.req.arrayBuffer());
+      return answerWrite(async () => {
+        if (context.req.query("exclusive") === "true") {
+          if ((await source.create(path, content)) === "exists")
+            return refusal(409, "exists");
+        } else await source.write(path, content);
+        return new Response(null, { status: 204 });
+      });
     },
     bodyAtMost(MAX_FILE_BYTES, "File too large"),
   );
@@ -232,8 +266,10 @@ function createFileRoutes(
       const path =
         body._tag === "Some" ? normalizeFilePath(body.value.path) : null;
       if (path === null || path === "/") return refusal(400, "Invalid path");
-      await source.mkdir(path);
-      return new Response(null, { status: 204 });
+      return answerWrite(async () => {
+        await source.mkdir(path);
+        return new Response(null, { status: 204 });
+      });
     },
     bodyAtMost(MAX_PATH_REQUEST_BYTES),
   );
@@ -248,14 +284,13 @@ function createFileRoutes(
         body._tag === "Some" ? normalizeFilePath(body.value.path) : null;
       if (body._tag === "None" || path === null)
         return refusal(400, "Invalid request");
-      const outcome = await source.replace(
-        path,
-        body.value.expectedContent,
-        body.value.content,
-      );
-      return outcome.kind === "conflict"
-        ? Response.json({ error: "conflict" }, { status: 409 })
-        : Response.json({ path: outcome.path, bytes: outcome.bytes });
+      const { expectedContent, content } = body.value;
+      return answerWrite(async () => {
+        const outcome = await source.replace(path, expectedContent, content);
+        return outcome.kind === "conflict"
+          ? Response.json({ error: "conflict" }, { status: 409 })
+          : Response.json({ path: outcome.path, bytes: outcome.bytes });
+      });
     },
     bodyAtMost(MAX_REPLACE_REQUEST_BYTES),
   );

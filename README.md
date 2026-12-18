@@ -22,7 +22,7 @@ computer or your own Cloudflare account.
 
 ## Quick start
 
-With Node 24 or newer and Git installed, run:
+With Node 24.2 or newer and Git installed, run:
 
 ```sh
 npx @fungi.computer/oyster try
@@ -95,19 +95,24 @@ There are three ways in, from least to most code:
 
 ## Local trial details
 
-No Cloudflare account, Docker or payment. You need Node 24 or newer and Git.
+No Cloudflare account, Docker or payment. You need Node 24.2 or newer and Git.
 
 ```sh
 npx @fungi.computer/oyster try
 ```
 
+The project links to the runtime fetched by `npx`. If you clear the package
+cache, run the command again to reconnect it to the fresh packages.
+
 That creates `./my-oyster`, starts Oyster at `http://127.0.0.1:8787`, builds the
 Tourtois desktop from its public source, installs a one-page Hello App and opens
 your browser through a one-time sign-in link. You land on the desktop with Hello
 in the launcher; the page it opens reads **Hello from my first Oyster App**.
+Hello and Tourtois prepare while Oyster starts. Progress shows each App
+separately and reports how long startup took.
 
 Once the desktop is up, `try` keeps building the other starter Apps from their
-public sources in the background, one at a time, and prints a line for each:
+public sources in the background, two at a time, and prints a line for each:
 Grove, Prints, Inkcap, Trellis and Bonsai run fully on your computer. Truffle,
 installed with Oyster, attaches the trial’s `computer/` folder so Shed can run
 commands when the local sandbox is available. Running `try` again leaves
@@ -118,20 +123,18 @@ Private trial files live under `~/.config/fungi/oyster-trials/`; the project
 keeps links to them so every trial’s Computer stays outside that storage. Press
 Ctrl-C to stop, and run the same command again in `my-oyster` to restart.
 `--port <number>` picks another port, `--no-open` keeps the browser closed, and
-`--verbose` streams the install and server logs that otherwise go to
-`my-oyster/.oyster/`.
+`--verbose` streams the server logs that otherwise go to `my-oyster/.oyster/`.
 
-`try` makes an ordinary project, with nothing hidden: Oyster, its Computer,
-React and Wrangler as dependencies, and the package's deployable example
-`worker.ts` and `wrangler.jsonc`. The local trial runs Oyster’s shipped Worker
-with the project’s bindings and storage, with its debugger disabled. The trial’s
-credentials and local stores are hidden from its Computer. It then builds
-Tourtois, packs the Hello App with `packRelease` and installs it with
-`installRelease`. The Hello source stays in `my-oyster/hello-app` as a git
-repository you can edit.
+`try` makes a project with `package.json`, the package's example `worker.ts` and
+`wrangler.jsonc`. It reuses Oyster, Wrangler and the build tool already fetched
+with the CLI. The local trial runs Oyster’s shipped Worker with the project’s
+bindings and storage, with its debugger disabled. The trial’s credentials and
+local stores are hidden from its Computer. It then builds Tourtois, packs the
+Hello App with `packRelease` and installs it with `installRelease`. The Hello
+source stays in `my-oyster/hello-app` as a git repository you can edit.
 
-Locally there is no Computer, git storage or Workers AI, so `try` builds the
-starter Apps on your machine instead of on an Oyster Computer. The
+Local trials build starter Apps on your machine instead of on an Oyster
+Computer. The
 [short quick start](https://docs.fungi.computer/oyster-quickstart/) walks the
 same path; the
 [agent quick start](https://docs.fungi.computer/oyster/agent-quickstart/) adds
@@ -174,7 +177,7 @@ installed App is also a template your agents can fork and rebuild.
 
 You need a Cloudflare account on Workers Paid with Containers, Artifacts,
 Workers AI, Workflows and Browser Rendering enabled; Docker, which Wrangler uses
-to build the Computer's image; and Node 24 or newer and Git. Not sure it fits?
+to build the Computer's image; and Node 24.2 or newer and Git. Not sure it fits?
 [Is Oyster for you?](https://docs.fungi.computer/is-oyster-for-you/) compares it
 with Cloudflare Workers Builds.
 
@@ -343,10 +346,10 @@ an App's permissions; a member can install but not approve, and the refusal is
 npm install @fungi.computer/oyster react react-dom
 ```
 
-Oyster is ESM only and runs on Node 24 or newer, Cloudflare Workers and celld.
+Oyster is ESM only and runs on Node 24.2 or newer, Cloudflare Workers and celld.
 React and React DOM 18.3 or 19.2 are peer dependencies; the host renders its
-pages with them. Add Wrangler as a dev dependency to run or deploy a Worker, and
-`@fungi.computer/computer` for the standalone host's Computer.
+pages with them. Add Wrangler as a dev dependency to run or deploy a Worker.
+Oyster includes the standalone host's Computer image context.
 
 ## Examples
 
