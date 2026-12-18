@@ -1,3 +1,4 @@
+import { uploadCandidateObject } from "../../src/build/candidate-upload.js";
 import {
   createServer,
   type IncomingMessage,
@@ -8,7 +9,7 @@ import { promisify } from "node:util";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import * as Schema from "effect/Schema";
 import { createHash } from "node:crypto";
 import {
@@ -158,6 +159,7 @@ async function candidateReportFixture(
     body: string;
     contentType: string | undefined;
   }>,
+  beforeUpload?: () => Promise<Response | undefined>,
 ) {
   const { root, repository, first, source } = fixture;
   const reports: string[] = [];
@@ -181,6 +183,13 @@ async function candidateReportFixture(
       expect(request.headers["x-team-app-build"]).toBe("fixture-upload-grant");
       expect(request.headers["content-length"]).toBe(String(body.byteLength));
       expect(createHash("sha256").update(body).digest("hex")).toBe(object[1]);
+      const refusal = await beforeUpload?.();
+      if (refusal) {
+        response
+          .writeHead(refusal.status, Object.fromEntries(refusal.headers))
+          .end();
+        return;
+      }
       uploads.push(object[1] ?? "");
       reports.push("/objects");
       response.writeHead(204).end();
@@ -281,6 +290,117 @@ async function candidateReportFixture(
       ),
   };
 }
+
+it("finishes a slow 25 MiB PUT admitted just before the retry deadline", async () => {
+  // Native AbortSignal timers bypass Vitest's clock.
+  vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+  const timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockImplementation((delay) => {
+      const controller = new AbortController();
+      setTimeout(() => {
+        controller.abort();
+      }, delay);
+      return controller.signal;
+    });
+  try {
+    let attempts = 0;
+    let transferred = 0;
+    const upload = uploadCandidateObject(async (signal?: AbortSignal) => {
+      attempts++;
+      if (attempts === 1) {
+        vi.advanceTimersByTime(28_000);
+        return new Response(null, {
+          status: 503,
+          headers: { "Retry-After": "1" },
+        });
+      }
+      expect(performance.now()).toBe(29_000);
+      const body = new Blob([new Uint8Array(25 * 1024 * 1024)]);
+      for await (const value of body.stream()) {
+        const chunk = Schema.decodeUnknownSync(Schema.Uint8Array)(value);
+        vi.advanceTimersByTime((1000 * chunk.byteLength) / (1024 * 1024));
+        signal?.throwIfAborted();
+        transferred += chunk.byteLength;
+      }
+      return new Response(null, { status: 204 });
+    });
+    const completed = expect(upload).resolves.toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await completed;
+    expect(attempts).toBe(2);
+    expect(transferred).toBe(25 * 1024 * 1024);
+    expect(performance.now()).toBe(54_000);
+  } finally {
+    timeout.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("finishes both CLI jobs when the second must wait for upload capacity", async () => {
+  const occupied = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const first = await candidateReportFixture(
+    await candidateFixture(),
+    undefined,
+    async () => {
+      occupied.resolve(undefined);
+      await release.promise;
+      return undefined;
+    },
+  );
+  const attempts: number[] = [];
+  const second = await candidateReportFixture(
+    await candidateFixture(),
+    undefined,
+    () => {
+      attempts.push(performance.now());
+      if (attempts.length === 1) {
+        release.resolve(undefined);
+        return Promise.resolve(
+          new Response(null, { status: 503, headers: { "Retry-After": "1" } }),
+        );
+      }
+      return Promise.resolve(undefined);
+    },
+  );
+  const running = first.run();
+  await occupied.promise;
+  await Promise.all([running, second.run()]);
+  expect(attempts).toHaveLength(2);
+  expect((attempts[1] ?? 0) - (attempts[0] ?? 0)).toBeGreaterThanOrEqual(950);
+  for (const job of [first, second])
+    expect(job.reports).toEqual([
+      "/objects",
+      "/candidate",
+      "/artifact",
+      "/status",
+    ]);
+}, 20000);
+
+it.each([
+  { retry: "1000", reason: "upload capacity", count: 1 },
+  { retry: null, reason: "HTTP 503", count: 1 },
+  { retry: "invalid", reason: "HTTP 503", count: 1 },
+])(
+  "bounds CLI upload retries for Retry-After $retry",
+  async ({ retry, reason, count }) => {
+    let attempts = 0;
+    const report = await candidateReportFixture(
+      await candidateFixture(),
+      undefined,
+      () => {
+        attempts++;
+        const headers = new Headers();
+        if (retry !== null) headers.set("Retry-After", retry);
+        return Promise.resolve(new Response(null, { status: 503, headers }));
+      },
+    );
+    await expect(report.run()).rejects.toThrow(reason);
+    expect(attempts).toBe(count);
+    expect(report.reports).toEqual([]);
+  },
+);
 
 it("uploads committed candidate objects before reporting the release and status", async () => {
   const fixture = await candidateFixture();

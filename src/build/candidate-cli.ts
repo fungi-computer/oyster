@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { uploadCandidateObject } from "./candidate-upload.js";
 import { BootGateError, bootFailureSchema } from "../boot-gate.js";
 import * as Schema from "effect/Schema";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
@@ -18,8 +19,6 @@ import {
 
 /** Objects in flight at once; each is read from disk only while it uploads. */
 const uploadConcurrency = 4;
-/** Attempts per object when its connection drops before a response. */
-const uploadAttempts = 3;
 
 /** Report bounded diagnostics to the host's build output. */
 function reportFailure(cause: unknown) {
@@ -67,27 +66,21 @@ try {
   // Every object first, each streamed alone; the manifest only names them.
   const uploadStarted = performance.now();
   const pending = [...candidateManifestObjects(manifest.output)];
-  // A write-once PUT is safe to repeat, so a dropped connection is retried.
   const put = async (object: (typeof pending)[number]) => {
-    for (let attempt = 1; ; attempt += 1) {
-      const stored = await fetch(
-        `${reportUrl}/objects/${object.digest.replace(":", "-")}`,
-        {
+    const body = await readFile(layout.object(object.digest));
+    try {
+      await uploadCandidateObject(() =>
+        fetch(`${reportUrl}/objects/${object.digest.replace(":", "-")}`, {
           method: "PUT",
           headers: {
             "Content-Type": object.mediaType,
             "X-Team-App-Build": uploadGrant,
           },
-          body: await readFile(layout.object(object.digest)),
-        },
-      ).catch((cause: unknown) => {
-        if (attempt >= uploadAttempts) throw cause;
-        return null;
-      });
-      await stored?.body?.cancel();
-      if (stored?.ok) return;
-      if (stored !== null || attempt >= uploadAttempts)
-        throw new TeamCandidateBuildError("report_failed");
+          body,
+        }),
+      );
+    } catch (cause) {
+      throw new TeamCandidateBuildError("report_failed", { cause });
     }
   };
   const upload = async () => {

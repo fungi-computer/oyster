@@ -103,7 +103,11 @@ export function createBuildEgress<
     ) => Promise<
       | Admission
       | NoInfer<
-          Readonly<{ maxObjectBytes: number; reportUnavailable: () => void }>
+          Readonly<{
+            maxObjectBytes: number;
+            reportUnavailable: () => void;
+            retryAfterSeconds?: number;
+          }>
         >
       | null
     >;
@@ -162,7 +166,10 @@ export function createBuildEgress<
     if ("reportUnavailable" in admitted) {
       await request.body?.cancel();
       admitted.reportUnavailable();
-      return new Response(null, { status: 503 });
+      const headers = new Headers();
+      if (admitted.retryAfterSeconds !== undefined)
+        headers.set("Retry-After", String(admitted.retryAfterSeconds));
+      return new Response(null, { status: 503, headers });
     }
     const stored = await options.storeObject(
       Schema.decodeUnknownSync(candidateObjectSchema)({

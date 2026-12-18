@@ -581,7 +581,9 @@ export class OysterRegistry<
       Object.assign(rootOptions, {
         homeInstallationId: env.OYSTER_HOME_INSTALLATION,
       });
-    this.#rootData = createOysterRootData(rootOptions);
+    this.#rootData = ctx.storage.transactionSync(() =>
+      createOysterRootData(rootOptions),
+    );
   }
   /** The installation owner's RPC: admit, read, load, plan or commit one
    * retained command for the caller's tenant scope. */

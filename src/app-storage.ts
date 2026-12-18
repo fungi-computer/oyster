@@ -119,6 +119,56 @@ export const appStorageSchemaStatements = [
   `CREATE TABLE IF NOT EXISTS hub_app_storage_writes (address TEXT NOT NULL, member_id TEXT NOT NULL, membership_version INTEGER NOT NULL, started_at INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(address,member_id,membership_version)) STRICT`,
 ] as const;
 
+/**
+ * Values and their quota charges share one SQLite statement, including
+ * deletes issued directly by the membership and installation owners.
+ */
+function initializeStorageUsage(sql: WatchdogSqliteOwner["sql"]) {
+  sql.exec(`CREATE TABLE IF NOT EXISTS hub_app_storage_usage (
+    kind TEXT NOT NULL CHECK(kind IN ('team','app')),
+    address TEXT NOT NULL,
+    bytes INTEGER NOT NULL CHECK(bytes >= 0),
+    PRIMARY KEY(kind,address)
+  ) STRICT, WITHOUT ROWID`);
+
+  // A nonnegative Team row marks a complete backfill, even for an empty store.
+  // Healthy stores only need a primary key lookup.
+  if (
+    sql
+      .exec(
+        "SELECT 1 FROM hub_app_storage_usage WHERE kind='team' AND address='' AND bytes>=0",
+      )
+      .toArray().length === 0
+  ) {
+    // Surviving App counters may also be stale. Rebuild both from stored values.
+    sql.exec("DELETE FROM hub_app_storage_usage");
+    sql.exec(`WITH totals AS (
+      SELECT address, SUM(bytes) AS bytes FROM hub_app_storage GROUP BY address
+    )
+    INSERT INTO hub_app_storage_usage(kind,address,bytes)
+      SELECT 'app',address,bytes FROM totals
+      UNION ALL SELECT 'team','',COALESCE(SUM(bytes),0) FROM totals`);
+  }
+
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS hub_app_storage_usage_insert
+    AFTER INSERT ON hub_app_storage BEGIN
+      UPDATE hub_app_storage_usage SET bytes=bytes+NEW.bytes WHERE kind='team' AND address='';
+      INSERT INTO hub_app_storage_usage(kind,address,bytes) VALUES('app',NEW.address,NEW.bytes)
+        ON CONFLICT(kind,address) DO UPDATE SET bytes=bytes+excluded.bytes;
+    END`);
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS hub_app_storage_usage_update
+    AFTER UPDATE OF bytes ON hub_app_storage WHEN OLD.bytes<>NEW.bytes BEGIN
+      UPDATE hub_app_storage_usage SET bytes=bytes+NEW.bytes-OLD.bytes WHERE kind='team' AND address='';
+      UPDATE hub_app_storage_usage SET bytes=bytes+NEW.bytes-OLD.bytes WHERE kind='app' AND address=NEW.address;
+    END`);
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS hub_app_storage_usage_delete
+    AFTER DELETE ON hub_app_storage BEGIN
+      UPDATE hub_app_storage_usage SET bytes=bytes-OLD.bytes WHERE kind='team' AND address='';
+      UPDATE hub_app_storage_usage SET bytes=bytes-OLD.bytes WHERE kind='app' AND address=OLD.address;
+      DELETE FROM hub_app_storage_usage WHERE kind='app' AND address=OLD.address AND bytes=0;
+    END`);
+}
+
 /** Called only inside the installation owner's delete transaction. */
 export function purgeAppStorageInCommit(
   sql: WatchdogSqliteOwner["sql"],
@@ -654,6 +704,7 @@ export function createAppStorage(options: {
     for (const listener of listeners) listener(notice);
   };
   for (const statement of appStorageSchemaStatements) sql.exec(statement);
+  initializeStorageUsage(sql);
   const layers = (admission: MutationAdmission, key: string) =>
     sql
       .exec(
@@ -762,7 +813,10 @@ export function createAppStorage(options: {
     const usage = Schema.decodeUnknownSync(usageSchema)(
       sql
         .exec(
-          "SELECT COALESCE(SUM(bytes),0) AS bytes, COALESCE(SUM(CASE WHEN address=? THEN bytes ELSE 0 END),0) AS app_bytes FROM hub_app_storage",
+          `SELECT bytes, COALESCE((
+            SELECT bytes FROM hub_app_storage_usage WHERE kind='app' AND address=?
+          ),0) AS app_bytes
+          FROM hub_app_storage_usage WHERE kind='team' AND address=''`,
           admission.address,
         )
         .toArray()[0],
