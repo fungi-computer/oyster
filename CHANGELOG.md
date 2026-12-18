@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.85.2
+
+### Patch Changes
+
+- Changes since 0.85.1:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Grove release.
+
 ## 0.85.1
 
 ### Patch Changes
