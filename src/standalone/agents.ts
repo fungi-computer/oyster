@@ -473,10 +473,11 @@ function observedModels(
         // gateway therefore means the daily spend limit; retrying cannot help.
         const spendLimit =
           gatewaySpendLimit && rejection?.code === "rate-limit";
+        const cause = supplierCause(rejection ?? { code: "request_failed" });
         const safe = spendLimit
           ? DAILY_LIMIT_COPY
-          : rejection?.code === "model_retired"
-            ? supplierCauseSentence(supplierCause(rejection))
+          : cause.kind === "model_retired" || cause.kind === "auth"
+            ? supplierCauseSentence(cause)
             : rejection?.code === "usage-limit-reached"
               ? `${providerDisplayNames.get(model.provider) ?? model.provider} usage limit reached.`
               : `Model request failed (${rejection?.code ?? "provider_rejected"}). Retry the request.`;

@@ -13,7 +13,10 @@ import {
 import { DurableObject } from "cloudflare:workers";
 import * as Effect from "effect/Effect";
 import { instanceIds } from "@fungi.computer/oyster";
-import { createCloudflareAppInstance } from "@fungi.computer/oyster/cloudflare";
+import {
+  cloudflareAppGuest,
+  createCloudflareAppInstance,
+} from "@fungi.computer/oyster/cloudflare";
 
 export class PackedOysterProof extends DurableObject {
   async prove() {
@@ -57,6 +60,9 @@ export class PackedOysterProof extends DurableObject {
       () => Effect.fail(new Error("No Releases in this consumer")),
       () => ({}),
       () => Promise.resolve(null),
+      undefined,
+      undefined,
+      cloudflareAppGuest(context.facets),
     );
     const state = {
       instanceId,

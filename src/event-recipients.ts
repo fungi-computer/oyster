@@ -124,6 +124,8 @@ export function createRecipientDeliveries(options: {
     PRIMARY KEY (recipient, event_id)) STRICT`);
   sql.exec(`CREATE INDEX IF NOT EXISTS oyster_recipient_deliveries_due
     ON oyster_recipient_deliveries(state, next_at)`);
+  sql.exec(`CREATE INDEX IF NOT EXISTS oyster_recipient_deliveries_history
+    ON oyster_recipient_deliveries(recipient, updated_at DESC, event_id)`);
   const attemptMs = options.attemptMs ?? RECIPIENT_ATTEMPT_MS;
   const nextDue = (): number | null =>
     Schema.decodeUnknownSync(nextRow)(
@@ -203,7 +205,7 @@ export function createRecipientDeliveries(options: {
     deliveries(recipient: string): RecipientDelivery[] {
       return sql
         .exec(
-          "SELECT recipient, event_id, type, state, attempts, last_error, updated_at FROM oyster_recipient_deliveries WHERE recipient = ? ORDER BY updated_at DESC LIMIT 50",
+          "SELECT recipient, event_id, type, state, attempts, last_error, updated_at FROM oyster_recipient_deliveries WHERE recipient = ? ORDER BY updated_at DESC, event_id LIMIT 50",
           recipient,
         )
         .toArray()

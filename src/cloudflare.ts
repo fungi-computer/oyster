@@ -1,4 +1,5 @@
 import { appMethodReplySchema } from "@fungi.computer/agar/backend";
+import { defineIdFamily } from "@fungi.computer/cairn/id";
 import { nativeGitFrameMethods } from "@fungi.computer/agar/git-rpc";
 import { rpcHandleSchema, rpcMethod } from "@fungi.computer/agar/rpc";
 import {
@@ -791,14 +792,52 @@ export function createCloudflareAppTestCopies<FacetClass>(
   };
 }
 
-/** Stop the shared native App facet at cohort drain or revocation. */
+/**
+ * One Durable Object's shared native App guest. A guest isolate whose call
+ * failed or was cancelled mid-call may stay unusable inside the Loader's
+ * per-isolate memo, so retiring it aborts the facet and names a fresh loader
+ * generation for the next facet. A healthy guest keeps its generation.
+ */
+export type CloudflareAppGuest = Readonly<{
+  /** Abort the `app` facet and load the next one from a fresh isolate. */
+  retire: () => void;
+  /** Loader id suffix of the current isolate generation; empty until a retirement. */
+  generation: () => string;
+}>;
+
+const guestGenerations = defineIdFamily({
+  family: "app-guest-generation",
+  version: 1,
+  kinds: { generation: { prefix: "app_guest" } },
+});
+
+/** The guest the invocation gate and every App Instance of one Durable Object share. */
+export function cloudflareAppGuest(
+  facets: Pick<AppInstanceContext<unknown>["facets"], "abort">,
+): CloudflareAppGuest {
+  let generation = "";
+  return {
+    retire: () => {
+      generation = `:${guestGenerations.generation.generate()}`;
+      facets.abort("app", new AppInstanceError("revoked"));
+    },
+    generation: () => generation,
+  };
+}
+
+/**
+ * Stop the shared native App facet at cohort drain or revocation. A stop that
+ * cancelled live calls retires the guest before any later frame connects.
+ */
 export function createCloudflareInvocationGate<Host, FacetClass>(
   ctx: Pick<AppInstanceContext<FacetClass>, "facets">,
   close: (frame: InvocationFrame<Host>) => Promise<void>,
+  guest: CloudflareAppGuest,
 ): InvocationGate<Host> {
   return createInvocationGate({
-    abortGuest: () => {
-      ctx.facets.abort("app", new AppInstanceError("revoked"));
+    abortGuest: (cancelled) => {
+      if (cancelled) guest.retire();
+      else ctx.facets.abort("app", new AppInstanceError("revoked"));
       return Promise.resolve();
     },
     close,
@@ -819,6 +858,7 @@ export function createCloudflareInvocationGate<Host, FacetClass>(
  * @param bootUi - Host-owned UI check, or `null` when this executor deliberately skips it (for example, after the signed host already checked).
  * @param limits - Guest CPU and subrequest budgets; omitted fields use safe defaults.
  * @param onAbort - Close the host's existing invocation frame after its state is fenced.
+ * @param guest - The `app` facet guest this Durable Object's invocation gate also stops.
  */
 export function createCloudflareAppInstance<FacetClass, Host>(
   ctx: AppInstanceContext<FacetClass>,
@@ -826,8 +866,9 @@ export function createCloudflareAppInstance<FacetClass, Host>(
   resolve: InstancePorts<Host>["resolve"],
   guestEnv: (frame: InvocationFrame<Host>) => object,
   bootUi: (release: Release) => Promise<UiBootCheckOutcome | null>,
-  limits?: Partial<GuestLimits>,
-  onAbort?: (reason: AppInstanceError) => Promise<void>,
+  limits: Partial<GuestLimits> | undefined,
+  onAbort: ((reason: AppInstanceError) => Promise<void>) | undefined,
+  guest: CloudflareAppGuest,
 ): AppInstance<Host> {
   const budget = guestLimits(limits);
   const sql = ctx.storage.sql;
@@ -842,16 +883,6 @@ export function createCloudflareAppInstance<FacetClass, Host>(
     });
   const instanceId = ctx.id.name;
   if (!instanceId) throw new Error("Named Instance required");
-  // A guest isolate whose invocation failed (or whose earlier frame was
-  // canceled mid-call) may stay unusable inside the Loader's per-isolate memo.
-  // Each such failure retires the guest: the facet is aborted and the next
-  // frame loads a fresh isolate under a loader id named by the retiring frame.
-  // Empty until a failure: a healthy Instance keeps its original loader id.
-  let retiredBy = "";
-  const retireGuest = (frame: InvocationFrame<Host>) => {
-    retiredBy = `:${frame.frameId}`;
-    ctx.facets.abort("app", new AppInstanceError("revoked"));
-  };
   /**
    * A failure that came back through the App facet keeps its identity, retires
    * the guest, and its possibly guest-authored text never reaches host logs.
@@ -864,6 +895,16 @@ export function createCloudflareAppInstance<FacetClass, Host>(
     cause: unknown,
     fallback: () => Error,
   ): Error => {
+    // The gate already retired the shared guest when it cancelled this frame
+    // (revocation, expiry, or a write preempting replay). Its late failure may
+    // land after a successor frame connected to the fresh guest, so retiring
+    // again here would revoke that successor's call.
+    if (frame.signal.aborted) {
+      if (!(cause instanceof AppInstanceError))
+        void logAppInstanceFailure(stage, cause);
+      const reason: unknown = frame.signal.reason;
+      return reason instanceof Error ? reason : new AppInstanceError("revoked");
+    }
     if (cause instanceof AppInstanceError) {
       if (stage === "backend_execution")
         console.error("AppInstance failure", {
@@ -874,7 +915,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
       return cause;
     }
     const failure = cause instanceof Error ? guestFailure(cause) : fallback();
-    retireGuest(frame);
+    guest.retire();
     void logAppInstanceFailure(stage, cause);
     return failure;
   };
@@ -958,8 +999,8 @@ export function createCloudflareAppInstance<FacetClass, Host>(
         if (!loader) throw new Error("App backend execution unavailable");
         let stub: z.infer<typeof facetInvocationSchema>;
         try {
-          // The suffix retires a failed guest isolate (see retireGuest).
-          const key = `${String(budget.cpuMs)}:${String(budget.subRequests)}${retiredBy}`;
+          // The suffix names a retired guest's successor (see cloudflareAppGuest).
+          const key = `${String(budget.cpuMs)}:${String(budget.subRequests)}${guest.generation()}`;
           const loaderId = `${instanceId}:${artifact.digest}:${key}`;
           stub = facetInvocationSchema.parse(
             ctx.facets.get("app", () => ({
@@ -987,7 +1028,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
           );
         } catch (error) {
           // The Loader and facet are host platform: their text is host-owned.
-          retireGuest(frame);
+          guest.retire();
           void logAppInstanceFailure("artifact_resolve", error);
           throw error;
         }

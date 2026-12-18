@@ -885,6 +885,7 @@ export class OysterWebhooks<
         last_status INTEGER, updated_at INTEGER NOT NULL, held_reason TEXT,
         held_since INTEGER) STRICT;
       CREATE INDEX IF NOT EXISTS oyster_deliveries_due ON oyster_deliveries(state, next_at);
+      CREATE INDEX IF NOT EXISTS oyster_deliveries_history ON oyster_deliveries(subscription, updated_at DESC);
     `);
     // An older Oyster's deliveries table has no hold columns; its rows keep
     // their state and attempts and read as not held.
@@ -1088,7 +1089,7 @@ export class OysterWebhooks<
   deliveries(subscription: string): WebhookDelivery[] {
     return this.ctx.storage.sql
       .exec(
-        "SELECT id, subscription, type, state, attempts, last_status, held_reason, updated_at FROM oyster_deliveries WHERE subscription = ? ORDER BY updated_at DESC LIMIT 50",
+        "SELECT id, subscription, type, state, attempts, last_status, held_reason, updated_at FROM oyster_deliveries WHERE subscription = ? ORDER BY updated_at DESC, rowid LIMIT 50",
         subscription,
       )
       .toArray()

@@ -6,6 +6,10 @@ import { fileURLToPath } from "node:url";
 import { encode as encodeBase64 } from "effect/encoding/Base64";
 import { encode as encodeBase64Url } from "effect/encoding/Base64Url";
 import { afterEach, expect, it, vi } from "vitest";
+import {
+  expectBoundedHistory,
+  historyRows,
+} from "../delivery-history.fixture.js";
 import { eventDelivery } from "./event-delivery.fixture.js";
 
 const keyring = {
@@ -363,6 +367,32 @@ it("removing a subscription while its legacy secret seals cannot restore it", as
       "unavailable",
     );
     expect(await webhooks.rotateSecret("whsub_legacy")).toBeNull();
+  } finally {
+    database.close();
+  }
+});
+
+it("reads only the newest 50 deliveries for one subscription after reopening", async () => {
+  const database = await store();
+  try {
+    eventDelivery(database, keyring);
+    database.exec(`DROP INDEX IF EXISTS oyster_deliveries_history;
+      ${historyRows}
+      INSERT INTO oyster_deliveries
+        (id, subscription, type, body, state, attempts, next_at, updated_at)
+      SELECT id, scope, 'git.push', '{}', 'delivered', 1, 0, updated FROM history`);
+    const expected = database
+      .prepare(
+        "SELECT id FROM oyster_deliveries WHERE subscription = '0' ORDER BY updated_at DESC, rowid LIMIT 50",
+      )
+      .all()
+      .map((row) => String(row.id));
+    const reopened = eventDelivery(database, keyring);
+    expectBoundedHistory(
+      database,
+      (scope) => reopened.deliveries(scope).map((row) => row.id),
+      expected,
+    );
   } finally {
     database.close();
   }

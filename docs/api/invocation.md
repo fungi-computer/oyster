@@ -111,7 +111,7 @@ This frame's one claimed-origin decision; never carried into another frame.
 
 ```ts
 type InvocationGatePorts<Host> = Readonly<{
-  abortGuest: () => Promise<void>;
+  abortGuest: (cancelled) => Promise<void>;
   close: (frame) => Promise<void>;
   now?: () => number;
 }>;

@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { resolveDurableBackend } from "@fungi.computer/puffball/backend";
 import { createFixtureCatalog, seedFixtureCatalog } from "./catalog.js";
 import {
+  cloudflareAppGuest,
   createCloudflareAppInstance,
   createCloudflareInvocationGate,
 } from "../cloudflare.js";
@@ -27,7 +28,12 @@ export class ConfiguredInstance extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.catalog = createFixtureCatalog(env.CATALOG_FIXTURE);
-    this.gate = createCloudflareInvocationGate(ctx, () => Promise.resolve());
+    const guest = cloudflareAppGuest(ctx.facets);
+    this.gate = createCloudflareInvocationGate(
+      ctx,
+      () => Promise.resolve(),
+      guest,
+    );
     void ctx.blockConcurrencyWhile(() =>
       seedFixtureCatalog(env.CATALOG_FIXTURE, this.catalog),
     );
@@ -40,6 +46,9 @@ export class ConfiguredInstance extends DurableObject<Env> {
         ),
       () => ({}),
       () => Promise.resolve(null),
+      undefined,
+      undefined,
+      guest,
     );
   }
   async fetch(request: Request) {

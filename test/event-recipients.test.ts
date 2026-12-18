@@ -2,6 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import {
+  expectBoundedHistory,
+  historyRows,
+} from "./delivery-history.fixture.js";
+import {
   RECIPIENT_RETRY_DELAYS_MS,
   createRecipientDeliveries,
   type HostRecipientEvent,
@@ -124,5 +128,38 @@ it("bounds a hung recipient and fails it after the last retry", async () => {
     expect(f.deliveries.nextDue()).toBeNull();
   } finally {
     f.close();
+  }
+});
+
+it("reads only the newest 50 deliveries for one recipient after reopening", () => {
+  const database = new DatabaseSync(":memory:");
+  const open = () =>
+    createRecipientDeliveries({
+      sql: fromNodeSqlite(database).sql,
+      now: () => 0,
+      wake: () => Promise.resolve(),
+      deliver: () => Promise.resolve(),
+    });
+  try {
+    open();
+    database.exec(`DROP INDEX IF EXISTS oyster_recipient_deliveries_history;
+      ${historyRows}
+      INSERT INTO oyster_recipient_deliveries
+        (recipient, event_id, type, body, state, attempts, next_at, updated_at)
+      SELECT scope, id, 'repo.created', '{}', 'delivered', 1, 0, updated FROM history`);
+    const expected = database
+      .prepare(
+        "SELECT event_id FROM oyster_recipient_deliveries WHERE recipient = '0' ORDER BY updated_at DESC, event_id LIMIT 50",
+      )
+      .all()
+      .map((row) => String(row.event_id));
+    const reopened = open();
+    expectBoundedHistory(
+      database,
+      (scope) => reopened.deliveries(scope).map((row) => row.eventId),
+      expected,
+    );
+  } finally {
+    database.close();
   }
 });

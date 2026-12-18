@@ -896,13 +896,13 @@ await test("a click preempts a held replay, closes its authority, then enters wi
   const cleanup = Promise.withResolvers<undefined>();
   const late = Promise.withResolvers<undefined>();
   let lateEffects = 0;
-  let aborts = 0;
+  const stops: boolean[] = [];
   let closed = 0;
   let clicked = false;
   let retained = "";
   const gate = createInvocationGate({
-    abortGuest: () => {
-      aborts += 1;
+    abortGuest: (cancelled) => {
+      stops.push(cancelled);
       return Promise.resolve();
     },
     close: async (frame) => {
@@ -946,7 +946,7 @@ await test("a click preempts a held replay, closes its authority, then enters wi
   });
   try {
     // Count abort at the admission boundary, without releasing the held push.
-    assert.equal(aborts, 1);
+    assert.equal(stops.length, 1);
     assert.equal(clicked, false);
     assert.throws(() => gate.active(retained), { code: "revoked" });
     cleanup.resolve(undefined);
@@ -958,8 +958,9 @@ await test("a click preempts a held replay, closes its authority, then enters wi
     push.resolve(undefined);
     await Promise.allSettled([syncing, next, refused]);
   }
-  // Both the preempted replay and the completed click stop their guest.
-  assert.equal(aborts, 2);
+  // Both the preempted replay and the completed click stop their guest; only
+  // the preemption cancelled a live call, so only it retires the isolate.
+  assert.deepEqual(stops, [true, false]);
   assert.equal(closed, 2);
 });
 

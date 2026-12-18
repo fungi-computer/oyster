@@ -1,5 +1,32 @@
 # @fungi.computer/oyster
 
+## 0.86.1
+
+### Patch Changes
+
+- Changes since 0.86.0:
+
+  - perf(oyster): read only the newest 50 deliveries per history
+  - fix(oyster): keep retry guidance for provider rate limits
+  - fix(oyster): explain a rejected model key in chat
+  - fix(oyster): retire a cancelled guest when the gate stops it
+  - fix(oyster): a frame the gate stopped no longer retires a successor's guest
+
+- Updated dependencies
+  - @fungi.computer/shiitake@0.25.54
+  - @fungi.computer/knapsack@0.4.70
+  - @fungi.computer/mycelium@0.6.19
+  - @fungi.computer/nacre@0.17.1
+  - @fungi.computer/parakeet@0.23.2
+  - @fungi.computer/session-wire@0.0.50
+  - @fungi.computer/shiitake-extensions@0.17.54
+  - @fungi.computer/zookeeper@0.1.54
+  - @fungi.computer/computer@0.25.1
+  - @fungi.computer/computer-contract@0.6.50
+  - @fungi.computer/braid@0.8.1
+  - @fungi.computer/veil@0.14.1
+  - @fungi.computer/workflows-wire@0.7.85
+
 ## 0.86.0
 
 ### Minor Changes

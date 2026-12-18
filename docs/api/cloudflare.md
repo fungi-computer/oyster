@@ -288,6 +288,22 @@ Verified code and its declaration travel together at the copy boundary.
 
 ---
 
+### CloudflareAppGuest
+
+```ts
+type CloudflareAppGuest = Readonly<{
+  retire: () => void;
+  generation: () => string;
+}>;
+```
+
+One Durable Object's shared native App guest. A guest isolate whose call failed
+or was cancelled mid-call may stay unusable inside the Loader's per-isolate
+memo, so retiring it aborts the facet and names a fresh loader generation for
+the next facet. A healthy guest keeps its generation.
+
+---
+
 ### FrameBindingReply
 
 ```ts
@@ -761,16 +777,39 @@ surrounding Instance owns current authority and shared alarm scheduling.
 
 ---
 
+### cloudflareAppGuest()
+
+```ts
+function cloudflareAppGuest(facets): CloudflareAppGuest;
+```
+
+The guest the invocation gate and every App Instance of one Durable Object
+share.
+
+#### Parameters
+
+| Parameter | Type                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------- |
+| `facets`  | `Pick`\<[`AppInstanceContext`](#appinstancecontext)\<`unknown`\>\[`"facets"`\], `"abort"`\> |
+
+#### Returns
+
+[`CloudflareAppGuest`](#cloudflareappguest)
+
+---
+
 ### createCloudflareInvocationGate()
 
 ```ts
 function createCloudflareInvocationGate<Host, FacetClass>(
   ctx,
   close,
+  guest,
 ): InvocationGate<Host>;
 ```
 
-Stop the shared native App facet at cohort drain or revocation.
+Stop the shared native App facet at cohort drain or revocation. A stop that
+cancelled live calls retires the guest before any later frame connects.
 
 #### Type Parameters
 
@@ -785,6 +824,7 @@ Stop the shared native App facet at cohort drain or revocation.
 | --------- | --------------------------------------------------------------------------------- |
 | `ctx`     | `Pick`\<[`AppInstanceContext`](#appinstancecontext)\<`FacetClass`\>, `"facets"`\> |
 | `close`   | (`frame`) => `Promise`\<`void`\>                                                  |
+| `guest`   | [`CloudflareAppGuest`](#cloudflareappguest)                                       |
 
 #### Returns
 
@@ -801,8 +841,9 @@ function createCloudflareAppInstance<FacetClass, Host>(
   resolve,
   guestEnv,
   bootUi,
-  limits?,
-  onAbort?,
+  limits,
+  onAbort,
+  guest,
 ): AppInstance<Host>;
 ```
 
@@ -828,8 +869,9 @@ Guest code gets only host gatekeeper bindings and no ambient outbound access.
 | `resolve`  | (`release`, `scope`) => `Effect`\<`Readonly`\<\{ `release`: `Release`; `digest`: `Sha256Digest`; `backend`: `DurableBackend`; \}\>, `Error`\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Resolves a Release ID to its verified durable backend.                                                                        |
 | `guestEnv` | (`frame`) => `object`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Mints loopbacks bound to the captured invocation frame.                                                                       |
 | `bootUi`   | (`release`) => `Promise`\< \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"`; \} \| `null`\> | Host-owned UI check, or `null` when this executor deliberately skips it (for example, after the signed host already checked). |
-| `limits?`  | `Partial`\<`Readonly`\<\{ `cpuMs`: `number`; `subRequests`: `number`; \}\>\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Guest CPU and subrequest budgets; omitted fields use safe defaults.                                                           |
-| `onAbort?` | (`reason`) => `Promise`\<`void`\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Close the host's existing invocation frame after its state is fenced.                                                         |
+| `limits`   | \| `Partial`\<`Readonly`\<\{ `cpuMs`: `number`; `subRequests`: `number`; \}\>\> \| `undefined`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Guest CPU and subrequest budgets; omitted fields use safe defaults.                                                           |
+| `onAbort`  | ((`reason`) => `Promise`\<`void`\>) \| `undefined`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Close the host's existing invocation frame after its state is fenced.                                                         |
+| `guest`    | [`CloudflareAppGuest`](#cloudflareappguest)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | The `app` facet guest this Durable Object's invocation gate also stops.                                                       |
 
 #### Returns
 

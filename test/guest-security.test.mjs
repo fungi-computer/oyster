@@ -11,9 +11,9 @@ import { describeAppError, readAppFailure } from "@fungi.computer/agar/errors";
 import { computerHost } from "./computer-host.fixture.mjs";
 import { registerHooks } from "node:module";
 import { URL } from "node:url";
+import { setImmediate } from "node:timers/promises";
 import * as Schema from "effect/Schema";
 import {
-  createInvocationGate,
   invocationFactsSchema,
   APP_INVOCATION_CEILING_MS,
 } from "../dist/invocation.js";
@@ -120,7 +120,11 @@ const hooks = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { createCloudflareAppInstance } = await import("../dist/cloudflare.js");
+const {
+  cloudflareAppGuest,
+  createCloudflareAppInstance,
+  createCloudflareInvocationGate,
+} = await import("../dist/cloudflare.js");
 hooks.deregister();
 function nativeFixture(
   t,
@@ -130,6 +134,8 @@ function nativeFixture(
 ) {
   let failure = initialFailure;
   const aborts = [];
+  /** Invocations parked until the test settles them, oldest first. */
+  const holds = [];
   const database = new DatabaseSync(":memory:");
   t.after(() => database.close());
   const configurations = [];
@@ -166,6 +172,11 @@ function nativeFixture(
             };
           },
           invoke: async () => {
+            const hold = holds.shift();
+            if (hold !== undefined) {
+              hold.entered();
+              await hold.settled;
+            }
             if (failure) throw failure;
             return { kind: "ok", value: { ok: true } };
           },
@@ -184,6 +195,8 @@ function nativeFixture(
       return { getDurableObjectClass: () => ({}) };
     },
   });
+  // The gate and the Instance share one guest, as OysterInstance wires them.
+  const guest = cloudflareAppGuest(construction.facets);
   const instance = createCloudflareAppInstance(
     { ...context, facets: construction.facets },
     construction.loader,
@@ -201,11 +214,17 @@ function nativeFixture(
     () => ({}),
     bootUi,
     limits,
+    undefined,
+    guest,
   );
-  const gate = createInvocationGate({
-    abortGuest: () => Promise.resolve(),
-    close: () => Promise.resolve(),
-  });
+  // Ordinary cohort-end stops are recorded here; a stop that cancels live
+  // calls retires the shared guest, which records in `aborts`.
+  const stops = [];
+  const gate = createCloudflareInvocationGate(
+    { facets: { abort: (name) => stops.push(name) } },
+    () => Promise.resolve(),
+    guest,
+  );
   const run = (work) =>
     gate.run(
       Schema.decodeUnknownSync(invocationFactsSchema)({
@@ -233,10 +252,19 @@ function nativeFixture(
     configurations,
     ids,
     aborts,
+    stops,
     probes: construction.probes,
     run,
+    revoke: () => gate.revoke(),
     fail: (cause) => {
       failure = cause;
+    },
+    /** Park the next guest invocation until `release` or `reject` settles it. */
+    hold: () => {
+      const { promise: entered, resolve: enter } = Promise.withResolvers();
+      const { promise: settled, resolve, reject } = Promise.withResolvers();
+      holds.push({ entered: enter, settled });
+      return { entered, release: resolve, reject };
     },
   };
 }
@@ -500,6 +528,67 @@ test("a failed guest invocation is retired so the next frame loads a fresh isola
   assert.equal(fixture.ids[3], fixture.ids[2]);
   assert.equal(fixture.aborts.length, 1);
   assert.equal(logs.length, 1);
+});
+
+test("a frame the gate already stopped never retires the guest a later frame runs on", async (t) => {
+  // Live 2026-12-18: Inkcap's files.sync preempted Bonsai's background sync
+  // replay. The replay's guest call failed only after a files.tree read had
+  // connected to the fresh guest, and retiring the guest then aborted that
+  // read with "revoked", which Inkcap showed as "HTTP 502".
+  const fixture = nativeFixture(t);
+  await Effect.runPromise(
+    fixture.instance.apply({ ...fixture.selected, status: "enabled" }),
+  );
+  const read = (frame) =>
+    fixture.instance.call(
+      frame,
+      {
+        methods: {
+          read: {
+            description: "Read",
+            input: { type: "object" },
+            output: { type: "object" },
+            effect: "read",
+            requires: [],
+          },
+        },
+      },
+      "read",
+      {},
+    );
+  const logs = [];
+  t.mock.method(console, "error", (...args) => {
+    logs.push(args);
+  });
+  fixture.aborts.length = 0;
+  const stopped = fixture.hold();
+  const first = fixture.run(read);
+  await stopped.entered;
+  const cancelledId = fixture.ids.at(-1);
+  await fixture.revoke();
+  await assert.rejects(first, { name: "AppInstanceError", code: "revoked" });
+  // The gate retired the cancelled guest before any later frame connected.
+  assert.equal(fixture.aborts.length, 1);
+  assert.equal(fixture.aborts[0][0], "app");
+  const successor = fixture.hold();
+  const second = fixture.run(read);
+  await successor.entered;
+  const successorId = fixture.ids.at(-1);
+  // The successor never reuses the cancelled call's memoized isolate.
+  assert.notEqual(successorId, cancelledId);
+  // The cancelled call's guest fault lands late; it is logged, never retired.
+  stopped.reject(new Error("boom"));
+  await setImmediate();
+  assert.equal(fixture.aborts.length, 1);
+  successor.release();
+  assert.deepEqual(await second, { kind: "ok", value: { ok: true } });
+  // A healthy third frame keeps the successor's isolate.
+  await fixture.run(read);
+  assert.equal(fixture.ids.at(-1), successorId);
+  assert.equal(fixture.aborts.length, 1);
+  assert.ok(fixture.stops.length >= 1);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0][1].stage, "backend_execution");
 });
 
 test("host-side Instance failures keep a bounded message and platform flags", () => {

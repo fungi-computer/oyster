@@ -144,6 +144,8 @@ import {
   type OwnerState,
 } from "./index.js";
 import {
+  cloudflareAppGuest,
+  type CloudflareAppGuest,
   createCloudflareAppInstance,
   createCloudflareAppTestCopies,
   r2ArtifactStore,
@@ -1373,6 +1375,8 @@ export class OysterInstance<
   private runtime: AppInstance<OysterInvocationHost>;
   private limits = guestLimits();
   private readonly frames: InvocationGate<OysterInvocationHost>;
+  /** The one `app` facet guest every runtime and the invocation gate share. */
+  private readonly guest: CloudflareAppGuest;
   private readonly testCopies: ReturnType<
     typeof createCloudflareAppTestCopies<DurableObjectClass>
   >;
@@ -1400,9 +1404,12 @@ export class OysterInstance<
       backgroundHost: () => this.backgroundHost(),
     };
     this.backends = backendCache(r2ArtifactStore(env.RELEASES));
+    this.guest = cloudflareAppGuest(ctx.facets);
     this.runtime = this.createRuntime(this.limits);
-    this.frames = createCloudflareInvocationGate(ctx, (frame) =>
-      this.closeBackground(frame),
+    this.frames = createCloudflareInvocationGate(
+      ctx,
+      (frame) => this.closeBackground(frame),
+      this.guest,
     );
     this.region = createAppRegion(
       durableAppRegionNative(ctx, (at) => this.scheduleWake(at)),
@@ -1660,6 +1667,8 @@ export class OysterInstance<
       (frame) => this.guestEnv(frame),
       (release) => oysterBootUi(this.env, bootScope ?? this.scope())(release),
       limits,
+      undefined,
+      this.guest,
     );
   }
   private runtimeFor(input?: GuestLimits): AppInstance<OysterInvocationHost> {

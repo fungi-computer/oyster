@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
+import { defaultTenant } from "../../src/tenant.js";
 import {
   StandaloneAgentBase,
   type AiBinding,
@@ -44,13 +45,37 @@ class WorkersAgent extends StandaloneAgentBase {
   }
 }
 
-// Only the external AI binding is supplied. The Agent, transport, Pi adapter,
+class SavedKeyAgent extends WorkersAgent {
+  override policyDirectory() {
+    return Promise.resolve({
+      directoryName: "test-directory",
+      tenantId: defaultTenant,
+    });
+  }
+  override async readModelChoice(): Promise<AgentModelChoiceView> {
+    return {
+      ...(await super.readModelChoice()),
+      keySource: "byok",
+      keyId: "test-key",
+    };
+  }
+}
+
+// Supply the external AI binding or the saved key's directory. The Agent, transport, Pi adapter,
 // SSE decoder and typed provider-status recorder are the production collaborators.
 async function run(
   status: number,
-  allRetired = false,
-  abort = false,
-  previousModel?: string,
+  {
+    allRetired = false,
+    abort = false,
+    previousModel,
+    savedKey = false,
+  }: {
+    allRetired?: boolean;
+    abort?: boolean;
+    previousModel?: string;
+    savedKey?: boolean;
+  } = {},
 ) {
   const requests: string[] = [];
   const controller = new AbortController();
@@ -81,7 +106,22 @@ async function run(
     OYSTER_AI_GATEWAY: { value: "retirement-proof" },
     AI: { value: { fetch: transport } },
   });
-  const agent = new WorkersAgent(
+  if (savedKey) {
+    Object.defineProperty(env, "AGENT_DIRECTORY", {
+      value: {
+        getByName: () => ({
+          modelKey: () =>
+            Promise.resolve({ provider: "cloudflare-workers-ai" }),
+          modelKeyBaseUrl: () =>
+            Promise.resolve({ baseUrl: "https://provider.test/v1" }),
+          sendModelKey: (_id: string, request: RequestInit) =>
+            transport("https://provider.test/v1/chat/completions", request),
+        }),
+      },
+    });
+  }
+  const Agent = savedKey ? SavedKeyAgent : WorkersAgent;
+  const agent = new Agent(
     agentDurableObjectState(() => 0),
     env,
   );
@@ -137,7 +177,7 @@ it("falls through a retired Workers AI model to the next tool model in the same 
 });
 
 it("exhausts the shortlist once and preserves a safe typed retirement failure", async () => {
-  const outcome = await run(410, true);
+  const outcome = await run(410, { allRetired: true });
   expect(outcome.requests).toHaveLength(2);
   expect(outcome.result.modelFailure).toMatchObject({
     provider: "cloudflare-workers-ai",
@@ -162,15 +202,76 @@ it.each([400, 401, 429, 503])(
 );
 
 it("does not start a fallback after cancellation", async () => {
-  const outcome = await run(410, false, true);
+  const outcome = await run(410, { abort: true });
   expect(outcome.requests).toHaveLength(1);
 });
 
 it("refreshes a retired Session preference before acquiring the current model", async () => {
-  const outcome = await run(410, false, false, "@cf/moonshotai/kimi-k2.6");
+  const outcome = await run(410, { previousModel: "@cf/moonshotai/kimi-k2.6" });
   expect(outcome.requests).toEqual([
     "@cf/zai-org/glm-5.3",
     "@cf/openai/gpt-oss-120b",
   ]);
   expect(outcome.result.stopReason).toBe("stop");
+});
+
+it.each([401, 403])(
+  "directs a rejected saved key to Vault on HTTP %s",
+  async (status) => {
+    const outcome = await run(status, { savedKey: true });
+    const expected = `The model provider rejected the configured key (${String(status)}). If you added an API key, check it in Settings → Vault.`;
+    expect(outcome.result.errorMessage).toBe(expected);
+    expect(outcome.reason).toBe(expected);
+    expect(outcome.result.modelFailure?.cause).toEqual({
+      code: "provider_rejected",
+      status,
+    });
+    expect(outcome.retryable).toBe(false);
+    expect(outcome.requests).toHaveLength(1);
+    expect(JSON.stringify(outcome)).not.toContain(
+      "provider-private-diagnostic",
+    );
+  },
+);
+
+it.each([
+  [
+    401,
+    "The model provider rejected the configured key (401). If you added an API key, check it in Settings → Vault.",
+  ],
+  [
+    403,
+    "The model provider rejected the configured key (403). If you added an API key, check it in Settings → Vault.",
+  ],
+  [
+    429,
+    "Today's spending limit for this Oyster is used up. It resets at 00:00 UTC.",
+  ],
+] as const)(
+  "keeps the Workers AI cause distinct on HTTP %s",
+  async (status, message) => {
+    const outcome = await run(status);
+    expect(outcome.result.errorMessage).toBe(message);
+    expect(outcome.reason).toBe(message);
+    expect(JSON.stringify(outcome)).not.toContain(
+      "provider-private-diagnostic",
+    );
+  },
+);
+
+it("keeps a payment refusal distinct from a rejected key", async () => {
+  const outcome = await run(402, { savedKey: true });
+  expect(outcome.result.modelFailure?.cause).toEqual({
+    code: "provider_rejected",
+    status: 402,
+  });
+  expect(outcome.reason).not.toContain("API key");
+  expect(JSON.stringify(outcome)).not.toContain("provider-private-diagnostic");
+});
+
+it("keeps retry guidance for a saved key's rate limit", async () => {
+  const outcome = await run(429, { savedKey: true });
+  expect(outcome.retryable).toBe(true);
+  expect(outcome.result.errorMessage).toContain("Retry the request.");
+  expect(outcome.reason).toBe(outcome.result.errorMessage);
 });

@@ -267,8 +267,12 @@ export async function admitBackgroundFrame(
 }
 /** The host's native guest-abort and frame-authority-close hooks. */
 export type InvocationGatePorts<Host> = Readonly<{
-  /** Stop the shared guest at cohort drain or revocation, before the last close. */
-  abortGuest: () => Promise<void>;
+  /**
+   * Stop the shared guest at cohort drain or revocation, before the last close.
+   * `cancelled` is true when the stop cut live calls short (revocation, expiry,
+   * or a write preempting replay), so the host can retire that guest's isolate.
+   */
+  abortGuest: (cancelled: boolean) => Promise<void>;
   /** Release the host resources belonging to this completed or revoked frame. */
   close: (frame: InvocationFrame<Host>) => Promise<void>;
   /** Host clock used to enforce the frame deadline; defaults to Date.now. */
@@ -413,11 +417,11 @@ export function createInvocationGate<Host>(
         return work();
       },
     );
-  const stopGuest = (): Promise<void> => {
+  const stopGuest = (cancelled: boolean): Promise<void> => {
     if (stopping !== undefined) return stopping;
     let aborted: Promise<void>;
     try {
-      aborted = ports.abortGuest();
+      aborted = ports.abortGuest(cancelled);
     } catch (cause) {
       aborted = Promise.reject(
         cause instanceof Error
@@ -445,7 +449,7 @@ export function createInvocationGate<Host>(
     live.delete(state.frame.frameId);
     state.closing =
       live.size === 0
-        ? stopGuest().finally(() => ports.close(state.frame))
+        ? stopGuest(false).finally(() => ports.close(state.frame))
         : ports.close(state.frame);
     return state.closing;
   };
@@ -457,7 +461,7 @@ export function createInvocationGate<Host>(
       live.delete(state.frame.frameId);
       state.controller.abort(reason);
     }
-    const guest = stopGuest();
+    const guest = stopGuest(states.length > 0);
     for (const state of states)
       state.closing ??= guest.finally(() => ports.close(state.frame));
     return Promise.all([guest, ...states.map((state) => state.closing)]).then(
