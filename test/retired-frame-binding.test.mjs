@@ -339,7 +339,13 @@ test(
     });
     const response = await guest;
     assert.equal(response.status, 403);
-    assert.deepEqual(await response.json(), { error: "revoked" });
+    // The page reads the closed reason a revoked frame states.
+    assert.deepEqual(await response.json(), {
+      reason: "permission_changed",
+      retryable: false,
+      error:
+        "This App's access changed while it was working. Review its permissions.",
+    });
     assert.deepEqual(registry.get(fresh.installationId), fresh);
     // A fresh frame can write: refusal is fencing, not a missing store/binding.
     const control = await app.request(

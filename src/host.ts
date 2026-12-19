@@ -666,6 +666,26 @@ function methodRefusal(
   return AppFailureCodec.toResponse({ reason, retryable: false });
 }
 
+/**
+ * An Instance's refusal of a method call states the reason its code already
+ * names; a code that is our own bug is reported once under a ref.
+ */
+function methodInstanceRefusal(failure: InstanceFailure): Response {
+  if (failure.code === "failed") return instanceRefusal(failure);
+  const refused = new AppInstanceError(failure.code);
+  const { reason } = refused;
+  if (reason === "internal" || reason === "binding_reply_invalid")
+    return instanceRefusal(
+      reportedFailure("internal", refused, "app.method", {
+        subject: "AppInstance method refusal",
+      }),
+    );
+  return AppFailureCodec.toResponse({
+    reason,
+    retryable: reason === "unavailable" || reason === "capacity",
+  });
+}
+
 /** A refusal no cache may keep: its answer depends on current authority. */
 function noStoreRefusal(status: number, error: string): Response {
   return Response.json(
@@ -2163,7 +2183,9 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         input,
         invocationCallerContext(copyOwned.principal, null, host.tenantId),
       );
-      return result.ok ? methodResponse(result.value) : instanceRefusal(result);
+      return result.ok
+        ? methodResponse(result.value)
+        : methodInstanceRefusal(result);
     },
   );
 
@@ -2999,13 +3021,13 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     } catch (cause) {
       if (cause instanceof AppMethodRefused) return refusal(403, cause.code);
       if (cause instanceof AppInstanceError)
-        return instanceRefusal({ code: cause.code });
+        return methodInstanceRefusal({ code: cause.code });
       throw cause;
     }
     const result = await host.instances
       .get(selectionOf(installation).instanceId, limits)
       .call(facts, release.api, name, input);
-    if (!result.ok) return instanceRefusal(result);
+    if (!result.ok) return methodInstanceRefusal(result);
     return methodResponse(result.value);
   };
 

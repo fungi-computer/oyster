@@ -200,6 +200,8 @@ export function workersMedia(
               code: failure.code,
               stage: failure.stage,
               retryable: failure.retryable,
+              ...(failure.reason !== undefined && { reason: failure.reason }),
+              ...(failure.ref !== undefined && { ref: failure.ref }),
             };
       if (failure?.provider !== undefined)
         return context.json({

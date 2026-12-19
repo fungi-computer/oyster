@@ -123,6 +123,14 @@ readonly reason:
   | "computer_starting"
   | "unfunded_capacity_full"
   | "not_found"
+  | "media_paused"
+  | "games_paused"
+  | "bazaar_listing_unavailable"
+  | "bazaar_listing_changed"
+  | "bazaar_subscription_exists"
+  | "bazaar_checkout_open"
+  | "bazaar_seller_not_ready"
+  | "bazaar_owner_required"
   | "binding_reply_invalid"
   | "internal";
 ```

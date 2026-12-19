@@ -2,7 +2,9 @@ import { admittedBackgroundOrigins } from "../src/internal/background-origins.js
 import { memoryOwnerSessions } from "./owner-sessions.fixture.js";
 import { deriveDeclaredOperations } from "../src/apps/operations.js";
 import { invocationCallerContext } from "../src/invocation.js";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { readAppFailure } from "@fungi.computer/agar";
+import type { AppInstanceErrorCode } from "../src/index.js";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import {
@@ -268,6 +270,7 @@ async function fixture(
   let resolvedPrincipal: TenantPrincipal | null = principal;
   const refusals: InvocationFacts[] = [];
   let resolutionCalls = 0;
+  let callRefusal: AppInstanceErrorCode | null = null;
   const host: OysterHost = {
     tenantId: defaultTenant,
     homeInstallationId: "configured-home",
@@ -361,6 +364,8 @@ async function fixture(
             }),
           call: (facts): Promise<InstanceResult<AppMethodReply>> => {
             calls.push(facts);
+            if (callRefusal !== null)
+              return Promise.resolve({ ok: false, code: callRefusal });
             const value: Schema.Json = withSync ? { more: false } : {};
             return Promise.resolve({ ok: true, value: { kind: "ok", value } });
           },
@@ -653,6 +658,9 @@ async function fixture(
     approveReadOnly,
     refusals,
     resolutionCalls: () => resolutionCalls,
+    refuseCalls: (code: AppInstanceErrorCode | null) => {
+      callRefusal = code;
+    },
     toolPolicyCalls: () => toolPolicyCalls,
     setResolvedPrincipal: (value: TenantPrincipal | null) => {
       resolvedPrincipal = value;
@@ -2113,4 +2121,35 @@ it("lists an operation whose host descriptor changed as needing approval", async
       after.declaredOperations,
     ),
   ).toEqual(["computer.readFile"]);
+});
+
+it("states an Instance's refusal of a method call by its reason, never as our bug", async () => {
+  const f = await fixture(true);
+  await f.install();
+  const call = () =>
+    f.app.request("/apps/notes/methods/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+  for (const [code, reason, status] of [
+    ["reentrant", "conflict", 409],
+    ["instance_release_mismatch", "selection_changed", 409],
+    ["instance_deleted", "not_found", 404],
+  ] as const) {
+    f.refuseCalls(code);
+    const response = await call();
+    expect(response.status).toBe(status);
+    const failure = await readAppFailure(response);
+    expect(failure.reason).toBe(reason);
+    expect(failure.ref).toBeUndefined();
+  }
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  f.refuseCalls("invalid_owner_state");
+  const response = await call();
+  expect(response.status).toBe(500);
+  const failure = await readAppFailure(response);
+  expect(failure.reason).toBe("internal");
+  expect(JSON.stringify(logged.mock.calls)).toContain(String(failure.ref));
+  logged.mockRestore();
 });
