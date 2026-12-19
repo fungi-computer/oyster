@@ -167,8 +167,8 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
      instanceId: ZodPipe<ZodUnknown, ZodTransform<InstanceId, unknown>>;
      authorityVersion: ZodNumber;
      status: ZodEnum<{
-        enabled: "enabled";
         disabled: "disabled";
+        enabled: "enabled";
         deleted: "deleted";
      }>;
   }, $strict>;
@@ -220,8 +220,8 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
         approval: ZodNullable<ZodLazy<...>>;
      }, $strict>;
      status: ZodEnum<{
-        enabled: "enabled";
         disabled: "disabled";
+        enabled: "enabled";
         deleted: "deleted";
      }>;
   }, $strict>>;

@@ -1,3 +1,4 @@
+import { appFailureReasons } from "@fungi.computer/agar/failure";
 const memberCaller = {
   scope: { kind: "standalone", tenant: "default" },
   computerId: null,
@@ -35,6 +36,8 @@ import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import {
   createAppInstance,
+  AppInstanceError,
+  appInstanceErrorCodeSchema,
   instanceIds,
   selectionSchema,
 } from "../dist/index.js";
@@ -44,6 +47,18 @@ import {
   invocationFactsSchema,
   APP_INVOCATION_CEILING_MS,
 } from "../dist/invocation.js";
+// Every runtime refusal has a shared typed cause before a transport can drop its class.
+for (const code of appInstanceErrorCodeSchema.literals) {
+  const failure = new AppInstanceError(code);
+  assert.ok(appFailureReasons.includes(failure.reason));
+}
+assert.equal(
+  new AppInstanceError("binding_unavailable").reason,
+  "binding_unavailable",
+);
+assert.equal(new AppInstanceError("revoked").reason, "permission_changed");
+assert.equal(new AppInstanceError("expired").reason, "timed_out");
+
 const instanceId = instanceIds.instance.generate();
 let record = null;
 let purgeFails = false;

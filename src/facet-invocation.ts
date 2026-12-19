@@ -28,17 +28,24 @@ import { createFrameBindingWire } from "./frame-binding-wire.js";
 const Backend = backend[${JSON.stringify(exportName)}];
 const wire = createFrameBindingWire(${JSON.stringify(appInstanceErrorCodeSchema.literals)});
 ${backendMethodResolver}
+async function invoke(ctx, method, args, bindings) {
+  try {
+    return await methodOf(method).apply(new Backend(ctx, wire.wrap(bindings)), args);
+  } catch (cause) {
+    wire.rethrow(cause);
+  }
+}
 export class AppInvocation extends DurableObject {
   async invoke(method, args, bindings) {
     if (method === "fetch") throw new Error("App method unavailable");
-    return await methodOf(method).apply(new Backend(this.ctx, wire.wrap(bindings)), args);
+    return invoke(this.ctx, method, args, bindings);
   }
   async http(input, bindings) {
     const request = new Request(input.url, {
       method: input.method, headers: input.headers,
       ...(input.body === null ? {} : {body: input.body}),
     });
-    const response = await methodOf("fetch").call(new Backend(this.ctx, wire.wrap(bindings)), request);
+    const response = await invoke(this.ctx, "fetch", [request], bindings);
     return {status: response.status, statusText: response.statusText,
       headers: [...response.headers], body: response.body};
   }

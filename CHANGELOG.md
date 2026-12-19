@@ -1,5 +1,36 @@
 # @fungi.computer/oyster
 
+## 0.86.5
+
+### Patch Changes
+
+- Changes since 0.86.4:
+
+  - perf(agar): build failure schemas on first use, not at isolate start
+  - fix(app-shard): report only the refusal that escaped the app call
+  - fix(agar): keep host-owned failure reasons out of the app envelope
+  - fix(agar): finish shared failure wire consumers
+  - fix(agar): preserve typed failures across owned transports
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.45.6
+  - @fungi.computer/caps@0.23.2
+  - @fungi.computer/lantern@0.4.11
+  - @fungi.computer/parakeet@0.23.6
+  - @fungi.computer/shiitake@0.25.58
+  - @fungi.computer/braid@0.8.5
+  - @fungi.computer/computer@0.25.5
+  - @fungi.computer/darkroom@0.14.11
+  - @fungi.computer/nacre@0.17.5
+  - @fungi.computer/session-wire@0.0.54
+  - @fungi.computer/workflows-wire@0.7.89
+  - @fungi.computer/shiitake-extensions@0.17.58
+  - @fungi.computer/zookeeper@0.1.58
+
 ## 0.86.4
 
 ### Patch Changes

@@ -429,7 +429,7 @@ read(): Promise<{
      | null;
   rates: readonly object[];
   runtime:   | {
-     state: "running" | "starting";
+     state: "starting" | "running";
    }
      | {
      state: "sleeping";
@@ -460,7 +460,7 @@ Read the selected Computer instrument snapshot.
 `Promise`\<\{ `computerId`: `string`; `name`: `string`; `size`: \| \{ `id`:
 `"default"` \| `"small"` \| `"standard-4"` \| `"large"`; `vcpus`: `number`;
 `memoryGib`: `number`; \} \| `null`; `rates`: readonly `object`[]; `runtime`: \|
-\{ `state`: `"running"` \| `"starting"`; \} \| \{ `state`: `"sleeping"`;
+\{ `state`: `"starting"` \| `"running"`; \} \| \{ `state`: `"sleeping"`;
 `reason?`: `string`; \} \| \{ `state`: `"start_failed"`; `reason?`: `string`; \}
 \| \{ `state`: `"queued"`; `position`: `number`; \}; `backends`: readonly
 `object`[]; `internet`: \| \{ `enabled`: `boolean`; `effective`: `boolean`;
@@ -519,7 +519,7 @@ HandleOf.usage;
 ```ts
 start(): Promise<
   | {
-  state: "running" | "starting";
+  state: "starting" | "running";
 }
   | {
   state: "sleeping";
@@ -539,7 +539,7 @@ Start the selected Computer operation under its admitted authority.
 
 ###### Returns
 
-`Promise`\< \| \{ `state`: `"running"` \| `"starting"`; \} \| \{ `state`:
+`Promise`\< \| \{ `state`: `"starting"` \| `"running"`; \} \| \{ `state`:
 `"sleeping"`; `reason?`: `string`; \} \| \{ `state`: `"start_failed"`;
 `reason?`: `string`; \} \| \{ `state`: `"queued"`; `position`: `number`; \}\>
 
@@ -554,7 +554,7 @@ HandleOf.start;
 ```ts
 stop(): Promise<
   | {
-  state: "running" | "starting";
+  state: "starting" | "running";
 }
   | {
   state: "sleeping";
@@ -574,7 +574,7 @@ Stop the selected Computer runtime.
 
 ###### Returns
 
-`Promise`\< \| \{ `state`: `"running"` \| `"starting"`; \} \| \{ `state`:
+`Promise`\< \| \{ `state`: `"starting"` \| `"running"`; \} \| \{ `state`:
 `"sleeping"`; `reason?`: `string`; \} \| \{ `state`: `"start_failed"`;
 `reason?`: `string`; \} \| \{ `state`: `"queued"`; `position`: `number`; \}\>
 

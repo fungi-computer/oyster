@@ -460,10 +460,10 @@ export function frameBindingEntrypoint<Env, Result>(
                 reply: await dispatch(this.env, props, method, args),
               };
             });
-            if (checked.kind === "local_refusal") return checked;
+            if (checked.kind !== "result") return checked;
             const { descriptor, reply } = checked.value;
             const decoded = bindingWire.decode(reply);
-            if (decoded.kind === "local_refusal") return decoded;
+            if (decoded.kind !== "result") return decoded;
             if (descriptor === undefined)
               throw new AppInstanceError("invalid_invocation_facts");
             // The frame owner already decoded this reply with the method's

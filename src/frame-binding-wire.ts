@@ -4,7 +4,12 @@ import type { AppInstanceErrorCode } from "./index.js";
 /** Private RPC envelope. Domain results, including domain refusals, stay inside value. */
 export type FrameBindingReply<Value> =
   | Readonly<{ kind: "result"; value: Value }>
-  | Readonly<{ kind: "local_refusal"; code: AppInstanceErrorCode }>;
+  | Readonly<{
+      kind: "local_refusal";
+      code: AppInstanceErrorCode;
+      ref?: string;
+    }>
+  | Readonly<{ kind: "git_storage_full"; message: string; ref: string }>;
 
 /** Native entrypoint methods carry the envelope; guest interfaces are restored by wrap. */
 export type FrameBindingWire<Methods> = {
@@ -61,9 +66,28 @@ export function guestRethrewRefusal(cause: unknown, code: string): boolean {
 export function createFrameBindingWire<
   const Codes extends readonly [string, ...string[]],
 >(codes: Codes) {
+  // The guest may catch and rethrow a refusal. Only the original Error can
+  // carry its private reference through the facade, even if another error has
+  // identical text. Native RPC carries the message but drops custom fields.
+  const refusalRefs = new WeakMap<Error, string>();
+  function rethrow(cause: unknown): never {
+    const ref = cause instanceof Error ? refusalRefs.get(cause) : undefined;
+    if (ref !== undefined) throw new Error(ref);
+    throw cause;
+  }
+
   const replySchema = z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("result"), value: z.unknown() }),
-    z.strictObject({ kind: z.literal("local_refusal"), code: z.enum(codes) }),
+    z.strictObject({
+      kind: z.literal("local_refusal"),
+      code: z.enum(codes),
+      ref: z.exactOptional(z.uuid()),
+    }),
+    z.strictObject({
+      kind: z.literal("git_storage_full"),
+      message: z.string(),
+      ref: z.uuid(),
+    }),
   ]);
   class LocalRefusal extends Error {
     override readonly name = "AppInstanceError";
@@ -74,11 +98,17 @@ export function createFrameBindingWire<
   const decode = (raw: unknown) => replySchema.parse(raw);
   const unwrap = (raw: unknown) => {
     const reply = replySchema.parse(raw);
-    if (reply.kind === "local_refusal") throw new LocalRefusal(reply.code);
-    return reply.value;
+    if (reply.kind === "result") return reply.value;
+    const error =
+      reply.kind === "local_refusal"
+        ? new LocalRefusal(reply.code)
+        : new Error(reply.message);
+    if (reply.ref !== undefined) refusalRefs.set(error, reply.ref);
+    throw error;
   };
   return {
     decode,
+    rethrow,
     wrap(bindings: FrameBindingStubs): object {
       return Object.fromEntries(
         Object.entries(frameStubsSchema.parse(bindings)).map(([name, stub]) => {

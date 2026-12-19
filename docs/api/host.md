@@ -696,7 +696,7 @@ type InstallationOperations = Readonly<{
         generation: string;
         instanceId: InstanceId;
         authorityVersion: number;
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
      };
      creation: "fresh" | "replacement" | "reminted";
      uiCheck:   | {
@@ -768,7 +768,7 @@ type InstallationOperations = Readonly<{
             }>
               | null;
         };
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
       }
         | null;
    }
@@ -855,7 +855,7 @@ type InstallationOperations = Readonly<{
         generation: string;
         instanceId: InstanceId;
         authorityVersion: number;
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
      };
      creation: "fresh" | "replacement" | "reminted";
      uiCheck:   | {
@@ -927,7 +927,7 @@ type InstallationOperations = Readonly<{
             }>
               | null;
         };
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
       }
         | null;
    }
@@ -1015,7 +1015,7 @@ type InstallationOperations = Readonly<{
         generation: string;
         instanceId: InstanceId;
         authorityVersion: number;
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
      };
      creation: "fresh" | "replacement" | "reminted";
      uiCheck:   | {
@@ -1087,7 +1087,7 @@ type InstallationOperations = Readonly<{
             }>
               | null;
         };
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
       }
         | null;
    }
@@ -1240,7 +1240,7 @@ type InstallationOperations = Readonly<{
             }>
               | null;
         };
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
       }
         | null;
      acceptedAt: number;
@@ -1266,7 +1266,7 @@ type InstallationOperations = Readonly<{
               approvedGrants: readonly Readonly<...>[];
               approval: Readonly<...> | null;
            };
-           status: "enabled" | "disabled" | "deleted";
+           status: "disabled" | "enabled" | "deleted";
         };
         hasBackend: boolean;
         prepared: boolean;
@@ -1534,7 +1534,7 @@ type InstallationOperations = Readonly<{
             }>
               | null;
         };
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
       }
         | null;
      acceptedAt: number;
@@ -1571,7 +1571,7 @@ type InstallationOperations = Readonly<{
                }>
                  | null;
            };
-           status: "enabled" | "disabled" | "deleted";
+           status: "disabled" | "enabled" | "deleted";
         };
         hasBackend: boolean;
         prepared: boolean;

@@ -1,57 +1,76 @@
 import { requestFailureResponse } from "./request-failure.js";
 import { correlationKey } from "@fungi.computer/cairn";
-import * as Schema from "effect/Schema";
+import * as z from "zod";
+import {
+  doorFailureSchema,
+  reportFailureAt,
+  type AppFailureWire,
+  type DoorFailure,
+} from "@fungi.computer/agar/failure";
+export { doorFailureSchema } from "@fungi.computer/agar/failure";
+export type { DoorFailure } from "@fungi.computer/agar/failure";
 import { describeFailureChain } from "@fungi.computer/puffball/failure-facts";
 import { HTTPException } from "hono/http-exception";
 import type { ErrorHandler } from "hono";
 import { routePath } from "hono/route";
 
-/** A host door's closed refusal vocabulary and diagnostic identity. */
-export const doorFailureSchema = Schema.Struct({
-  code: Schema.Literals([
-    "invalid_principal",
-    "wrong_team",
-    "actor_not_allowed",
-    "suspended",
-    "app_rail_unconfigured",
-    "unavailable",
-  ]),
-  ref: Schema.String.check(Schema.isUUID(4)),
-  // Null means the producer has not yet reported this failure.
-  stage: Schema.NullOr(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-  ),
-});
-/** The safe failure record; original causes stay with the reporting host. */
-export type DoorFailure = typeof doorFailureSchema.Type;
 /** One of the closed host door refusal codes. */
 export type DoorErrorCode = DoorFailure["code"];
-/** Host logging adapter. Called once, at the first boundary, with the original cause. */
+/** Host logging adapter. Called once at the first owned boundary. */
 export type DoorFailureReporter = (
   failure: DoorFailure,
   cause: unknown,
 ) => void;
 
-const wireSchema = Schema.fromJsonString(
-  Schema.Struct({
-    ...doorFailureSchema.fields,
-    code: Schema.TemplateLiteralParser([
-      "door:",
-      doorFailureSchema.fields.code,
-    ]),
-  }),
-);
-const readWire = Schema.decodeUnknownOption(wireSchema, {
-  onExcessProperty: "error",
-});
-const writeWire = Schema.encodeSync(wireSchema);
+function asFailure(failure: DoorFailure): AppFailureWire {
+  return {
+    reason: failure.code,
+    retryable: failure.code === "unavailable",
+    ref: failure.ref,
+    stage: failure.stage,
+  };
+}
+function asDoor(failure: AppFailureWire): DoorFailure {
+  return doorFailureSchema.parse({
+    code: failure.reason,
+    ref: failure.ref,
+    stage: failure.stage ?? null,
+  });
+}
 
-/**
- * RPC retains only Error.message. The bounded envelope carries the same code,
- * reference and reporting stage through each hop; it never includes cause text.
- */
+// RPC keeps only Error.message. The door's own bounded envelope carries the
+// code, reference and reporting stage through each hop, never cause text; a
+// 256-character stage plus escaping, UUID, code and JSON syntax fits in 2 KiB.
+// Built on first use: idle host isolates keep no failure schemas alive.
+const doorWireSchema = z.lazy(() => {
+  const door = doorFailureSchema.unwrap();
+  return z
+    .string()
+    .max(2048)
+    .transform((text, context) => {
+      try {
+        return z.json().parse(JSON.parse(text));
+      } catch {
+        context.addIssue({ code: "custom", message: "Invalid door JSON" });
+        return z.NEVER;
+      }
+    })
+    .pipe(
+      z.strictObject({
+        code: z.templateLiteral(["door:", door.shape.code]),
+        ref: door.shape.ref,
+        stage: door.shape.stage,
+      }),
+    );
+});
+function doorErrorCodeOf(wire: `door:${DoorErrorCode}`): DoorErrorCode {
+  return doorFailureSchema
+    .unwrap()
+    .shape.code.parse(wire.slice("door:".length));
+}
+
+/** A door adapter over Agar's bounded, report-once failure transport. */
 export class DoorError extends Error {
-  /** The same canonical record for RPC result values and thrown errors. */
   readonly failure: DoorFailure;
   constructor(
     readonly code: DoorErrorCode,
@@ -60,19 +79,22 @@ export class DoorError extends Error {
       stage: null,
     },
   ) {
-    super(writeWire({ ...metadata, code: ["door:", code] }));
-    this.failure = { code, ref: metadata.ref, stage: metadata.stage };
+    const failure = doorFailureSchema.parse({ code, ...metadata });
+    super(JSON.stringify({ ...failure, code: `door:${failure.code}` }));
+    this.failure = failure;
     this.name = "DoorError";
   }
 }
 
-/** Decode only the representation the owned RPC producer emits. */
+/**
+ * Decode a door refusal from its own host envelope. An App's failure envelope
+ * never states a door code: Agar's App-reachable encoder refuses them.
+ */
 export function decodeDoorFailure(cause: unknown): DoorFailure | null {
-  // A 256-character stage plus escaping, UUID, code and JSON syntax fits in 2 KiB.
-  if (!(cause instanceof Error) || cause.message.length > 2048) return null;
-  const parsed = readWire(cause.message);
-  return parsed._tag === "Some"
-    ? { ...parsed.value, code: parsed.value.code[1] }
+  if (!(cause instanceof Error)) return null;
+  const parsed = doorWireSchema.safeParse(cause.message);
+  return parsed.success
+    ? { ...parsed.data, code: doorErrorCodeOf(parsed.data.code) }
     : null;
 }
 
@@ -153,14 +175,15 @@ function reportAt(
   stage: string,
   report: DoorFailureReporter,
 ): DoorFailure {
-  if (decoded !== null && decoded.stage !== null) return decoded;
-  const failure: DoorFailure = {
-    code: decoded?.code ?? "unavailable",
-    ref: decoded?.ref ?? correlationKey(),
-    stage,
-  };
-  report(failure, cause);
-  return failure;
+  const failure =
+    decoded === null
+      ? { reason: "unavailable" as const, retryable: true }
+      : asFailure(decoded);
+  return asDoor(
+    reportFailureAt(failure, cause, stage, (record, original) => {
+      report(asDoor(record), original);
+    }),
+  );
 }
 
 /** Safe default sink for Oyster hosts; bindings may supply their structured logger. */

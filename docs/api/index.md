@@ -30,7 +30,7 @@ new AppInstanceError(code, options?): AppInstanceError;
 
 | Parameter  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code`     | \| `"disabled"` \| `"stale_authority"` \| `"invalid_owner_state"` \| `"invalid_invocation_facts"` \| `"revoked"` \| `"wrong_computer"` \| `"binding_not_granted"` \| `"binding_unavailable"` \| `"expired"` \| `"reentrant"` \| `"instance_identity_mismatch"` \| `"instance_owner_mismatch"` \| `"conflicting_owner_state"` \| `"instance_deleted"` \| `"release_app_mismatch"` \| `"state_schema_migration_unsupported"` \| `"instance_inactive"` \| `"instance_authority_version_mismatch"` \| `"release_no_longer_matches_instance"` \| `"instance_release_mismatch"` \| `"installation_tenant_mismatch"` \| `"backend_load_failed"` \| `"backend_construction_failed"` \| `"ui_mount_failed"` \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` |
+| `code`     | \| `"disabled"` \| `"binding_not_granted"` \| `"binding_unavailable"` \| `"stale_authority"` \| `"invalid_owner_state"` \| `"invalid_invocation_facts"` \| `"revoked"` \| `"wrong_computer"` \| `"expired"` \| `"reentrant"` \| `"instance_identity_mismatch"` \| `"instance_owner_mismatch"` \| `"conflicting_owner_state"` \| `"instance_deleted"` \| `"release_app_mismatch"` \| `"state_schema_migration_unsupported"` \| `"instance_inactive"` \| `"instance_authority_version_mismatch"` \| `"release_no_longer_matches_instance"` \| `"instance_release_mismatch"` \| `"installation_tenant_mismatch"` \| `"backend_load_failed"` \| `"backend_construction_failed"` \| `"ui_mount_failed"` \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` |
 | `options?` | `ErrorOptions`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ###### Returns
@@ -57,18 +57,90 @@ readonly name: "AppInstanceError" = "AppInstanceError";
 Error.name;
 ```
 
+##### reason
+
+```ts
+readonly reason:
+  | "suspended"
+  | "unavailable"
+  | "invalid_principal"
+  | "wrong_team"
+  | "actor_not_allowed"
+  | "app_rail_unconfigured"
+  | "cancelled"
+  | "command_access"
+  | "authority_error"
+  | "exec_isolation_required"
+  | "execution_not_admitted"
+  | "artifact_unavailable"
+  | "disabled"
+  | "timed_out"
+  | "permission_changed"
+  | "backend_error"
+  | "free_storage_full"
+  | "restoring"
+  | "starting"
+  | "capacity"
+  | "permissions_updating"
+  | "request_too_large"
+  | "not_offered"
+  | "host_unsupported"
+  | "app_configuration_failed"
+  | "capability_denied"
+  | "command_not_declared"
+  | "conflict"
+  | "daily_limit_reached"
+  | "delivery_pending"
+  | "delivery_refused"
+  | "desktop_observation_limit_reached"
+  | "disconnected"
+  | "file_exists"
+  | "file_not_found"
+  | "file_read_only"
+  | "file_too_large"
+  | "identity"
+  | "insufficient_credit"
+  | "invalid_argument"
+  | "media_provider_failure"
+  | "media_provider_failure_uncharged"
+  | "protocol"
+  | "safety_filter_refused"
+  | "selection_changed"
+  | "setup_required"
+  | "billing_access_denied"
+  | "computer_busy"
+  | "computer_unresponsive"
+  | "computer_save_failed"
+  | "computer_stop_failed"
+  | "computer_storage_full"
+  | "computer_machine_unreachable"
+  | "computer_refused"
+  | "process_request_id_required"
+  | "approval_required"
+  | "binding_not_granted"
+  | "binding_unavailable"
+  | "computer_stopped"
+  | "computer_starting"
+  | "unfunded_capacity_full"
+  | "not_found"
+  | "binding_reply_invalid"
+  | "internal";
+```
+
+The shared failure cause, independent of Error subclass identity across RPC.
+
 ##### code
 
 ```ts
 readonly code:
   | "disabled"
+  | "binding_not_granted"
+  | "binding_unavailable"
   | "stale_authority"
   | "invalid_owner_state"
   | "invalid_invocation_facts"
   | "revoked"
   | "wrong_computer"
-  | "binding_not_granted"
-  | "binding_unavailable"
   | "expired"
   | "reentrant"
   | "instance_identity_mismatch"

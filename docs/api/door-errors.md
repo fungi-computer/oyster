@@ -12,8 +12,7 @@
 
 ### DoorError
 
-RPC retains only Error.message. The bounded envelope carries the same code,
-reference and reporting stage through each hop; it never includes cause text.
+A door adapter over Agar's bounded, report-once failure transport.
 
 #### Extends
 
@@ -52,12 +51,10 @@ Error.constructor;
 readonly failure: object;
 ```
 
-The same canonical record for RPC result values and thrown errors.
-
 ###### code
 
 ```ts
-readonly code:
+code:
   | "suspended"
   | "unavailable"
   | "invalid_principal"
@@ -69,13 +66,13 @@ readonly code:
 ###### ref
 
 ```ts
-readonly ref: string;
+ref: string;
 ```
 
 ###### stage
 
 ```ts
-readonly stage: string | null;
+stage: string | null;
 ```
 
 ##### code
@@ -95,10 +92,10 @@ readonly code:
 ### DoorFailure
 
 ```ts
-type DoorFailure = typeof doorFailureSchema.Type;
+type DoorFailure = z.output<typeof doorFailureSchema>;
 ```
 
-The safe failure record; original causes stay with the reporting host.
+The Door's result fields; causes stay with its host reporter.
 
 ---
 
@@ -118,8 +115,7 @@ One of the closed host door refusal codes.
 type DoorFailureReporter = (failure, cause) => void;
 ```
 
-Host logging adapter. Called once, at the first boundary, with the original
-cause.
+Host logging adapter. Called once at the first owned boundary.
 
 #### Parameters
 
@@ -168,23 +164,27 @@ One public refusal classification, including concealment and safe copy.
 ### doorFailureSchema
 
 ```ts
-const doorFailureSchema: Struct<{
-  code: Literals<
-    readonly [
-      "invalid_principal",
-      "wrong_team",
-      "actor_not_allowed",
-      "suspended",
-      "app_rail_unconfigured",
-      "unavailable",
-    ]
-  >;
-  ref: String;
-  stage: NullOr<String>;
-}>;
+const doorFailureSchema: z.ZodLazy<
+  z.ZodObject<
+    {
+      code: z.ZodEnum<{
+        unavailable: "unavailable";
+        invalid_principal: "invalid_principal";
+        wrong_team: "wrong_team";
+        actor_not_allowed: "actor_not_allowed";
+        suspended: "suspended";
+        app_rail_unconfigured: "app_rail_unconfigured";
+      }>;
+      ref: z.ZodLazy<z.ZodUUID>;
+      stage: z.ZodNullable<z.ZodLazy<z.ZodString>>;
+    },
+    z.core.$strict
+  >
+>;
 ```
 
-A host door's closed refusal vocabulary and diagnostic identity.
+The Door's existing result-value contract derives its fields from the same
+owner.
 
 ---
 
@@ -215,7 +215,8 @@ function decodeDoorFailure(cause): {
 } | null;
 ```
 
-Decode only the representation the owned RPC producer emits.
+Decode a door refusal from its own host envelope. An App's failure envelope
+never states a door code: Agar's App-reachable encoder refuses them.
 
 #### Parameters
 
@@ -385,7 +386,7 @@ Adapt a decoded refusal into a host or resource's existing HTTP contract.
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `code`         | \| `"suspended"` \| `"unavailable"` \| `"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"`                                                                                              |
 | `deniedStatus` | `403` \| `404`                                                                                                                                                                                                                    |
-| `diagnostic?`  | `Pick`\<\{ `code`: \| `"suspended"` \| `"unavailable"` \| `"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"`; `ref`: `string`; `stage`: `string` \| `null`; \}, `"stage"` \| `"ref"`\> |
+| `diagnostic?`  | `Pick`\<\{ `code`: \| `"suspended"` \| `"unavailable"` \| `"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"`; `ref`: `string`; `stage`: `string` \| `null`; \}, `"ref"` \| `"stage"`\> |
 
 #### Returns
 

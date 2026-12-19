@@ -1,3 +1,4 @@
+import type { AppFailureReason } from "@fungi.computer/agar/failure";
 import {
   backgroundSyncRefusalSchema,
   type BackgroundSyncRefusal,
@@ -190,14 +191,52 @@ const APP_INSTANCE_ERROR_MESSAGES = {
   installation_tenant_mismatch: "Installation tenant mismatch",
 } satisfies Record<AppInstanceErrorCode, string>;
 
+// Runtime codes retain their distinct public cause before any transport adapter.
+const instanceFailureReasons = {
+  invalid_owner_state: "internal",
+  invalid_invocation_facts: "invalid_argument",
+  revoked: "permission_changed",
+  wrong_computer: "capability_denied",
+  disabled: "disabled",
+  binding_not_granted: "binding_not_granted",
+  binding_unavailable: "binding_unavailable",
+  expired: "timed_out",
+  reentrant: "conflict",
+  instance_identity_mismatch: "permission_changed",
+  instance_owner_mismatch: "permission_changed",
+  conflicting_owner_state: "conflict",
+  stale_authority: "permission_changed",
+  instance_deleted: "not_found",
+  release_app_mismatch: "invalid_argument",
+  state_schema_migration_unsupported: "app_configuration_failed",
+  instance_inactive: "disabled",
+  instance_authority_version_mismatch: "permission_changed",
+  release_no_longer_matches_instance: "selection_changed",
+  instance_release_mismatch: "selection_changed",
+  installation_tenant_mismatch: "wrong_team",
+  backend_load_failed: "app_configuration_failed",
+  backend_construction_failed: "app_configuration_failed",
+  ui_mount_failed: "app_configuration_failed",
+  boot_runner_unavailable: "unavailable",
+  boot_browser_binding_missing: "app_configuration_failed",
+  boot_clone_unavailable: "unavailable",
+  boot_timeout: "timed_out",
+  boot_cleanup_failed: "internal",
+  boot_browser_account_full: "capacity",
+  boot_browser_capacity_full: "capacity",
+} as const satisfies Record<AppInstanceErrorCode, AppFailureReason>;
+
 /** Stable runtime failure identity; message remains presentation only. */
 export class AppInstanceError extends Error {
   override readonly name = "AppInstanceError";
+  /** The shared failure cause, independent of Error subclass identity across RPC. */
+  readonly reason: AppFailureReason;
   constructor(
     readonly code: AppInstanceErrorCode,
     options?: ErrorOptions,
   ) {
     super(APP_INSTANCE_ERROR_MESSAGES[code], options);
+    this.reason = instanceFailureReasons[code];
   }
 }
 

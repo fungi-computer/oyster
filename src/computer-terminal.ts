@@ -403,15 +403,22 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
           this.#resolveInformation = undefined;
           this.#rejectInformation = undefined;
           return;
-        case "error":
+        case "error": {
+          // One plain line: a multi-line Computer error stays a refusal.
+          const detail = frame.message
+            .replace(/\s+/gu, " ")
+            .trim()
+            .slice(0, 200);
           this.#shutdown(
             new AppError(frame.message, {
-              code: "HOST_FAILURE",
+              code: "COMPUTER_REFUSED",
+              reason: "computer_refused",
               retryable: false,
-              detail: frame.message.slice(0, 200),
+              ...(detail !== "" && { detail }),
             }),
           );
           return;
+        }
         case "exit":
           this.#deadShell = true;
           return;

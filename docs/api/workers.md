@@ -915,7 +915,7 @@ installationOperation(input): Promise<
         generation: string;
         instanceId: InstanceId;
         authorityVersion: number;
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
      };
      creation: "fresh" | "replacement" | "reminted";
      uiCheck:   | {
@@ -991,7 +991,7 @@ installationOperation(input): Promise<
             }>
               | null;
         };
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
       }
         | null;
    }
@@ -1162,7 +1162,7 @@ installationOperation(input): Promise<
             }>
               | null;
         };
-        status: "enabled" | "disabled" | "deleted";
+        status: "disabled" | "enabled" | "deleted";
       }
         | null;
      acceptedAt: number;
@@ -1192,7 +1192,7 @@ installationOperation(input): Promise<
               approvedGrants: readonly Readonly<...>[];
               approval: Readonly<...> | null;
            };
-           status: "enabled" | "disabled" | "deleted";
+           status: "disabled" | "enabled" | "deleted";
         };
         hasBackend: boolean;
         prepared: boolean;
@@ -1267,7 +1267,7 @@ command for the caller's tenant scope.
 
 | Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | \| \{ `action`: `"recovery"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `action`: `"admit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `input`: \| \{ `requestId`: `string`; `installationId`: `string`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"install-or-select"` \| `"install-or-remint"` \| `"create-only"`; `origin`: `"workflow"` \| `"owner-direct"`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"rollback"`; `origin`: `"owner-direct"`; \} \| \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; `declaredOperationsDigest`: `Sha256Digest`; `asksDigest`: `Sha256Digest`; `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"accept-update"`; `origin`: `"owner-direct"`; \}; \} \| \{ `action`: `"read"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; \} \| \{ `action`: `"await"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; `waitMs`: `number`; \} \| \{ `action`: `"load"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"held-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `action`: `"decline-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `answered`: \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; \}; \} \| \{ `action`: `"hold"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"plan"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installation`: \{ `installationId`: `string`; `instanceId`: [`InstanceId`](index.md#instanceid) \| `null`; `appId`: `AppId`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `authority`: \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; \}; `status`: `"enabled"` \| `"disabled"` \| `"deleted"`; \}; `hasBackend`: `boolean`; \} \| \{ `action`: `"commit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `uiCheck`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"`; \} \| `null`; \} |
+| `input`   | \| \{ `action`: `"recovery"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `action`: `"admit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `input`: \| \{ `requestId`: `string`; `installationId`: `string`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"install-or-select"` \| `"install-or-remint"` \| `"create-only"`; `origin`: `"workflow"` \| `"owner-direct"`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"rollback"`; `origin`: `"owner-direct"`; \} \| \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; `declaredOperationsDigest`: `Sha256Digest`; `asksDigest`: `Sha256Digest`; `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"accept-update"`; `origin`: `"owner-direct"`; \}; \} \| \{ `action`: `"read"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; \} \| \{ `action`: `"await"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; `waitMs`: `number`; \} \| \{ `action`: `"load"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"held-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `action`: `"decline-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `answered`: \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; \}; \} \| \{ `action`: `"hold"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"plan"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installation`: \{ `installationId`: `string`; `instanceId`: [`InstanceId`](index.md#instanceid) \| `null`; `appId`: `AppId`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `authority`: \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; \}; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \}; `hasBackend`: `boolean`; \} \| \{ `action`: `"commit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `uiCheck`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"`; \} \| `null`; \} |
 
 ###### Returns
 
@@ -1315,7 +1315,7 @@ command for the caller's tenant scope.
 `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `state`: `"succeeded"`;
 `reference`: \{ `generation`: `string`; `instanceId`:
 [`InstanceId`](index.md#instanceid); `authorityVersion`: `number`; `status`:
-`"enabled"` \| `"disabled"` \| `"deleted"`; \}; `creation`: `"fresh"` \|
+`"disabled"` \| `"enabled"` \| `"deleted"`; \}; `creation`: `"fresh"` \|
 `"replacement"` \| `"reminted"`; `uiCheck`: \| \{ `kind`: `"passed"`; \} \| \{
 `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{
 `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \|
@@ -1338,8 +1338,8 @@ command for the caller's tenant scope.
 `approvedGrants`: readonly `Readonly`\<\{ `capability`: ...;
 `capabilityApproved`: ...; `operations`: ...; `fingerprints`: ...; `resources`:
 ...; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: ...; `at`: ...;
-`authorityVersion`: ...; \}\> \| `null`; \}; `status`: `"enabled"` \|
-`"disabled"` \| `"deleted"`; \} \| `null`; \} \| \{ `requestId`: `string`;
+`authorityVersion`: ...; \}\> \| `null`; \}; `status`: `"disabled"` \|
+`"enabled"` \| `"deleted"`; \} \| `null`; \} \| \{ `requestId`: `string`;
 `requestedInstallationId`: `string`; `installationId`: `string`; `release`: \{
 `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`:
 `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{
@@ -1386,7 +1386,7 @@ command for the caller's tenant scope.
 `Readonly`\<\{ `capability`: ...; `capabilityApproved`: ...; `operations`: ...;
 `fingerprints`: ...; `resources`: ...; \}\>[]; `approval`: \| `Readonly`\<\{
 `by`: ...; `at`: ...; `authorityVersion`: ...; \}\> \| `null`; \}; `status`:
-`"enabled"` \| `"disabled"` \| `"deleted"`; \} \| `null`; `acceptedAt`:
+`"disabled"` \| `"enabled"` \| `"deleted"`; \} \| `null`; `acceptedAt`:
 `number`; `creation`: `"fresh"` \| `"replacement"` \| `"reminted"`; `plan`: \|
 \{ `installation`: \{ `installationId`: `string`; `instanceId`:
 [`InstanceId`](index.md#instanceid) \| `null`; `appId`: `AppId`; `release`: \{
@@ -1396,7 +1396,7 @@ command for the caller's tenant scope.
 \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `authority`: \{
 `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`;
 `approvedGrants`: readonly `Readonly`\<...\>[]; `approval`: `Readonly`\<...\> \|
-`null`; \}; `status`: `"enabled"` \| `"disabled"` \| `"deleted"`; \};
+`null`; \}; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \};
 `hasBackend`: `boolean`; `prepared`: `boolean`; `uiCheck?`: \| \{ `kind`:
 `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`;
 `diagnostics?`: \{ `failedPredicate`: ...; `errorName?`: ...; `finalUrlPath`:
@@ -1751,7 +1751,7 @@ list(): Readonly<{
       }>
         | null;
   };
-  status: "enabled" | "disabled" | "deleted";
+  status: "disabled" | "enabled" | "deleted";
 }>[];
 ```
 
@@ -1785,7 +1785,7 @@ readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`,
 \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`;
 `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`:
 `number`; `authorityVersion`: `number`; \}\> \| `null`; \}; `status`:
-`"enabled"` \| `"disabled"` \| `"deleted"`; \}\>[]
+`"disabled"` \| `"enabled"` \| `"deleted"`; \}\>[]
 
 ##### get()
 
@@ -1875,7 +1875,7 @@ get(installationId):
       }>
         | null;
   };
-  status: "enabled" | "disabled" | "deleted";
+  status: "disabled" | "enabled" | "deleted";
 }>
   | null;
 ```
@@ -1916,7 +1916,7 @@ readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`,
 \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`;
 `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`:
 `number`; `authorityVersion`: `number`; \}\> \| `null`; \}; `status`:
-`"enabled"` \| `"disabled"` \| `"deleted"`; \}\> \| `null`
+`"disabled"` \| `"enabled"` \| `"deleted"`; \}\> \| `null`
 
 ##### generation()
 
@@ -2575,7 +2575,7 @@ Reuse lifecycle preflight without changing the active runtime or its budgets.
 
 | Parameter                 | Type                                                                                                                                                                                                                                                                 |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`                   | \{ `instanceId`: [`InstanceId`](index.md#instanceid); `owner`: \{ `kind`: `"installation"` \| `"deployment"`; `id`: `string`; \}; `appId`: `AppId`; `releaseId`: `ReleaseId`; `authorityVersion`: `number`; `status`: `"enabled"` \| `"disabled"` \| `"deleted"`; \} |
+| `state`                   | \{ `instanceId`: [`InstanceId`](index.md#instanceid); `owner`: \{ `kind`: `"installation"` \| `"deployment"`; `id`: `string`; \}; `appId`: `AppId`; `releaseId`: `ReleaseId`; `authorityVersion`: `number`; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \} |
 | `state.instanceId`        | [`InstanceId`](index.md#instanceid)                                                                                                                                                                                                                                  |
 | `state.owner`             | \{ `kind`: `"installation"` \| `"deployment"`; `id`: `string`; \}                                                                                                                                                                                                    |
 | `state.owner.kind?`       | `"installation"` \| `"deployment"`                                                                                                                                                                                                                                   |
@@ -2583,7 +2583,7 @@ Reuse lifecycle preflight without changing the active runtime or its budgets.
 | `state.appId?`            | `AppId`                                                                                                                                                                                                                                                              |
 | `state.releaseId?`        | `ReleaseId`                                                                                                                                                                                                                                                          |
 | `state.authorityVersion?` | `number`                                                                                                                                                                                                                                                             |
-| `state.status?`           | `"enabled"` \| `"disabled"` \| `"deleted"`                                                                                                                                                                                                                           |
+| `state.status?`           | `"disabled"` \| `"enabled"` \| `"deleted"`                                                                                                                                                                                                                           |
 | `release?`                | `Release`                                                                                                                                                                                                                                                            |
 | `limits?`                 | `Readonly`\<\{ `cpuMs`: `number`; `subRequests`: `number`; \}\>                                                                                                                                                                                                      |
 | `tenant?`                 | `Pick`\<`Readonly`\<\{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; `durableName`: `string`; `computerName`: `string`; `workspacePrefix`: `string`; `repositoryPrefix`: `string`; \}\>, `"origin"` \| `"tenantId"`\>                    |
@@ -2621,7 +2621,7 @@ apply(
   releaseId: ReleaseId;
   authorityVersion: number;
   stateSchema: number | null;
-  desiredStatus: "enabled" | "disabled" | "deleted";
+  desiredStatus: "disabled" | "enabled" | "deleted";
   status: "active" | "disabled" | "deleted" | "deleting";
 }>>;
 ```
@@ -2632,7 +2632,7 @@ Activate the exact committed selection under the host's tenant pin.
 
 | Parameter                | Type                                                                                                                                                                                                                                                                 |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`                  | \{ `instanceId`: [`InstanceId`](index.md#instanceid); `owner`: \{ `kind`: `"installation"` \| `"deployment"`; `id`: `string`; \}; `appId`: `AppId`; `releaseId`: `ReleaseId`; `authorityVersion`: `number`; `status`: `"enabled"` \| `"disabled"` \| `"deleted"`; \} |
+| `state`                  | \{ `instanceId`: [`InstanceId`](index.md#instanceid); `owner`: \{ `kind`: `"installation"` \| `"deployment"`; `id`: `string`; \}; `appId`: `AppId`; `releaseId`: `ReleaseId`; `authorityVersion`: `number`; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \} |
 | `state.instanceId`       | [`InstanceId`](index.md#instanceid)                                                                                                                                                                                                                                  |
 | `state.owner`            | \{ `kind`: `"installation"` \| `"deployment"`; `id`: `string`; \}                                                                                                                                                                                                    |
 | `state.owner.kind`       | `"installation"` \| `"deployment"`                                                                                                                                                                                                                                   |
@@ -2640,7 +2640,7 @@ Activate the exact committed selection under the host's tenant pin.
 | `state.appId`            | `AppId`                                                                                                                                                                                                                                                              |
 | `state.releaseId`        | `ReleaseId`                                                                                                                                                                                                                                                          |
 | `state.authorityVersion` | `number`                                                                                                                                                                                                                                                             |
-| `state.status`           | `"enabled"` \| `"disabled"` \| `"deleted"`                                                                                                                                                                                                                           |
+| `state.status`           | `"disabled"` \| `"enabled"` \| `"deleted"`                                                                                                                                                                                                                           |
 | `release`                | `Release`                                                                                                                                                                                                                                                            |
 | `limits`                 | \| `Readonly`\<\{ `cpuMs`: `number`; `subRequests`: `number`; \}\> \| `undefined`                                                                                                                                                                                    |
 | `tenant`                 | `Pick`\<[`TenantScope`](tenant.md#tenantscope), `"tenantId"` \| `"origin"`\>                                                                                                                                                                                         |
@@ -2651,7 +2651,7 @@ Activate the exact committed selection under the host's tenant pin.
 [`InstanceId`](index.md#instanceid); `owner`: \{ `kind`: `"installation"` \|
 `"deployment"`; `id`: `string`; \}; `appId`: `AppId`; `releaseId`: `ReleaseId`;
 `authorityVersion`: `number`; `stateSchema`: `number` \| `null`;
-`desiredStatus`: `"enabled"` \| `"disabled"` \| `"deleted"`; `status`:
+`desiredStatus`: `"disabled"` \| `"enabled"` \| `"deleted"`; `status`:
 `"active"` \| `"disabled"` \| `"deleted"` \| `"deleting"`; \}\>\>
 
 ##### fetch()
@@ -2992,7 +2992,7 @@ gill(
   title: string;
   state: "error";
   rows: readonly [];
-  reason?: "disabled" | "exec_isolation_required" | "params_required";
+  reason?: "exec_isolation_required" | "disabled" | "params_required";
   error: string;
   recovery?:   | {
      kind: "configure";
@@ -3052,7 +3052,7 @@ Invoke a Release-declared Gill in a fresh immutable frame.
 `string`; `title`: `string`; `state`: `"empty"`; `rows`: readonly \[\];
 `emptyText?`: `string`; `action?`: \{ `kind`: `"open"`; \}; `next?`: `string`;
 \} \| \{ `viewId`: `string`; `title`: `string`; `state`: `"error"`; `rows`:
-readonly \[\]; `reason?`: `"disabled"` \| `"exec_isolation_required"` \|
+readonly \[\]; `reason?`: `"exec_isolation_required"` \| `"disabled"` \|
 `"params_required"`; `error`: `string`; `recovery?`: \| \{ `kind`:
 `"configure"`; `param`: `string`; \} \| \{ `kind`: `"open"`; \}; \} \| \{
 `viewId`: `string`; `title`: `string`; `state`: `"full"`; `rows`: readonly
@@ -3322,7 +3322,7 @@ run(): Promise<
          }>
            | null;
      };
-     status: "enabled" | "disabled" | "deleted";
+     status: "disabled" | "enabled" | "deleted";
   };
   creation: "fresh" | "replacement" | "reminted";
   uiCheck:   | {
@@ -3404,7 +3404,7 @@ readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`,
 \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`;
 `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{
 `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`:
-`number`; \}\> \| `null`; \}; `status`: `"enabled"` \| `"disabled"` \|
+`number`; \}\> \| `null`; \}; `status`: `"disabled"` \| `"enabled"` \|
 `"deleted"`; \}; `creation`: `"fresh"` \| `"replacement"` \| `"reminted"`;
 `uiCheck`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`:
 `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \|
