@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.87.16
+
+### Patch Changes
+
+- Changes since 0.87.15:
+
+  - Updated starter Apps for the Shed release.
+  - Updated starter Apps for the Grove release.
+
 ## 0.87.15
 
 ### Patch Changes
