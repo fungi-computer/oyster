@@ -3,22 +3,29 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { URL, fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { log, error } from "node:console";
 import process from "node:process";
 import { parse } from "jsonc-parser";
-import { chromium, expect } from "playwright/test";
+import { chromium, errors, expect } from "playwright/test";
 import {
   launchIsolatedChromium,
   portsOf,
 } from "../../../../tooling/proof-runner/isolated-chromium.mjs";
 import { installRelease } from "@fungi.computer/oyster/pack";
+import { startTrialComputer } from "../../dist/standalone/trial-computer.js";
+import { installPackedTrial, packTrialTree } from "./try-proof-bootstrap.mjs";
+import { grantDeclaredAppCapabilities } from "./owner-grants.fixture.mjs";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
 import { seedDemo } from "../../../../apps/bonsai/scripts/seed-demo.mjs";
 import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
+import {
+  chooseFileMenuItem,
+  dirtyDot,
+} from "../../../../apps/inkcap/test/file-menu.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -55,6 +62,9 @@ config.r2_buckets = config.r2_buckets.map((bucket) => ({
   ...bucket,
   bucket_name: `edit-in-inkcap-${bucket.binding.toLowerCase().replaceAll("_", "-")}`,
 }));
+// The Team's Computer runs on the attached local machine, as `oyster try`
+// configures it (src/standalone/try-worker.ts); this host has no containers.
+config.vars = { ...config.vars, OYSTER_COMPUTER_BACKEND: "local" };
 await writeFile(`${work}/wrangler.json`, JSON.stringify(config));
 // The browser and harness use loopback; the root sees its declared HTTPS origin.
 const worker = spawn(
@@ -96,15 +106,54 @@ const stopped = new Promise((resolve) => worker.once("exit", resolve));
 const redact = (text) => text.split(key).join("[redacted]");
 let browser;
 let activePage;
+let computer;
 
 /** One Tourtois App's window pane (title bar, minimize button, body). */
 function paneOf(page, name) {
   return page.locator(`.tourtois-app-pane[aria-label="${name}"]`);
 }
 
+/** Bonsai opens on Changes; open koi-pond from Repositories, then one of its
+ * section tabs (labels in apps/bonsai/web/repo-navigation.tsx). */
+async function openRepositorySection(bonsai, section) {
+  await bonsai
+    .getByRole("tab", { name: "Repositories", exact: true })
+    .click({ timeout: 30_000 });
+  await bonsai
+    .getByRole("link", { name: "koi-pond", exact: true })
+    .first()
+    .click();
+  await bonsai
+    .getByRole("tablist", { name: "Repository sections", exact: true })
+    .getByRole("tab", { name: section, exact: true })
+    .click();
+}
+
 /** One Tourtois window's App frame, chosen by the App's own window pane. */
 function appFrame(page, name) {
   return paneOf(page, name).frameLocator(".tourtois-pane-body iframe");
+}
+
+/** Show one App's window. The desktop restores the last visit's windows,
+ * possibly after the desktop appears, so use a shown window and otherwise
+ * open it from its desktop icon, which a restored window may cover. */
+async function showApp(page, desktop, name) {
+  const pane = paneOf(page, name);
+  for (let attempt = 0; attempt < 6 && !(await pane.isVisible()); attempt++) {
+    // A phone shows one window; a restored one behind it is brought back.
+    if ((await pane.count()) > 0) {
+      await restoreApp(page, name);
+      continue;
+    }
+    try {
+      await desktop
+        .getByRole("button", { name, exact: true })
+        .click({ timeout: 5_000 });
+    } catch (cause) {
+      if (!(cause instanceof errors.TimeoutError)) throw cause;
+    }
+  }
+  await expect(pane).toBeVisible();
 }
 
 /** Bring a running App back through the shell's own running-App control,
@@ -140,6 +189,37 @@ async function runProof() {
       if (!ready) await delay(250);
     }
     assert.ok(ready, "Local Oyster did not start");
+    // A person's Team has a Computer; attach the same local one oyster try
+    // attaches, from this tree's packed install as the trial proofs do, so
+    // Inkcap's Explorer shows its files rather than "Computer offline".
+    const packing = globalThis.performance.now();
+    const bootstrap = `${work}/trial-bootstrap`;
+    await mkdir(`${bootstrap}/tarballs`, { recursive: true });
+    await installPackedTrial(
+      bootstrap,
+      await packTrialTree(`${bootstrap}/tarballs`),
+    );
+    const runtimeCli = `${bootstrap}/node_modules/@fungi.computer/oyster/dist/local-computer/dist/computer-cli.js`;
+    await chmod(runtimeCli, 0o755);
+    process.env.FUNGI_LOCAL_COMPUTER = runtimeCli;
+    const attaching = globalThis.performance.now();
+    computer = await startTrialComputer({
+      directory: `${work}/trial`,
+      url: origin,
+      key,
+      signal: new globalThis.AbortController().signal,
+    });
+    // The owner's Start (Tourtois Computers' own route) answers running once
+    // the attached machine serves the Team's Computer.
+    const started = await globalThis.fetch(
+      `${origin}/api/computers/workspace/start`,
+      { method: "POST", headers: { Authorization: `Bearer ${key}` } },
+    );
+    assert.equal(started.status, 200, await started.clone().text());
+    assert.deepEqual(await started.json(), { state: "running" });
+    log(
+      `Local Computer: packed in ${String(Math.round(attaching - packing))} ms, running in ${String(Math.round(globalThis.performance.now() - attaching))} ms`,
+    );
     for (const installationId of installations) {
       const installed = await installRelease({
         directory: releases.get(installationId),
@@ -152,6 +232,12 @@ async function runProof() {
         201,
         `${installationId} installation failed: ${await installed.text()}`,
       );
+      // A fresh install holds no grants until its owner consents.
+      await grantDeclaredAppCapabilities({
+        origin,
+        installationId,
+        headers: { Authorization: `Bearer ${key}` },
+      });
     }
     await seedDemo({
       origin,
@@ -159,6 +245,40 @@ async function runProof() {
       ownerKeyFile: keyFile,
       phase: "prepare",
     });
+    // A Team's Computer already holds the person's files before they open
+    // Inkcap: seed a text file through Inkcap's own writeFile method and a video
+    // (which that method cannot carry; it is UTF-8 text only) through the
+    // Computer's direct content door, before opening Inkcap on the
+    // Computer rather than through a repository handoff.
+    const auth = { Authorization: `Bearer ${key}` };
+    const markdown = "# Notes\n\nSeeded for the demo E2E proof.\n";
+    const wroteNotes = await globalThis.fetch(
+      `${origin}/apps/inkcap/methods/writeFile`,
+      {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: "/workspace/notes.md",
+          content: markdown,
+        }),
+      },
+    );
+    const notesReply = await wroteNotes.text();
+    assert.equal(wroteNotes.status, 200, notesReply);
+    // Inkcap's CC0 test clip; read, not fetched, and never committed a
+    // second time here.
+    const clip = await readFile(
+      `${repository}apps/inkcap/test/fixtures/flower.mp4`,
+    );
+    const wroteClip = await globalThis.fetch(
+      `${origin}/files/content?path=/workspace/clip.mp4`,
+      {
+        method: "PUT",
+        headers: { ...auth, "X-Oyster-Installation": "inkcap" },
+        body: clip,
+      },
+    );
+    assert.equal(wroteClip.status, 204, await wroteClip.text());
     browser = await launchIsolatedChromium(chromium, portsOf(origin), {
       headless: true,
     });
@@ -182,16 +302,15 @@ async function runProof() {
         await expect(desktop).toBeVisible({
           timeout: 30_000,
         });
-        await desktop
-          .getByRole("button", { name: "Bonsai", exact: true })
-          .click();
+        await showApp(page, desktop, "Bonsai");
         const bonsai = appFrame(page, "Bonsai");
+        // The Code tab previews the README; only an opened file has the editor
+        // button (apps/bonsai/web/code-tab.tsx, since b0d960e7d3).
+        await openRepositorySection(bonsai, "Code");
         await bonsai
-          .getByRole("link", { name: "koi-pond", exact: true })
+          .getByRole("link", { name: "README.md", exact: true })
           .first()
-          .click({ timeout: 30_000 });
-        // The Code tab shows the repository README until another file is chosen.
-        await bonsai.getByRole("link", { name: /^Code/ }).first().click();
+          .click();
         const edit = bonsai.getByRole("button", {
           name: "Edit in Inkcap",
           exact: true,
@@ -213,10 +332,10 @@ async function runProof() {
         const line = `Edited in Inkcap run ${String(run)}`;
         await editor.press("ControlOrMeta+End");
         await page.keyboard.insertText(`\n${line}\n`);
-        await inkcap
-          .locator(".inkcap-file-toolbar:visible")
-          .getByRole("button", { name: "Save", exact: true })
-          .click();
+        // A repository file saves from the More menu, as Inkcap's own
+        // repository proof does (apps/inkcap/test/repository.browser.mjs).
+        await chooseFileMenuItem(inkcap, inkcap, "Save");
+        await dirtyDot(inkcap).waitFor({ state: "detached", timeout: 30_000 });
         await page.screenshot({
           path: `${shots}/inkcap-saved-${width}-${theme}.png`,
         });
@@ -268,54 +387,13 @@ async function runProof() {
       await expect(desktop).toBeVisible({ timeout: 30_000 });
 
       // Row 10: the History tab lists this proof's own README saves.
-      await desktop
-        .getByRole("button", { name: "Bonsai", exact: true })
-        .click();
+      await showApp(page, desktop, "Bonsai");
       const bonsai = appFrame(page, "Bonsai");
-      await bonsai
-        .getByRole("link", { name: "koi-pond", exact: true })
-        .first()
-        .click({ timeout: 30_000 });
-      // The tab's internal id is "commits" but its displayed label is
-      // "History" (apps/bonsai/web/repo-navigation.tsx:20).
-      await bonsai
-        .getByRole("link", { name: /^History/ })
-        .first()
-        .click();
+      await openRepositorySection(bonsai, "History");
       await expect(bonsai.getByText("Edit README.md").first()).toBeVisible({
         timeout: 30_000,
       });
       await page.screenshot({ path: `${shots}/bonsai-commits.png` });
-
-      // Seed a text file through Inkcap's own writeFile method and a video
-      // (which that method cannot carry; it is UTF-8 text only) through the
-      // Computer's direct content door, before opening Inkcap on the
-      // Computer rather than through a repository handoff.
-      const auth = { Authorization: `Bearer ${key}` };
-      const markdown = "# Notes\n\nSeeded for the demo E2E proof.\n";
-      const wroteNotes = await globalThis.fetch(
-        `${origin}/apps/inkcap/methods/writeFile`,
-        {
-          method: "POST",
-          headers: { ...auth, "Content-Type": "application/json" },
-          body: JSON.stringify({ path: "/notes.md", content: markdown }),
-        },
-      );
-      assert.equal(wroteNotes.status, 200, await wroteNotes.text());
-      // Inkcap's CC0 test clip; read, not fetched, and never committed a
-      // second time here.
-      const clip = await readFile(
-        `${repository}apps/inkcap/test/fixtures/flower.mp4`,
-      );
-      const wroteClip = await globalThis.fetch(
-        `${origin}/files/content?path=/clip.mp4`,
-        {
-          method: "PUT",
-          headers: { ...auth, "X-Oyster-Installation": "inkcap" },
-          body: clip,
-        },
-      );
-      assert.equal(wroteClip.status, 204, await wroteClip.text());
 
       // Bonsai is still maximized from the History check above; its own
       // window covers the desktop's app icons (confirmed: a direct
@@ -327,9 +405,7 @@ async function runProof() {
       await paneOf(page, "Bonsai")
         .getByRole("button", { name: "Minimize Bonsai", exact: true })
         .click();
-      await desktop
-        .getByRole("button", { name: "Inkcap", exact: true })
-        .click();
+      await showApp(page, desktop, "Inkcap");
       const inkcap = appFrame(page, "Inkcap");
       await expect(
         inkcap.getByRole("main", { name: "Inkcap editor" }),
@@ -337,11 +413,16 @@ async function runProof() {
 
       // Row 53: the Explorer root label is the Computer's real name, not a
       // generic placeholder, and the tree loads within 10s with no "Loading".
+      // The Explorer starts collapsed when no file is open; open it as a
+      // person does, from the Files button (apps/inkcap/src/InkcapView.tsx).
+      const files = inkcap.getByRole("button", { name: "Files", exact: true });
+      if ((await files.getAttribute("aria-expanded")) === "false")
+        await files.click();
       const rootDecoration = inkcap.locator(
         '[data-item-path="/"] [data-item-section="decoration"]',
       );
       await expect(rootDecoration).toBeVisible({ timeout: 10_000 });
-      await expect(inkcap.getByText("Loading files…")).toHaveCount(0);
+      await expect(inkcap.getByText("Loading files")).toHaveCount(0);
       const computerName = await rootDecoration.innerText();
       assert.ok(
         computerName.length > 0,
@@ -358,26 +439,33 @@ async function runProof() {
       }
 
       // Row 53: the Markdown preview renders a heading from the seeded file.
-      await openTreeItem("/notes.md");
+      await openTreeItem("/workspace/notes.md");
       const notesEditor = inkcap.getByRole("textbox", {
-        name: "/notes.md",
+        name: "/workspace/notes.md",
         exact: true,
       });
       await expect(notesEditor).toBeVisible({ timeout: 10_000 });
-      const previewToggle = inkcap.getByRole("button", {
-        name: "Preview Markdown",
-        exact: true,
-      });
-      await previewToggle.click();
+      // Preview is a checkbox in the file's More menu; Inkcap owns that path.
+      await chooseFileMenuItem(
+        inkcap,
+        inkcap,
+        "Preview Markdown",
+        "menuitemcheckbox",
+      );
       await expect(
         inkcap.getByRole("heading", { name: "Notes", exact: true }),
       ).toBeVisible();
       await page.screenshot({ path: `${shots}/inkcap-markdown-preview.png` });
-      await previewToggle.click();
+      await chooseFileMenuItem(
+        inkcap,
+        inkcap,
+        "Preview Markdown",
+        "menuitemcheckbox",
+      );
       await expect(notesEditor).toBeVisible();
 
       // Row 53: the seeded clip renders real, playable video controls.
-      await openTreeItem("/clip.mp4");
+      await openTreeItem("/workspace/clip.mp4");
       const video = inkcap.locator("video");
       await expect(video).toBeVisible({ timeout: 10_000 });
       await expect(video).toHaveAttribute("controls", "");
@@ -388,16 +476,14 @@ async function runProof() {
 
       // Row 54: type without saving, minimize, restore — the edit, the open
       // file and its dirty (unsaved) state must all survive.
-      await openTreeItem("/notes.md");
+      await openTreeItem("/workspace/notes.md");
       await expect(notesEditor).toBeVisible({ timeout: 10_000 });
       await notesEditor.click();
       await notesEditor.press("ControlOrMeta+End");
       const unsavedLine = "Typed before minimize, never saved";
       await page.keyboard.insertText(`\n${unsavedLine}\n`);
-      const saveButton = inkcap
-        .locator(".inkcap-file-toolbar:visible")
-        .getByRole("button", { name: "Save", exact: true });
-      await expect(saveButton).toBeEnabled();
+      const unsaved = dirtyDot(inkcap);
+      await expect(unsaved).toBeVisible();
       await paneOf(page, "Inkcap")
         .getByRole("button", { name: "Minimize Inkcap", exact: true })
         .click();
@@ -406,7 +492,7 @@ async function runProof() {
       await restoreApp(page, "Inkcap");
       await expect(paneOf(page, "Inkcap")).toBeVisible();
       await expect(notesEditor).toContainText(unsavedLine);
-      await expect(saveButton).toBeEnabled();
+      await expect(unsaved).toBeVisible();
       await page.screenshot({ path: `${shots}/inkcap-restored.png` });
 
       await page.close();
@@ -458,6 +544,7 @@ async function runProof() {
     return false;
   } finally {
     await browser?.close();
+    await computer?.stop();
     worker.kill("SIGTERM");
     await stopped;
     await provider.close();

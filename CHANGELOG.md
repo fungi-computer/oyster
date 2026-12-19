@@ -1,5 +1,25 @@
 # @fungi.computer/oyster
 
+## 0.86.6
+
+### Patch Changes
+
+- Changes since 0.86.5:
+
+  - Updated starter Apps for the Grove release.
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Session-wire release.
+  - Updated starter Apps for the Shiitake release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/parakeet@0.23.7
+  - @fungi.computer/session-wire@0.0.55
+  - @fungi.computer/shiitake@0.25.59
+  - @fungi.computer/shiitake-extensions@0.17.59
+  - @fungi.computer/zookeeper@0.1.59
+
 ## 0.86.5
 
 ### Patch Changes
