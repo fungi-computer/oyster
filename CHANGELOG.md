@@ -1,5 +1,30 @@
 # @fungi.computer/oyster
 
+## 0.86.4
+
+### Patch Changes
+
+- Changes since 0.86.3:
+
+  - Updated starter Apps for the Bonsai release.
+  - Updated starter Apps for the Shed release.
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Agar release.
+
+- Updated dependencies
+  - @fungi.computer/agar@0.45.5
+  - @fungi.computer/braid@0.8.4
+  - @fungi.computer/computer@0.25.4
+  - @fungi.computer/darkroom@0.14.10
+  - @fungi.computer/nacre@0.17.4
+  - @fungi.computer/parakeet@0.23.5
+  - @fungi.computer/session-wire@0.0.53
+  - @fungi.computer/shiitake@0.25.57
+  - @fungi.computer/workflows-wire@0.7.88
+  - @fungi.computer/shiitake-extensions@0.17.57
+  - @fungi.computer/zookeeper@0.1.57
+
 ## 0.86.3
 
 ### Patch Changes
