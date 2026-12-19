@@ -194,13 +194,6 @@
     "package/dist/pi-ai/auth/oauth/openrouter.js",
     "package/dist/pi-ai/auth/oauth/radius.js",
     "package/dist/pi-ai/auth/oauth/xai.js",
-    "package/dist/pi-ai/compat.js",
-    "package/dist/pi-ai/utils/estimate.js",
-    "package/dist/pi-ai/utils/overflow.js",
-    "package/dist/pi-ai/utils/retry.js",
-    "package/dist/pi-ai/utils/text.js",
-    "package/dist/pi-ai/utils/transcript.js",
-    "package/dist/pi-ai/utils/uuid.js",
     "package/dist/request-failure.d.ts",
     "package/dist/request-failure.js",
     "package/dist/root-data.d.ts",
@@ -224,7 +217,6 @@
     "package/dist/standalone/prebuilt/worker.js.map",
     "package/dist/standalone/try-worker.js",
     "package/dist/standalone/worker.d.ts",
-    "package/dist/standalone/worker.js",
     "package/dist/starter-agent.d.ts",
     "package/dist/starter-agent.js",
     "package/dist/starter-apps.d.ts",
@@ -313,14 +305,21 @@
     "package/docs/api/workers-git.md",
     "package/docs/api/workers.md",
     "package/docs/site/agent-quickstart.mdx",
+    "package/examples/standalone/package.json",
     "package/examples/standalone/worker.ts",
     "package/examples/standalone/wrangler.celld.jsonc",
     "package/examples/standalone/wrangler.jsonc",
     "package/package.json"
   ],
   "hashedTarballFiles": [
-    { "pattern": "package/dist/chunks/sdk/shared-<hash>.js", "count": 289 },
-    { "pattern": "package/dist/chunks/types/shared-<hash>.d.ts", "count": 50 }
+    {
+      "pattern": "package/dist/chunks/sdk/shared-<hash>.js",
+      "count": 218
+    },
+    {
+      "pattern": "package/dist/chunks/types/shared-<hash>.d.ts",
+      "count": 50
+    }
   ],
   "localDependencies": [
     "../../forks/capnweb",
@@ -430,16 +429,17 @@
   },
   "workerBundle": {
     "entry": "examples/standalone/worker.ts",
-    "config": "examples/standalone/wrangler.jsonc"
+    "config": "examples/standalone/wrangler.jsonc",
+    "manifest": "examples/standalone/package.json"
   },
   "consumerDevDependencies": {
-    "@modelcontextprotocol/sdk": "1.30.0",
+    "semver": "7.8.5",
+    "@cloudflare/workers-types": "5.20261109.1",
     "@types/node": "24.13.3",
     "@types/react": "18.3.3",
     "@types/react-dom": "18.3.3",
-    "effect": "4.0.2",
     "react": "18.3.1",
-    "react-dom": "18.3.1",
-    "@cloudflare/workers-types": "5.20261109.1"
-  }
+    "react-dom": "18.3.1"
+  },
+  "consumerOptionalPeers": true
 }

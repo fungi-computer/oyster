@@ -93,6 +93,14 @@ disables unneeded dependency scripts. If `pnpm add` reports
 dependency not listed there, review that package before allowing its scripts.
 Then create the bucket, deploy and install the Apps as in the README.
 
+The copied standalone Worker bundles Oyster's SDK peers. If you customize or
+fork it to import library entries such as `oyster/workers`, install the optional
+library peers using the complete command generated in the
+[published README](https://www.npmjs.com/package/@fungi.computer/oyster#install).
+When upgrading Oyster, update the exact `effect`, `zod` and `@fungi.computer/*`
+peers together from that release's command. Keeping pins from a different
+release can produce npm `ERESOLVE` conflicts.
+
 `wrangler.jsonc` names the Worker `oyster`, its Release bucket `oyster-releases`
 and its Artifacts namespace `oyster`. If you rename the Worker, update
 `OYSTER_ORIGIN` to its URL at the same time. Without the `BROWSER` binding, a

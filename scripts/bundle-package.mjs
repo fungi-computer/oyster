@@ -21,6 +21,20 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import * as z from "zod";
 
+class OysterBundleError extends Error {
+  /** @type {"OysterBundleError"} */
+  _tag = "OysterBundleError";
+  /**
+   * @param {"external_versions" | "bundled_peer" | "bundle_invalid"} code
+   * @param {string} message
+   */
+  constructor(code, message) {
+    super(message);
+    this.name = this._tag;
+    this.code = code;
+  }
+}
+
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const nativeExternal = [
   "wrangler",
@@ -82,6 +96,9 @@ const noticeExternal = [
   "clean-git-ref",
   "diff3",
 ];
+// These published declarations contain intentional optional type probes that
+// TypeScript understands but declaration bundlers cannot resolve as modules.
+const declarationExternal = ["@anthropic-ai/sdk", "openai"];
 const basePackages = [
   ...noticeExternal,
   ...nativeExternal,
@@ -94,10 +111,12 @@ const basePackages = [
   // external, so the shim stays real for the consumer's bundler to resolve.
   "use-sync-external-store",
 ];
+// Library consumers install these themselves. The Node graphs below bundle them,
+// so the `try`/CLI path needs none of them: they ship as optional peers.
+const identityCriticalPeer = (name) =>
+  name === "effect" || name === "zod" || name.startsWith("@fungi.computer/");
+const peerExternal = [...identityExternal, ...conditionalExternal];
 const realPackages = [...basePackages, ...nodeCjsExternal];
-// These published declarations contain intentional optional type probes that
-// TypeScript understands but declaration bundlers cannot resolve as modules.
-const declarationExternal = ["@anthropic-ai/sdk", "openai"];
 const environmentTypes = ["@cloudflare/workers-types"];
 const nodeBanner = {
   js: "import { createRequire as __oysterCreateRequire } from 'node:module';\nimport { fileURLToPath as __oysterFilePath } from 'node:url';\nconst require = __oysterCreateRequire(import.meta.url);\nconst __filename = __oysterFilePath(import.meta.url);",
@@ -141,7 +160,10 @@ async function namedPackageOwner(path) {
     }
     if (directory === repository) break;
   }
-  throw new Error(`No named package owns bundle input ${path}`);
+  throw new OysterBundleError(
+    "bundle_invalid",
+    `No named package owns bundle input ${path}`,
+  );
 }
 
 // TypeScript owns syntax in audits. Embedded source-code string constants do
@@ -158,6 +180,7 @@ function syntaxEvidence(ts, path, text) {
   const locators = [];
   const urls = [];
   const cjsBuiltins = [];
+  let hasIndirectImport = false;
   const record = (specifier) => {
     imports.push(specifier);
   };
@@ -198,6 +221,13 @@ function syntaxEvidence(ts, path, text) {
     )
       record(node.arguments[0].text);
     if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0] &&
+      ts.isIdentifier(node.arguments[0])
+    )
+      hasIndirectImport = true;
+    if (
       ts.isPropertyAccessExpression(node) &&
       ts.isMetaProperty(node.expression) &&
       node.expression.keywordToken === ts.SyntaxKind.ImportKeyword
@@ -226,6 +256,38 @@ function syntaxEvidence(ts, path, text) {
     ts.forEachChild(node, visit);
   };
   visit(source);
+  if (hasIndirectImport) {
+    // The compiler owns constant binding and scope. A minifier can turn these
+    // indirect loads into literals after esbuild has finished resolving imports.
+    // Record their actual source package context before publication prunes it.
+    const absolute = resolve(repository, path);
+    const program = ts.createProgram([absolute], {
+      allowJs: true,
+      checkJs: true,
+      noResolve: true,
+      noLib: true,
+      noEmit: true,
+      types: [],
+    });
+    const checked = program.getSourceFile(absolute);
+    if (checked) {
+      const checker = program.getTypeChecker();
+      const collect = (node) => {
+        if (
+          ts.isCallExpression(node) &&
+          node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+          node.arguments[0] &&
+          ts.isIdentifier(node.arguments[0])
+        ) {
+          const type = checker.getTypeAtLocation(node.arguments[0]);
+          if (type.isStringLiteral() && bare(type.value))
+            locators.push(type.value);
+        }
+        ts.forEachChild(node, collect);
+      };
+      collect(checked);
+    }
+  }
   return {
     imports,
     locators,
@@ -248,7 +310,8 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
     (contained(source, output) &&
       !contained(join(source, ".botanical"), output))
   )
-    throw new Error(
+    throw new OysterBundleError(
+      "bundle_invalid",
       "Output must be separate from built inputs and source files",
     );
   const manifest = await json(join(stage, "package.json"));
@@ -257,15 +320,24 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
     manifest.name !== "@fungi.computer/oyster" ||
     manifest.version !== ownerManifest.version
   )
-    throw new Error("Staged Oyster and built source versions disagree");
+    throw new OysterBundleError(
+      "bundle_invalid",
+      "Staged Oyster and built source versions disagree",
+    );
   const computerManifest = await json(
     join(stage, "dist/cloudflare-computer/package.json"),
   );
   if (computerManifest.name !== "@fungi.computer/computer")
-    throw new Error("Expected the assembled Computer image context");
+    throw new OysterBundleError(
+      "bundle_invalid",
+      "Expected the assembled Computer image context",
+    );
   const truffleManifest = await json(join(truffle, "package.json"));
   if (truffleManifest.name !== "@fungi.computer/truffle")
-    throw new Error("Computer input is not the Truffle owner");
+    throw new OysterBundleError(
+      "bundle_invalid",
+      "Computer input is not the Truffle owner",
+    );
   // Refuse to overwrite any existing artifact, including a previous failed run.
   await mkdir(output);
   const report = {
@@ -276,6 +348,7 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
     profiles: {},
     computerResourceVersion: computerManifest.version,
     dependencies: {},
+    peerDependencies: {},
     removedDependencies: [],
     runtimeUrls: [],
     declarationImports: [],
@@ -335,17 +408,27 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
     const addRuntime = (value) => {
       const path = z.string().parse(value);
       if (!path.startsWith("./dist/") || !path.endsWith(".js"))
-        throw new Error(`Unsupported runtime entry ${String(path)}`);
+        throw new OysterBundleError(
+          "bundle_invalid",
+          `Unsupported runtime entry ${String(path)}`,
+        );
       runtimeEntries[path.slice("./dist/".length, -3)] = join(stage, path);
     };
     const addDeclaration = (value) => {
       const path = z.string().parse(value);
       if (!path.startsWith("./dist/") || !path.endsWith(".d.ts"))
-        throw new Error(`Unsupported declaration entry ${String(path)}`);
+        throw new OysterBundleError(
+          "bundle_invalid",
+          `Unsupported declaration entry ${String(path)}`,
+        );
       declarationEntries[path.slice("./dist/".length, -5)] = join(source, path);
     };
-    for (const entry of Object.values(manifest.exports)) {
-      addRuntime(entry.import);
+    for (const [name, entry] of Object.entries(manifest.exports)) {
+      if (name === "./standalone") {
+        // Wrangler already owns this executable graph, its shims and maps.
+        // It must deploy from a linked try project without the SDK's peers.
+        entry.import = "./dist/standalone/prebuilt/worker.js";
+      } else addRuntime(entry.import);
       addDeclaration(entry.types);
     }
     // These already-generated source-text assets are also package-import roots.
@@ -363,7 +446,10 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       pathToFileURL(join(source, "package.json")),
     );
     if (!piMetadata)
-      throw new Error("The retained Pi runtime owner is unavailable.");
+      throw new OysterBundleError(
+        "bundle_invalid",
+        "The retained Pi runtime owner is unavailable.",
+      );
     const piRoot = await realpath(dirname(piMetadata));
     const piLoaders = new Map();
     const piImports = {};
@@ -421,12 +507,14 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       },
     };
     // Bare CommonJS builtins and node: spellings share Node's own inventory.
-    const external = [
-      ...basePackages,
-      "node:*",
-      "bun:*",
-      "cloudflare:*",
-      ...builtinModules,
+    const protocols = ["node:*", "bun:*", "cloudflare:*", ...builtinModules];
+    const external = [...basePackages, ...protocols];
+    // The CLI, try Worker and Computer ship bundled: everything the SDK graph
+    // leaves to its consumer is compiled in, so `npx oyster try` installs none
+    // of the optional peers.
+    const nodeExternal = [
+      ...basePackages.filter((name) => !peerExternal.includes(name)),
+      ...protocols,
     ];
     const runGraph = async (name, entryPoints, options) => {
       const result = await build({
@@ -435,7 +523,7 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
         bundle: true,
         format: "esm",
         target: "node24",
-        external,
+        external: nodeExternal,
         metafile: true,
         minify: true,
         keepNames: true,
@@ -497,40 +585,14 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       });
     // Bundle only Local's existing Computer entry. Its original dist-relative
     // native/seatbelt/preload/metadata layout survives beneath this stable root.
+    // It bundles its own Pi runtime: the SDK's Pi chunks import optional peers.
     const localRoot = join(output, "dist/local-computer");
     const computerMetafile = await bundleTrialComputer({
       source: truffle,
       destination: localRoot,
-      external,
+      external: nodeExternal,
       workingDirectory: repository,
-      plugins: [
-        {
-          name: "share-pi-runtime-with-sdk",
-          setup(builder) {
-            builder.onResolve(
-              { filter: /^@earendil-works\/pi-ai(?:\/|$)/ },
-              async (args) => {
-                if (args.pluginData?.oysterPiComputerResolution) return;
-                const resolved = await builder.resolve(args.path, {
-                  importer: args.importer,
-                  resolveDir: args.resolveDir,
-                  kind: args.kind,
-                  pluginData: { oysterPiComputerResolution: true },
-                });
-                if (resolved.errors.length) return { errors: resolved.errors };
-                const actual = await realpath(resolved.path);
-                if (!contained(join(piRoot, "dist"), actual))
-                  throw new Error(`Unexpected retained Pi entry ${actual}`);
-                const resource = relative(join(piRoot, "dist"), actual)
-                  .split(sep)
-                  .join("/");
-                runtimeEntries[`pi-ai/${resource.slice(0, -3)}`] = actual;
-                return { path: `../../pi-ai/${resource}`, external: true };
-              },
-            );
-          },
-        },
-      ],
+      registerLazyPi: true,
     });
     // Read the final child, not cached build output: its native versions come
     // from the current release's TUI metadata even when Turbo restores dist.
@@ -583,7 +645,8 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
           item.kind === "require-call" &&
           !isBuiltin(item.path)
         )
-          throw new Error(
+          throw new OysterBundleError(
+            "bundle_invalid",
             `Shared SDK retains an external CommonJS require of ${item.path} at ${input}; retain its importing package owner`,
           );
     }
@@ -628,7 +691,11 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
             "chunks/sdk",
             chunk.moduleIds.flatMap((id) => {
               const owners = sdkOwners.get(id);
-              if (!owners) throw new Error(`Unknown SDK chunk input ${id}`);
+              if (!owners)
+                throw new OysterBundleError(
+                  "bundle_invalid",
+                  `Unknown SDK chunk input ${id}`,
+                );
               return owners;
             }),
           )}.js`,
@@ -668,6 +735,14 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       bin,
       "dist/standalone/install-apps-cli.js",
     ]);
+    // Mycelium stamps its build identity from its own location; bundled, that
+    // is the CLI's location, which carries no Git checkout and answers null.
+    const bundledUrlOwners = new Set([
+      "packages/mycelium/dist/internal/build-identity.node.js",
+    ]);
+    // The Computer registers Pi's literal loaders, so these fallbacks never run.
+    const piLoaderFiles =
+      /\/@earendil-works\/pi-ai\/dist\/(?:api\/bedrock-converse-stream\.lazy|auth\/oauth\/load)\.js$/u;
     const computerUrlOwners = new Set([
       "dist/computer-cli.js",
       "dist/private-fungi-mcp-connection.js",
@@ -686,7 +761,11 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
         await readFile(absolute, "utf8"),
       );
       for (const specifier of syntax.locators)
-        note(specifier, absolute, "runtime:package-locator");
+        note(
+          specifier,
+          absolute,
+          sdkInputs.has(input) ? "runtime:sdk" : "runtime:package-locator",
+        );
       // Pi's retained empty-environment fallback is guarded by process.versions.bun.
       // Bun supplies require in ESM; Node and Workers return before that branch.
       // Bundling preserves that native branch without injecting Node into Workers.
@@ -700,20 +779,28 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       )
         unsupportedCommonJs.push(input);
       for (const site of syntax.urls) {
+        // Effect reads a bundler-defined environment record here, not a URL.
         const owned =
+          (site.property === "url" &&
+            (bundledUrlOwners.has(input) ||
+              piLoaderFiles.test(absolute.split(sep).join("/")))) ||
+          (site.property === "env" &&
+            absolute.endsWith("/effect/dist/ConfigProvider.js")) ||
           (contained(stage, absolute) &&
             oysterUrlOwners.has(relative(stage, absolute))) ||
           (contained(truffle, absolute) &&
             computerUrlOwners.has(relative(truffle, absolute)));
         report.runtimeUrls.push({ source: input, ...site, owned });
         if (!owned)
-          throw new Error(
+          throw new OysterBundleError(
+            "bundle_invalid",
             `Unowned executable import.meta.${site.property} at ${input}:${site.line}; keep its owner real or preserve its exact asset layout before pruning`,
           );
       }
     }
     if (unsupportedCommonJs.length > 0)
-      throw new Error(
+      throw new OysterBundleError(
+        "bundle_invalid",
         `Shared SDK still embeds CommonJS builtin require calls at ${unsupportedCommonJs.join(", ")}; retain those actual package owners before pruning`,
       );
     let declarations;
@@ -771,7 +858,8 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
         for (const specifier of syntax.imports.filter(bare)) {
           report.declarationImports.push({ file: item.fileName, specifier });
           if (!preserve(specifier))
-            throw new Error(
+            throw new OysterBundleError(
+              "bundle_invalid",
               `Unbundled declaration import ${specifier} in ${item.fileName}`,
             );
         }
@@ -780,7 +868,10 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       await declarations?.close();
     }
     if (report.diagnostics.some((item) => item.code === "UNRESOLVED_IMPORT"))
-      throw new Error("Declaration build has unresolved imports");
+      throw new OysterBundleError(
+        "bundle_invalid",
+        "Declaration build has unresolved imports",
+      );
     // These are resolved and linked from the fetched runtime, rather than
     // imported as JavaScript. Retain the actual tool packages once.
     for (const tool of ["wrangler", "pnpm"])
@@ -803,13 +894,24 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       )
         continue;
       if (!use.importer)
-        throw new Error(`Missing importer for external ${use.specifier}`);
+        throw new OysterBundleError(
+          "bundle_invalid",
+          `Missing importer for external ${use.specifier}`,
+        );
+      // A bundled package's own optional peer (it imports it inside try/catch)
+      // stays absent unless the user installs it, exactly as in that package.
+      const importerOwner = await namedPackageOwner(use.importer);
+      if (
+        importerOwner.peerDependenciesMeta?.[use.specifier]?.optional === true
+      )
+        continue;
       const location = findPackageJSON(
         use.specifier,
         pathToFileURL(use.importer),
       );
       if (!location)
-        throw new Error(
+        throw new OysterBundleError(
+          "bundle_invalid",
           `No package metadata for ${use.specifier} from ${use.importer}`,
         );
       const owner = z
@@ -824,26 +926,63 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       byOwner.set(owner.name, record);
     }
     const dependencies = {};
+    const peers = {};
+    // The shared SDK and the published declarations reach the optional peers
+    // through a library consumer's own install. The bundled CLI, Worker and
+    // Computer compile them in, so `npx oyster try` needs none of them.
+    const consumerReasons = new Set(["runtime:sdk", "declaration"]);
     for (const [name, { versions, uses }] of byOwner) {
       if (versions.size !== 1)
-        throw new Error(
+        throw new OysterBundleError(
+          "external_versions",
           `External ${name} resolves to ${[...versions].join(", ")}; cannot publish a single pin. Uses: ${JSON.stringify(uses)}`,
         );
-      dependencies[name] = [...versions][0];
-      report.dependencies[name] = {
-        spec: dependencies[name],
+      if (
+        declarationExternal.includes(name) &&
+        uses.every((use) => use.reason === "declaration")
+      )
+        continue;
+      const peer = peerExternal.includes(name);
+      if (peer && !uses.every((use) => consumerReasons.has(use.reason)))
+        throw new OysterBundleError(
+          "bundled_peer",
+          `${name} is imported by the bundled CLI, Worker or Computer; it cannot be an optional peer. Uses: ${JSON.stringify(uses)}`,
+        );
+      const version = [...versions][0];
+      const spec =
+        peer && !identityCriticalPeer(name) ? `^${version}` : version;
+      (peer ? peers : dependencies)[name] = spec;
+      report[peer ? "peerDependencies" : "dependencies"][name] = {
+        spec,
         versions: [...versions],
         evidence: uses,
       };
     }
     for (const name of ["@fungi.computer/truffle", "@fungi.computer/computer"])
       if (Object.hasOwn(dependencies, name))
-        throw new Error(`Bundle still depends on broad resource owner ${name}`);
+        throw new OysterBundleError(
+          "bundle_invalid",
+          `Bundle still depends on broad resource owner ${name}`,
+        );
     report.removedDependencies = Object.keys(manifest.dependencies ?? {})
       .filter((name) => !Object.hasOwn(dependencies, name))
       .sort();
     manifest.dependencies = Object.fromEntries(
       Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b)),
+    );
+    // Identity peers are exact; other optional peers accept compatible upgrades.
+    const sorted = (record) =>
+      Object.fromEntries(
+        Object.entries(record).sort(([a], [b]) => a.localeCompare(b)),
+      );
+    manifest.peerDependencies = sorted({
+      ...manifest.peerDependencies,
+      ...peers,
+    });
+    manifest.peerDependenciesMeta = sorted(
+      Object.fromEntries(
+        Object.keys(peers).map((name) => [name, { optional: true }]),
+      ),
     );
     // Linked legal comments are emitted by esbuild. Preserve complete license
     // texts with the existing maintained notice-file discovery owner too.
@@ -866,7 +1005,8 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
           if (
             createHash("sha256").update(bytes).digest("hex") !== notice.sha256
           )
-            throw new Error(
+            throw new OysterBundleError(
+              "bundle_invalid",
               `Upstream notice checksum mismatch: ${notice.file}`,
             );
           texts.push(bytes.toString("utf8"));
@@ -883,7 +1023,10 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       pathToFileURL(join(source, "package.json")),
     );
     if (!cordycepsMetadata)
-      throw new Error("The computerd notice graph is unavailable");
+      throw new OysterBundleError(
+        "bundle_invalid",
+        "The computerd notice graph is unavailable",
+      );
     for (const [file, base] of [
       [join(source, "dist/build/candidate-cli-metafile.json"), source],
       [
@@ -919,7 +1062,8 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       });
     }
     if (missingNotices.length > 0)
-      throw new Error(
+      throw new OysterBundleError(
+        "bundle_invalid",
         `No upstream notice text for bundled packages ${missingNotices.join(", ")}`,
       );
     await writeFile(
@@ -936,6 +1080,32 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       ...new Set([...(manifest.files ?? []), "THIRD_PARTY_NOTICES"]),
     ];
     await writeJson(join(output, "package.json"), manifest);
+    const { trialProjectManifest } = await import(
+      pathToFileURL(join(source, "dist/standalone/trial-dependencies.js"))
+    );
+    await writeJson(
+      join(output, "examples/standalone/package.json"),
+      trialProjectManifest(manifest),
+    );
+    const readme = join(output, "README.md");
+    const peerCommand = [true, false]
+      .map((identity) => {
+        const entries = Object.entries(peers)
+          .filter(([name]) => identityCriticalPeer(name) === identity)
+          .sort(([a], [b]) => a.localeCompare(b));
+        return entries.length === 0
+          ? null
+          : `npm install${identity ? " --save-exact" : ""} ${entries.map(([name, version]) => `${name}@${version}`).join(" ")}`;
+      })
+      .filter((line) => line !== null)
+      .join("\n");
+    await writeFile(
+      readme,
+      (await readFile(readme, "utf8")).replace(
+        /<!-- oyster-library-peers:start -->[\s\S]*?<!-- oyster-library-peers:end -->/u,
+        `<!-- oyster-library-peers:start -->\n\n\`\`\`sh\n${peerCommand}\n\`\`\`\n\n<!-- oyster-library-peers:end -->`,
+      ),
+    );
     await writeJson(join(output, "bundle-metafile.json"), combined);
     report.status = "pass";
   } catch (cause) {
@@ -961,7 +1131,8 @@ if (import.meta.main) {
     strict: true,
   });
   if (!values.source || !values.stage || !values.out)
-    throw new Error(
+    throw new OysterBundleError(
+      "bundle_invalid",
       "Usage: bundle-package.mjs --source BUILT_OYSTER --stage PREPARED_PACKAGE --out NEW_ARTIFACT [--truffle BUILT_LOCAL]",
     );
   const report = await bundleOysterPackage({

@@ -1,5 +1,30 @@
 # @fungi.computer/oyster
 
+## 0.87.15
+
+### Patch Changes
+
+- Changes since 0.87.14:
+
+  - fix(oyster): preserve consumer peer pins during release
+  - fix(oyster): deploy the bundled standalone Worker
+  - fix(oyster): complete optional-peer deployment contracts
+  - fix(oyster): complete optional-peer consumer packaging
+  - perf(oyster): ship try bundled and library packages as optional peers
+
+- Updated dependencies
+  - @fungi.computer/agar@0.45.14
+  - @fungi.computer/braid@0.9.2
+  - @fungi.computer/computer@0.25.13
+  - @fungi.computer/darkroom@0.14.19
+  - @fungi.computer/nacre@0.17.13
+  - @fungi.computer/parakeet@0.24.7
+  - @fungi.computer/session-wire@0.0.63
+  - @fungi.computer/shiitake@0.26.7
+  - @fungi.computer/workflows-wire@0.7.99
+  - @fungi.computer/shiitake-extensions@0.17.68
+  - @fungi.computer/zookeeper@0.1.67
+
 ## 0.87.14
 
 ### Patch Changes

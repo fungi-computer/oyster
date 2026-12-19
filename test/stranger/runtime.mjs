@@ -1,7 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { findPackageJSON } from "node:module";
 import { readFile } from "node:fs/promises";
+import { URL } from "node:url";
 const { Request } = globalThis;
 import assert from "node:assert/strict";
+import { valid, satisfies } from "semver";
 import { ownerKeyAuth, ownerKeyCookieName } from "@fungi.computer/oyster/auth";
 import { DatabaseSync } from "node:sqlite";
 import * as Effect from "effect/Effect";
@@ -579,6 +582,51 @@ const packageMetadataPath = findPackageJSON(
 assert.ok(packageMetadataPath);
 const packageMetadata = JSON.parse(await readFile(packageMetadataPath, "utf8"));
 assert.equal(packageMetadata.dependencies["@opentui/keymap"], undefined);
+
+// The host executes the Computer's bin directly. A synthetic bundler entry must
+// preserve its shebang, and its complete lazy-provider graph must load first.
+const computer = spawnSync("./node_modules/.bin/fungi-local-computer", [], {
+  encoding: "utf8",
+  timeout: 30_000,
+});
+assert.equal(computer.error, undefined);
+assert.equal(computer.status, 1);
+assert.equal(computer.stdout, '{"kind":"no_runtime"}\n');
+
+// Optional SDK peers remain separate from the dependencies fetched by the
+// bundled CLI.
+const optionalPeers = Object.keys(packageMetadata.peerDependenciesMeta);
+assert.deepEqual(
+  optionalPeers.filter((name) => name in packageMetadata.dependencies),
+  [],
+  "an optional peer must not also be installed with `npx oyster try`",
+);
+for (const name of optionalPeers) {
+  const spec = packageMetadata.peerDependencies[name];
+  const installed = Schema.decodeUnknownSync(
+    Schema.Struct({ version: Schema.String }),
+  )(
+    JSON.parse(
+      await readFile(
+        new URL(`./node_modules/${name}/package.json`, import.meta.url),
+        "utf8",
+      ),
+    ),
+  );
+  // Exactness is the publication's choice, not another package-name policy.
+  if (valid(spec) === spec) assert.equal(installed.version, spec);
+  else
+    assert.ok(
+      satisfies(installed.version, spec),
+      `${name} must satisfy ${spec}`,
+    );
+  assert.equal(packageMetadata.peerDependenciesMeta[name].optional, true);
+}
+assert.equal(packageMetadata.peerDependenciesMeta.openai, undefined);
+assert.equal(
+  packageMetadata.peerDependenciesMeta["@anthropic-ai/sdk"],
+  undefined,
+);
 
 // The original-byte owner is usable without importing the Worker route graph.
 const { originalFileResponse } =

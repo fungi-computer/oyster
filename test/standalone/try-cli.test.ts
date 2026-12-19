@@ -177,6 +177,15 @@ it("keeps the selected package's Wrangler pin", async () => {
   const selected = {
     ...own,
     version: "9.8.7",
+    peerDependencies: {
+      ...own.peerDependencies,
+      effect: "4.0.2",
+      hono: "^4.13.5",
+    },
+    peerDependenciesMeta: {
+      effect: { optional: true },
+      hono: { optional: true },
+    },
     dependencies: { ...own.dependencies, wrangler: "4.173.1" },
   };
   const manifest = trialProjectManifest(selected);
@@ -184,6 +193,8 @@ it("keeps the selected package's Wrangler pin", async () => {
     selected.version,
   );
   expect(manifest.dependencies.wrangler).toBe(selected.dependencies.wrangler);
+  expect(manifest.dependencies.effect).toBeUndefined();
+  expect(manifest.dependencies.hono).toBeUndefined();
   expect(manifest).not.toHaveProperty("overrides");
 });
 

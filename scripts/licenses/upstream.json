@@ -9,5 +9,31 @@
         "sha256": "127161487fae720d42adf2bbb7e5e047174fc443050e799c3fb2cad407d721ab"
       }
     ]
+  },
+  {
+    "packages": [
+      "@aws-sdk/credential-provider-http@3.972.74",
+      "@aws-sdk/credential-provider-login@3.972.79",
+      "@aws-sdk/nested-clients@3.997.46"
+    ],
+    "revisionEvidence": "The npm archives omit the license; package.json declares Apache-2.0 and repository aws/aws-sdk-js-v3 (no gitHead). Repository LICENSE revision pinned below.",
+    "notices": [
+      {
+        "file": "aws-sdk-js-v3-LICENSE",
+        "source": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/5734d9d55de9e87190ab2badd5cd4805c29300e7/LICENSE",
+        "sha256": "edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d"
+      }
+    ]
+  },
+  {
+    "packages": ["proxy-agent-negotiate@1.1.0"],
+    "revisionEvidence": "The npm archive omits the license; package.json declares MIT and repository TooTallNate/proxy-agents (no gitHead). The monorepo's http-proxy-agent MIT LICENSE (same author, same repository) at the pinned revision is the nearest published text.",
+    "notices": [
+      {
+        "file": "proxy-agents-LICENSE",
+        "source": "https://raw.githubusercontent.com/TooTallNate/proxy-agents/890a2080267b35f5accfa3ee0edd165f158a3c4d/packages/http-proxy-agent/LICENSE",
+        "sha256": "71368fd0f5b4129191e9afcd1e1ef2dc89a9090d3e4d80bbab92dafd032b3bef"
+      }
+    ]
   }
 ]

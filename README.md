@@ -349,7 +349,28 @@ npm install @fungi.computer/oyster react react-dom
 Oyster is ESM only and runs on Node 24.2 or newer, Cloudflare Workers and celld.
 React and React DOM 18.3 or 19.2 are peer dependencies; the host renders its
 pages with them. Add Wrangler as a dev dependency to run or deploy a Worker.
-Oyster includes the standalone host's Computer image context.
+
+Apps created with `create-fungi-app` and published App repositories receive
+Oyster's library peer declarations during release preparation.
+
+`npx @fungi.computer/oyster try` and its standalone Worker compile in the
+optional SDK peers. A project that imports Oyster as a library installs the
+packages Oyster's entries import, because they are optional peers
+(`peerDependenciesMeta` marks each one optional, so npm, pnpm and Bun leave them
+out of a plain install):
+
+<!-- oyster-library-peers:start -->
+
+The published README generates the complete installation command from Oyster's
+own manifest during package preparation.
+
+<!-- oyster-library-peers:end -->
+
+When one is missing, Node stops with
+`Cannot find package '<name>' imported from .../@fungi.computer/oyster/...`
+(Wrangler says `Could not resolve "<name>"`); install that package at the
+version Oyster lists. Oyster includes the standalone host's Computer image
+context.
 
 ## Examples
 

@@ -11,7 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createRequire, findPackageJSON, isBuiltin } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as z from "zod";
 
@@ -30,6 +30,10 @@ export async function bundleTrialComputer({
   external,
   plugins = [],
   workingDirectory = process.cwd(),
+  // Pi loads Bedrock and its OAuth flows through variable specifiers that a
+  // bundle cannot follow. Pi's own registrations make them literal imports,
+  // so a self-contained Computer carries them instead of reaching for files.
+  registerLazyPi = false,
 }) {
   const manifest = await metadata(join(source, "package.json"));
   if (manifest.name !== "@fungi.computer/truffle")
@@ -38,7 +42,22 @@ export async function bundleTrialComputer({
   const output = join(destination, "dist/computer-cli.js");
   const result = await build({
     absWorkingDir: workingDirectory,
-    entryPoints: [join(source, "dist/computer-cli.js")],
+    ...(registerLazyPi
+      ? {
+          stdin: {
+            contents: [
+              "#!/usr/bin/env node",
+              'import { registerLazyBedrockProvider } from "@earendil-works/pi-ai/lazy-bedrock-provider";',
+              'import { registerLazyOAuthFlows } from "@earendil-works/pi-ai/lazy-oauth";',
+              "registerLazyBedrockProvider();",
+              "registerLazyOAuthFlows();",
+              'await import("./dist/computer-cli.js");',
+            ].join("\n"),
+            resolveDir: source,
+            sourcefile: "computer-entry.js",
+          },
+        }
+      : { entryPoints: [join(source, "dist/computer-cli.js")] }),
     outfile: output,
     bundle: true,
     platform: "node",
@@ -54,6 +73,11 @@ export async function bundleTrialComputer({
       js: "import { createRequire as __computerRequire } from 'node:module'; import { fileURLToPath as __computerFilePath } from 'node:url'; const require = __computerRequire(import.meta.url); const __filename = __computerFilePath(import.meta.url); process.env.FUNGI_BUNDLED_CLI = __filename;",
     },
   });
+  // The generated entry has no file to audit; its imports are all real inputs.
+  if (registerLazyPi)
+    delete result.metafile.inputs[
+      relative(workingDirectory, join(source, "computer-entry.js"))
+    ];
   await chmod(output, 0o755);
   const nativeOwner = await metadata(
     new URL("../../../apps/tui/package.json", import.meta.url),
