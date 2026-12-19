@@ -96,7 +96,6 @@ export type StandaloneEnv = OysterGitWorkerEnv &
   StandaloneWorkflowEnv &
   AppSourceBindingEnv & {
     OYSTER_HOME_INSTALLATION: string;
-    OYSTER_TRIAL_LAUNCH_ID?: string;
     /** `disabled` closes the Computer's public download lane. */
     COMPUTER_PUBLIC_EGRESS?: string;
   };

@@ -468,3 +468,24 @@ test("the registry keeps the first definitive verdict and rejects inconclusive w
     /inconclusive/,
   );
 });
+
+test("a trial host checks a packed App claiming app_hello through its ordinary boot port", async (t) => {
+  const fixture = standaloneFixture(t);
+  fixture.env.OYSTER_TRIAL_LAUNCH_ID = "launch-1";
+  const hello = { ...fixture.release, appId: "app_hello" };
+  assert.deepEqual(await fixture.host().bootUi(hello), { kind: "passed" });
+  assert.equal(fixture.sessions(), 1, "an App id alone never defers a check");
+});
+
+test("every other App, and every host that is not a trial, still blocks on its check", async (t) => {
+  const fixture = standaloneFixture(t);
+  fixture.env.OYSTER_TRIAL_LAUNCH_ID = "launch-1";
+  assert.deepEqual(await fixture.host().bootUi(fixture.release), {
+    kind: "passed",
+  });
+  assert.equal(fixture.sessions(), 1);
+  const other = standaloneFixture(t);
+  const hello = { ...other.release, appId: "app_hello" };
+  assert.deepEqual(await other.host().bootUi(hello), { kind: "passed" });
+  assert.equal(other.sessions(), 1, "no trial launch, no deferral");
+});

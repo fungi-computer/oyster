@@ -188,7 +188,10 @@ export {
   type CapabilityMethodKind,
 } from "./capability-descriptor.js";
 import type { Release } from "@fungi.computer/puffball";
-import type { UiBootCheckOutcome } from "./boot-gate.js";
+import {
+  uiBootCheckOutcomeSchema,
+  type UiBootCheckOutcome,
+} from "./boot-gate.js";
 import {
   AppInstanceError,
   selectionOf,
@@ -364,6 +367,7 @@ export type InstanceHandle = Readonly<{
   prepare: (
     state: OwnerState,
     release: Release,
+    uiCheck?: "defer-first-run",
   ) => Promise<InstanceResult<UiBootCheckOutcome | null>>;
   /** Activate a complete owner state only after its registry selection commits. */
   apply: (
@@ -517,6 +521,8 @@ export type OysterHost = Readonly<{
   instances: InstanceDirectory;
   /** Report-only host UI check; backend construction remains Instance-owned and blocking. */
   bootUi: (release: Release) => Promise<UiBootCheckOutcome>;
+  /** The `oyster try` launch this host serves; only a trial host runs deferred first-run UI checks. */
+  trialLaunchId?: string;
   /**
    * The configured public origin of this Oyster; a bare local host has none.
    * Set it when a proxy sits in front: a browser change is accepted only from
@@ -601,6 +607,7 @@ export type OysterHost = Readonly<{
 }>;
 
 const installRequestSchema = Schema.Struct({
+  firstRunUiCheck: Schema.optional(Schema.Boolean),
   release: Schema.Unknown,
   installationId: Schema.optional(
     Schema.String.pipe(
@@ -657,6 +664,37 @@ function installationOperationRefusal(
         { status: 409 },
       )
     : refusal(cause.code === "unavailable" ? 503 : 409, cause.code);
+}
+
+/** Preserve a thrown check's cause, with redaction owned by Veil and the outcome codec. */
+async function failedUiCheck(cause: unknown): Promise<UiBootCheckOutcome> {
+  let detail = "the browser check stopped unexpectedly";
+  if (cause instanceof Error) {
+    try {
+      const { loadPatternRedactor } =
+        await import("@fungi.computer/veil/redaction");
+      detail =
+        (await loadPatternRedactor()).redact(cause.message).text || detail;
+    } catch {
+      return {
+        kind: "failed",
+        code: "ui_check_failed",
+        cause: "the check failed before its cause could be safely read",
+      };
+    }
+  }
+  const parsed = uiBootCheckOutcomeSchema.safeParse({
+    kind: "failed",
+    code: "ui_check_failed",
+    cause: detail,
+  });
+  return parsed.success
+    ? parsed.data
+    : {
+        kind: "failed",
+        code: "ui_check_failed",
+        cause: "the browser check stopped unexpectedly",
+      };
 }
 
 /** An App page reads a refused method call's closed reason, never a bare code. */
@@ -720,6 +758,7 @@ async function admitInstallation(
   intent: "install-or-select" | "install-or-remint" | "create-only",
   origin: "owner-direct" | "workflow" | "app",
   requestId: string = installationCommandIds.request.generate(),
+  firstRunUiCheck?: boolean,
 ): Promise<Response | InstallationOperation> {
   // App-mediated installation has no owner-confirmation flow here, so refuse
   // it. A member's owner role is not delegated App install authority.
@@ -741,6 +780,7 @@ async function admitInstallation(
       actor: principal.actor,
       intent,
       origin,
+      ...(firstRunUiCheck === true && { firstRunUiCheck }),
     });
   } catch (cause) {
     if (cause instanceof InstallationOperationError)
@@ -1858,6 +1898,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         "install-or-remint",
         origin,
         key.data,
+        request.firstRunUiCheck,
       );
       return admitted instanceof Response
         ? admitted
@@ -2525,6 +2566,48 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
           onError: () => refusal(413, "Update decision too large"),
         }),
       ],
+    },
+  );
+
+  // Runs the UI check an `oyster try` first-run install deferred (see
+  // `defersFirstRunUiCheck` in installation execution). The owner's trial
+  // host checks the installation's current Release only while its
+  // recorded check is `boot_deferred`, one check at a time. A definitive
+  // verdict replaces that record; later requests read it without another check.
+  table.post(
+    "/api/installations/:installationId/ui-check",
+    owner("direct"),
+    async (context) => {
+      const operations = host.installations.operations;
+      const installationId = context.req.param("installationId");
+      const current = await host.installations.get(installationId);
+      if (
+        operations === undefined ||
+        current?.status !== "enabled" ||
+        host.trialLaunchId === undefined ||
+        (installationId !== "hello" && installationId !== "tourtois")
+      )
+        return refusal(404, "Not found");
+      const releaseId = current.release.releaseId;
+      const claim = await operations.claimUiCheck(installationId, releaseId);
+      if (claim === "not_owed") return refusal(404, "Not found");
+      if (claim === "running") return refusal(409, "ui_check_running");
+      if (claim.kind === "recorded") return Response.json(claim.outcome);
+      let outcome: UiBootCheckOutcome | null = null;
+      try {
+        const { release } = await releaseOf(current.release);
+        outcome = await host.bootUi(release);
+      } catch (cause) {
+        outcome = await failedUiCheck(cause);
+      } finally {
+        await operations.settleUiCheck(
+          installationId,
+          releaseId,
+          claim.token,
+          outcome,
+        );
+      }
+      return Response.json(outcome);
     },
   );
 

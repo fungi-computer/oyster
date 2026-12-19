@@ -11,7 +11,7 @@ import {
   isCommittedInstallation,
 } from "./apps/installation.js";
 import { deriveDeclaredOperations } from "./apps/operations.js";
-import { BootGateError } from "./boot-gate.js";
+import { BootGateError, defersFirstRunUiCheck } from "./boot-gate.js";
 import { failureDiagnostic } from "./cause-class.js";
 import { guestLimits } from "./guest-policy.js";
 import { reportedFailure } from "./reported-failure.js";
@@ -248,11 +248,23 @@ export async function executeInstallation(
     verified.backend === null
       ? null
       : host.instances.get(state.instanceId, guestLimits(host.guestLimits));
+  const deferUiCheck = defersFirstRunUiCheck({
+    firstRun:
+      command.admission.origin === "owner-direct" &&
+      "firstRunUiCheck" in command.admission &&
+      command.admission.firstRunUiCheck === true,
+    isNewInstallation: command.baseline === null,
+    installationId: command.installationId,
+    appId: verified.release.appId,
+    trialLaunchId: host.trialLaunchId,
+  });
   let uiCheck = plan.uiCheck;
   if (!alreadyCommitted && !plan.prepared) {
     if (instance === null) {
       try {
-        uiCheck = await host.bootUi(verified.release);
+        uiCheck = deferUiCheck
+          ? { kind: "not_checked", code: "boot_deferred" }
+          : await host.bootUi(verified.release);
       } catch (cause) {
         if (cause instanceof BootGateError) return refused(422, cause.code);
         console.error("Installation UI boot check failed", {
@@ -263,7 +275,11 @@ export async function executeInstallation(
       }
     } else {
       const prepared = await withColdRetry("preparation", () =>
-        instance.prepare(state, next.release),
+        instance.prepare(
+          state,
+          next.release,
+          deferUiCheck ? "defer-first-run" : undefined,
+        ),
       );
       if (!prepared.ok)
         // Preparation never changes the active runtime and runs before the

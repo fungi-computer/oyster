@@ -558,7 +558,7 @@ constructing it is Worker startup cost no request there needs.
 ### uiBootCheckOutcomeSchema
 
 ```ts
-const uiBootCheckOutcomeSchema: ZodDiscriminatedUnion<[ZodObject<{
+const uiBootCheckOutcomeSchema: ZodUnion<readonly [ZodObject<{
   kind: ZodLiteral<"passed">;
 }, $strict>, ZodObject<{
   kind: ZodLiteral<"failed">;
@@ -591,6 +591,10 @@ const uiBootCheckOutcomeSchema: ZodDiscriminatedUnion<[ZodObject<{
      droppedCount: ZodNumber;
   }, $strict>>;
 }, $strict>, ZodObject<{
+  kind: ZodLiteral<"failed">;
+  code: ZodLiteral<"ui_check_failed">;
+  cause: ZodPipe<ZodPipe<ZodPipe<ZodString, ZodTransform<string, string>>, ZodString>, ZodString>;
+}, $strict>, ZodObject<{
   kind: ZodLiteral<"not_checked">;
   code: ZodEnum<{
      boot_runner_unavailable: "boot_runner_unavailable";
@@ -601,8 +605,9 @@ const uiBootCheckOutcomeSchema: ZodDiscriminatedUnion<[ZodObject<{
      boot_browser_account_full: "boot_browser_account_full";
      boot_browser_capacity_full: "boot_browser_capacity_full";
      ui_check_not_run_on_host: "ui_check_not_run_on_host";
+     boot_deferred: "boot_deferred";
   }>;
-}, $strict>], "kind">;
+}, $strict>]>;
 ```
 
 A UI check recorded on an installation operation, never installation authority.

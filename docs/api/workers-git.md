@@ -909,7 +909,7 @@ recordGitPush(
    installationId,
    fact,
    tenantId?
-): Promise<"duplicate" | "recorded">;
+): Promise<"recorded" | "duplicate">;
 ```
 
 Join accepted fact identity and Carrier delivery in one local transaction.
@@ -929,7 +929,7 @@ Join accepted fact identity and Carrier delivery in one local transaction.
 
 ###### Returns
 
-`Promise`\<`"duplicate"` \| `"recorded"`\>
+`Promise`\<`"recorded"` \| `"duplicate"`\>
 
 ###### Inherited from
 
@@ -986,7 +986,8 @@ prepare(
    state,
    release,
    limits?,
-   tenant?
+   tenant?,
+   uiCheck?
 ): Promise<InstanceResult<
   | {
   kind: "passed";
@@ -1015,6 +1016,11 @@ prepare(
   };
 }
   | {
+  kind: "failed";
+  code: "ui_check_failed";
+  cause: string;
+}
+  | {
   kind: "not_checked";
   code:   | "boot_runner_unavailable"
      | "boot_browser_binding_missing"
@@ -1023,7 +1029,8 @@ prepare(
      | "boot_cleanup_failed"
      | "boot_browser_account_full"
      | "boot_browser_capacity_full"
-     | "ui_check_not_run_on_host";
+     | "ui_check_not_run_on_host"
+     | "boot_deferred";
 }
 | null>>;
 ```
@@ -1046,6 +1053,7 @@ Reuse lifecycle preflight without changing the active runtime or its budgets.
 | `release?`                | `Release`                                                                                                                                                                                                                                                            |
 | `limits?`                 | `Readonly`\<\{ `cpuMs`: `number`; `subRequests`: `number`; \}\>                                                                                                                                                                                                      |
 | `tenant?`                 | `Pick`\<`Readonly`\<\{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; `durableName`: `string`; `computerName`: `string`; `workspacePrefix`: `string`; `repositoryPrefix`: `string`; \}\>, `"origin"` \| `"tenantId"`\>                    |
+| `uiCheck?`                | `"defer-first-run"`                                                                                                                                                                                                                                                  |
 
 ###### Returns
 
@@ -1057,10 +1065,12 @@ Reuse lifecycle preflight without changing the active runtime or its budgets.
 `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \|
 `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`:
 `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{
+`kind`: `"failed"`; `code`: `"ui_check_failed"`; `cause`: `string`; \} \| \{
 `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \|
 `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \|
 `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \|
-`"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"`; \} \| `null`\>\>
+`"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"` \|
+`"boot_deferred"`; \} \| `null`\>\>
 
 ###### Inherited from
 

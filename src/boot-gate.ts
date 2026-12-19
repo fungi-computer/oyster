@@ -302,12 +302,17 @@ export const bootCheckResultSchema = z.discriminatedUnion("kind", [
 export type BootCheckResult = z.output<typeof bootCheckResultSchema>;
 
 /** A UI check recorded on an installation operation, never installation authority. */
-export const uiBootCheckOutcomeSchema = z.discriminatedUnion("kind", [
+export const uiBootCheckOutcomeSchema = z.union([
   z.strictObject({ kind: z.literal("passed") }),
   z.strictObject({
     kind: z.literal("failed"),
     code: z.literal("ui_mount_failed"),
     diagnostics: bootMountDiagnosticsSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("failed"),
+    code: z.literal("ui_check_failed"),
+    cause: bootMountDiagnosticTextSchema.pipe(z.string().min(1)),
   }),
   z.strictObject({
     kind: z.literal("not_checked"),
@@ -321,6 +326,10 @@ export const uiBootCheckOutcomeSchema = z.discriminatedUnion("kind", [
       "boot_cleanup_failed",
       "boot_browser_account_full",
       "boot_browser_capacity_full",
+      // `oyster try`'s first run enabled the App before the check: see
+      // `defersFirstRunUiCheck`. The check then runs through the owner's
+      // ui-check route and reports its own verdict.
+      "boot_deferred",
     ]),
   }),
 ]);
@@ -341,10 +350,40 @@ const notCheckedBecause = {
   boot_cleanup_failed: "the host could not confirm its browser closed",
   boot_browser_account_full: "the Browser Run account was busy",
   boot_browser_capacity_full: "every check browser was busy",
+  boot_deferred: "the browser it needs was still being set up",
 } satisfies Record<
   Extract<UiBootCheckOutcome, { kind: "not_checked" }>["code"],
   string
 >;
+
+/**
+ * The only Apps whose UI check may finish after they are enabled, and only on
+ * a host that is an `oyster try` trial: its first-run Hello and Tourtois, so a
+ * first run need not wait for the browser download. Every other install keeps
+ * blocking on its check. This predicate is the one boundary.
+ */
+export function defersFirstRunUiCheck(
+  input: Readonly<{
+    firstRun: boolean;
+    isNewInstallation: boolean;
+    installationId: string;
+    appId: string;
+    trialLaunchId: string | undefined;
+  }>,
+): boolean {
+  return (
+    input.firstRun &&
+    input.isNewInstallation &&
+    input.trialLaunchId !== undefined &&
+    ((input.installationId === "hello" && input.appId === "app_hello") ||
+      (input.installationId === "tourtois" && input.appId === "app_tourtois"))
+  );
+}
+
+/** Whether a recorded UI check is the deferred one, still owed to its owner. */
+export function isDeferredUiCheck(outcome: UiBootCheckOutcome): boolean {
+  return outcome.kind === "not_checked" && outcome.code === "boot_deferred";
+}
 
 const notMountedBecause = {
   unexpected_candidate_request: "it asked for something outside the App",
@@ -363,6 +402,8 @@ export function uiCheckProblem(outcome: UiBootCheckOutcome): string | null {
   if (outcome.kind === "passed") return null;
   if (outcome.kind === "not_checked")
     return `Oyster has not checked that its screen opens: ${notCheckedBecause[outcome.code]}`;
+  if (outcome.code === "ui_check_failed")
+    return `Oyster could not finish checking that its screen opens: ${outcome.cause}`;
   return outcome.diagnostics === undefined
     ? "its screen did not open when Oyster checked it"
     : `its screen did not open when Oyster checked it: ${notMountedBecause[outcome.diagnostics.failedPredicate]}`;

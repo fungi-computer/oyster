@@ -362,6 +362,8 @@ export async function installRelease(
     url: string;
     /** The Oyster owner key. */
     key: string;
+    /** The trial CLI requests this only for its first-run Hello and Tourtois. */
+    firstRunUiCheck?: boolean;
     installationId?: string;
     /** The Release `previewRelease` already read and uploaded; skips both. */
     uploaded?: UploadedRelease;
@@ -383,6 +385,8 @@ export async function installRelease(
     installationId: input.installationId ?? release.appId.replaceAll("_", "-"),
     signal,
   };
+  if (input.firstRunUiCheck === true)
+    installation = { ...installation, firstRunUiCheck: true };
   if (input.onAdmitted !== undefined)
     installation = { ...installation, onAdmitted: input.onAdmitted };
   const operation = await installOnOyster(installation);

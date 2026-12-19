@@ -130,6 +130,11 @@ function singleFlightBoot(input): Promise<
       };
     }
   | {
+      kind: "failed";
+      code: "ui_check_failed";
+      cause: string;
+    }
+  | {
       kind: "not_checked";
       code:
         | "boot_runner_unavailable"
@@ -139,7 +144,8 @@ function singleFlightBoot(input): Promise<
         | "boot_cleanup_failed"
         | "boot_browser_account_full"
         | "boot_browser_capacity_full"
-        | "ui_check_not_run_on_host";
+        | "ui_check_not_run_on_host"
+        | "boot_deferred";
     }
 >;
 ```
@@ -165,8 +171,9 @@ and never reported as a pass; once the cooldown ends the next ask checks again.
 `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \|
 `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`:
 `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[];
-`droppedCount`: `number`; \}; \} \| \{ `kind`: `"not_checked"`; `code`: \|
-`"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \|
+`droppedCount`: `number`; \}; \} \| \{ `kind`: `"failed"`; `code`:
+`"ui_check_failed"`; `cause`: `string`; \} \| \{ `kind`: `"not_checked"`;
+`code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \|
 `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \|
 `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \|
-`"ui_check_not_run_on_host"`; \}\>
+`"ui_check_not_run_on_host"` \| `"boot_deferred"`; \}\>

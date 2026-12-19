@@ -131,6 +131,8 @@ export async function prepareHelloSource(
 export async function installHelloApp(
   input: Readonly<{
     directory: string;
+    /** Explicit trial first-run intent; ignored for an existing installation. */
+    firstRunUiCheck?: boolean;
     url: string;
     key: string;
     signal?: AbortSignal;
@@ -179,6 +181,7 @@ export async function installHelloApp(
       key: input.key,
       installationId: "hello",
       signal,
+      ...(input.firstRunUiCheck === true && { firstRunUiCheck: true }),
       onCompleted: reportUiCheck(input.onUiCheck),
     });
     return response.status;

@@ -1,5 +1,24 @@
 # @fungi.computer/oyster
 
+## 0.87.12
+
+### Patch Changes
+
+- Changes since 0.87.11:
+
+  - fix(oyster): keep the check authority guard concise
+  - fix(oyster): preserve deferred screen checks and report resumed verdicts
+  - fix(oyster): keep packing from rebuilding the shared Worker
+  - fix(oyster): state redaction failure as a failed screen check
+  - fix(oyster): scope and recover first-run screen checks
+  - fix(oyster): settle a first-run screen check through the installation owner
+  - perf(oyster): finish first-run Hello and Tourtois screen checks in the
+    background
+
+- Updated dependencies
+  - @fungi.computer/braid@0.9.1
+  - @fungi.computer/workflows-wire@0.7.98
+
 ## 0.87.11
 
 ### Patch Changes

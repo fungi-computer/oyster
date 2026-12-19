@@ -2,7 +2,7 @@
 // Worker assertions inside that SAME freshly installed tarball consumer.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -209,7 +209,31 @@ async function nativeConsumer(directory) {
 const evidence = await provePackageStranger(packageDirectory, {
   repositoryRoot,
   runner: async (command, options) => {
+    // Packing can overlap the standalone tests after their shared build edge.
+    // Even an identical final map hides Wrangler's temporary sourcesContent.
+    const packsOyster =
+      command[0] === "pnpm" &&
+      command[1] === "pack" &&
+      options?.cwd !== undefined &&
+      resolve(options.cwd) === resolve(packageDirectory);
+    const artifacts = ["worker.js", "worker.js.map"].map((name) =>
+      join(packageDirectory, "dist/standalone/prebuilt", name),
+    );
+    const identity = async () =>
+      Promise.all(
+        artifacts.map(async (path) => {
+          const { ino, mtimeNs, size } = await stat(path, { bigint: true });
+          return { ino, mtimeNs, size };
+        }),
+      );
+    const before = packsOyster ? await identity() : undefined;
     const result = await runCommand(command, options);
+    if (packsOyster)
+      assert.deepEqual(
+        await identity(),
+        before,
+        "Packing must not rewrite the build-owned Worker or source map",
+      );
     const isPortable =
       command.length === 2 &&
       command[0] === process.execPath &&

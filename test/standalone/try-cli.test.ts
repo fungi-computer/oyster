@@ -49,6 +49,17 @@ import { startSignInLink } from "../../src/standalone/sign-in-link.js";
 let root: string;
 let home: string;
 beforeEach(() => {
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal(
+    "fetch",
+    (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (/^\/api\/installations\/[^/]+\/ui-check$/u.test(url.pathname))
+        return Promise.resolve(new Response(null, { status: 404 }));
+      return realFetch(input, init);
+    },
+  );
+
   const scratch = fileURLToPath(new URL("../../.botanical/", import.meta.url));
   mkdirSync(scratch, { recursive: true });
   root = mkdtempSync(join(scratch, "oyster-try-test-"));
@@ -59,6 +70,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 /** A piped terminal: plain lines, the same as CI. */
@@ -819,6 +831,321 @@ describe("oyster try", () => {
     ).toHaveLength(1);
     expect(text).not.toContain("Tourtois is installed, but");
     expect(text).not.toContain("boot_timeout");
+  });
+
+  describe("first-run screen checks in the background", () => {
+    const deferred = {
+      kind: "not_checked" as const,
+      code: "boot_deferred" as const,
+    };
+    /** Stubs only the owner's ui-check route; `answer` decides each reply. */
+    function stubUiCheck(
+      answer: (
+        installationId: string,
+        signal: AbortSignal,
+      ) => Promise<Response>,
+    ) {
+      const calls: string[] = [];
+      const real = globalThis.fetch;
+      vi.stubGlobal(
+        "fetch",
+        (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          const match = /^\/api\/installations\/([^/]+)\/ui-check$/u.exec(
+            url.pathname,
+          );
+          if (match?.[1] === undefined) return real(input, init);
+          calls.push(match[1]);
+          return answer(match[1], init?.signal ?? new AbortController().signal);
+        },
+      );
+      return calls;
+    }
+    function deferringFixture(controllerRef: { stop: () => void }) {
+      const fixture = effects({
+        signInLink: vi.fn(() =>
+          Promise.resolve({
+            url: "http://127.0.0.1:1/once",
+            close: vi.fn(() => Promise.resolve()),
+          }),
+        ),
+        installHello: (input) => {
+          input.onUiCheck?.(deferred);
+          return Promise.resolve(201);
+        },
+        installDesktop: (input) => {
+          input.onUiCheck?.(deferred);
+          return Promise.resolve("ready" as const);
+        },
+        installStarter: () => Promise.resolve("installed" as const),
+      });
+      controllerRef.stop = () => {
+        fixture.controller.abort();
+      };
+      return fixture;
+    }
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("reports Oyster running before a pending check finishes, then runs each check once", async () => {
+      const release = Promise.withResolvers<undefined>();
+      const calls = stubUiCheck(async () => {
+        await release.promise;
+        return Response.json({ kind: "passed" });
+      });
+      const ref = { stop: () => undefined };
+      const fixture = deferringFixture(ref);
+      const output = plain();
+      const running = runTry(
+        [join(root, "background-pass"), "--no-open"],
+        fixture.fake,
+        output.ui,
+      );
+      await expect
+        .poll(() => output.text().includes("Oyster is running"), {
+          timeout: 10_000,
+        })
+        .toBe(true);
+      // Both checks are still pending: nothing has been reported as a result.
+      expect(calls.sort()).toEqual(["hello", "tourtois"]);
+      expect(output.text()).not.toContain("is installed, but");
+      release.resolve(undefined);
+      await new Promise((done) => setTimeout(done, 50));
+      ref.stop();
+      await running;
+      expect(calls.sort()).toEqual(["hello", "tourtois"]);
+      expect(output.text()).not.toContain("is installed, but");
+    });
+
+    it("says a failed background check once, in plain words", async () => {
+      const calls = stubUiCheck((installationId) =>
+        Promise.resolve(
+          Response.json(
+            installationId === "hello"
+              ? {
+                  kind: "failed",
+                  code: "ui_mount_failed",
+                }
+              : { kind: "passed" },
+          ),
+        ),
+      );
+      const ref = { stop: () => undefined };
+      const fixture = deferringFixture(ref);
+      const output = plain();
+      const running = runTry(
+        [join(root, "background-fail"), "--no-open"],
+        fixture.fake,
+        output.ui,
+      );
+      await expect
+        .poll(
+          () => output.text().includes("Hello is installed, but its screen"),
+          { timeout: 10_000 },
+        )
+        .toBe(true);
+      ref.stop();
+      await running;
+      expect(
+        output
+          .text()
+          .match(
+            /Hello is installed, but its screen did not open when Oyster checked it\./gu,
+          ),
+      ).toHaveLength(1);
+      expect(output.text()).not.toContain("Tourtois is installed, but");
+      expect(calls.sort()).toEqual(["hello", "tourtois"]);
+    });
+
+    it("shows the recorded cause of a thrown background check once", async () => {
+      stubUiCheck((id) =>
+        Promise.resolve(
+          Response.json(
+            id === "hello"
+              ? {
+                  kind: "failed",
+                  code: "ui_check_failed",
+                  cause: "browser closed",
+                }
+              : { kind: "passed" },
+          ),
+        ),
+      );
+      const ref = { stop: () => undefined };
+      const fixture = deferringFixture(ref);
+      const output = plain();
+      const running = runTry(
+        [join(root, "background-cause"), "--no-open"],
+        fixture.fake,
+        output.ui,
+      );
+      await expect
+        .poll(() => output.text().includes("browser closed"), {
+          timeout: 10_000,
+        })
+        .toBe(true);
+      ref.stop();
+      await running;
+      expect(output.text().match(/browser closed/gu)).toHaveLength(1);
+      expect(output.text()).not.toContain("HTTP 500");
+    });
+
+    it("resumes still-deferred checks on the next start even when installers keep saved Apps", async () => {
+      let interrupted = false;
+      const calls = stubUiCheck((_id, signal) =>
+        interrupted
+          ? Promise.resolve(Response.json({ kind: "passed" }))
+          : new Promise<Response>((_resolve, reject) => {
+              signal.addEventListener(
+                "abort",
+                () => {
+                  reject(new DOMException("aborted", "AbortError"));
+                },
+                { once: true },
+              );
+            }),
+      );
+      const ref = { stop: () => undefined };
+      const first = deferringFixture(ref);
+      const directory = join(root, "background-restart");
+      const output = plain();
+      const running = runTry([directory, "--no-open"], first.fake, output.ui);
+      await expect.poll(() => calls.length, { timeout: 10_000 }).toBe(2);
+      ref.stop();
+      await running;
+      interrupted = true;
+      const second = effects({
+        signInLink: () =>
+          Promise.resolve({
+            url: "http://127.0.0.1:1/once",
+            close: () => Promise.resolve(),
+          }),
+        // Saved Apps produce no new installation receipt on this start.
+        installHello: () => Promise.resolve(200),
+        installDesktop: () => Promise.resolve("ready" as const),
+      });
+      const resumed = runTry([directory, "--no-open"], second.fake, output.ui);
+      await expect.poll(() => calls.length, { timeout: 10_000 }).toBe(4);
+      second.controller.abort();
+      await resumed;
+      expect(calls.sort()).toEqual(["hello", "hello", "tourtois", "tourtois"]);
+      expect(output.text()).not.toContain("is installed, but");
+    });
+
+    it("explains a surviving claim and reports its eventual verdict on the next try", async () => {
+      let settled = false;
+      const calls = stubUiCheck((id) =>
+        Promise.resolve(
+          id === "hello"
+            ? Response.json({ kind: "passed" })
+            : settled
+              ? Response.json({
+                  kind: "failed",
+                  code: "ui_check_failed",
+                  cause: "browser closed",
+                })
+              : Response.json({ error: "ui_check_running" }, { status: 409 }),
+        ),
+      );
+      const ref = { stop: () => undefined };
+      const first = deferringFixture(ref);
+      const directory = join(root, "background-surviving-claim");
+      const output = plain();
+      const running = runTry([directory, "--no-open"], first.fake, output.ui);
+      const message =
+        "the screen check is still running from your last try; it will report next time";
+      await expect
+        .poll(() => output.text().includes(message), { timeout: 10_000 })
+        .toBe(true);
+      ref.stop();
+      await running;
+      expect(output.text()).not.toContain("HTTP 409");
+      settled = true;
+      const next = effects({
+        signInLink: () =>
+          Promise.resolve({
+            url: "http://127.0.0.1:1/once",
+            close: () => Promise.resolve(),
+          }),
+        installHello: (input) => {
+          input.onUiCheck?.({ kind: "passed" });
+          return Promise.resolve(200);
+        },
+        installDesktop: () => Promise.resolve("ready" as const),
+      });
+      const resumed = runTry([directory, "--no-open"], next.fake, output.ui);
+      await expect
+        .poll(() => output.text().includes("browser closed"), {
+          timeout: 10_000,
+        })
+        .toBe(true);
+      next.controller.abort();
+      await resumed;
+      expect(calls.filter((id) => id === "tourtois")).toHaveLength(2);
+      expect(output.text().match(/browser closed/gu)).toHaveLength(1);
+    });
+
+    it("stops a pending check with Oyster and reports nothing", async () => {
+      const aborted: string[] = [];
+      stubUiCheck(
+        (installationId, signal) =>
+          new Promise<Response>((_resolve, reject) => {
+            signal.addEventListener(
+              "abort",
+              () => {
+                aborted.push(installationId);
+                reject(new DOMException("aborted", "AbortError"));
+              },
+              { once: true },
+            );
+          }),
+      );
+      const ref = { stop: () => undefined };
+      const fixture = deferringFixture(ref);
+      const output = plain();
+      const running = runTry(
+        [join(root, "background-stop"), "--no-open"],
+        fixture.fake,
+        output.ui,
+      );
+      await expect
+        .poll(() => output.text().includes("Oyster is running"), {
+          timeout: 10_000,
+        })
+        .toBe(true);
+      ref.stop();
+      await running;
+      expect(aborted.sort()).toEqual(["hello", "tourtois"]);
+      expect(output.text()).not.toContain("is installed, but");
+      expect(output.text()).not.toContain("could not finish checking");
+    });
+
+    it("still reports a recorded, non-deferred check at once", async () => {
+      const calls = stubUiCheck(() =>
+        Promise.reject(new Error("must not run")),
+      );
+      const output = plain();
+      const fixture = effects({
+        installDesktop: (input) => {
+          input.onUiCheck?.({ kind: "passed" });
+          return Promise.resolve("ready" as const);
+        },
+        installHello: (input) => {
+          input.onUiCheck?.({ kind: "not_checked", code: "boot_timeout" });
+          return Promise.resolve(201);
+        },
+      });
+      await runTry(
+        [join(root, "background-blocking"), "--no-open"],
+        fixture.fake,
+        output.ui,
+      );
+      expect(calls).toEqual([]);
+      expect(output.text()).toContain("Hello is installed, but");
+    });
   });
 
   it("builds the other starter Apps after the desktop, one line each, and keeps going past a failure", async () => {

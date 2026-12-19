@@ -2,7 +2,12 @@ import { addAbortListener } from "node:events";
 import type { Release } from "@fungi.computer/puffball";
 import * as Schema from "effect/Schema";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
-import type { UiBootCheckOutcome } from "./boot-gate.js";
+import {
+  isDeferredUiCheck,
+  uiBootCheckOutcomeSchema,
+  uiCheckProblem,
+  type UiBootCheckOutcome,
+} from "./boot-gate.js";
 import { instanceRefusalBody } from "./instance-refusal.js";
 import {
   installationOperationSchema,
@@ -27,6 +32,93 @@ export function reportUiCheck(
     return Promise.resolve();
   };
 }
+/**
+ * The UI checks an install left owed (`boot_deferred`), run once each in the
+ * background. A caller hands every recorded outcome to `settle`: a deferred
+ * one starts its check (never twice for one installation), anything else goes
+ * to `report` at once. `report` hears each unproven screen once, in plain
+ * words. `done` joins every started check; it never rejects, and an aborted
+ * signal ends the checks silently.
+ */
+export class BackgroundUiChecks {
+  readonly #started = new Set<string>();
+  readonly #running = new Set<Promise<void>>();
+  constructor(
+    private readonly input: Readonly<{
+      url: string;
+      key: string;
+      signal: AbortSignal;
+      /** Called with the problem sentence, or the check's failure reason. */
+      report: (installationId: string, problem: string) => void;
+    }>,
+  ) {}
+
+  /** The outcome the installer recorded: report it, or run the check it still owes. */
+  settle(installationId: string, outcome: UiBootCheckOutcome): void {
+    if (this.#started.has(installationId)) return;
+    this.#started.add(installationId);
+    if (!isDeferredUiCheck(outcome)) {
+      const problem = uiCheckProblem(outcome);
+      if (problem !== null) this.input.report(installationId, problem);
+      return;
+    }
+    const { signal, report } = this.input;
+    const running = this.#run(installationId)
+      .then(
+        (problem) => {
+          if (problem !== null) report(installationId, problem);
+        },
+        (cause: unknown) => {
+          if (!signal.aborted)
+            report(
+              installationId,
+              `Oyster could not finish checking that its screen opens: ${
+                cause instanceof Error ? cause.message : "the check failed"
+              }`,
+            );
+        },
+      )
+      .finally(() => {
+        this.#running.delete(running);
+      });
+    this.#running.add(running);
+  }
+
+  /** Probe the owner's owed-check door after keeping saved Apps on restart. */
+  resume(installationId: string): void {
+    this.settle(installationId, { kind: "not_checked", code: "boot_deferred" });
+  }
+
+  /** The unproven-screen problem the check found, or null when it passed. */
+  async #run(installationId: string): Promise<string | null> {
+    const response = await fetch(
+      new URL(
+        `/api/installations/${encodeURIComponent(installationId)}/ui-check`,
+        this.input.url,
+      ),
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.input.key}` },
+        signal: this.input.signal,
+      },
+    );
+    if (response.status === 409)
+      return "the screen check is still running from your last try; it will report next time";
+    // The owner says no check is owed, including when a newer Release replaced it.
+    if (response.status === 404) return null;
+    if (!response.ok)
+      throw new Error(`the check answered HTTP ${String(response.status)}`);
+    return uiCheckProblem(
+      uiBootCheckOutcomeSchema.parse(await response.json()),
+    );
+  }
+
+  /** Resolves once every started check has finished or been aborted. */
+  async done(): Promise<void> {
+    while (this.#running.size > 0) await Promise.all(this.#running);
+  }
+}
+
 /**
  * Installer-owned observer budget, matching the standalone installer's existing
  * twenty-minute default. Not an App grant lifetime or a server execution limit.
@@ -143,6 +235,8 @@ export async function installOnOyster(
   input: Readonly<{
     url: string;
     key: string;
+    /** The trial CLI requests this only for its first-run Hello and Tourtois. */
+    firstRunUiCheck?: boolean;
     installationId: string;
     release: Release;
     /** Once, after the owner supplies a correlated record, even after a lost ack. */
@@ -198,6 +292,7 @@ export async function installOnOyster(
         },
         body: JSON.stringify({
           installationId: input.installationId,
+          ...(input.firstRunUiCheck === true && { firstRunUiCheck: true }),
           release: Schema.encodeUnknownSync(releaseSchema)(input.release),
         }),
       });

@@ -333,6 +333,7 @@ type InstanceHandle = Readonly<{
   prepare: (
     state,
     release,
+    uiCheck?,
   ) => Promise<InstanceResult<UiBootCheckOutcome | null>>;
   apply: (state, release) => Promise<InstanceResult<Instance>>;
   onGitPush: (facts, fact) => Promise<void>;
@@ -542,6 +543,7 @@ type OysterHost = Readonly<{
   installations: InstallationStore;
   instances: InstanceDirectory;
   bootUi: (release) => Promise<UiBootCheckOutcome>;
+  trialLaunchId?: string;
   publicOrigin?: string;
   computerId?: string;
   computerName?: string | null;
@@ -658,6 +660,11 @@ type InstallationOperations = Readonly<{
         };
       }
         | {
+        kind: "failed";
+        code: "ui_check_failed";
+        cause: string;
+      }
+        | {
         kind: "not_checked";
         code:   | "boot_runner_unavailable"
            | "boot_browser_binding_missing"
@@ -666,7 +673,8 @@ type InstallationOperations = Readonly<{
            | "boot_cleanup_failed"
            | "boot_browser_account_full"
            | "boot_browser_capacity_full"
-           | "ui_check_not_run_on_host";
+           | "ui_check_not_run_on_host"
+           | "boot_deferred";
       };
    }
     | null>;
@@ -764,6 +772,11 @@ type InstallationOperations = Readonly<{
         };
       }
         | {
+        kind: "failed";
+        code: "ui_check_failed";
+        cause: string;
+      }
+        | {
         kind: "not_checked";
         code:   | "boot_runner_unavailable"
            | "boot_browser_binding_missing"
@@ -772,7 +785,8 @@ type InstallationOperations = Readonly<{
            | "boot_cleanup_failed"
            | "boot_browser_account_full"
            | "boot_browser_capacity_full"
-           | "ui_check_not_run_on_host";
+           | "ui_check_not_run_on_host"
+           | "boot_deferred";
       }
         | null;
      installation:   | {
@@ -923,6 +937,11 @@ type InstallationOperations = Readonly<{
         };
       }
         | {
+        kind: "failed";
+        code: "ui_check_failed";
+        cause: string;
+      }
+        | {
         kind: "not_checked";
         code:   | "boot_runner_unavailable"
            | "boot_browser_binding_missing"
@@ -931,7 +950,8 @@ type InstallationOperations = Readonly<{
            | "boot_cleanup_failed"
            | "boot_browser_account_full"
            | "boot_browser_capacity_full"
-           | "ui_check_not_run_on_host";
+           | "ui_check_not_run_on_host"
+           | "boot_deferred";
       }
         | null;
      installation:   | {
@@ -1083,6 +1103,11 @@ type InstallationOperations = Readonly<{
         };
       }
         | {
+        kind: "failed";
+        code: "ui_check_failed";
+        cause: string;
+      }
+        | {
         kind: "not_checked";
         code:   | "boot_runner_unavailable"
            | "boot_browser_binding_missing"
@@ -1091,7 +1116,8 @@ type InstallationOperations = Readonly<{
            | "boot_cleanup_failed"
            | "boot_browser_account_full"
            | "boot_browser_capacity_full"
-           | "ui_check_not_run_on_host";
+           | "ui_check_not_run_on_host"
+           | "boot_deferred";
       }
         | null;
      installation:   | {
@@ -1176,6 +1202,7 @@ type InstallationOperations = Readonly<{
            keyId: z.ZodMiniString<string>;
          };
         intent: "install-or-select" | "install-or-remint" | "create-only";
+        firstRunUiCheck?: boolean;
         origin: "workflow" | "owner-direct";
       }
         | {
@@ -1325,6 +1352,11 @@ type InstallationOperations = Readonly<{
            };
          }
            | {
+           kind: "failed";
+           code: "ui_check_failed";
+           cause: string;
+         }
+           | {
            kind: "not_checked";
            code:   | "boot_runner_unavailable"
               | "boot_browser_binding_missing"
@@ -1333,7 +1365,8 @@ type InstallationOperations = Readonly<{
               | "boot_cleanup_failed"
               | "boot_browser_account_full"
               | "boot_browser_capacity_full"
-              | "ui_check_not_run_on_host";
+              | "ui_check_not_run_on_host"
+              | "boot_deferred";
          }
            | null;
       }
@@ -1424,6 +1457,7 @@ type InstallationOperations = Readonly<{
            keyId: z.ZodMiniString<string>;
          };
         intent: "install-or-select" | "install-or-remint" | "create-only";
+        firstRunUiCheck?: boolean;
         origin: "workflow" | "owner-direct";
       }
         | {
@@ -1630,6 +1664,11 @@ type InstallationOperations = Readonly<{
            };
          }
            | {
+           kind: "failed";
+           code: "ui_check_failed";
+           cause: string;
+         }
+           | {
            kind: "not_checked";
            code:   | "boot_runner_unavailable"
               | "boot_browser_binding_missing"
@@ -1638,7 +1677,8 @@ type InstallationOperations = Readonly<{
               | "boot_cleanup_failed"
               | "boot_browser_account_full"
               | "boot_browser_capacity_full"
-              | "ui_check_not_run_on_host";
+              | "ui_check_not_run_on_host"
+              | "boot_deferred";
          }
            | null;
       }
@@ -1664,6 +1704,60 @@ type InstallationOperations = Readonly<{
      };
   }>;
   commit: Promise<InstallationCommit>;
+  claimUiCheck: Promise<
+     | "running"
+     | "not_owed"
+     | {
+     kind: "granted";
+     token: string;
+   }
+     | {
+     kind: "recorded";
+     outcome:   | {
+        kind: "passed";
+      }
+        | {
+        kind: "failed";
+        code: "ui_mount_failed";
+        diagnostics?: {
+           failedPredicate:   | "unexpected_candidate_request"
+              | "response_status"
+              | "request_failed"
+              | "page_error"
+              | "candidate_not_mounted";
+           errorName?:   | "Error"
+              | "TypeError"
+              | "RangeError"
+              | "SyntaxError"
+              | "AbortError"
+              | "TimeoutError"
+              | "Other";
+           finalUrlPath: string;
+           consoleErrors: string[];
+           pageErrors: string[];
+           failedRequests: object[];
+           droppedCount: number;
+        };
+      }
+        | {
+        kind: "failed";
+        code: "ui_check_failed";
+        cause: string;
+      }
+        | {
+        kind: "not_checked";
+        code:   | "boot_runner_unavailable"
+           | "boot_browser_binding_missing"
+           | "boot_clone_unavailable"
+           | "boot_timeout"
+           | "boot_cleanup_failed"
+           | "boot_browser_account_full"
+           | "boot_browser_capacity_full"
+           | "ui_check_not_run_on_host"
+           | "boot_deferred";
+      };
+  }>;
+  settleUiCheck: Promise<void>;
 }>;
 ```
 

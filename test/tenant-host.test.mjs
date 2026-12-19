@@ -381,6 +381,32 @@ test("per-boot tenant scope selects the exact origin and registry for backend-pl
       status: "enabled",
       authorityVersion: 1,
     };
+    const browsersBefore = observations.domains.length;
+    const deferred = await instance.prepare(
+      state,
+      release,
+      undefined,
+      {
+        tenantId: scopeOf(id).tenantId,
+        origin: scopeOf(id).origin,
+      },
+      "defer-first-run",
+    );
+    assert.deepEqual(deferred, {
+      ok: true,
+      value: { kind: "not_checked", code: "boot_deferred" },
+    });
+    assert.equal(
+      construction.probes.length,
+      1,
+      "deferral still checks backend construction",
+    );
+    assert.equal(construction.probes[0].completed, true);
+    assert.equal(
+      observations.domains.length,
+      browsersBefore,
+      "explicit deferral does not open a browser",
+    );
     preparations.push(
       await instance.prepare(state, release, undefined, {
         tenantId: scopeOf(id).tenantId,
@@ -424,7 +450,7 @@ test("per-boot tenant scope selects the exact origin and registry for backend-pl
   );
   assert.deepEqual(observations.closed, ["session-1", "session-2"]);
   for (const construction of constructions) {
-    assert.equal(construction.probes.length, 1);
+    assert.equal(construction.probes.length, 2);
     assert.equal(construction.probes[0].completed, true);
   }
 });

@@ -543,7 +543,7 @@ it("explains a missing publication browser without assuming a provider or bindin
 
 it("names every unproven UI check in plain words and never words one as a pass", () => {
   expect(uiCheckProblem({ kind: "passed" })).toBeNull();
-  const notChecked = uiBootCheckOutcomeSchema.options[2].shape.code.options;
+  const notChecked = uiBootCheckOutcomeSchema.options[3].shape.code.options;
   for (const code of notChecked) {
     const problem = uiCheckProblem({ kind: "not_checked", code });
     expect(problem).toMatch(/^Oyster has not checked that its screen opens: /u);

@@ -273,6 +273,8 @@ export async function localDesktopState(
 export async function installLocalStarter(
   app: StarterApp,
   input: Readonly<{
+    /** Explicit trial first-run intent; ignored for an existing installation. */
+    firstRunUiCheck?: boolean;
     url: string;
     key: string;
     packageStoreDirectory: string;
@@ -327,6 +329,7 @@ export async function installLocalStarter(
       key: input.key,
       installationId: app.installationId,
       signal,
+      ...(input.firstRunUiCheck === true && { firstRunUiCheck: true }),
       onCompleted: reportUiCheck(input.onUiCheck),
     });
     // The saved App keeps running; its owner answers on the Oyster's own page.

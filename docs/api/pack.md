@@ -177,12 +177,16 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
      replacement: "replacement";
      reminted: "reminted";
   }>;
-  uiCheck: ZodNullable<ZodDiscriminatedUnion<[ZodObject<{
+  uiCheck: ZodNullable<ZodUnion<readonly [ZodObject<{
      kind: ZodLiteral<"passed">;
    }, $strict>, ZodObject<{
      kind: ZodLiteral<"failed">;
      code: ZodLiteral<"ui_mount_failed">;
      diagnostics: ZodOptional<ZodObject<..., ...>>;
+   }, $strict>, ZodObject<{
+     kind: ZodLiteral<"failed">;
+     code: ZodLiteral<"ui_check_failed">;
+     cause: ZodPipe<ZodPipe<..., ...>, ZodString>;
    }, $strict>, ZodObject<{
      kind: ZodLiteral<"not_checked">;
      code: ZodEnum<{
@@ -194,8 +198,9 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
         boot_browser_account_full: ...;
         boot_browser_capacity_full: ...;
         ui_check_not_run_on_host: ...;
+        boot_deferred: ...;
      }>;
-  }, $strict>], "kind">>;
+  }, $strict>]>>;
   installation: ZodNullable<ZodObject<{
      installationId: ZodLazy<ZodString>;
      instanceId: ZodNullable<ZodPipe<ZodUnknown, ZodTransform<InstanceId, unknown>>>;
@@ -608,9 +613,9 @@ is reported as an unconfirmed observation, not refusal.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | `Readonly`\<\{ `directory`: `string`; `url`: `string`; `key`: `string`; `installationId?`: `string`; `uploaded?`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `onAdmitted?`: (`operation`) => `void`; `onCompleted?`: (`operation`) => `Promise`\<`void`\>; \}\> & `Readonly`\<\{ `waitMs?`: `number`; `signal?`: `AbortSignal`; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `input`   | `Readonly`\<\{ `directory`: `string`; `url`: `string`; `key`: `string`; `firstRunUiCheck?`: `boolean`; `installationId?`: `string`; `uploaded?`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `onAdmitted?`: (`operation`) => `void`; `onCompleted?`: (`operation`) => `Promise`\<`void`\>; \}\> & `Readonly`\<\{ `waitMs?`: `number`; `signal?`: `AbortSignal`; \}\> |
 
 #### Returns
 

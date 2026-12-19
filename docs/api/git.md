@@ -361,7 +361,7 @@ One smart-HTTP door with no provider credentials or alternate write branch.
 function createGitPushJournal(ports): Promise<{
   armSync: Promise<number>;
   tip: string | null;
-  accept: Promise<"duplicate" | "recorded">;
+  accept: Promise<"recorded" | "duplicate">;
   alarm: Promise<void>;
   nextWake: () => number | null;
 }>;
@@ -378,7 +378,7 @@ Carrier owns delivery state; this journal owns accepted fact identity.
 #### Returns
 
 `Promise`\<\{ `armSync`: `Promise`\<`number`\>; `tip`: `string` \| `null`;
-`accept`: `Promise`\<`"duplicate"` \| `"recorded"`\>; `alarm`:
+`accept`: `Promise`\<`"recorded"` \| `"duplicate"`\>; `alarm`:
 `Promise`\<`void`\>; `nextWake`: () => `number` \| `null`; \}\>
 
 ---

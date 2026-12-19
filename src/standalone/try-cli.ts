@@ -48,7 +48,10 @@ import {
   stopProcessGroup,
   awaitCleanup,
 } from "../build/process-group.js";
-import { InstallationObservationError } from "../installation-client.js";
+import {
+  BackgroundUiChecks,
+  InstallationObservationError,
+} from "../installation-client.js";
 import { uiCheckProblem, type UiBootCheckOutcome } from "../boot-gate.js";
 import { createWriteStream, type WriteStream } from "node:fs";
 import {
@@ -214,6 +217,7 @@ export type TryEffects = Readonly<{
     url: string;
     key: string;
     signal: AbortSignal;
+    firstRunUiCheck?: boolean;
     fresh?: boolean;
     beforeInstall?: () => Promise<void>;
     onProgress?: (step: string) => void;
@@ -948,6 +952,8 @@ export async function tryOyster(
   let acquiredServer:
     Awaited<ReturnType<TryEffects["startServer"]>> | undefined;
   let closeComputer: (() => Promise<void>) | undefined;
+  let stopChecks: (() => Promise<void>) | undefined;
+  let settledStartup = false;
   let computerReady = false;
   let closeLink: (() => Promise<void>) | undefined;
   try {
@@ -1072,6 +1078,29 @@ export async function tryOyster(
     const notices: string[] = [];
     // An unproven screen check is said once, in plain words; never as a pass.
     const screenWarnings: string[] = [];
+    // Hello and Tourtois are enabled before their screen check: a first run
+    // never waits for the browser download. Each check finishes in the
+    // background and an unproven screen is said once, whenever that happens.
+    const checksAbort = new AbortController();
+    const backgroundChecks = new BackgroundUiChecks({
+      url,
+      key,
+      signal: AbortSignal.any([signal, checksAbort.signal]),
+      report: (installationId, problem) => {
+        const message = `${installationId === "hello" ? "Hello" : "Tourtois"} is installed, but ${problem}.`;
+        if (!settledStartup) screenWarnings.push(message);
+        else if (!checksAbort.signal.aborted) ui.warn(message, screenHint);
+      },
+    });
+    stopChecks = async () => {
+      checksAbort.abort();
+      await backgroundChecks.done();
+    };
+    const firstRunCheck =
+      (installationId: "hello" | "tourtois") =>
+      (outcome: UiBootCheckOutcome) => {
+        backgroundChecks.settle(installationId, outcome);
+      };
     const screenCheck =
       (app: string, report: (message: string) => void) =>
       (outcome: UiBootCheckOutcome) => {
@@ -1138,15 +1167,15 @@ export async function tryOyster(
       const status = await effects.installHello({
         ...input,
         onProgress: update,
-        onUiCheck: screenCheck("Hello", (message) =>
-          screenWarnings.push(message),
-        ),
+        firstRunUiCheck: true,
+        onUiCheck: firstRunCheck("hello"),
       });
       if (status < 200 || status >= 300)
         throw new TryError(
           "hello_install_failed",
           `Hello App installation returned HTTP ${String(status)}.`,
         );
+      backgroundChecks.resume("hello");
     }).catch((cause: unknown) => {
       if (startupSignal.aborted || cause instanceof CleanupError)
         return failed(cause);
@@ -1159,16 +1188,17 @@ export async function tryOyster(
         ),
       );
     });
-    const desktopPromise = task("Installing Tourtois", (update) =>
-      effects.installDesktop({
+    const desktopPromise = task("Installing Tourtois", async (update) => {
+      const state = await effects.installDesktop({
         ...input,
         fresh: fresh || resetFrom !== null,
         onProgress: update,
-        onUiCheck: screenCheck("Tourtois", (message) =>
-          screenWarnings.push(message),
-        ),
-      }),
-    ).catch((cause: unknown) => {
+        firstRunUiCheck: true,
+        onUiCheck: firstRunCheck("tourtois"),
+      });
+      if (state === "ready") backgroundChecks.resume("tourtois");
+      return state;
+    }).catch((cause: unknown) => {
       if (startupSignal.aborted || cause instanceof CleanupError)
         return failed(cause);
       const failure = new DesktopSetupError(cause);
@@ -1240,6 +1270,7 @@ export async function tryOyster(
         "Keep those private files to yourself when sharing the project.",
       );
     for (const warning of screenWarnings) ui.warn(warning, screenHint);
+    settledStartup = true;
     const desktop = await desktopPromise;
     const desktopReady = desktop === "ready";
     const accessUrl = new URL("/api/installations/tourtois/grants", url).href;
@@ -1312,6 +1343,7 @@ export async function tryOyster(
     const trialAbort = new AbortController();
     const trialSignal = AbortSignal.any([signal, trialAbort.signal]);
     void watchedExit.then(() => {
+      checksAbort.abort();
       trialAbort.abort();
     });
     const stopped = () => trialSignal.aborted;
@@ -1487,6 +1519,8 @@ export async function tryOyster(
       const cleanup = async () => {
         const computerStopped = await Promise.allSettled([
           Promise.resolve().then(() => closeComputer?.()),
+          // A pending first-run screen check ends with the server it asks.
+          Promise.resolve().then(() => stopChecks?.()),
         ]);
         const outcomes = [
           ...computerStopped,

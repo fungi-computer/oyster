@@ -2,7 +2,7 @@ import { admittedBackgroundOrigins } from "../src/internal/background-origins.js
 import { memoryOwnerSessions } from "./owner-sessions.fixture.js";
 import { deriveDeclaredOperations } from "../src/apps/operations.js";
 import { invocationCallerContext } from "../src/invocation.js";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readAppFailure } from "@fungi.computer/agar";
 import type { AppInstanceErrorCode } from "../src/index.js";
 import { DatabaseSync } from "node:sqlite";
@@ -51,6 +51,7 @@ import {
 } from "../src/apps/permissions.js";
 import type { AppToolPolicy } from "../src/apps/tools.js";
 import type { InvocationFacts } from "../src/invocation.js";
+import type { UiBootCheckOutcome } from "../src/boot-gate.js";
 import { ownerKeyCookieName, ownerOrKeyAuth } from "../src/auth.js";
 import { createBuildJobLog } from "../src/build/job-log.js";
 import { parse } from "hono/utils/cookie";
@@ -271,10 +272,17 @@ async function fixture(
   const refusals: InvocationFacts[] = [];
   let resolutionCalls = 0;
   let callRefusal: AppInstanceErrorCode | null = null;
+  const bootUiCalls: string[] = [];
+  const preparationChecks: ("defer-first-run" | undefined)[] = [];
+  let bootUiHandler: () => Promise<UiBootCheckOutcome> = () =>
+    Promise.resolve({ kind: "passed" });
   const host: OysterHost = {
     tenantId: defaultTenant,
     homeInstallationId: "configured-home",
-    bootUi: () => Promise.resolve({ kind: "passed" as const }),
+    bootUi: () => {
+      bootUiCalls.push("check");
+      return bootUiHandler();
+    },
     appToolPolicy: () => {
       toolPolicyCalls += 1;
       return toolPolicy;
@@ -347,11 +355,19 @@ async function fixture(
         return {
           regionConnect: () =>
             Promise.reject(new Error("No Region in this fixture")),
-          prepare: () =>
-            Promise.resolve({
+          prepare: (_state, _release, uiCheck) => {
+            preparationChecks.push(uiCheck);
+            return Promise.resolve({
               ok: true,
-              value: { kind: "passed" as const },
-            }),
+              value:
+                uiCheck === "defer-first-run"
+                  ? {
+                      kind: "not_checked" as const,
+                      code: "boot_deferred" as const,
+                    }
+                  : { kind: "passed" as const },
+            });
+          },
           apply: (state) =>
             Promise.resolve({
               ok: true,
@@ -435,7 +451,11 @@ async function fixture(
     // a test scheduler pretending to be a durable platform alarm.
     await runtime.tick();
   };
-  async function completePost(installationId = "notes", candidate = release) {
+  async function completePost(
+    installationId = "notes",
+    candidate = release,
+    firstRunUiCheck = false,
+  ) {
     requestedWakes = 0;
     const requestId = installationCommandIds.request.generate();
     const response = await app.request("/api/installations", {
@@ -444,7 +464,11 @@ async function fixture(
         "Content-Type": "application/json",
         "Idempotency-Key": requestId,
       },
-      body: JSON.stringify({ installationId, release: candidate }),
+      body: JSON.stringify({
+        installationId,
+        release: candidate,
+        firstRunUiCheck,
+      }),
     });
     expect(response.status).toBe(202);
     const initial = installationOperationSchema.parse(await response.json());
@@ -467,8 +491,16 @@ async function fixture(
       },
     });
   }
-  async function install(installationId = "notes", candidate = release) {
-    const result = await completePost(installationId, candidate);
+  async function install(
+    installationId = "notes",
+    candidate = release,
+    firstRunUiCheck = false,
+  ) {
+    const result = await completePost(
+      installationId,
+      candidate,
+      firstRunUiCheck,
+    );
     expect(result.state).toBe("succeeded");
     if (result.state !== "succeeded" || result.installation === null)
       throw new Error("Exact installation did not apply");
@@ -653,6 +685,12 @@ async function fixture(
   return {
     app,
     host,
+    database,
+    bootUiCalls,
+    preparationChecks,
+    setBootUi: (handler: typeof bootUiHandler) => {
+      bootUiHandler = handler;
+    },
     originKey,
     replaceOrigin,
     approveReadOnly,
@@ -2152,4 +2190,233 @@ it("states an Instance's refusal of a method call by its reason, never as our bu
   expect(failure.reason).toBe("internal");
   expect(JSON.stringify(logged.mock.calls)).toContain(String(failure.ref));
   logged.mockRestore();
+});
+
+describe("POST /api/installations/:id/ui-check", () => {
+  /** A trial host whose Hello install left its check owed. */
+  async function trialHello() {
+    const f = await fixture();
+    Object.assign(f.host, { trialLaunchId: "launch-1" });
+    const hello = parseRelease({
+      ...f.release,
+      appId: "app_hello",
+      releaseId: "rel_hello",
+    });
+    await f.install("hello", hello, true);
+    f.bootUiCalls.length = 0;
+    const recorded = () => {
+      const row = f.database
+        .prepare(
+          "SELECT record FROM installation_recovery WHERE installation_id='hello'",
+        )
+        .get();
+      return row === undefined
+        ? ""
+        : Schema.decodeUnknownSync(Schema.Struct({ record: Schema.String }))(
+            row,
+          ).record;
+    };
+    const check = (id = "hello") =>
+      f.app.request(`/api/installations/${id}/ui-check`, { method: "POST" });
+    return { ...f, recorded, check };
+  }
+
+  it("runs the owed check once and records its verdict where every reader sees it", async () => {
+    const f = await trialHello();
+    expect(f.recorded()).toContain("boot_deferred");
+    const first = await f.check();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ kind: "passed" });
+    expect(f.recorded()).not.toContain("boot_deferred");
+    expect(f.recorded()).toContain('"kind":"passed"');
+    expect(f.bootUiCalls).toEqual(["check"]);
+    expect(await (await f.check()).json()).toEqual({ kind: "passed" });
+    expect(f.bootUiCalls).toEqual(["check"]);
+  });
+
+  it.each(["\n", "\u200b\u200d\ufeff"])(
+    "records a fixed failed verdict for an empty sanitized cause (%j)",
+    async (message) => {
+      const f = await trialHello();
+      f.setBootUi(() => Promise.reject(new Error(message)));
+      const response = await f.check();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        kind: "failed",
+        code: "ui_check_failed",
+        cause: "the browser check stopped unexpectedly",
+      });
+      expect(f.recorded()).not.toContain("boot_deferred");
+      expect(f.recorded()).toContain("the browser check stopped unexpectedly");
+    },
+  );
+
+  it.each([
+    "boot_runner_unavailable",
+    "boot_browser_binding_missing",
+    "boot_timeout",
+    "boot_browser_capacity_full",
+    "boot_browser_account_full",
+  ] as const)(
+    "keeps an inconclusive %s check owed and releases its claim",
+    async (code) => {
+      const f = await trialHello();
+      f.setBootUi(() => Promise.resolve({ kind: "not_checked", code }));
+      const before = f.recorded();
+      expect(await (await f.check()).json()).toEqual({
+        kind: "not_checked",
+        code,
+      });
+      expect(f.recorded()).toBe(before);
+      expect(f.recorded()).toContain("boot_deferred");
+      f.setBootUi(() => Promise.resolve({ kind: "passed" }));
+      expect(await (await f.check()).json()).toEqual({ kind: "passed" });
+      expect(f.bootUiCalls).toEqual(["check", "check"]);
+    },
+  );
+
+  it("returns the eventual verdict to the next try after a live claim finishes", async () => {
+    const f = await trialHello();
+    const pending = Promise.withResolvers<UiBootCheckOutcome>();
+    f.setBootUi(() => pending.promise);
+    const priorTry = f.check();
+    await expect.poll(() => f.bootUiCalls.length).toBe(1);
+    expect((await f.check()).status).toBe(409);
+    const verdict = { kind: "failed", code: "ui_mount_failed" } as const;
+    pending.resolve(verdict);
+    await priorTry;
+    const settledRecord = f.recorded();
+    const resumed = await f.check();
+    expect(resumed.status).toBe(200);
+    expect(await resumed.json()).toEqual(verdict);
+    expect(f.recorded()).toBe(settledRecord);
+    expect(f.bootUiCalls).toEqual(["check"]);
+  });
+
+  it("blocks later Releases on a trial host even when first-run intent is repeated", async () => {
+    const f = await trialHello();
+    const waiting = Promise.withResolvers<UiBootCheckOutcome>();
+    f.setBootUi(() => waiting.promise);
+    const later = f.install(
+      "hello",
+      parseRelease({
+        ...f.release,
+        appId: "app_hello",
+        releaseId: "rel_later",
+      }),
+      true,
+    );
+    await expect.poll(() => f.bootUiCalls.length).toBe(1);
+    let completed = false;
+    void later.then(() => {
+      completed = true;
+    });
+    await Promise.resolve();
+    expect(completed).toBe(false);
+    waiting.resolve({ kind: "passed" });
+    await later;
+    expect(await (await f.check()).json()).toEqual({ kind: "passed" });
+  });
+
+  it("defers the first Tourtois screen check through backend preparation and checks later Releases normally", async () => {
+    const f = await fixture(true);
+    Object.assign(f.host, { trialLaunchId: "launch-1" });
+    const tourtois = parseRelease({
+      ...f.release,
+      appId: "app_tourtois",
+      releaseId: "rel_tourtois",
+    });
+    await f.install("tourtois", tourtois, true);
+    expect(f.preparationChecks).toEqual(["defer-first-run"]);
+    await f.install(
+      "tourtois",
+      parseRelease({ ...tourtois, releaseId: "rel_later" }),
+      true,
+    );
+    expect(f.preparationChecks).toEqual(["defer-first-run", undefined]);
+  });
+
+  it("checks a locally packed App claiming app_hello without first-run intent", async () => {
+    const f = await fixture();
+    Object.assign(f.host, { trialLaunchId: "launch-1" });
+    await f.install(
+      "hello",
+      parseRelease({ ...f.release, appId: "app_hello" }),
+    );
+    expect(f.bootUiCalls).toEqual(["check"]);
+  });
+
+  it("answers an unknown installation with 404 and runs nothing", async () => {
+    const f = await trialHello();
+    expect((await f.check("nobody")).status).toBe(404);
+    expect(f.bootUiCalls).toEqual([]);
+  });
+
+  it("refuses an installation whose check is not owed, so it cannot be re-run", async () => {
+    const f = await fixture();
+    Object.assign(f.host, { trialLaunchId: "launch-1" });
+    await f.install();
+    f.bootUiCalls.length = 0;
+    const response = await f.app.request("/api/installations/notes/ui-check", {
+      method: "POST",
+    });
+    expect(response.status).toBe(404);
+    expect(f.bootUiCalls).toEqual([]);
+  });
+
+  it("does not exist on a host that is not an oyster try trial", async () => {
+    const f = await fixture();
+    await f.install(
+      "hello",
+      parseRelease({
+        ...f.release,
+        appId: "app_hello",
+        releaseId: "rel_hello",
+      }),
+    );
+    f.bootUiCalls.length = 0;
+    const response = await f.app.request("/api/installations/hello/ui-check", {
+      method: "POST",
+    });
+    expect(response.status).toBe(404);
+    expect(f.bootUiCalls).toEqual([]);
+  });
+
+  it("refuses a non-owner member and an anonymous caller before any check", async () => {
+    const f = await trialHello();
+    f.setPrincipal({
+      actor: { kind: "member", memberId: "ren" },
+      role: "member",
+    });
+    expect((await f.check()).status).toBe(403);
+    f.setPrincipal(null);
+    expect((await f.check()).status).toBe(401);
+    expect(f.bootUiCalls).toEqual([]);
+    expect(f.recorded()).toContain("boot_deferred");
+  });
+
+  it("records a thrown check with its cause and releases its claim", async () => {
+    const f = await trialHello();
+    const release = Promise.withResolvers<UiBootCheckOutcome>();
+    f.setBootUi(() => release.promise);
+    const running = f.check();
+    await expect.poll(() => f.bootUiCalls.length).toBe(1);
+    expect((await f.check()).status).toBe(409);
+    expect(f.bootUiCalls).toEqual(["check"]);
+    release.reject(new Error("browser closed"));
+    const response = await running;
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      kind: "failed",
+      code: "ui_check_failed",
+      cause: "browser closed",
+    });
+    expect(f.recorded()).not.toContain("boot_deferred");
+    expect(f.recorded()).toContain("browser closed");
+    expect(await (await f.check()).json()).toEqual({
+      kind: "failed",
+      code: "ui_check_failed",
+      cause: "browser closed",
+    });
+  });
 });

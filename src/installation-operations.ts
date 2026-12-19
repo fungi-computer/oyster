@@ -28,6 +28,7 @@ import { tenantIdSchema, tenantScope } from "./tenant.js";
 import { failureDiagnostic } from "./cause-class.js";
 import type { InstallationCommit } from "./host.js";
 import {
+  isDeferredUiCheck,
   uiBootCheckOutcomeSchema,
   type UiBootCheckOutcome,
 } from "./boot-gate.js";
@@ -133,6 +134,8 @@ const directInstallationAdmissionSchema = z.strictObject({
   release: releaseCodec,
   actor: hostActorSchema,
   intent: z.enum(["install-or-select", "install-or-remint", "create-only"]),
+  /** Only the trial CLI requests deferral of its first installations. */
+  firstRunUiCheck: z.boolean().optional(),
   // A Workflow may reuse the owner's approval, never grant new authority.
   origin: z.enum(["owner-direct", "workflow"]),
 });
@@ -253,6 +256,24 @@ const inputDigest = (
     )
     .digest("hex");
 
+const uiCheckClaimTokenSchema = z
+  .string()
+  .max(256)
+  .refine((value): boolean => installationCommandIds.claim.is(value));
+const uiCheckClaimSchema = z.union([
+  z.enum(["running", "not_owed"]),
+  z.strictObject({
+    kind: z.literal("granted"),
+    token: uiCheckClaimTokenSchema,
+  }),
+  z.strictObject({
+    kind: z.literal("recorded"),
+    outcome: uiBootCheckOutcomeSchema,
+  }),
+]);
+/** The token fences settlement to the check that acquired the claim. */
+export type UiCheckClaim = z.output<typeof uiCheckClaimSchema>;
+
 /** Host-side port; RPC transport and tenant context belong to the adapter. */
 export type InstallationOperations = Readonly<{
   /** The prior confirmed activation, fenced to the current store and authority. */
@@ -297,6 +318,26 @@ export type InstallationOperations = Readonly<{
     requestId: string,
     uiCheck: UiBootCheckOutcome | null,
   ): Promise<InstallationCommit>;
+  /**
+   * Claim the one background UI check this installation's current Release
+   * still owes (`boot_deferred`), or read its recorded verdict. `running`
+   * while an earlier claim is live; `not_owed` for another Release or scope.
+   */
+  claimUiCheck(
+    installationId: string,
+    releaseId: string,
+  ): Promise<UiCheckClaim>;
+  /**
+   * Settle that claim with the check's verdict, replacing the deferred
+   * record every reader sees; `null` or `not_checked` abandons the claim
+   * for a later retry.
+   */
+  settleUiCheck(
+    installationId: string,
+    releaseId: string,
+    token: string,
+    outcome: UiBootCheckOutcome | null,
+  ): Promise<void>;
 }>;
 
 export type InstallationRecovery = z.output<typeof installationRecoverySchema>;
@@ -376,6 +417,20 @@ const installationOperationRequestSchema = z.lazy(() =>
       requestId: installationRequestIdSchema,
       uiCheck: uiBootCheckOutcomeSchema.nullable(),
     }),
+    z.strictObject({
+      action: z.literal("claim-ui-check"),
+      scope: scopeSchema,
+      installationId: installationIdSchema,
+      releaseId: z.string().min(1).max(256),
+    }),
+    z.strictObject({
+      action: z.literal("settle-ui-check"),
+      token: uiCheckClaimTokenSchema,
+      scope: scopeSchema,
+      installationId: installationIdSchema,
+      releaseId: z.string().min(1).max(256),
+      outcome: uiBootCheckOutcomeSchema.nullable(),
+    }),
   ]),
 );
 export type InstallationOperationRequest = z.output<
@@ -408,6 +463,10 @@ const installationOperationReplySchema = z.lazy(() =>
     z.strictObject({
       kind: z.literal("command"),
       command: retainedInstallationCommandSchema.nullable(),
+    }),
+    z.strictObject({
+      kind: z.literal("ui-check"),
+      claim: z.union([uiCheckClaimSchema, z.literal("settled")]),
     }),
     z.strictObject({
       kind: z.literal("commit"),
@@ -538,6 +597,29 @@ export function installationOperationsPort(
         throw new InstallationOperationError("unavailable");
       return reply.commit;
     },
+    async claimUiCheck(installationId, releaseId) {
+      const reply = await call({
+        action: "claim-ui-check",
+        scope,
+        installationId,
+        releaseId,
+      });
+      if (reply.kind !== "ui-check" || reply.claim === "settled")
+        throw new InstallationOperationError("unavailable");
+      return reply.claim;
+    },
+    async settleUiCheck(installationId, releaseId, token, outcome) {
+      const reply = await call({
+        action: "settle-ui-check",
+        token,
+        scope,
+        installationId,
+        releaseId,
+        outcome,
+      });
+      if (reply.kind !== "ui-check")
+        throw new InstallationOperationError("unavailable");
+    },
   };
 }
 export const installationCommandIds = defineIdFamily({
@@ -546,6 +628,7 @@ export const installationCommandIds = defineIdFamily({
   kinds: {
     installation: { prefix: "installation" },
     request: { prefix: "installreq" },
+    claim: { prefix: "uiclaim" },
   },
 });
 const storedRow = z.strictObject({
@@ -655,6 +738,10 @@ export async function createInstallationOperations(
       installation_id TEXT PRIMARY KEY, record TEXT NOT NULL
     ) STRICT`,
   );
+  // One live background UI check per installation Release. A claim whose
+  // check never settled (a dead Worker) expires, so a retry is not locked out.
+  const uiCheckClaims = new Map<string, { token: string; claimedAt: number }>();
+  const uiCheckClaimMs = 5 * 60_000;
   const readRecovery = (installationId: string) => {
     const row = owner.sql
       .exec(
@@ -1106,6 +1193,64 @@ export async function createInstallationOperations(
         kind: "recovery",
         recovery: recoveryOf(request.installationId, request.scope),
       };
+    if (request.action === "claim-ui-check") {
+      const recorded = readRecovery(request.installationId);
+      if (
+        recorded?.generation !== ports.generation() ||
+        !same(recorded.scope, request.scope) ||
+        recorded.current.release.releaseId !== request.releaseId
+      )
+        return { kind: "ui-check", claim: "not_owed" };
+      if (!isDeferredUiCheck(recorded.current.uiCheck))
+        return {
+          kind: "ui-check",
+          claim: { kind: "recorded", outcome: recorded.current.uiCheck },
+        };
+      const key = `${request.installationId}:${request.releaseId}`;
+      const existing = uiCheckClaims.get(key);
+      if (
+        existing !== undefined &&
+        Date.now() - existing.claimedAt < uiCheckClaimMs
+      )
+        return { kind: "ui-check", claim: "running" };
+      const token = installationCommandIds.claim.generate();
+      uiCheckClaims.set(key, { token, claimedAt: Date.now() });
+      return { kind: "ui-check", claim: { kind: "granted", token } };
+    }
+    if (request.action === "settle-ui-check") {
+      const key = `${request.installationId}:${request.releaseId}`;
+      if (uiCheckClaims.get(key)?.token !== request.token)
+        return { kind: "ui-check", claim: "settled" };
+      uiCheckClaims.delete(key);
+      const recorded = readRecovery(request.installationId);
+      if (
+        request.outcome !== null &&
+        request.outcome.kind !== "not_checked" &&
+        recorded !== null
+      ) {
+        const verdict = request.outcome;
+        const settle = (
+          entry: z.output<typeof activatedReleaseSchema> | null,
+        ) =>
+          entry !== null &&
+          entry.release.releaseId === request.releaseId &&
+          isDeferredUiCheck(entry.uiCheck)
+            ? { ...entry, uiCheck: verdict }
+            : entry;
+        owner.sql.exec(
+          "UPDATE installation_recovery SET record=? WHERE installation_id=?",
+          JSON.stringify(
+            recoveryRecordSchema.parse({
+              ...recorded,
+              current: settle(recorded.current),
+              previous: settle(recorded.previous),
+            }),
+          ),
+          request.installationId,
+        );
+      }
+      return { kind: "ui-check", claim: "settled" };
+    }
     if (request.action === "admit") {
       if (request.input.actor.kind !== "member")
         throw new InstallationOperationError("unavailable");

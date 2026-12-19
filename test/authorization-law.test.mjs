@@ -897,6 +897,7 @@ test("every host /api route's owner reach is classified", async () => {
     "PUT /api/installations/:installationId/grants direct",
     "GET /api/app-updates direct",
     "POST /api/installations/:installationId/update direct",
+    "POST /api/installations/:installationId/ui-check direct",
     "PUT /api/installations/:installationId/release direct-or-app",
     "DELETE /api/installations/:installationId direct-or-app",
   ]);

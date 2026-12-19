@@ -1369,3 +1369,65 @@ it.each(["threw", "unconfirmed"] as const)(
     }
   },
 );
+
+it("an expired UI check claimant cannot release or settle its successor's claim", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 1));
+  const deferred = {
+    kind: "not_checked" as const,
+    code: "boot_deferred" as const,
+  };
+  const state = fixture(async (command, port) => {
+    const installation = await plan(command, port);
+    await port.commit(command.admission.requestId, deferred);
+    return {
+      state: "succeeded",
+      installation,
+      creation: command.creation,
+      uiCheck: deferred,
+    };
+  });
+  try {
+    const { runtime, port } = await state.make();
+    await port.admit(admission);
+    await runtime.tick();
+    const first = await port.claimUiCheck("notes", release.releaseId);
+    clock.mockReturnValue(Date.UTC(2026, 0, 1) + 5 * 60_000);
+    const second = await port.claimUiCheck("notes", release.releaseId);
+    if (
+      first === "running" ||
+      first === "not_owed" ||
+      second === "running" ||
+      second === "not_owed" ||
+      first.kind !== "granted" ||
+      second.kind !== "granted"
+    )
+      throw new Error("Expected claim tokens");
+    expect(first.token).not.toBe(second.token);
+    await port.settleUiCheck("notes", release.releaseId, first.token, null);
+    expect(await port.claimUiCheck("notes", release.releaseId)).toBe("running");
+    await port.settleUiCheck(
+      "notes",
+      release.releaseId,
+      first.token,
+      passedUiCheck,
+    );
+    expect(await port.claimUiCheck("notes", release.releaseId)).toBe("running");
+    await port.settleUiCheck("notes", release.releaseId, second.token, null);
+    const retry = await port.claimUiCheck("notes", release.releaseId);
+    if (retry === "running" || retry === "not_owed" || retry.kind !== "granted")
+      throw new Error("Expected a retry claim");
+    await port.settleUiCheck(
+      "notes",
+      release.releaseId,
+      retry.token,
+      passedUiCheck,
+    );
+    expect(await port.claimUiCheck("notes", release.releaseId)).toEqual({
+      kind: "recorded",
+      outcome: passedUiCheck,
+    });
+  } finally {
+    clock.mockRestore();
+    state.database.close();
+  }
+});

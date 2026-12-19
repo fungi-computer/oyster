@@ -252,6 +252,8 @@ export type OysterWorkerEnv = Readonly<{
   OYSTER_HOME_INSTALLATION?: string;
   /** Cloudflare Browser Run binding for the UI boot check and the agent browser. */
   BROWSER?: BrowserBinding;
+  /** Set only on an `oyster try` trial host; only its explicit first-run installation requests may defer checks. */
+  OYSTER_TRIAL_LAUNCH_ID?: string;
   /** The owner's sign-in key, at least 24 characters (a secret). */
   OYSTER_OWNER_KEY: string;
   /** The single-tenant owner's identity, also recorded by the existing fleet creator. */
@@ -1225,8 +1227,8 @@ function instanceHandle(
           : reply;
       },
     },
-    prepare: (state, release) =>
-      target.prepare(state, release, budget, { tenantId, origin }),
+    prepare: (state, release, uiCheck) =>
+      target.prepare(state, release, budget, { tenantId, origin }, uiCheck),
     apply: (state, release) =>
       target.apply(state, release, budget, { tenantId, origin }),
     fetch: (facts, request) => target.backend(facts, request, budget, tenantId),
@@ -1570,6 +1572,7 @@ export class OysterInstance<
     limits: GuestLimits,
     candidate?: Release,
     bootScope?: TenantScope,
+    uiCheck?: "defer-first-run",
   ): AppInstance<OysterInvocationHost> {
     return createCloudflareAppInstance<
       DurableObjectClass,
@@ -1592,7 +1595,10 @@ export class OysterInstance<
             cause instanceof Error ? cause : new Error("Release unavailable"),
         }),
       (frame) => this.guestEnv(frame),
-      (release) => oysterBootUi(this.env, bootScope ?? this.scope())(release),
+      (release) =>
+        uiCheck === "defer-first-run"
+          ? Promise.resolve({ kind: "not_checked", code: "boot_deferred" })
+          : oysterBootUi(this.env, bootScope ?? this.scope())(release),
       limits,
       undefined,
       this.guest,
@@ -2017,6 +2023,7 @@ export class OysterInstance<
     release: Release,
     limits?: GuestLimits,
     tenant?: Pick<TenantScope, "tenantId" | "origin">,
+    uiCheck?: "defer-first-run",
   ): Promise<
     InstanceResult<import("./boot-gate.js").UiBootCheckOutcome | null>
   > {
@@ -2044,9 +2051,12 @@ export class OysterInstance<
       }
     }
     return result(
-      this.createRuntime(guestLimits(limits), release, bootScope).prepare(
-        state,
-      ),
+      this.createRuntime(
+        guestLimits(limits),
+        release,
+        bootScope,
+        uiCheck,
+      ).prepare(state),
     );
   }
   /** Activate the exact committed selection under the host's tenant pin. */
@@ -2536,6 +2546,9 @@ export function oysterWorkerHost(
       uiCache: edgeVerifiedObjectCache(caches.default, scope.origin),
     }),
     bootUi: oysterBootUi(env, scope),
+    ...(env.OYSTER_TRIAL_LAUNCH_ID !== undefined && {
+      trialLaunchId: env.OYSTER_TRIAL_LAUNCH_ID,
+    }),
     // File-only hosts may keep workspace files beside their Release artifacts.
     capabilities: [
       ...fileCapabilities(
