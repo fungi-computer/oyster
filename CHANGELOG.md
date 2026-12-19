@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.87.10
+
+### Patch Changes
+
+- Changes since 0.87.9:
+
+  - fix(oyster): import URL helpers in mid-session grant proof
+
 ## 0.87.9
 
 ### Patch Changes
