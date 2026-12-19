@@ -16,6 +16,7 @@ import {
   portsOf,
 } from "../../../../tooling/proof-runner/isolated-chromium.mjs";
 import { installRelease } from "@fungi.computer/oyster/pack";
+import { mintComputerRequestId } from "@fungi.computer/computer-contract";
 import { startTrialComputer } from "../../dist/standalone/trial-computer.js";
 import { installPackedTrial, packTrialTree } from "./try-proof-bootstrap.mjs";
 import { grantDeclaredAppCapabilities } from "./owner-grants.fixture.mjs";
@@ -472,7 +473,76 @@ async function runProof() {
       await expect
         .poll(() => video.evaluate((element) => element.videoWidth))
         .toBeGreaterThan(0);
+      // A video names no editor language in the window's status bar.
+      await expect(
+        paneOf(page, "Inkcap").getByLabel("Inkcap status"),
+      ).not.toContainText("Plain text");
       await page.screenshot({ path: `${shots}/inkcap-video-preview.png` });
+
+      // The Explorer hears changes made through other doors while it is open,
+      // with no reload and no focus change: a file the Agent's write tool path
+      // makes (the Computer's native `write`) and one a command makes.
+      const fromWrite = `/workspace/agent-note-${String(run)}.md`;
+      const wrote = await globalThis.fetch(
+        `${origin}/api/computers/workspace/files`,
+        {
+          method: "PUT",
+          // A change to the owner's Computer names this Oyster's own page.
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+            Origin: origin,
+          },
+          body: JSON.stringify({
+            path: fromWrite,
+            content: "# From an Agent\n",
+          }),
+        },
+      );
+      assert.equal(wrote.status, 200, await wrote.clone().text());
+      await expect(
+        inkcap.locator(`[role="treeitem"][data-item-path="${fromWrite}"]`),
+        "a file another door wrote appears in the open Explorer",
+      ).toBeVisible({ timeout: 5_000 });
+      const fromCommand = `/workspace/command-made-${String(run)}.txt`;
+      const ran = await globalThis.fetch(
+        `${origin}/api/computers/workspace/exec`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+            Origin: origin,
+          },
+          body: JSON.stringify({
+            command: `printf made > ${fromCommand.slice("/workspace/".length)}`,
+            cwd: "/workspace",
+            requestId: mintComputerRequestId(),
+          }),
+        },
+      );
+      const ranText = await ran.text();
+      assert.equal(ran.status, 200, ranText);
+      // The command itself must have run and made the file.
+      const ranResult = JSON.parse(ranText);
+      assert.equal(ranResult.status, "succeeded", ranText);
+      assert.equal(ranResult.output?.exitCode, 0, ranText);
+      // The Computer itself lists the file before the Explorer is asked to.
+      const listed = await globalThis.fetch(
+        `${origin}/api/computers/workspace/files/list?path=/workspace`,
+        { headers: { Authorization: `Bearer ${key}`, Origin: origin } },
+      );
+      const listedText = await listed.text();
+      assert.equal(listed.status, 200, listedText);
+      assert.ok(
+        listedText.includes(fromCommand.slice("/workspace/".length)),
+        `the Computer lists the command's file: ${listedText}`,
+      );
+      await expect(
+        inkcap.locator(`[role="treeitem"][data-item-path="${fromCommand}"]`),
+        "a file a command made appears in the open Explorer",
+      ).toBeVisible({ timeout: 5_000 });
+      await page.screenshot({ path: `${shots}/inkcap-explorer-live.png` });
 
       // Row 54: type without saving, minimize, restore — the edit, the open
       // file and its dirty (unsaved) state must all survive.

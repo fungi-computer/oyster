@@ -150,6 +150,7 @@ import {
   owner,
   publicRoute,
   authorityOf,
+  reachesComputer,
   hostAuthorityPorts,
   reachesInstallation,
   routes,
@@ -451,6 +452,14 @@ export type CapabilityAdmission = Readonly<{
   installation: Installation;
   /** The installation's approved grant for this capability: its operations and selected resources. */
   grant: ApprovedGrant;
+  /**
+   * Whether this same request would still be admitted now: the caller still
+   * authenticates as this principal and still reaches the host's Computer
+   * (the `computer()` requirement every stream route declares), the
+   * installation is enabled, and its grant still holds this capability.
+   * Long-lived streams ask before each frame.
+   */
+  stillAdmitted: () => Promise<boolean>;
 }>;
 
 /** Capability routes read the host's admission from `c.env`; they never authenticate. */
@@ -1415,10 +1424,55 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       );
       if (grant === null) continue;
       url.pathname = `/${url.pathname.slice(capability.base.length)}`;
-      return capabilityTable(capability).fetch(
-        new Request(url, context.req.raw),
-        { principal, installation, grant },
-      );
+      const request = context.req.raw;
+      const stillAdmitted = async () => {
+        const caller = await authenticate(
+          new Request(request.url, { headers: request.headers }),
+        );
+        if (
+          caller.kind !== "admitted" ||
+          oysterPrincipalId(caller.principal) !== oysterPrincipalId(principal)
+        )
+          return false;
+        // The only streams are the Computer's, so a key that no longer
+        // reaches it (computer.use removed or narrowed) is refused too.
+        if (
+          !reachesComputer(
+            await authorityOf(caller.principal, ports),
+            ports.computerId ?? null,
+          )
+        )
+          return false;
+        const current = await host.installations.get(
+          installation.installationId,
+        );
+        if (current?.status !== "enabled") return false;
+        const now = await gateFacts(
+          current,
+          await releaseOf(current.release),
+          caller.principal,
+        );
+        return (
+          admits(now, {
+            kind: "capability-route",
+            capability: capability.permission,
+            operation,
+            effect: "read",
+          }).kind !== "refused" &&
+          grantsFor(
+            now.installation,
+            now.declaration,
+            now.declaredOperations,
+            capability.permission,
+          ) !== null
+        );
+      };
+      return capabilityTable(capability).fetch(new Request(url, request), {
+        principal,
+        installation,
+        grant,
+        stillAdmitted,
+      });
     }
     return refusal(403, "Capability permission denied");
   };

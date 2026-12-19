@@ -57,6 +57,29 @@ What a conditional replace did, in Agar's `computer.writeFile` contract.
 
 ---
 
+### FileRevisionAnswer
+
+```ts
+type FileRevisionAnswer =
+  | Readonly<{
+      kind: "revision";
+      revision: number;
+    }>
+  | Readonly<{
+      kind: "full";
+    }>
+  | Readonly<{
+      kind: "displaced";
+    }>;
+```
+
+What one wait answers: the current revision; `full` when the caller already
+holds its share of waiter slots or every slot is held (the stream route answers
+429 at open); or `displaced` when a newer wait of the same caller took this
+one's slot, which ends that stream.
+
+---
+
 ### FileSource
 
 ```ts
@@ -80,6 +103,7 @@ type FileSource = Readonly<{
   delete: Promise<void>;
   mkdir: Promise<void>;
   replace: Promise<FileReplaceOutcome>;
+  revision?: Promise<FileRevisionAnswer>;
 }>;
 ```
 

@@ -2266,7 +2266,12 @@ test("disabled previews offer each diagnosis only through the owner-admitted por
         routes.request(
           "/ports",
           {},
-          { principal, installation, grant: computerGrant },
+          {
+            principal,
+            installation,
+            grant: computerGrant,
+            stillAdmitted: () => Promise.resolve(true),
+          },
         );
       const response = await ports({
         actor: { kind: "member", memberId: "owner" },
@@ -2305,7 +2310,12 @@ test("a canonical owner principal can request the frozen installation port previ
     routes.request(
       "/ports",
       {},
-      { principal, installation, grant: computerGrant },
+      {
+        principal,
+        installation,
+        grant: computerGrant,
+        stillAdmitted: () => Promise.resolve(true),
+      },
     );
   // Port previews stay owner-only even for an admitted key.
   const key = await ports({ actor: { kind: "team-key", keyId: "caller" } });

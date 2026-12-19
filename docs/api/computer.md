@@ -783,14 +783,15 @@ Validate App pagination before passing its flat query to either host.
 ##### Constructor
 
 ```ts
-new ComputerListHandle(request): ComputerListHandle;
+new ComputerListHandle(request, openChanges?): ComputerListHandle;
 ```
 
 ###### Parameters
 
-| Parameter | Type                                  |
-| --------- | ------------------------------------- |
-| `request` | [`ComputerRequest`](#computerrequest) |
+| Parameter     | Type                                        |
+| ------------- | ------------------------------------------- |
+| `request`     | [`ComputerRequest`](#computerrequest)       |
+| `openChanges` | () => `ComputerFileChangesHandle` \| `null` |
 
 ###### Returns
 
@@ -817,6 +818,24 @@ RpcTarget.__RPC_TARGET_BRAND;
 ```
 
 #### Methods
+
+##### changes()
+
+```ts
+changes(): Promise<ComputerFileChangesHandle>;
+```
+
+Open the selected Computer's file change stream (revisions only).
+
+###### Returns
+
+`Promise`\<`ComputerFileChangesHandle`\>
+
+###### Implementation of
+
+```ts
+HandleOf.changes;
+```
 
 ##### list()
 
@@ -1360,6 +1379,10 @@ Computer routes supplied by the host; execution stays in the Computer runtime.
 | `list.methods.list.kind`                                    | `"json"`                       | `"json"`                            |
 | `list.methods.list.method`                                  | `"GET"`                        | `"GET"`                             |
 | `list.methods.list.path`                                    | `"list"`                       | `"list"`                            |
+| `list.methods.changes`                                      | `object`                       | -                                   |
+| `list.methods.changes.kind`                                 | `"transport"`                  | `"transport"`                       |
+| `list.methods.changes.method`                               | `"GET"`                        | `"GET"`                             |
+| `list.methods.changes.path`                                 | `"changes"`                    | `"changes"`                         |
 | <a id="property-readfile"></a> `readFile`                   | `object`                       | -                                   |
 | `readFile.id`                                               | `string`                       | `computerReadFile.id`               |
 | `readFile.version`                                          | `number`                       | `computerReadFile.version`          |

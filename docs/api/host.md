@@ -430,6 +430,7 @@ type CapabilityAdmission = Readonly<{
   principal: TenantPrincipal;
   installation: Installation;
   grant: ApprovedGrant;
+  stillAdmitted: () => Promise<boolean>;
 }>;
 ```
 

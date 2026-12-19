@@ -1,5 +1,47 @@
 # @fungi.computer/oyster
 
+## 0.87.2
+
+### Patch Changes
+
+- Changes since 0.87.1:
+
+  - fix(oyster): keep the file revision internals private
+  - fix(oyster): end a displaced file change stream and refuse at-share opens
+  - fix(oyster): report a failed revision raise through the owner's fail path
+  - fix(oyster): name the file revision answer on the FileSource contract
+  - fix(oyster): re-check Computer reach before each change stream frame
+  - fix(oyster): bound file watchers per caller inside the Computer
+  - fix(inkcap): name no language for an image or video preview
+  - fix(oyster): keep the Computer's file revision in its own SQLite
+  - fix(oyster): keep the file revision's admission flag out of narrowing
+  - fix(oyster): tell an open Explorer when its Computer's files change
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.45.9
+  - @fungi.computer/watchdog@0.2.8
+  - @fungi.computer/braid@0.8.8
+  - @fungi.computer/computer@0.25.8
+  - @fungi.computer/darkroom@0.14.14
+  - @fungi.computer/nacre@0.17.8
+  - @fungi.computer/parakeet@0.24.2
+  - @fungi.computer/session-wire@0.0.58
+  - @fungi.computer/shiitake@0.26.2
+  - @fungi.computer/workflows-wire@0.7.92
+  - @fungi.computer/approvals@0.6.4
+  - @fungi.computer/bird-dog@0.3.21
+  - @fungi.computer/carrier@0.3.9
+  - @fungi.computer/puffball@0.26.3
+  - @fungi.computer/shiitake-extensions@0.17.62
+  - @fungi.computer/veil@0.14.4
+  - @fungi.computer/zookeeper@0.1.62
+  - @fungi.computer/seam@0.2.22
+  - @fungi.computer/forage@0.8.18
+  - @fungi.computer/mycelium@0.6.22
+  - @fungi.computer/knapsack@0.4.73
+  - @fungi.computer/computer-contract@0.6.53
+
 ## 0.87.1
 
 ### Patch Changes

@@ -251,3 +251,65 @@ test("pages offer a capability only when declared and admitted, and never anonym
   assert.equal((await anonymous.page()).status, 401);
   assert.equal((await anonymous.request()).status, 401);
 });
+
+test("a file change stream ends once the App, the key or its Computer access is gone", async () => {
+  const keyGrants = [
+    { capability: "computer.use", targets: { kind: "all" } },
+    { capability: "apps.use", targets: { kind: "all" } },
+  ];
+  const keys = new Map();
+  let revision = 0;
+  const unreached = async () => {
+    throw new Error("A change stream reads no file");
+  };
+  const open = async (end) => {
+    keys.set("key", {
+      keyId: "key",
+      owner: "owner",
+      grantVersion: 1,
+      grants: keyGrants,
+    });
+    const host = await fixture({
+      capabilities: ["computer.list"],
+      computerId: "workspace",
+      authenticate: async () => ({
+        kind: "admitted",
+        principal: { actor: { kind: "team-key", keyId: "key" } },
+      }),
+      liveKey: async (keyId) => keys.get(keyId) ?? null,
+      fileSource: {
+        read: unreached,
+        readStream: unreached,
+        write: unreached,
+        list: unreached,
+        mkdir: unreached,
+        replace: unreached,
+        // Every wait sees a new revision, so each read is one frame.
+        revision: async () => ({ kind: "revision", revision: ++revision }),
+      },
+    });
+    const response = await host.app.request(
+      "https://oyster.test/files/changes/events",
+      { headers: { "X-Oyster-Installation": "capability-fixture" } },
+    );
+    assert.equal(response.status, 200);
+    const reader = response.body.getReader();
+    assert.match(
+      new globalThis.TextDecoder().decode((await reader.read()).value),
+      /^event: revision\ndata: \{"revision":\d+\}\n\n$/u,
+    );
+    end(host);
+    // The frame after the change is never sent: the stream ends.
+    assert.deepEqual(await reader.read(), { done: true, value: undefined });
+  };
+  await open((host) => host.disable());
+  await open(() => keys.delete("key"));
+  await open(() =>
+    keys.set("key", {
+      keyId: "key",
+      owner: "owner",
+      grantVersion: 2,
+      grants: keyGrants.filter((grant) => grant.capability !== "computer.use"),
+    }),
+  );
+});

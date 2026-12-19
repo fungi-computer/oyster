@@ -25,7 +25,10 @@ export const computerSlots = {
     id: computerList.id,
     version: computerList.version,
     base: "/files/",
-    methods: { list: { kind: "json", method: "GET", path: "list" } },
+    methods: {
+      list: { kind: "json", method: "GET", path: "list" },
+      changes: { kind: "transport", method: "GET", path: "changes" },
+    },
   },
   readFile: {
     id: computerReadFile.id,

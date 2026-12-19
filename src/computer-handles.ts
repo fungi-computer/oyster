@@ -11,6 +11,7 @@ import {
   computerProcessStartSchema,
   readComputerFailure,
   type computerList,
+  type ComputerFileChangesHandle,
   type computerWriteFile,
   type ComputerFileReplacementInput,
   type ComputerFileReplacementOutcome,
@@ -290,9 +291,24 @@ export class ComputerListHandle
   implements HandleOf<typeof computerList>
 {
   readonly #call: ComputerJsonCaller;
-  constructor(request: ComputerRequest) {
+  readonly #openChanges: () => ComputerFileChangesHandle | null;
+  constructor(
+    request: ComputerRequest,
+    openChanges: () => ComputerFileChangesHandle | null = () => null,
+  ) {
     super();
     this.#call = computerJsonCaller(request);
+    this.#openChanges = openChanges;
+  }
+  /** Open the selected Computer's file change stream (revisions only). */
+  changes(): Promise<ComputerFileChangesHandle> {
+    const transport = this.#openChanges();
+    if (transport === null)
+      throw new AppError("This host has no file change stream", {
+        code: "CAPABILITY_DENIED",
+        retryable: false,
+      });
+    return Promise.resolve(transport);
   }
   /** Read the selected Computer inventory. */
   async list(input: { path: string; limit: number; offset: number }) {

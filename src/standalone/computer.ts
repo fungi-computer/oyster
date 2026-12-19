@@ -58,6 +58,8 @@ import {
   type PreviewSelector,
 } from "./preview.js";
 import { advertisedComputerCapabilities } from "./computer-capabilities.js";
+import { FileRevisions } from "./file-revision.js";
+import type { FileRevisionAnswer } from "../files.js";
 import { standaloneTenancy, type StandaloneTenancyEnv } from "./tenancy.js";
 import { Base64 } from "effect/encoding";
 import * as z from "zod";
@@ -345,6 +347,17 @@ async function computerActor(
     : null;
 }
 
+/** Native calls that only read the Workspace; every other call may change it. */
+const readOnlyCalls: ReadonlySet<string> = new Set([
+  "read",
+  "list",
+  "list_processes",
+  "process_logs",
+  "wait_process",
+  "list_services",
+  "service_logs",
+]);
+
 /** Each advertised Computer tool, the grant action that accepts it, and its result. */
 const computerTools = {
   read: { action: "files.read", output: readOutputSchema },
@@ -534,6 +547,123 @@ export class ComputerDO
 
   #homeInstructionsCopied: Promise<void> | undefined;
   #homeInstructionsDone = false;
+  #files: FileRevisions | undefined;
+
+  /** The Workspace file revision every changing door raises; see {@link fileRevision}. */
+  get #revisions(): FileRevisions {
+    this.#files ??= new FileRevisions({ sql: this.state.storage.sql });
+    return this.#files;
+  }
+
+  // Every door that may change the Workspace (an Agent's file tools, a
+  // command, a process, a service, an App's own write) runs through one of
+  // these native operations, so each raises the file revision when it ends.
+  protected override callAfterAcceptance(
+    ...[capabilityId, input, accept, context]: Parameters<
+      NativeComputerDO["callAfterAcceptance"]
+    >
+  ): ReturnType<NativeComputerDO["callAfterAcceptance"]> {
+    const name = z.string().safeParse(capabilityId);
+    if (name.success && readOnlyCalls.has(name.data))
+      return super.callAfterAcceptance(capabilityId, input, accept, context);
+    return this.#revisions.around(accept, (accepted) =>
+      super.callAfterAcceptance(capabilityId, input, accepted, context),
+    );
+  }
+
+  protected override writeFileAfterAcceptance(
+    ...[input, content, accept]: Parameters<
+      NativeComputerDO["writeFileAfterAcceptance"]
+    >
+  ): ReturnType<NativeComputerDO["writeFileAfterAcceptance"]> {
+    return this.#revisions.around(accept, (accepted) =>
+      super.writeFileAfterAcceptance(input, content, accepted),
+    );
+  }
+
+  protected override applyPatchAfterAcceptance(
+    ...[input, accept]: Parameters<
+      NativeComputerDO["applyPatchAfterAcceptance"]
+    >
+  ): ReturnType<NativeComputerDO["applyPatchAfterAcceptance"]> {
+    return this.#revisions.around(accept, (accepted) =>
+      super.applyPatchAfterAcceptance(input, accepted),
+    );
+  }
+
+  protected override writeTextAfterAcceptance(
+    ...[input, accept]: Parameters<NativeComputerDO["writeTextAfterAcceptance"]>
+  ): ReturnType<NativeComputerDO["writeTextAfterAcceptance"]> {
+    return this.#revisions.around(accept, (accepted) =>
+      super.writeTextAfterAcceptance(input, accepted),
+    );
+  }
+
+  protected override replaceFileIfUnchangedAfterAcceptance(
+    ...[input, accept]: Parameters<
+      NativeComputerDO["replaceFileIfUnchangedAfterAcceptance"]
+    >
+  ): ReturnType<NativeComputerDO["replaceFileIfUnchangedAfterAcceptance"]> {
+    return this.#revisions.around(accept, (accepted) =>
+      super.replaceFileIfUnchangedAfterAcceptance(input, accepted),
+    );
+  }
+
+  protected override executeOperationAfterAcceptance(
+    ...[input, accept, ...rest]: Parameters<
+      NativeComputerDO["executeOperationAfterAcceptance"]
+    >
+  ): ReturnType<NativeComputerDO["executeOperationAfterAcceptance"]> {
+    return this.#revisions.around(accept, (accepted) =>
+      super.executeOperationAfterAcceptance(input, accepted, ...rest),
+    );
+  }
+
+  protected override startProcessAfterAcceptance(
+    ...[input, accept, context]: Parameters<
+      NativeComputerDO["startProcessAfterAcceptance"]
+    >
+  ): ReturnType<NativeComputerDO["startProcessAfterAcceptance"]> {
+    return this.#revisions.around(accept, (accepted) =>
+      super.startProcessAfterAcceptance(input, accepted, context),
+    );
+  }
+
+  protected override killProcessAfterAcceptance(
+    ...[input, accept]: Parameters<
+      NativeComputerDO["killProcessAfterAcceptance"]
+    >
+  ): ReturnType<NativeComputerDO["killProcessAfterAcceptance"]> {
+    return this.#revisions.around(accept, (accepted) =>
+      super.killProcessAfterAcceptance(input, accepted),
+    );
+  }
+
+  override serviceToolAfterAcceptance(
+    ...[tool, input, accept]: Parameters<
+      NativeComputerDO["serviceToolAfterAcceptance"]
+    >
+  ): ReturnType<NativeComputerDO["serviceToolAfterAcceptance"]> {
+    return this.#revisions.around(accept, (accepted) =>
+      super.serviceToolAfterAcceptance(tool, input, accepted),
+    );
+  }
+
+  /**
+   * The Workspace file revision once it moves past `after`, or the same one
+   * after `waitMs`. Accepted as a listing, the same grant `/files` reads with.
+   * `caller` names the App installation and principal that wait, so one
+   * caller can displace only its own waits.
+   */
+  async fileRevision(
+    authority: ComputerGrant,
+    caller: string,
+    after: number | null,
+    waitMs: number,
+  ): Promise<FileRevisionAnswer> {
+    this.#accept(authority, "files.list");
+    return await this.#revisions.next(caller, after, waitMs);
+  }
 
   /**
    * Once per Computer, copy an owner's Home AGENTS.md from the Workspace root,
@@ -1676,6 +1806,8 @@ export function standaloneWorkspace(
       },
       replace: (path, expected, content) =>
         computer().fileReplace(authority(), path, expected, content),
+      revision: (caller, after, waitMs) =>
+        computer().fileRevision(authority(), caller, after, waitMs),
     },
   };
 }

@@ -201,6 +201,10 @@ export async function capabilityFixture(
         method: "POST",
         headers: { "X-Oyster-Installation": installation.installationId },
       }),
+    /** The owner turns the App off; its installation stays. */
+    disable() {
+      installation = { ...installation, status: "disabled" };
+    },
     async removeDeclaration() {
       installation = {
         ...installation,

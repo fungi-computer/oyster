@@ -420,8 +420,17 @@ export type CapabilityRegistration = Readonly<{
     read: ComputerReadFilePort,
     request: ComputerRequest,
     openAgent: AgentPagePort["open"],
+    openStream: CapabilityStreamOpener,
   ) => HostCapabilityHandle | Promise<HostCapabilityHandle>;
 }>;
+
+/**
+ * Open one of the descriptor's read-only event-stream transports, or `null`
+ * when the descriptor names none. Its streams share the page's stream mux.
+ */
+export type CapabilityStreamOpener = (
+  method: string,
+) => AgentPageTransport | null;
 
 /** Create a registered handle, using the descriptor's ordinary RPC handle by default. */
 export async function registeredCapabilityHandle(
@@ -461,6 +470,18 @@ export async function registeredCapabilityHandle(
         computerTarget,
       );
       return descriptorTransport(url, init, readOnly, signal);
+    },
+    (method) => {
+      const route = descriptor.methods[method];
+      if (route?.kind !== "transport" || route.method !== "GET") return null;
+      const { url, init } = capabilityRequest(
+        descriptor,
+        installationId,
+        route,
+        undefined,
+        computerTarget,
+      );
+      return descriptorTransport(url, init, true, mountSignal);
     },
   );
 }

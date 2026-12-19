@@ -20,6 +20,8 @@ import {
 } from "@fungi.computer/darkroom/file-preview";
 import { computerFileWriteRefusalReply } from "@fungi.computer/computer-contract";
 import type { CapabilityEnv, OysterCapability } from "./host.js";
+import { fileRevisionStream } from "./file-revision-stream.js";
+import { oysterPrincipalId } from "./tenant.js";
 
 /** One entry of a directory listing, in Agar's `computer.list` contract. */
 export type FileEntry = Readonly<{
@@ -40,6 +42,17 @@ export type FileListing = Readonly<{
 export type FileReplaceOutcome =
   | Readonly<{ kind: "replaced"; path: string; bytes: number }>
   | Readonly<{ kind: "conflict" }>;
+
+/**
+ * What one wait answers: the current revision; `full` when the caller
+ * already holds its share of waiter slots or every slot is held (the stream
+ * route answers 429 at open); or `displaced` when a newer wait of the same
+ * caller took this one's slot, which ends that stream.
+ */
+export type FileRevisionAnswer =
+  | Readonly<{ kind: "revision"; revision: number }>
+  | Readonly<{ kind: "full" }>
+  | Readonly<{ kind: "displaced" }>;
 
 /**
  * Where an Oyster's files live. Paths are absolute (`/notes/a.md`) and
@@ -83,6 +96,16 @@ export type FileSource = Readonly<{
     expectedContent: string,
     content: string,
   ): Promise<FileReplaceOutcome>;
+  /**
+   * The files' revision once it moves past `after` (`null` answers at once),
+   * or the same one after `waitMs`; `full` when the Computer holds no waiter
+   * slot for this `caller`. A source without one has no change stream.
+   */
+  revision?(
+    caller: string,
+    after: number | null,
+    waitMs: number,
+  ): Promise<FileRevisionAnswer>;
 }>;
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -177,6 +200,32 @@ function createFileRoutes(
     return listing === null
       ? refusal(404, "No such directory")
       : Response.json(listing);
+  });
+  // The Explorer's change stream: admitted like `/list` (the same grant and
+  // Computer requirement), and admitted again before every frame. The
+  // Computer bounds its waiters per caller and in all, across every isolate.
+  table.get("/changes/events", computer(), async (context) => {
+    const revision = source.revision;
+    if (revision === undefined) return refusal(404, "Not found");
+    const { principal, installation, stillAdmitted } = context.env;
+    const caller = `${installation.installationId}\n${oysterPrincipalId(principal)}`;
+    const opening = await revision(caller, null, 0);
+    // An opening never waits, so it is never displaced.
+    if (opening.kind !== "revision")
+      return refusal(429, "Too many file change streams");
+    return new Response(
+      fileRevisionStream(
+        opening.revision,
+        (after, waitMs) => revision(caller, after, waitMs),
+        stillAdmitted,
+      ),
+      {
+        headers: {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "private, no-store",
+        },
+      },
+    );
   });
   table.get("/content", computer(), async (context) => {
     const path = pathOf(context.req.query("path"));

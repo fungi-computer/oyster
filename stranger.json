@@ -319,7 +319,7 @@
     "package/package.json"
   ],
   "hashedTarballFiles": [
-    { "pattern": "package/dist/chunks/sdk/shared-<hash>.js", "count": 287 },
+    { "pattern": "package/dist/chunks/sdk/shared-<hash>.js", "count": 288 },
     { "pattern": "package/dist/chunks/types/shared-<hash>.d.ts", "count": 50 }
   ],
   "localDependencies": [

@@ -728,8 +728,8 @@ export async function oysterAppCapabilities(
   const contracts: readonly CapabilityRegistration[] = [
     {
       contract: computerList,
-      createHandle: (_call, _transport, _read, request) =>
-        new ComputerListHandle(request),
+      createHandle: (_call, _transport, _read, request, _agent, openStream) =>
+        new ComputerListHandle(request, () => openStream("changes")),
     },
     {
       contract: computerInstrumentRead,
