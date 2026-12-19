@@ -28,8 +28,18 @@ function recordingDoor(frame: Uint8Array | null = new Uint8Array([1, 2, 3])) {
   };
 }
 
-const request = (body: string) =>
-  new Request("https://oyster.test/input", { method: "POST", body });
+// A browser's same-origin JSON post; an empty value leaves that header out.
+const request = (body: string, headers: Record<string, string> = {}) =>
+  new Request("https://oyster.test/input", {
+    method: "POST",
+    body,
+    headers: Object.entries({
+      "content-type": "application/json",
+      origin: "https://oyster.test",
+      "sec-fetch-site": "same-origin",
+      ...headers,
+    }).filter(([, value]) => value !== ""),
+  });
 const post = (body: Readonly<Record<string, string | number>>) =>
   request(JSON.stringify(body));
 
@@ -39,6 +49,10 @@ describe("the shared cloud-browser live view", () => {
     const response = liveView(door, paths, () => undefined).page();
     const html = await response.text();
     expect(response.headers.get("content-type")).toContain("text/html");
+    expect(response.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'none'",
+    );
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
     expect(html).toContain(paths.frame);
     expect(html).toContain(paths.input);
     expect(html).not.toMatch(/bearer|authorization|wss?:\/\//i);
@@ -80,6 +94,43 @@ describe("the shared cloud-browser live view", () => {
     expect((await view.input(request(body), signal)).status).toBe(400);
     expect(actions).toEqual([]);
     expect(reports).toHaveLength(body === "{" ? 1 : 0);
+  });
+
+  it.each([
+    ["a text/plain form post", { "content-type": "text/plain" }, 415],
+    [
+      "an urlencoded form post",
+      { "content-type": "application/x-www-form-urlencoded" },
+      415,
+    ],
+    ["another site's origin", { origin: "https://elsewhere.test" }, 403],
+    ["a same-site sibling", { "sec-fetch-site": "same-site" }, 403],
+    [
+      "a cookie-bearing post that names no origin",
+      { origin: "", "sec-fetch-site": "", cookie: "session=member" },
+      403,
+    ],
+  ])(
+    "refuses %s before reading the action",
+    async (_label, headers, status) => {
+      const { door, actions } = recordingDoor();
+      const view = liveView(door, paths, () => undefined);
+      const typed = request('{"kind":"type","text":"secret="}', headers);
+      expect((await view.input(typed, signal)).status).toBe(status);
+      expect(actions).toEqual([]);
+    },
+  );
+
+  it("still takes a key caller's JSON that names no origin and sends no cookie", async () => {
+    const { door, actions } = recordingDoor();
+    const view = liveView(door, paths, () => undefined);
+    const keyed = new Request("https://oyster.test/input", {
+      method: "POST",
+      body: '{"kind":"click","x":1,"y":1}',
+      headers: { "content-type": "Application/JSON; charset=utf-8" },
+    });
+    expect((await view.input(keyed, signal)).status).toBe(200);
+    expect(actions).toHaveLength(1);
   });
 
   it("answers 404 for a lease that is not paused or not the viewer's", async () => {

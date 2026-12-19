@@ -1,3 +1,4 @@
+import { parse as parseContentType } from "content-type";
 import { z } from "zod";
 import type { BrowserMemberAction } from "./browser.js";
 import {
@@ -94,6 +95,9 @@ export function liveView(
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
+          // Clicks and typing here reach a signed-in page: never in a frame.
+          "content-security-policy": "frame-ancestors 'none'",
+          "x-frame-options": "DENY",
         },
       }),
     frame: async (signal) => {
@@ -112,6 +116,22 @@ export function liveView(
       }
     },
     input: async (request, signal) => {
+      // A cross-site form can post text/plain shaped like an action, so only
+      // a JSON request from this page's own origin reaches the lease. A key
+      // caller sends neither an origin nor a cookie; a browser sends both.
+      const origin = request.headers.get("Origin");
+      if (
+        (origin === null
+          ? request.headers.has("Cookie")
+          : origin !== new URL(request.url).origin) ||
+        !["same-origin", null].includes(request.headers.get("Sec-Fetch-Site"))
+      )
+        return json({ error: "cross_site_request" }, 403);
+      if (
+        parseContentType(request.headers.get("Content-Type") ?? "").type !==
+        "application/json"
+      )
+        return json({ error: "json_required" }, 415);
       let body: unknown;
       try {
         body = await request.json();

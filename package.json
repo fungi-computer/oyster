@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/oyster",
-  "version": "0.86.6",
+  "version": "0.86.7",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Oyster by Fungi: open-source Apps for people and AI agents. Try with one command or run on your own Cloudflare account.",
   "homepage": "https://docs.fungi.computer/oyster",
@@ -486,6 +486,7 @@
     "@pnpm/lockfile.fs": "1100.2.13",
     "@pnpm/lockfile.pruner": "1100.0.27",
     "cmd-shim": "8.0.0",
+    "content-type": "3.1.1",
     "effect": "4.0.2",
     "entities": "8.0.0",
     "esbuild": "0.28.2",

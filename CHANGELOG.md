@@ -1,5 +1,15 @@
 # @fungi.computer/oyster
 
+## 0.86.7
+
+### Patch Changes
+
+- Changes since 0.86.6:
+
+  - fix(oyster): refuse cookie input that names no origin
+  - fix(oyster): take live browser input only as same-origin json
+  - fix(oyster): keep the live browser page out of frames
+
 ## 0.86.6
 
 ### Patch Changes
