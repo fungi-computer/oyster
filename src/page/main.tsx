@@ -14,6 +14,7 @@ import {
 import { createGillClient } from "@fungi.computer/gills";
 import { createRoot } from "react-dom/client";
 import { Alert } from "@fungi.computer/caps/components/alert";
+import { Button } from "@fungi.computer/caps/components/button";
 import {
   AppError,
   type AppPermissions,
@@ -599,16 +600,42 @@ const start = async (): Promise<void> => {
 };
 
 start().catch((cause: unknown) => {
-  const message =
-    cause instanceof Error ? cause.message : "Oyster home connection failed";
+  // A shell that could not be fetched is the connection dropping mid-load:
+  // say so, and offer the one thing that recovers it.
+  const unreachable =
+    cause instanceof Error && cause.name === "ShellModuleUnavailable";
+  const message = unreachable
+    ? navigator.onLine
+      ? "The connection was interrupted while the desktop was loading."
+      : "This device is offline."
+    : cause instanceof Error
+      ? cause.message
+      : "Oyster home connection failed";
   document.body.dataset.oysterError = message;
   const notice = document.createElement("div");
+  // The shell root fills the viewport; the notice must sit over it.
+  notice.style.cssText =
+    "position:fixed;inset:0;display:grid;place-content:center;padding:24px";
   document.body.appendChild(notice);
   createRoot(notice).render(
     <Alert
       tone="error"
-      title="Oyster home could not open"
+      title={
+        unreachable ? "Couldn't load Oyster" : "Oyster home could not open"
+      }
       description={message}
+      action={
+        unreachable ? (
+          <Button
+            size="sm"
+            onClick={() => {
+              window.location.reload();
+            }}
+          >
+            Reload
+          </Button>
+        ) : undefined
+      }
     />,
   );
 });

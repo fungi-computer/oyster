@@ -1155,13 +1155,10 @@ try {
   assert.equal(response.status, 500);
   assert.match(response.headers.get("content-type"), /application\/json/u);
   const body = await response.json();
-  assert.equal(body.error, "internal_error");
-  assert.match(body.requestId, /^[\da-f-]{36}$/u);
+  assert.equal(body.reason, "internal");
+  assert.match(body.ref, /^[\da-f-]{36}$/u);
   assert.equal(failureLog.mock.calls.length, 1);
-  assert.equal(
-    JSON.parse(failureLog.mock.calls[0].arguments[0]).ref,
-    body.requestId,
-  );
+  assert.equal(JSON.parse(failureLog.mock.calls[0].arguments[0]).ref, body.ref);
 } finally {
   failureLog.mock.restore();
 }

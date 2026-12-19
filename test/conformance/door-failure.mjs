@@ -125,9 +125,9 @@ export async function runHostConformance(host) {
   const transport = await host.fail("raw");
   assert.equal(transport.status, 500);
   const body = await transport.json();
-  assert.equal(body.error, "internal_error");
-  assert.match(body.requestId, /^[\da-f-]{36}$/u);
+  assert.equal(body.reason, "internal");
+  assert.match(body.ref, /^[\da-f-]{36}$/u);
   assert.ok(!JSON.stringify(body).includes("native RPC transport failure"));
   const [event] = await readAfter(beforeRaw, 1);
-  assert.equal(event.ref, body.requestId);
+  assert.equal(event.ref, body.ref);
 }

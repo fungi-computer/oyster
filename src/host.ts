@@ -44,6 +44,7 @@ import {
   type AppTestCopy,
   type AppTestCopyAuthority,
 } from "./app-test-copies.js";
+import { bootGuardScript } from "./boot-guard.js";
 import { appTestCopyPage } from "./app-test-copy-page.js";
 export {
   appTestCopySchema,
@@ -958,11 +959,13 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         "text/javascript; charset=utf-8",
         grantConsentScript,
       ),
+      asset("boot-guard.js", "text/javascript; charset=utf-8", bootGuardScript),
       asset("fonts.css", "text/css; charset=utf-8", fontStyles),
       asset("login-fonts.css", "text/css; charset=utf-8", loginFontStyles),
       asset("styles.css", "text/css; charset=utf-8", shellStyles),
-    ]).then(([page, grantConsent, fonts, loginFonts, styles]) => ({
+    ]).then(([page, grantConsent, bootGuard, fonts, loginFonts, styles]) => ({
       page,
+      bootGuard,
       grantConsent,
       fonts,
       loginFonts,
@@ -2640,7 +2643,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
             .join("")
         : "";
     const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeHtml(installation.installationId)} · ${escapeHtml(title)}</title>${tabIcon}<link rel="stylesheet" href="${(await assets()).fonts.path}">${shellPreloads}`;
-    const tail = `<script type="application/json" id="oyster-config">${JSON.stringify(config).replaceAll("<", "\\u003c")}</script><script type="module" src="${(await assets()).page.path}"></script>`;
+    const tail = `<script type="application/json" id="oyster-config">${JSON.stringify(config).replaceAll("<", "\\u003c")}</script><script src="${(await assets()).bootGuard.path}" data-page="${(await assets()).page.path}"></script><script type="module" src="${(await assets()).page.path}"></script>`;
     // The home shell is trusted: the host's page script renders it in this
     // top-level document, and it mounts each App's sandboxed frame inside
     // that App's window. Every other App page is its one framed App, under

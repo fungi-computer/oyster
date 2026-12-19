@@ -78,14 +78,13 @@ type RequestFailure = Readonly<
     }
   | {
       status: 500;
-      body: {
-        error: "internal_error";
-      };
+      ref: string;
     }
 >;
 ```
 
-A request failure whose public body is owned by the host, never its cause.
+A request failure whose public body is owned by the host, never its cause. An
+unhandled one is our bug: it carries the ref of its one log line.
 
 ---
 
@@ -94,6 +93,7 @@ A request failure whose public body is owned by the host, never its cause.
 ```ts
 type RequestFailureOptions = Readonly<{
   requestId?: string | null;
+  ref?: string;
   report?: (cause, failure) => void | Promise<void>;
 }>;
 ```

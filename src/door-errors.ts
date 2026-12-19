@@ -290,7 +290,7 @@ export async function doorFailureResponse(
   if (decoded === null) {
     const ref = correlationKey();
     return requestFailureResponse(cause, {
-      requestId: ref,
+      ref,
       report: (original) => {
         (boundary.report ?? reportDoorFailure)(
           { code: "unavailable", ref, stage: boundary.stage },
