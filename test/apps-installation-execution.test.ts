@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay, scheduler } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
+import { readAppFailure } from "@fungi.computer/agar";
+import { defineIdFamily } from "@fungi.computer/cairn/id";
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import * as z from "zod";
 import * as Effect from "effect/Effect";
@@ -728,6 +730,72 @@ it.each<{
     expect(response.status).toBe(input.status);
     expect(calls).toBe(0);
     expect(state.snapshot()).toEqual(before);
+  } finally {
+    state.database.close();
+  }
+});
+
+it("states a test copy the Instance refuses by its reason, never as our bug", async () => {
+  const state = await fixture();
+  state.prepareGate.resolve(undefined);
+  state.applyGate.resolve(undefined);
+  try {
+    await state.select(state.release, "copy-source");
+    const refused = () =>
+      Promise.resolve({
+        ok: false as const,
+        code: "conflicting_owner_state" as const,
+      });
+    const app = createOyster({
+      ...state.host,
+      instances: {
+        get: (id, limits) => ({
+          ...state.host.instances.get(id, limits),
+          testCopies: {
+            open: refused,
+            inspect: refused,
+            discard: refused,
+            fetch: () => Promise.reject(new Error("No copy fetch here")),
+            call: refused,
+          },
+        }),
+      },
+    });
+    const copyId = defineIdFamily({
+      family: "app-test-copy",
+      version: 1,
+      kinds: { copy: { prefix: "appcopy" } },
+    }).copy.generate();
+    const form = (extra: Record<string, string> = {}) => ({
+      method: "POST",
+      headers: {
+        Origin: "https://oyster.test",
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        authorityVersion: "1",
+        storeGeneration: "generation",
+        ...extra,
+      }).toString(),
+    });
+    for (const response of [
+      await app.request(
+        "https://oyster.test/recovery/notes/test-copy",
+        form({ requestId: "copy-one" }),
+      ),
+      await app.request(
+        `https://oyster.test/recovery/notes/test-copy/${copyId}/discard`,
+        form({ copyId }),
+      ),
+      await app.request(
+        `https://oyster.test/recovery/notes/test-copy/${copyId}`,
+      ),
+    ]) {
+      expect(response.status).toBe(409);
+      const failure = await readAppFailure(response);
+      expect(failure.reason).toBe("conflict");
+      expect(failure.ref).toBeUndefined();
+    }
   } finally {
     state.database.close();
   }

@@ -3,7 +3,7 @@ import { renderPreviewChrome } from "./host-page-lazy.js";
 import type { PreviewNotice } from "./host-page.js";
 import { z } from "zod";
 import type { BootUi } from "./boot-gate.js";
-import { bootHostScript } from "#boot-host-script";
+import { loadLazily } from "./lazy-import.js";
 
 /** Resolve verified build paths with the browser's maintained URL semantics. */
 export function bootAssetUrl(
@@ -100,4 +100,15 @@ export function candidateAssetUrls(
   return assets;
 }
 
-export { bootHostScript };
+/**
+ * The trusted parent's bridge script, loaded on its first request. The script
+ * is a half-megabyte string literal: evaluating it at Worker startup would
+ * hold it in every idle isolate's heap, though only a boot preview serves it.
+ */
+export async function loadBootHostScript(): Promise<string> {
+  const { bootHostScript } = await loadLazily(
+    () => import("#boot-host-script"),
+    "Oyster's boot host script",
+  );
+  return bootHostScript;
+}

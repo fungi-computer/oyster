@@ -37,6 +37,12 @@ function fixture(
     attachError?: string;
     startError?: Error;
     quickReads?: null;
+    /**
+     * Chrome for Testing 126 (miniflare's local browser): once the page
+     * session enables Accessibility, a loaded page's renderer can stop
+     * answering renderer-side commands, the snapshot's AX tree included.
+     */
+    accessibilityStallsRenderer?: boolean;
   }> = {},
 ) {
   let clock = 0;
@@ -94,7 +100,6 @@ function fixture(
         ],
         ["Target.attachToTarget", { sessionId: "cdp-session-1" }],
         ["Page.enable", {}],
-        ["Accessibility.enable", {}],
         ["Accessibility.getFullAXTree", { nodes: [] }],
         ["Input.insertText", {}],
         ["Page.navigate", { frameId: "frame-1" }],
@@ -104,6 +109,12 @@ function fixture(
         send: (data) => {
           const { id, method } = commandSchema.parse(JSON.parse(data));
           methods.push(method);
+          if (
+            options.accessibilityStallsRenderer === true &&
+            method === "Accessibility.getFullAXTree" &&
+            methods.includes("Accessibility.enable")
+          )
+            return;
           const result = responses.get(method);
           if (result === undefined)
             throw new Error(`Unexpected CDP command: ${method}`);
@@ -287,6 +298,21 @@ describe("the one agent browser", () => {
       ]);
     },
   );
+
+  it("snapshots without turning page accessibility on, so a loaded page keeps answering", async () => {
+    // Measured on miniflare's Chrome 126 with Hello's page: with Accessibility
+    // enabled, snapshot, evaluate and screenshot all stalled in 4 of 30 runs.
+    const f = fixture({ accessibilityStallsRenderer: true });
+    const leaseId = await open(f);
+    await expect(
+      f.browser.call(
+        owner,
+        { kind: "snapshot", leaseId },
+        AbortSignal.timeout(1_000),
+      ),
+    ).resolves.toEqual({ leaseId, tree: "", truncated: false });
+    expect(f.methods).not.toContain("Accessibility.enable");
+  });
 
   describe.each([
     "http://127.0.0.1/",

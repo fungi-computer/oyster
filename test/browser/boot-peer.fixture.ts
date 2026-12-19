@@ -38,6 +38,12 @@ export type Scenario = Readonly<{
   child?: string;
   /** Requests the child frame issues once it runs. */
   onChildRun?: (emit: (method: string, params: Json) => void) => void;
+  /**
+   * Chrome for Testing 126 (miniflare's local browser): once the page session
+   * enables Accessibility, the loaded page's renderer stops answering
+   * renderer-side commands. Browser-side commands still answer.
+   */
+  accessibilityStallsRenderer?: boolean;
 }>;
 
 type PageTargetInfo = {
@@ -182,11 +188,28 @@ export function bootPeer(scenario: Scenario = {}) {
         return {};
     }
   };
+  const rendererCommands = new Set([
+    "Page.getFrameTree",
+    "Page.createIsolatedWorld",
+    "Runtime.evaluate",
+  ]);
+  const accessibilityOn = () =>
+    sent.some(
+      (frame) =>
+        frame.method === "Accessibility.enable" &&
+        frame.sessionId === "page-session",
+    );
   let socketClosed = false;
   const socket: CdpSocket = {
     send: (data) => {
       const frame = frameSchema.parse(JSON.parse(data));
       sent.push(frame);
+      if (
+        scenario.accessibilityStallsRenderer === true &&
+        rendererCommands.has(frame.method) &&
+        accessibilityOn()
+      )
+        return;
       if (frame.method === scenario.dropsAt) {
         queueMicrotask(() => {
           socketClosed = true;

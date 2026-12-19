@@ -10,10 +10,10 @@ import { type BootUi } from "./boot-gate.js";
 import { defaultAssetPolicy } from "./release.js";
 import {
   bootAssetUrl,
-  bootHostScript,
   bootParentDocument,
   candidateAssetUrls,
   candidateSecurityHeaders,
+  loadBootHostScript,
   parentSecurityHeaders,
 } from "./boot-mount.js";
 
@@ -140,7 +140,7 @@ export async function serveBootCapability(
     );
   }
   if (url.pathname === bridgePath) {
-    return new Response(bootHostScript, {
+    return new Response(await loadBootHostScript(), {
       status: 200,
       headers: {
         ...parentSecurityHeaders(candidateBase.href),

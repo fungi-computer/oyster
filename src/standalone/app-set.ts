@@ -9,6 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { olderOysterStoreCode } from "../older-oyster-store.js";
+import { uiCheckProblem } from "../boot-gate.js";
 import {
   installationNotActivatedMessage,
   needsConsentMessage,
@@ -627,15 +628,10 @@ export async function installStandaloneAppSet(
       `${operation.creation === "replacement" ? "Replaced" : "Installed"} ${name} from its build ${build.jobId}`,
     );
     // Report-only UI check: never blocks, but the owner sees it here.
-    const uiCheck = operation.uiCheck;
-    if (uiCheck?.kind === "failed")
-      options.report(
-        `Warning: ${name} is installed, but its UI check failed (${uiCheck.code}${uiCheck.diagnostics === undefined ? "" : `: ${uiCheck.diagnostics.failedPredicate}`}).`,
-      );
-    else if (uiCheck?.kind === "not_checked")
-      options.report(
-        `Warning: ${name} is installed, but its UI was not checked (${uiCheck.code}).`,
-      );
+    const problem =
+      operation.uiCheck === null ? null : uiCheckProblem(operation.uiCheck);
+    if (problem !== null)
+      options.report(`Warning: ${name} is installed, but ${problem}.`);
     const phases =
       build.detail === null
         ? undefined

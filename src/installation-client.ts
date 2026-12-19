@@ -2,6 +2,7 @@ import { addAbortListener } from "node:events";
 import type { Release } from "@fungi.computer/puffball";
 import * as Schema from "effect/Schema";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
+import type { UiBootCheckOutcome } from "./boot-gate.js";
 import { instanceRefusalBody } from "./instance-refusal.js";
 import {
   installationOperationSchema,
@@ -15,6 +16,17 @@ export type InstallationCompletion = Exclude<
   InstallationOperation,
   { state: "pending" }
 >;
+
+/** An `onCompleted` hook that hands a settled install's recorded UI check to `report`. */
+export function reportUiCheck(
+  report: ((outcome: UiBootCheckOutcome) => void) | undefined,
+): (operation: InstallationCompletion) => Promise<void> {
+  return (operation) => {
+    if (operation.state === "succeeded" && operation.uiCheck !== null)
+      report?.(operation.uiCheck);
+    return Promise.resolve();
+  };
+}
 /**
  * Installer-owned observer budget, matching the standalone installer's existing
  * twenty-minute default. Not an App grant lifetime or a server execution limit.

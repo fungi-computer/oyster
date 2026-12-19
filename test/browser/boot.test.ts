@@ -66,6 +66,19 @@ describe("the boot check opens only its own pinned candidate page", () => {
     });
   });
 
+  it("leaves page accessibility off, so a loaded page's renderer keeps answering the mount probe", async () => {
+    // Measured on miniflare's Chrome 126 with Hello's page: with Accessibility
+    // enabled, Page.getFrameTree never answered in 8 of 12 checks, and each
+    // check burned its whole deadline as boot_timeout.
+    const peer = bootPeer({ accessibilityStallsRenderer: true });
+    const started = Date.now();
+    await expect(checkBootPage(peer.sessions, target())).resolves.toEqual({
+      kind: "mounted",
+    });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(peer.calls("Accessibility.enable")).toEqual([]);
+  });
+
   it("builds the capability URL itself and pins the provider guardrail to that host", async () => {
     const peer = bootPeer();
     await expect(checkBootPage(peer.sessions, target())).resolves.toEqual({

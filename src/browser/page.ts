@@ -47,7 +47,13 @@ export type Page = Readonly<{
   targetId: string;
 }>;
 
-/** Attach to the session's first page target (or a new blank one). */
+/**
+ * Attach to the session's first page target (or a new blank one). Only the
+ * Page domain is enabled. Accessibility stays off: on Chrome for Testing 126
+ * (miniflare's local browser) an enabled Accessibility domain can leave a
+ * loaded page's renderer answering no renderer-side command, and
+ * `Accessibility.getFullAXTree` answers without it.
+ */
 export async function attachPage(client: CdpClient): Promise<Page> {
   const targets = getTargetsResultSchema.parse(
     await client.call("Target.getTargets", {}),
@@ -73,7 +79,6 @@ export async function attachPage(client: CdpClient): Promise<Page> {
     await client.call("Target.attachToTarget", { targetId, flatten: true }),
   );
   await client.call("Page.enable", {}, { sessionId: cdpSessionId });
-  await client.call("Accessibility.enable", {}, { sessionId: cdpSessionId });
   return { client, cdpSessionId, targetId };
 }
 

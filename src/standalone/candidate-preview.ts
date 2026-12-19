@@ -12,9 +12,9 @@ import type { OysterBuildView } from "../app-builds.js";
 import { readPreviewUi } from "../boot-gate.js";
 import {
   bootAssetUrl,
-  bootHostScript,
   bootParentDocument,
   candidateAssetUrls,
+  loadBootHostScript,
   parentSecurityHeaders,
 } from "../boot-mount.js";
 import {
@@ -322,7 +322,7 @@ export function standaloneCandidatePreview(options: CandidatePreviewOptions) {
         if (!(await stillCurrent(claims)) || Date.now() >= expiresAt)
           return unavailable();
         if (url.pathname === new URL("bridge.js", root).pathname)
-          return new Response(bootHostScript, {
+          return new Response(await loadBootHostScript(), {
             headers: {
               ...privateHeaders,
               "content-type": "text/javascript; charset=utf-8",

@@ -667,17 +667,18 @@ function methodRefusal(
 }
 
 /**
- * An Instance's refusal of a method call states the reason its code already
- * names; a code that is our own bug is reported once under a ref.
+ * An Instance's refusal of a method call, Gill read or test copy states the
+ * reason its code already names; a code that is our own bug is reported once
+ * under a ref.
  */
-function methodInstanceRefusal(failure: InstanceFailure): Response {
+function statedInstanceRefusal(failure: InstanceFailure): Response {
   if (failure.code === "failed") return instanceRefusal(failure);
   const refused = new AppInstanceError(failure.code);
   const { reason } = refused;
   if (reason === "internal" || reason === "binding_reply_invalid")
     return instanceRefusal(
-      reportedFailure("internal", refused, "app.method", {
-        subject: "AppInstance method refusal",
+      reportedFailure("internal", refused, "app.instance", {
+        subject: "AppInstance refusal",
       }),
     );
   return AppFailureCodec.toResponse({
@@ -2063,7 +2064,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         copyOwned.authority,
         form.requestId,
       );
-      if (!opened.ok) return instanceRefusal(opened);
+      if (!opened.ok) return statedInstanceRefusal(opened);
       return new Response(null, {
         status: 303,
         headers: {
@@ -2093,7 +2094,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         copyOwned.authority,
         form.copyId,
       );
-      if (!discarded.ok) return instanceRefusal(discarded);
+      if (!discarded.ok) return statedInstanceRefusal(discarded);
       return new Response(null, {
         status: 303,
         headers: { Location: "/recovery", "Cache-Control": "no-store" },
@@ -2108,7 +2109,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       const copyOwned = await copyOwner(context, principal);
       if (copyOwned instanceof Response) return copyOwned;
       const observed = await copyOwned.copies.inspect(copyOwned.authority);
-      if (!observed.ok) return instanceRefusal(observed);
+      if (!observed.ok) return statedInstanceRefusal(observed);
       if (observed.value?.copyId !== context.req.param("copyId"))
         return noStoreRefusal(404, "Test copy expired or discarded");
       return appTestCopyPage(
@@ -2185,7 +2186,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       );
       return result.ok
         ? methodResponse(result.value)
-        : methodInstanceRefusal(result);
+        : statedInstanceRefusal(result);
     },
   );
 
@@ -2950,7 +2951,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       const result = await host.instances
         .get(facts.instanceId, limits)
         .gill(facts, release.api, source, { id: viewId, ...selectors });
-      if (!result.ok) return instanceRefusal(result);
+      if (!result.ok) return statedInstanceRefusal(result);
       try {
         const reply = decodeGillReply(result.value);
         return Response.json(
@@ -3021,13 +3022,13 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     } catch (cause) {
       if (cause instanceof AppMethodRefused) return refusal(403, cause.code);
       if (cause instanceof AppInstanceError)
-        return methodInstanceRefusal({ code: cause.code });
+        return statedInstanceRefusal({ code: cause.code });
       throw cause;
     }
     const result = await host.instances
       .get(selectionOf(installation).instanceId, limits)
       .call(facts, release.api, name, input);
-    if (!result.ok) return methodInstanceRefusal(result);
+    if (!result.ok) return statedInstanceRefusal(result);
     return methodResponse(result.value);
   };
 

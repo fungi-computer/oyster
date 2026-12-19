@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { helloPage, helloLayout } from "./hello-lesson.js";
 import { helloAppScript } from "#hello-app-script";
 import { installRelease, packRelease } from "../pack.js";
+import type { UiBootCheckOutcome } from "../boot-gate.js";
+import { reportUiCheck } from "../installation-client.js";
 
 const manifest = {
   name: "hello-app",
@@ -135,6 +137,8 @@ export async function installHelloApp(
     /** Preparation is independent of the host; uploads need a ready Oyster. */
     beforeInstall?: () => Promise<void>;
     onProgress?: (step: string) => void;
+    /** The installed Release's recorded UI check, once the install settles. */
+    onUiCheck?: (outcome: UiBootCheckOutcome) => void;
   }>,
 ): Promise<number> {
   const signal = input.signal ?? new AbortController().signal;
@@ -175,6 +179,7 @@ export async function installHelloApp(
       key: input.key,
       installationId: "hello",
       signal,
+      onCompleted: reportUiCheck(input.onUiCheck),
     });
     return response.status;
   } finally {

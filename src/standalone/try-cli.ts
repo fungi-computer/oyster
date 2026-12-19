@@ -49,6 +49,7 @@ import {
   awaitCleanup,
 } from "../build/process-group.js";
 import { InstallationObservationError } from "../installation-client.js";
+import { uiCheckProblem, type UiBootCheckOutcome } from "../boot-gate.js";
 import { createWriteStream, type WriteStream } from "node:fs";
 import {
   chmod,
@@ -218,6 +219,8 @@ export type TryEffects = Readonly<{
     onProgress?: (step: string) => void;
     /** Report an App kept because its newer release could not be checked. */
     warn: (check: { app: string; reason: string }) => void;
+    /** The installed desktop Release's recorded UI check. */
+    onUiCheck?: (outcome: UiBootCheckOutcome) => void;
   }) => Promise<DesktopReadiness>;
   /** Build and install one more starter App; resolves once it is installed. */
   installStarter: (
@@ -228,6 +231,8 @@ export type TryEffects = Readonly<{
       packageStoreDirectory: string;
       signal: AbortSignal;
       warn: (check: { app: string; reason: string }) => void;
+      /** The installed Release's recorded UI check. */
+      onUiCheck?: (outcome: UiBootCheckOutcome) => void;
     },
   ) => Promise<"installed" | "already-installed" | "waiting">;
   /** Tell the Oyster which starter Apps are not ready yet. */
@@ -1065,6 +1070,16 @@ export async function tryOyster(
       unchecked.clear();
     };
     const notices: string[] = [];
+    // An unproven screen check is said once, in plain words; never as a pass.
+    const screenWarnings: string[] = [];
+    const screenCheck =
+      (app: string, report: (message: string) => void) =>
+      (outcome: UiBootCheckOutcome) => {
+        const problem = uiCheckProblem(outcome);
+        if (problem !== null) report(`${app} is installed, but ${problem}.`);
+      };
+    const screenHint =
+      "Open the App to see it working; Oyster checks its screen again when you install a new version.";
     const serverPromise = task("Starting Oyster", async (update) => {
       const resource = await effects.startServer({
         directory,
@@ -1123,6 +1138,9 @@ export async function tryOyster(
       const status = await effects.installHello({
         ...input,
         onProgress: update,
+        onUiCheck: screenCheck("Hello", (message) =>
+          screenWarnings.push(message),
+        ),
       });
       if (status < 200 || status >= 300)
         throw new TryError(
@@ -1146,6 +1164,9 @@ export async function tryOyster(
         ...input,
         fresh: fresh || resetFrom !== null,
         onProgress: update,
+        onUiCheck: screenCheck("Tourtois", (message) =>
+          screenWarnings.push(message),
+        ),
       }),
     ).catch((cause: unknown) => {
       if (startupSignal.aborted || cause instanceof CleanupError)
@@ -1218,6 +1239,7 @@ export async function tryOyster(
         notice,
         "Keep those private files to yourself when sharing the project.",
       );
+    for (const warning of screenWarnings) ui.warn(warning, screenHint);
     const desktop = await desktopPromise;
     const desktopReady = desktop === "ready";
     const accessUrl = new URL("/api/installations/tourtois/grants", url).href;
@@ -1335,10 +1357,17 @@ export async function tryOyster(
         state: "installing",
       });
       await publish();
-      const settled = await effects.installStarter(app, trial).then(
-        (result) => ({ kind: "done" as const, result }),
-        (cause: unknown) => ({ kind: "failed" as const, cause }),
-      );
+      const settled = await effects
+        .installStarter(app, {
+          ...trial,
+          onUiCheck: screenCheck(name, (message) => {
+            if (!stopped()) ui.warn(message, screenHint);
+          }),
+        })
+        .then(
+          (result) => ({ kind: "done" as const, result }),
+          (cause: unknown) => ({ kind: "failed" as const, cause }),
+        );
       if (stopped()) return;
       if (settled.kind === "failed") {
         pending.set(name, {

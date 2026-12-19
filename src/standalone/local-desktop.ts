@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod";
 import { installRelease, packRelease } from "../pack.js";
+import type { UiBootCheckOutcome } from "../boot-gate.js";
+import { reportUiCheck } from "../installation-client.js";
 import { appBuildRecipe, readBuildManifest } from "../build/workspace-build.js";
 import { installationSchema } from "../apps/installation.js";
 import { oysterAppUpdatesSchema } from "../apps/permissions.js";
@@ -277,6 +279,8 @@ export async function installLocalStarter(
     signal?: AbortSignal;
     beforeInstall?: () => Promise<void>;
     onProgress?: (step: string) => void;
+    /** The installed Release's recorded UI check, once the install settles. */
+    onUiCheck?: (outcome: UiBootCheckOutcome) => void;
   }>,
 ): Promise<"installed" | "waiting"> {
   const signal = input.signal ?? new AbortController().signal;
@@ -323,6 +327,7 @@ export async function installLocalStarter(
       key: input.key,
       installationId: app.installationId,
       signal,
+      onCompleted: reportUiCheck(input.onUiCheck),
     });
     // The saved App keeps running; its owner answers on the Oyster's own page.
     if (await isWaitingForOwner(response)) return "waiting";

@@ -1,5 +1,43 @@
 # @fungi.computer/oyster
 
+## 0.87.4
+
+### Patch Changes
+
+- Changes since 0.87.3:
+
+  - perf(oyster): load the boot host script on its first request
+  - fix(oyster): snapshot Agent browser pages without enabling Accessibility
+  - fix(oyster): finish the UI boot check on miniflare's Chrome and say when it
+    didn't
+  - fix(oyster): state instance refusals on gill reads and test copies
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.45.11
+  - @fungi.computer/darkroom@0.14.16
+  - @fungi.computer/watchdog@0.2.9
+  - @fungi.computer/braid@0.8.10
+  - @fungi.computer/computer@0.25.10
+  - @fungi.computer/nacre@0.17.10
+  - @fungi.computer/parakeet@0.24.4
+  - @fungi.computer/session-wire@0.0.60
+  - @fungi.computer/shiitake@0.26.4
+  - @fungi.computer/workflows-wire@0.7.94
+  - @fungi.computer/approvals@0.6.5
+  - @fungi.computer/bird-dog@0.3.22
+  - @fungi.computer/carrier@0.3.10
+  - @fungi.computer/puffball@0.26.4
+  - @fungi.computer/shiitake-extensions@0.17.64
+  - @fungi.computer/veil@0.14.5
+  - @fungi.computer/zookeeper@0.1.64
+  - @fungi.computer/seam@0.2.23
+  - @fungi.computer/forage@0.8.19
+  - @fungi.computer/mycelium@0.6.23
+  - @fungi.computer/knapsack@0.4.74
+  - @fungi.computer/computer-contract@0.6.54
+
 ## 0.87.3
 
 ### Patch Changes

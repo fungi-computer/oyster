@@ -15,6 +15,7 @@ import {
   bootCheckResultSchema,
   bootMountDiagnosticsSchema,
   uiBootCheckOutcomeSchema,
+  uiCheckProblem,
   type BootFailure,
 } from "../src/boot-gate.js";
 import {
@@ -537,5 +538,22 @@ it("accepts only the mount verdicts the boot page check can reach about the cand
 it("explains a missing publication browser without assuming a provider or binding", () => {
   expect(new BootGateError("boot_browser_binding_missing").message).toBe(
     "No browser is configured to check this App's screen, so it can't be published yet.",
+  );
+});
+
+it("names every unproven UI check in plain words and never words one as a pass", () => {
+  expect(uiCheckProblem({ kind: "passed" })).toBeNull();
+  const notChecked = uiBootCheckOutcomeSchema.options[2].shape.code.options;
+  for (const code of notChecked) {
+    const problem = uiCheckProblem({ kind: "not_checked", code });
+    expect(problem).toMatch(/^Oyster has not checked that its screen opens: /u);
+    expect(problem).not.toContain(code);
+    expect(problem).not.toContain("_");
+  }
+  expect(uiCheckProblem({ kind: "not_checked", code: "boot_timeout" })).toBe(
+    "Oyster has not checked that its screen opens: the check did not finish within 10 seconds",
+  );
+  expect(uiCheckProblem({ kind: "failed", code: "ui_mount_failed" })).toBe(
+    "its screen did not open when Oyster checked it",
   );
 });

@@ -2,6 +2,7 @@ import { html } from "hono/html";
 import { recoveryStyle } from "./recovery-style.js";
 import { z } from "zod";
 import type { Installation } from "./apps/installation.js";
+import { uiCheckProblem } from "./boot-gate.js";
 import {
   appTestCopySchema,
   type AppTestCopy,
@@ -100,15 +101,8 @@ export async function installationRecoveryPage(
                           >
                         </p>
                         <p>
-                          Last check:
-                          ${recovery.uiCheck.kind.replaceAll("_", " ")}
-                          ${
-                            recovery.uiCheck.kind === "not_checked"
-                              ? html`<small class="muted"
-                                  >${recovery.uiCheck.code}</small
-                                >`
-                              : ""
-                          }
+                          Last screen check:
+                          ${uiCheckProblem(recovery.uiCheck) ?? "passed"}
                         </p>
                         ${
                           confirming === installation.installationId

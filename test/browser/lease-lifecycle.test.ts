@@ -67,7 +67,6 @@ function provider(
         ],
         ["Target.attachToTarget", { sessionId: "cdp-1" }],
         ["Page.enable", {}],
-        ["Accessibility.enable", {}],
         ["Accessibility.getFullAXTree", { nodes: [] }],
       ]);
       const socket: CdpSocket = {

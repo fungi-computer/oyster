@@ -770,6 +770,57 @@ describe("oyster try", () => {
     expect(text).toContain(": offline; keeping the saved ones.");
   });
 
+  it("says once, in plain words, which installed App's screen check did not finish", async () => {
+    const output = plain();
+    let stopTrial = () => undefined;
+    const fixture = effects({
+      signInLink: vi.fn(() =>
+        Promise.resolve({
+          url: "http://127.0.0.1:1/once",
+          close: vi.fn(() => Promise.resolve()),
+        }),
+      ),
+      installHello: (input) => {
+        input.onUiCheck?.({ kind: "not_checked", code: "boot_timeout" });
+        return Promise.resolve(201);
+      },
+      installDesktop: (input) => {
+        input.onUiCheck?.({ kind: "passed" });
+        return Promise.resolve("ready" as const);
+      },
+      installStarter: (app, input) => {
+        input.onUiCheck?.(
+          app.installationId === "grove"
+            ? { kind: "not_checked", code: "boot_runner_unavailable" }
+            : { kind: "passed" },
+        );
+        if (app.installationId === "shed") setTimeout(stopTrial, 100);
+        return Promise.resolve("installed" as const);
+      },
+    });
+    stopTrial = () => {
+      fixture.controller.abort();
+    };
+    await runTry(
+      [join(root, "unchecked"), "--no-open"],
+      fixture.fake,
+      output.ui,
+    );
+    const text = output.text();
+    expect(
+      text.match(
+        /Hello is installed, but Oyster has not checked that its screen opens: the check did not finish within 10 seconds\./gu,
+      ),
+    ).toHaveLength(1);
+    expect(
+      text.match(
+        /grove is installed, but Oyster has not checked that its screen opens: the browser that runs the check stopped before it finished\./gu,
+      ),
+    ).toHaveLength(1);
+    expect(text).not.toContain("Tourtois is installed, but");
+    expect(text).not.toContain("boot_timeout");
+  });
+
   it("builds the other starter Apps after the desktop, one line each, and keeps going past a failure", async () => {
     const output = plain();
     const installed: string[] = [];

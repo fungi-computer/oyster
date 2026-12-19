@@ -1,6 +1,7 @@
 /* global Response, setTimeout */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readAppFailure } from "@fungi.computer/agar";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { owner, routes } from "../dist/authorization.js";
@@ -761,6 +762,35 @@ test("Gill source requirements use the current explicit installation approval", 
     assert.equal(response.status, 403);
   }
   assert.equal(calls, 0);
+});
+
+test("a Gill read the Instance refuses states its reason, never our bug", async () => {
+  const host = await computerHost(
+    { actor: { kind: "member", memberId: "fixture" }, role: "owner" },
+    "computer_fixture",
+    {
+      backend: { bindings: [{ name: "COMPUTER", operations: ["processes"] }] },
+      gills: [
+        { view: "rows", id: "context", title: "Context", source: "context" },
+      ],
+    },
+    [],
+    ["computer.execute"],
+  );
+  for (const [code, reason, status] of [
+    ["reentrant", "conflict", 409],
+    ["instance_deleted", "not_found", 404],
+  ]) {
+    const app = createOyster({
+      ...host,
+      instances: { get: () => ({ gill: async () => ({ ok: false, code }) }) },
+    });
+    const response = await gillRequest(app, { viewId: "context" });
+    assert.equal(response.status, status);
+    const failure = await readAppFailure(response);
+    assert.equal(failure.reason, reason);
+    assert.equal(failure.ref, undefined);
+  }
 });
 
 function gillRequest(app, input) {

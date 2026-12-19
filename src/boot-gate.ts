@@ -331,6 +331,43 @@ export const uiBootCheckOutcomeSchema = z.discriminatedUnion("kind", [
  */
 export type UiBootCheckOutcome = z.output<typeof uiBootCheckOutcomeSchema>;
 
+const notCheckedBecause = {
+  ui_check_not_run_on_host: "this host does not run screen checks",
+  boot_runner_unavailable:
+    "the browser that runs the check stopped before it finished",
+  boot_browser_binding_missing: "no browser is set up to run the check",
+  boot_timeout: `the check did not finish within ${String(BOOT_DEADLINE_MS / 1000)} seconds`,
+  boot_clone_unavailable: "the host could not copy the App's storage for it",
+  boot_cleanup_failed: "the host could not confirm its browser closed",
+  boot_browser_account_full: "the Browser Run account was busy",
+  boot_browser_capacity_full: "every check browser was busy",
+} satisfies Record<
+  Extract<UiBootCheckOutcome, { kind: "not_checked" }>["code"],
+  string
+>;
+
+const notMountedBecause = {
+  unexpected_candidate_request: "it asked for something outside the App",
+  response_status: "one of its files answered with an error",
+  request_failed: "one of its files did not load",
+  page_error: "its script threw an error",
+  candidate_not_mounted: "nothing appeared on its screen",
+} satisfies Record<BootMountFailurePredicate, string>;
+
+/**
+ * What an installed App's recorded UI check left unproven, in plain words for
+ * its owner, or null when the screen check passed. A check that never ran or
+ * never finished is said so; it is never shown as a pass.
+ */
+export function uiCheckProblem(outcome: UiBootCheckOutcome): string | null {
+  if (outcome.kind === "passed") return null;
+  if (outcome.kind === "not_checked")
+    return `Oyster has not checked that its screen opens: ${notCheckedBecause[outcome.code]}`;
+  return outcome.diagnostics === undefined
+    ? "its screen did not open when Oyster checked it"
+    : `its screen did not open when Oyster checked it: ${notMountedBecause[outcome.diagnostics.failedPredicate]}`;
+}
+
 /** Owner-facing 422 body; diagnostics are never copied into other failures. */
 export const bootRefusalSchema = z
   .strictObject({
