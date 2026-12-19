@@ -1,5 +1,26 @@
 # @fungi.computer/oyster
 
+## 0.87.5
+
+### Patch Changes
+
+- Changes since 0.87.4:
+
+  - Updated starter Apps for the Agar release.
+
+- Updated dependencies
+  - @fungi.computer/agar@0.45.12
+  - @fungi.computer/braid@0.8.11
+  - @fungi.computer/computer@0.25.11
+  - @fungi.computer/darkroom@0.14.17
+  - @fungi.computer/nacre@0.17.11
+  - @fungi.computer/parakeet@0.24.5
+  - @fungi.computer/session-wire@0.0.61
+  - @fungi.computer/shiitake@0.26.5
+  - @fungi.computer/workflows-wire@0.7.95
+  - @fungi.computer/shiitake-extensions@0.17.65
+  - @fungi.computer/zookeeper@0.1.65
+
 ## 0.87.4
 
 ### Patch Changes
