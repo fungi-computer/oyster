@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.87.9
+
+### Patch Changes
+
+- Changes since 0.87.8:
+
+  - Updated starter Apps for the Braid release.
+
+- Updated dependencies
+  - @fungi.computer/braid@0.9.0
+  - @fungi.computer/workflows-wire@0.7.97
+
 ## 0.87.8
 
 ### Patch Changes
