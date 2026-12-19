@@ -862,7 +862,10 @@ test("a malformed guest Gill reply is a typed private execution refusal", async 
   });
   const response = await gillRequest(app, { viewId: "context" });
   assert.equal(response.status, 502);
-  assert.deepEqual(await response.json(), { error: "App execution failed" });
+  const body = await response.json();
+  assert.equal(body.reason, "backend_error");
+  assert.match(body.ref, /^[a-f0-9-]{36}$/u);
+  assert.doesNotMatch(JSON.stringify(body), /PRIVATE/u);
 });
 
 test("Gill refuses disabled, removed and unassigned Instances without dispatch", async () => {

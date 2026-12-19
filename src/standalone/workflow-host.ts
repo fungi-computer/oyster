@@ -39,6 +39,7 @@ import {
   type InvocationFacts,
 } from "../invocation.js";
 import { AppInstanceError } from "../index.js";
+import { HostFailure } from "../host-failure.js";
 import { appCapabilityIds } from "@fungi.computer/puffball";
 import {
   appMethodCallerSchema,
@@ -1175,11 +1176,18 @@ export function createStandaloneWorkflowHost(
           case "binding_not_granted":
             return { kind: "refused", code: "not_granted" };
           case "failed":
-            throw new Error(
-              result.causeClass === undefined
-                ? "App execution failed"
-                : `App execution failed (${result.causeClass})`,
-            );
+            // Already reported once by the Instance; the step keeps its
+            // reason and reference, never a generic sentence.
+            throw new HostFailure({
+              reason: result.reason,
+              retryable: false,
+              ref: result.ref,
+              stage: "instance_operation",
+              ...(result.where !== undefined && { where: result.where }),
+              ...(result.approval !== undefined && {
+                approval: result.approval,
+              }),
+            });
           case "expired":
           case "backend_load_failed":
           case "backend_construction_failed":
@@ -1200,10 +1208,10 @@ export function createStandaloneWorkflowHost(
           case "instance_deleted":
           case "release_app_mismatch":
           case "state_schema_migration_unsupported":
-            throw new Error(`App execution failed (${result.code})`);
+            throw new AppInstanceError(result.code);
           default: {
-            const exhaustive: never = result.code;
-            throw new Error(`App execution failed (${String(exhaustive)})`);
+            const exhaustive: never = result;
+            throw new AppInstanceError(exhaustive);
           }
         }
       }

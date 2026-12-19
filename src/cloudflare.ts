@@ -22,6 +22,7 @@ import {
 } from "@fungi.computer/puffball/background-replay";
 export type { BackgroundFrameState } from "./invocation.js";
 import { causeClass, failureDiagnostic, guestFailure } from "./cause-class.js";
+import { appBackendFailure } from "./instance-failure.js";
 import { loadPatternRedactor } from "@fungi.computer/veil/redaction";
 import {
   appGitPushFactSchema,
@@ -125,6 +126,8 @@ const reportedInstanceCode = z.object({
 async function logAppInstanceFailure(
   stage: string,
   cause: unknown,
+  /** The ref the person sees; absent for a cancelled frame's late failure. */
+  ref?: string,
 ): Promise<void> {
   const diagnostic = failureDiagnostic(cause);
   const reported = reportedInstanceCode.safeParse(cause);
@@ -141,6 +144,8 @@ async function logAppInstanceFailure(
         };
   console.error("AppInstance failure", {
     stage,
+    ...(ref !== undefined && { ref }),
+    reason: "backend_error",
     code: cause instanceof AppInstanceError ? cause.code : "failed",
     ...(reported.success &&
       !(cause instanceof AppInstanceError) && {
@@ -872,6 +877,13 @@ export function createCloudflareAppInstance<FacetClass, Host>(
   limits: Partial<GuestLimits> | undefined,
   onAbort: ((reason: AppInstanceError) => Promise<void>) | undefined,
   guest: CloudflareAppGuest,
+  /**
+   * Whether the frame's host owns this escaped failure: a refusal it recorded
+   * for the guest, or its own storage limit. The host names it; this facet
+   * must not seal it as the App's own code.
+   */
+  hostOwned: (frame: InvocationFrame<Host>, cause: unknown) => boolean = () =>
+    false,
 ): AppInstance<Host> {
   const budget = guestLimits(limits);
   const sql = ctx.storage.sql;
@@ -896,7 +908,6 @@ export function createCloudflareAppInstance<FacetClass, Host>(
     stage:
       "backend_execution" | "git_push" | "background_refusal" | "region_event",
     cause: unknown,
-    fallback: () => Error,
   ): Error => {
     // The gate already retired the shared guest when it cancelled this frame
     // (revocation, expiry, or a write preempting replay). Its late failure may
@@ -917,10 +928,17 @@ export function createCloudflareAppInstance<FacetClass, Host>(
         });
       return cause;
     }
-    const failure = cause instanceof Error ? guestFailure(cause) : fallback();
     guest.retire();
-    void logAppInstanceFailure(stage, cause);
-    return failure;
+    // The host classifies and reports what it owns, after this facet.
+    if (cause instanceof Error && hostOwned(frame, cause))
+      return guestFailure(cause);
+    // The guest's own exception: its class is logged once under the ref the
+    // person sees, its possibly guest-authored text masked.
+    return appBackendFailure(
+      cause instanceof Error ? guestFailure(cause) : cause,
+      stage,
+      (ref) => void logAppInstanceFailure(stage, cause, ref),
+    );
   };
   return createAppInstance<Host>({
     instanceId,
@@ -1030,9 +1048,9 @@ export function createCloudflareAppInstance<FacetClass, Host>(
             })),
           );
         } catch (error) {
-          // The Loader and facet are host platform: their text is host-owned.
+          // The Loader and facet are host platform: the Instance operation's
+          // owner reports this once as our own failure.
           guest.retire();
-          void logAppInstanceFailure("artifact_resolve", error);
           throw error;
         }
         // A host that cannot mint its binding stubs refuses the frame by code;
@@ -1068,13 +1086,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
               if (frame.signal.aborted) throw new AppInstanceError("revoked");
               return result;
             },
-            catch: (cause) =>
-              facetFailure(
-                frame,
-                "backend_execution",
-                cause,
-                () => new Error("App method failed"),
-              ),
+            catch: (cause) => facetFailure(frame, "backend_execution", cause),
           });
         return {
           fetch: (request: Request) =>
@@ -1104,13 +1116,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
                   ),
                 });
               },
-              catch: (error) =>
-                facetFailure(
-                  frame,
-                  "backend_execution",
-                  error,
-                  () => new Error("App execution failed"),
-                ),
+              catch: (error) => facetFailure(frame, "backend_execution", error),
             }),
           authorizeGitRepository: (question) =>
             Effect.tryPromise({
@@ -1123,14 +1129,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
                 if (frame.signal.aborted) throw new AppInstanceError("revoked");
                 return result === true;
               },
-              catch: (cause) =>
-                facetFailure(
-                  frame,
-                  "git_push",
-                  cause,
-                  () =>
-                    new Error("App repository authorization failed", { cause }),
-                ),
+              catch: (cause) => facetFailure(frame, "git_push", cause),
             }),
           authorizeGitPush: (question) =>
             Effect.tryPromise({
@@ -1141,14 +1140,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
                 if (frame.signal.aborted) throw new AppInstanceError("revoked");
                 return verdict;
               },
-              catch: (cause) =>
-                facetFailure(
-                  frame,
-                  "git_push",
-                  cause,
-                  () =>
-                    new Error("App Git push authorization failed", { cause }),
-                ),
+              catch: (cause) => facetFailure(frame, "git_push", cause),
             }),
           syncRefused: (refusal) =>
             Effect.tryPromise({
@@ -1163,15 +1155,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
                 if (frame.signal.aborted) throw new AppInstanceError("revoked");
               },
               catch: (cause) =>
-                facetFailure(
-                  frame,
-                  "background_refusal",
-                  cause,
-                  () =>
-                    new Error("App background refusal handler failed", {
-                      cause,
-                    }),
-                ),
+                facetFailure(frame, "background_refusal", cause),
             }),
           onGitPush: (fact) =>
             Effect.tryPromise({
@@ -1185,13 +1169,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
                 );
                 if (frame.signal.aborted) throw new AppInstanceError("revoked");
               },
-              catch: (cause) =>
-                facetFailure(
-                  frame,
-                  "git_push",
-                  cause,
-                  () => new Error("App Git push handler failed", { cause }),
-                ),
+              catch: (cause) => facetFailure(frame, "git_push", cause),
             }),
           region: (event) =>
             Effect.tryPromise({
@@ -1202,13 +1180,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
                 if (frame.signal.aborted) throw new AppInstanceError("revoked");
                 return reply;
               },
-              catch: (cause) =>
-                facetFailure(
-                  frame,
-                  "region_event",
-                  cause,
-                  () => new Error("App Region handler failed", { cause }),
-                ),
+              catch: (cause) => facetFailure(frame, "region_event", cause),
             }),
           call: (name: string, input: Schema.Json) =>
             invokeEntry(name, input).pipe(

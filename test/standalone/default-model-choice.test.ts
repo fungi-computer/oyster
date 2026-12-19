@@ -115,17 +115,16 @@ describe("agentModelChoice default", () => {
   });
 });
 
-it("offers the full catalog with tool models first and price ordering within each group", async () => {
+it("offers the full catalog with tool models first and newest releases first within each group", async () => {
   const models = await supportedAgentModels("cloudflare-workers-ai");
   expect(models.length).toBeGreaterThan(0);
   const first = models[0];
   if (first === undefined) throw new Error("No Cloudflare models");
-  for (const model of models) {
-    if (model.tools)
-      expect(model.input + model.output).toBeGreaterThanOrEqual(
-        first.input + first.output,
-      );
-  }
+  expect(models.slice(0, 3).map(({ id }) => id)).toEqual([
+    "@cf/zai-org/glm-5.3",
+    "@cf/openai/gpt-oss-120b",
+    "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+  ]);
   const selected = await selectAgentModel({
     keySource: "byok",
     keyId: "fixture",
@@ -148,7 +147,7 @@ it("keeps Granite available as chat only, never as an Agent default", async () =
   const firstChat = models.findIndex((model) => !model.tools);
   expect(firstChat).toBeGreaterThan(0);
   expect(models.slice(firstChat).every((model) => !model.tools)).toBe(true);
-  expect(models[0]?.id).toBe("@cf/openai/gpt-oss-120b");
+  expect(models[0]?.tools).toBe(true);
   const choice = await resolveDefaultChoice({
     ...none,
     keys: [{ keyId: "cf", provider: "cloudflare-workers-ai" }],

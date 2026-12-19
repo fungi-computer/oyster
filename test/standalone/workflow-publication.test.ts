@@ -1666,7 +1666,13 @@ it("preserves the App's domain refusal reason in the failed Workflow node", asyn
 
 it("surfaces the App backend's real failure, not revoked, when the call itself fails for a non-authority reason", async () => {
   const f = await fixture(true, true, () =>
-    Promise.resolve({ ok: false, code: "failed", causeClass: "Error" }),
+    Promise.resolve({
+      ok: false,
+      code: "failed",
+      causeClass: "Error",
+      reason: "backend_error",
+      ref: "a84992eb-a762-42e5-bb8b-0729433ca7fe",
+    }),
   );
   try {
     const request = {
@@ -1690,7 +1696,13 @@ it("surfaces the App backend's real failure, not revoked, when the call itself f
         input: {},
         idempotencyKey: "opaque-key",
       }),
-    ).rejects.toThrow("App execution failed (Error)");
+    ).rejects.toMatchObject({
+      name: "HostFailure",
+      failure: {
+        reason: "backend_error",
+        ref: "a84992eb-a762-42e5-bb8b-0729433ca7fe",
+      },
+    });
   } finally {
     f.close();
   }
@@ -1698,7 +1710,7 @@ it("surfaces the App backend's real failure, not revoked, when the call itself f
 
 // Every AppInstanceErrorCode the Instance call itself can return is a named,
 // structural rejection (packages/oyster/src/index.ts's "bounded rejection
-// grammar"); "failed" alone is its unclassified catch-all. Only a code that
+// grammar"); "failed" carries its own stated reason and ref. Only a code that
 // is itself a live decision about today's grant refuses the node, as
 // "revoked" or (for a binding the Release never granted) "not_granted".
 // Every execution or availability code -- a deadline "expired" included --
@@ -1708,7 +1720,7 @@ it("surfaces the App backend's real failure, not revoked, when the call itself f
 // decision. These representative codes span both the admission gate
 // (packages/oyster/src/index.ts:355-406 connect()) and the nested binding
 // grant check (packages/oyster/src/workers.ts's executeBindingCall).
-async function dispatchResultFor(code: AppInstanceErrorCode | "failed") {
+async function dispatchResultFor(code: AppInstanceErrorCode) {
   const f = await fixture(true, true, () =>
     Promise.resolve({ ok: false, code }),
   );
@@ -1785,9 +1797,10 @@ for (const code of [
   "state_schema_migration_unsupported",
 ] as const) {
   it(`throws, and never returns revoked, when the App Instance call itself refuses with the execution/availability code "${code}"`, async () => {
-    await expect(dispatchResultFor(code)).rejects.toThrow(
-      `App execution failed (${code})`,
-    );
+    await expect(dispatchResultFor(code)).rejects.toMatchObject({
+      name: "AppInstanceError",
+      code,
+    });
   });
 }
 

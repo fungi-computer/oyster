@@ -662,10 +662,14 @@ for (const status of [401, 403])
       ok: true,
       value: { kind: "ok", value: {} },
     });
-    assert.deepEqual(await fixture.call(readDraft), {
+    const refused = await fixture.call(readDraft);
+    assert.match(refused.ref, /^[\w-]+$/u);
+    assert.deepEqual(refused, {
       ok: false,
       causeClass: "Error",
       code: "failed",
+      reason: "backend_error",
+      ref: refused.ref,
     });
     assert.deepEqual(await fixture.call(readDraft), {
       ok: true,

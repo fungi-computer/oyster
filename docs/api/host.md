@@ -158,6 +158,23 @@ A page descriptor carries routing, never the authority to use a capability.
 
 ---
 
+### CauseClass
+
+```ts
+type CauseClass =
+  | "Error"
+  | "TypeError"
+  | "RangeError"
+  | "SyntaxError"
+  | "AbortError"
+  | "TimeoutError"
+  | "Other";
+```
+
+The closed class of a failure's cause, never its message.
+
+---
+
 ### OysterAuthResult
 
 ```ts
@@ -248,22 +265,10 @@ type InstanceResult<T> =
       ok: true;
       value: T;
     }>
-  | Readonly<{
+  | (Readonly<{
       ok: false;
-      code: AppInstanceErrorCode | "failed";
-      causeClass?:
-        | "Error"
-        | "TypeError"
-        | "RangeError"
-        | "SyntaxError"
-        | "AbortError"
-        | "TimeoutError"
-        | "Other";
-      reason?: AppFailureReason;
-      approval?: AppApprovalRequired;
-      where?: AppFailureWhere;
-      ref?: string;
-    }>;
+    }> &
+      InstanceFailure);
 ```
 
 The result of one Instance operation; refusals carry Oyster's error code.
@@ -273,6 +278,38 @@ The result of one Instance operation; refusals carry Oyster's error code.
 | Type Parameter |
 | -------------- |
 | `T`            |
+
+---
+
+### InstanceFailure
+
+```ts
+type InstanceFailure =
+  | Readonly<{
+      code: AppInstanceErrorCode;
+      causeClass?: CauseClass;
+    }>
+  | Readonly<{
+      code: "failed";
+      causeClass?: CauseClass;
+      reason: InstanceFailureReason;
+      ref: string;
+      approval?: AppApprovalRequired;
+      where?: AppFailureWhere;
+    }>;
+```
+
+The refused arm of an Instance result, whichever operation settled it.
+
+---
+
+### InstanceFailureReason
+
+```ts
+type InstanceFailureReason = z.output<typeof appBackendRefusalSchema>["reason"];
+```
+
+The closed reasons a failed execution states, as App pages decode them.
 
 ---
 

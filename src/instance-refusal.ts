@@ -1,6 +1,9 @@
 import * as Schema from "effect/Schema";
 import { BootGateError, bootFailureSchema } from "./boot-gate.js";
 import type { AppInstanceErrorCode } from "./index.js";
+import type { InstanceFailure } from "./host.js";
+import type { appBackendRefusalSchema } from "@fungi.computer/agar/backend";
+import type * as z from "zod";
 
 const conflicts: ReadonlySet<string> = new Set([
   "conflicting_owner_state",
@@ -57,4 +60,39 @@ export function instanceRefusalBody(code: string) {
   return boot.success
     ? { error: boot.data, message: new BootGateError(boot.data).message }
     : { error: code };
+}
+
+/**
+ * The HTTP answer for a refused or failed Instance operation. A failed
+ * execution always states its reason and log reference in the closed body
+ * App pages decode; it was logged once where it was first classified.
+ */
+export function instanceRefusal(failure: InstanceFailure): Response {
+  if (failure.code === "failed") {
+    const { reason, ref, approval, where } = failure;
+    // An access decision, not a host outage: 403 names what is missing.
+    const status =
+      reason === "not_offered"
+        ? 501
+        : reason === "permission_changed" || reason === "approval_required"
+          ? 403
+          : reason === "internal" || reason === "binding_reply_invalid"
+            ? 500
+            : 502;
+    const body: z.input<typeof appBackendRefusalSchema> = {
+      error: "App execution unavailable",
+      reason,
+      ref,
+      ...(approval !== undefined && { approval }),
+      ...(where !== undefined && { where }),
+    };
+    return Response.json(body, {
+      status,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+  const { code } = failure;
+  return Response.json(instanceRefusalBody(code), {
+    status: instanceRefusalStatus(code),
+  });
 }

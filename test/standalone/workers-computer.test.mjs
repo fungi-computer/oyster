@@ -1270,7 +1270,7 @@ async function instanceBinding(
                 statusText: "Internal Server Error",
                 headers: [],
                 body: globalThis.Response.json({
-                  error: "App execution failed",
+                  error: "Independent guest failure",
                 }).body,
               };
             }
@@ -5664,10 +5664,14 @@ test("an upgraded binding keeps its approval cause when the guest catches it and
     computer.processStart({ command: "node server.mjs" }),
   );
   assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), {
+  const body = await response.json();
+  // Every failed execution names its one log line.
+  assert.match(body.ref, /^app_frame_/u);
+  assert.deepEqual(body, {
     error: "App execution unavailable",
     reason: "approval_required",
     approval: { appName: "app_computerproof", capability: "computer.execute" },
+    ref: body.ref,
   });
 });
 
@@ -5699,10 +5703,13 @@ test("an uncaught binding_unavailable keeps its cause in method and HTTP results
   });
   const response = await run((computer) => computer.list({ path: "/" }));
   assert.equal(response.status, 501);
-  assert.deepEqual(await response.json(), {
+  const body = await response.json();
+  assert.match(body.ref, /^app_frame_/u);
+  assert.deepEqual(body, {
     error: "App execution unavailable",
     reason: "not_offered",
     where: { binding: "COMPUTER", method: "list", path: "" },
+    ref: body.ref,
   });
   assert.equal(
     logs.some(([, fields]) => fields.code === "binding_unavailable"),
@@ -5732,7 +5739,9 @@ test("a caught unavailable binding does not replace a later guest HTTP refusal",
     throw new Error("Independent guest failure");
   });
   assert.equal(response.status, 500);
-  assert.deepEqual(await response.json(), { error: "App execution failed" });
+  assert.deepEqual(await response.json(), {
+    error: "Independent guest failure",
+  });
 });
 
 for (const route of ["method", "http"])
@@ -5774,10 +5783,13 @@ for (const route of ["method", "http"])
     }
     const response = await run(work);
     assert.equal(response.status, 403);
-    assert.deepEqual(await response.json(), {
+    const body = await response.json();
+    assert.match(body.ref, /^app_frame_/u);
+    assert.deepEqual(body, {
       error: "App execution unavailable",
       reason: "approval_required",
       approval,
+      ref: body.ref,
     });
   });
 
@@ -5827,10 +5839,13 @@ for (const catchBindingFailure of [false, true])
       computer.read({ path: "/workspace/a.txt" }),
     );
     assert.equal(response.status, 403);
-    assert.deepEqual(await response.json(), {
+    const body = await response.json();
+    assert.match(body.ref, /^app_frame_/u);
+    assert.deepEqual(body, {
       error: "App execution unavailable",
       reason: "permission_changed",
       where: { binding: "COMPUTER", method: "read", path: "" },
+      ref: body.ref,
     });
   });
 

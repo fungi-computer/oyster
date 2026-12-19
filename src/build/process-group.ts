@@ -15,7 +15,7 @@ export async function awaitCleanup(
 function processGroupExists(child: ChildProcess): boolean {
   if (child.pid === undefined) return false;
   try {
-    process.kill(-child.pid, 0);
+    signalProcessGroup(child.pid, 0);
     return true;
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ESRCH")

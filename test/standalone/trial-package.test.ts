@@ -1,3 +1,4 @@
+import { signalProcess } from "../../../../tooling/proof-runner/process-group.mjs";
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import {
   mkdir,
@@ -322,9 +323,9 @@ describe("trial package selection", () => {
       reason: "unproved-artifact",
     });
     expect(await readFile(npm.stopped, "utf8")).toBe("stopped");
-    expect(() => process.kill(ran.pid, 0)).toThrow(
-      expect.objectContaining({ code: "ESRCH" }),
-    );
+    expect(() => {
+      signalProcess(ran.pid, 0);
+    }).toThrow(expect.objectContaining({ code: "ESRCH" }));
     expect([
       process.listenerCount("SIGINT"),
       process.listenerCount("SIGTERM"),

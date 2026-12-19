@@ -1,16 +1,19 @@
 import process from "node:process";
+import { z } from "zod";
 
-/**
- * The one place this package signals a whole process group. `kill(-1)` reaches
- * every process the user owns and `kill(0)` the caller's own group, so only an
- * integer group id above 1, other than this process's own, is ever negated
- * into `process.kill`.
- */
+const pid = z.int32().gt(1);
+
+export function signalProcess(id: number, signal: NodeJS.Signals | 0): void {
+  process.kill(pid.parse(id), signal);
+}
+
+/** Reject invalid targets before negating, including the caller's own group. */
 export function signalProcessGroup(
   groupId: number,
-  signal: NodeJS.Signals,
+  signal: NodeJS.Signals | 0,
 ): void {
-  if (!Number.isInteger(groupId) || groupId <= 1 || groupId === process.pid)
+  const target = pid.safeParse(groupId);
+  if (!target.success || target.data === process.pid)
     throw new RangeError(`Refusing to signal process group ${String(groupId)}`);
-  process.kill(-groupId, signal);
+  process.kill(-target.data, signal);
 }

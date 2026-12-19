@@ -86,6 +86,7 @@
     "package/dist/cloudflare-computer/container/package.json",
     "package/dist/cloudflare-computer/container/pnpm-lock.yaml",
     "package/dist/cloudflare-computer/container/pnpm-workspace.yaml",
+    "package/dist/cloudflare-computer/container/process-signals.mjs",
     "package/dist/cloudflare-computer/container/resource-bounds.d.mts",
     "package/dist/cloudflare-computer/container/resource-bounds.mjs",
     "package/dist/cloudflare-computer/container/runtime-privileges.cc",

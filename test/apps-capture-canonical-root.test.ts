@@ -1,3 +1,4 @@
+import { signalProcess } from "../../../tooling/proof-runner/process-group.mjs";
 import {
   access,
   readFile,
@@ -98,7 +99,9 @@ setInterval(() => {}, 1000);
     controller.abort();
     expect(await observed).toMatchObject({ name: "AbortError" });
     expect(await readFile(finished, "utf8")).toBe("closed");
-    expect(() => process.kill(pid, 0)).toThrow();
+    expect(() => {
+      signalProcess(pid, 0);
+    }).toThrow();
   } finally {
     controller.abort();
     await observed;

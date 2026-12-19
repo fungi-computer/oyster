@@ -127,11 +127,10 @@ try {
     await form.getByRole("button", { name: "Add model key" }).click();
   };
 
-  // Cloudflare comes first, with its required account rather than a token-only form.
+  // Cloudflare still needs an account when selected from the provider list.
   const firstForm = dialog.getByRole("form", { name: "Add model key" });
-  await expect(firstForm.getByLabel("Provider")).toHaveValue(
-    "cloudflare-workers-ai",
-  );
+  await expect(firstForm.getByLabel("Provider")).toHaveValue("openai");
+  await firstForm.getByLabel("Provider").selectOption("cloudflare-workers-ai");
   await expect(firstForm.getByLabel("Account ID")).toBeVisible();
   await firstForm.getByLabel("Name").fill("My Cloudflare");
   await firstForm.getByLabel("API key").fill("bogus-token");

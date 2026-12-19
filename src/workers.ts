@@ -101,7 +101,7 @@ import {
   type GillCall,
   type GillReply,
 } from "@fungi.computer/gills";
-import { causeClass, failureDiagnostic } from "./cause-class.js";
+import { causeClass } from "./cause-class.js";
 import { ownerKeyAuth } from "./auth.js";
 import { ownerSessionStore, type OwnerSessions } from "./owner-sessions.js";
 import type {
@@ -177,6 +177,8 @@ import {
 import { deliverBackground, deliverGitPush } from "./internal/delivery.js";
 import { reportSlowInvocation } from "./internal/invocation-timing.js";
 import { releaseCache } from "./internal/host-gate.js";
+import { instanceRefusal } from "./instance-refusal.js";
+import { instanceFailure } from "./instance-failure.js";
 import type {
   createOyster,
   InstallationCommit,
@@ -986,103 +988,21 @@ export class OysterRegistry<
 }
 
 /** HTTP adapters share the invocation owner's typed refusal semantics. */
-function invocationFailureResponse(error: Error): Response {
-  if (
-    error instanceof FrameFailureError &&
-    error.failure.reason === "not_offered"
-  )
-    return Response.json(
-      { error: "App execution unavailable", ...error.failure },
-      { status: 501, headers: { "Cache-Control": "no-store" } },
-    );
-  if (
-    error instanceof FrameFailureError &&
-    (error.failure.reason === "approval_required" ||
-      error.failure.reason === "permission_changed")
-  )
-    return Response.json(
-      {
-        error: "App execution unavailable",
-        reason: error.failure.reason,
-        ...(error.failure.reason === "approval_required"
-          ? { approval: error.failure.approval }
-          : {
-              where: {
-                binding: error.failure.binding,
-                method: error.failure.method,
-                path: "",
-              },
-            }),
-      },
-      { status: 403, headers: { "Cache-Control": "no-store" } },
-    );
-  return Response.json(
-    { error: error instanceof AppInstanceError ? error.code : "failed" },
-    { status: error instanceof AppInstanceError ? 403 : 502 },
-  );
-}
-
 const releaseRow = Schema.Struct({ release: Schema.String });
 
 /**
- * Settle one Instance operation for its host. An unexpected failure is logged
- * here, beside the error object, because only its closed class crosses RPC.
+ * Settle one Instance operation for its host. A failure is classified and
+ * logged once by {@link instanceFailure}, beside the error object, because
+ * only its closed reason and reference cross RPC.
  */
 function result<T>(run: Effect.Effect<T, Error>): Promise<InstanceResult<T>> {
   return Effect.runPromise(
     Effect.match(run, {
       onSuccess: (value) => ({ ok: true as const, value }),
-      onFailure: (error) => {
-        if (error instanceof AppInstanceError)
-          return {
-            ok: false as const,
-            causeClass: causeClass(error),
-            code: error.code,
-          };
-        if (error instanceof FrameFailureError) {
-          console.error("AppInstance failure", {
-            stage: "instance_operation",
-            code:
-              error.failure.reason === "not_offered"
-                ? "binding_unavailable"
-                : "failed",
-            reason: error.failure.reason,
-            ref: error.ref,
-          });
-          const failed: Extract<InstanceResult<never>, { ok: false }> = {
-            ok: false as const,
-            causeClass: causeClass(error),
-            code: "failed" as const,
-            reason: error.failure.reason,
-            ref: error.ref,
-          };
-          if (error.failure.reason === "approval_required")
-            return { ...failed, approval: error.failure.approval };
-          if (error.failure.reason === "not_offered")
-            return { ...failed, where: error.failure.where };
-          return error.failure.reason === "permission_changed"
-            ? {
-                ...failed,
-                where: {
-                  binding: error.failure.binding,
-                  method: error.failure.method,
-                  path: "",
-                },
-              }
-            : failed;
-        }
-        const diagnostic = failureDiagnostic(error);
-        console.error("AppInstance failure", {
-          stage: "instance_operation",
-          code: "failed",
-          ...diagnostic,
-        });
-        return {
-          ok: false as const,
-          causeClass: diagnostic.causeClass,
-          code: "failed" as const,
-        };
-      },
+      onFailure: (error) => ({
+        ok: false as const,
+        ...instanceFailure(error, "instance_operation"),
+      }),
     }),
   );
 }
@@ -1577,10 +1497,7 @@ export class OysterInstance<
         );
       });
     } catch (cause) {
-      return Response.json(
-        { error: cause instanceof AppInstanceError ? cause.code : "failed" },
-        { status: cause instanceof AppInstanceError ? 403 : 502 },
-      );
+      return instanceRefusal(instanceFailure(cause, "test_copy_fetch"));
     }
   }
   /** Declared methods share copy isolation, never a live invocation frame or binding env. */
@@ -2252,11 +2169,7 @@ export class OysterInstance<
         this.scope().tenantId,
       );
     } catch (error) {
-      return invocationFailureResponse(
-        error instanceof Error
-          ? error
-          : new Error("App execution failed", { cause: error }),
-      );
+      return instanceRefusal(instanceFailure(error, "instance_execution"));
     }
   }
   /** Route a hibernated Region socket's frame to the supervisor. */
@@ -2328,11 +2241,7 @@ export class OysterInstance<
         tenantId,
       );
     } catch (error) {
-      return invocationFailureResponse(
-        error instanceof Error
-          ? error
-          : new Error("App execution failed", { cause: error }),
-      );
+      return instanceRefusal(instanceFailure(error, "instance_execution"));
     }
   }
   /** Deliver a Git push through the same selected-Instance admission as methods. */

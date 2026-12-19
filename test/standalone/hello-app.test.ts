@@ -1,3 +1,4 @@
+import { signalProcess } from "../../../../tooling/proof-runner/process-group.mjs";
 import { helloAppScript } from "#hello-app-script";
 import { describe, expect, it } from "vitest";
 import {
@@ -170,7 +171,9 @@ setInterval(() => {}, 1000);`,
     expect(pid).toBeGreaterThan(0);
     controller.abort();
     expect(await running).toMatchObject({ name: "AbortError" });
-    expect(() => process.kill(pid, 0)).toThrow();
+    expect(() => {
+      signalProcess(pid, 0);
+    }).toThrow();
     expect(await readFile(join(source, "bundle/index.html"), "utf8")).toBe(
       "my edited Hello",
     );

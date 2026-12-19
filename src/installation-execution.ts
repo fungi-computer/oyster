@@ -14,6 +14,7 @@ import { deriveDeclaredOperations } from "./apps/operations.js";
 import { BootGateError } from "./boot-gate.js";
 import { failureDiagnostic } from "./cause-class.js";
 import { guestLimits } from "./guest-policy.js";
+import { reportedFailure } from "./reported-failure.js";
 import { instanceSchema, selectionOf } from "./index.js";
 import { ReleaseError, verifyRelease } from "./release.js";
 import {
@@ -65,16 +66,20 @@ async function withColdRetry<T>(
     // generic failure rather than an unknown outcome.
     const outcome = await run().then(
       (settled) => settled,
-      (cause: unknown): InstanceResult<T> => {
-        const diagnostic = failureDiagnostic(cause);
-        console.error(`Installation ${step} threw`, { attempt, ...diagnostic });
-        return { ok: false, code: "failed", causeClass: diagnostic.causeClass };
-      },
+      (cause: unknown): InstanceResult<T> => ({
+        ok: false,
+        ...reportedFailure("internal", cause, `installation_${step}`, {
+          subject: `Installation ${step} threw`,
+          fields: { attempt },
+        }),
+      }),
     );
     if (outcome.ok || outcome.code !== "failed") return outcome;
     console.error(`Installation ${step} failed`, {
       attempt,
       causeClass: outcome.causeClass,
+      reason: outcome.reason,
+      ref: outcome.ref,
     });
     const wait = instanceRetryDelaysMs[attempt - 1];
     if (wait === undefined) return outcome;

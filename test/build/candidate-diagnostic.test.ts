@@ -1,3 +1,4 @@
+import { selfSignalScript } from "../../../../tooling/proof-runner/process-group.mjs";
 import * as Effect from "effect/Effect";
 import { runHtmlCommand } from "../../src/build/local-build.js";
 import { expect, it } from "vitest";
@@ -40,9 +41,7 @@ it("reports the HTML command error after a long warning", async () => {
 });
 
 it("names the signal that killed the HTML command", async () => {
-  const diagnostic = await failedCommandDiagnostic(
-    'process.kill(process.pid, "SIGKILL")',
-  );
+  const diagnostic = await failedCommandDiagnostic(selfSignalScript("SIGKILL"));
   expect(diagnostic).toBe("HTML command was killed by SIGKILL");
 });
 

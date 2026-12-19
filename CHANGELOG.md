@@ -1,5 +1,42 @@
 # @fungi.computer/oyster
 
+## 0.87.0
+
+### Minor Changes
+
+- Changes since 0.86.7:
+
+  - fix(oyster): leave host-owned escaped failures for the shard to name
+  - fix(repository): declare signal owners in cache, fixture and package inputs
+  - fix(hub): state refused app method calls instead of sealing them as bugs
+  - fix(models): keep provider ordering in the host and restore running rows
+  - fix(repository): route process signals through validated owners
+  - feat(models): show connected providers and recent releases first
+  - perf(oyster): answer worker instance refusals without loading the host
+  - fix(oyster): state every failed app execution's reason and ref
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.45.7
+  - @fungi.computer/caps@0.23.3
+  - @fungi.computer/computer@0.25.6
+  - @fungi.computer/cordyceps@0.5.2
+  - @fungi.computer/parakeet@0.24.0
+  - @fungi.computer/shiitake@0.26.0
+  - @fungi.computer/braid@0.8.6
+  - @fungi.computer/darkroom@0.14.12
+  - @fungi.computer/nacre@0.17.6
+  - @fungi.computer/session-wire@0.0.56
+  - @fungi.computer/workflows-wire@0.7.90
+  - @fungi.computer/shiitake-extensions@0.17.60
+  - @fungi.computer/zookeeper@0.1.60
+
 ## 0.86.7
 
 ### Patch Changes

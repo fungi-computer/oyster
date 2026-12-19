@@ -1,3 +1,4 @@
+import { modelOrder, providerOrder } from "@fungi.computer/shiitake/model-list";
 import { supplierCauseSentence } from "@fungi.computer/mule";
 import { ShiitakeError } from "@fungi.computer/session-wire";
 import { ModelPreferenceSchema } from "@fungi.computer/session-wire/model-preference";
@@ -5,6 +6,7 @@ import { cloudflareWorkersAIProvider } from "@earendil-works/pi-ai/providers/clo
 import type { Api, Model } from "@earendil-works/pi-ai";
 import {
   isStandaloneModelKeyProvider as isStandaloneProvider,
+  modelKeyProviderChoices,
   type StandaloneModelKeyProvider,
 } from "./model-key-providers.js";
 import * as Schema from "effect/Schema";
@@ -204,10 +206,31 @@ export type SupportedAgentModel = Readonly<{
   tools: boolean;
 }>;
 
-/** Pi's full catalog: verified tools first, then chat only; each group by price. */
+/** The standalone host offers connected catalogs first, once per provider. */
+export async function agentModelCatalogs(
+  keys: readonly StandaloneModelKeyProvider[],
+) {
+  const connected = new Set(keys);
+  const compare = providerOrder(connected);
+  const providers = [...modelKeyProviderChoices].sort((a, b) =>
+    compare({ id: a.id, name: a.label }, { id: b.id, name: b.label }),
+  );
+  const catalogs = Object.fromEntries(
+    await Promise.all(
+      [...connected].map(
+        async (provider) =>
+          [provider, await supportedAgentModels(provider)] as const,
+      ),
+    ),
+  );
+  return { providers, catalogs };
+}
+
+/** Pi's full catalog: verified tools first, then chat only; newest first in each group. */
 export async function supportedAgentModels(
   provider: StandaloneModelKeyProvider,
 ): Promise<readonly SupportedAgentModel[]> {
+  const newest = modelOrder(provider);
   return (await byokCatalog(provider))
     .map((model) => ({
       id: model.id,
@@ -216,12 +239,7 @@ export async function supportedAgentModels(
       output: model.cost.output,
       tools: agentModelSupportsTools(model),
     }))
-    .sort(
-      (a, b) =>
-        Number(b.tools) - Number(a.tools) ||
-        a.input + a.output - b.input - b.output ||
-        a.id.localeCompare(b.id),
-    );
+    .sort((a, b) => Number(b.tools) - Number(a.tools) || newest(a, b));
 }
 
 /**

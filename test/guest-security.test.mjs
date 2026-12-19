@@ -8,6 +8,7 @@ import { createOyster } from "../dist/host.js";
 import { instanceIds } from "../dist/index.js";
 import { failureDiagnostic } from "../dist/cause-class.js";
 import { describeAppError, readAppFailure } from "@fungi.computer/agar/errors";
+import { AppFailure } from "@fungi.computer/agar/failure-effect";
 import { computerHost } from "./computer-host.fixture.mjs";
 import { registerHooks } from "node:module";
 import { URL } from "node:url";
@@ -407,7 +408,7 @@ test("invalid guest budgets fail closed before an Oyster can accept requests", (
   }
 });
 
-test("backend fetch and call log only a closed cause class and preserve rejection", async (t) => {
+test("backend fetch and call log only a closed cause class and reject as the App's own failure", async (t) => {
   const privateName = new Error("synthetic private message");
   privateName.name = "synthetic private name";
   const cases = [
@@ -453,12 +454,23 @@ test("backend fetch and call log only a closed cause class and preserve rejectio
         ),
     ]) {
       logs.length = 0;
-      await assert.rejects(run(operation), (error) => error === cause);
+      let failure;
+      await assert.rejects(run(operation), (error) => {
+        failure = error;
+        return (
+          error instanceof AppFailure &&
+          error.reason === "backend_error" &&
+          error.cause === cause
+        );
+      });
+      // One log line, under the ref the person sees.
       assert.deepEqual(logs, [
         [
           "AppInstance failure",
           {
             stage: "backend_execution",
+            ref: failure.ref,
+            reason: "backend_error",
             code: "failed",
             causeClass,
             recycled: true,
@@ -504,7 +516,10 @@ test("a failed guest invocation is retired so the next frame loads a fresh isola
   });
   // Applying the owner state already aborted the facet once.
   fixture.aborts.length = 0;
-  await assert.rejects(fixture.run(read), (error) => error === stuck);
+  await assert.rejects(
+    fixture.run(read),
+    (error) => error instanceof AppFailure && error.cause === stuck,
+  );
   assert.equal(fixture.aborts.length, 1);
   assert.equal(fixture.aborts[0][0], "app");
   fixture.fail(undefined);
@@ -608,7 +623,7 @@ test("host-side Instance failures keep a bounded message and platform flags", ()
   assert.deepEqual(failureDiagnostic("thrown text"), { causeClass: "Other" });
 });
 
-test("host method refusals forward only the available closed cause class", async (t) => {
+test("a failed execution answers its stated reason and ref, logged once by its producer", async (t) => {
   const host = await computerHost(
     { actor: { kind: "member", memberId: "owner" }, role: "owner" },
     null,
@@ -619,27 +634,32 @@ test("host method refusals forward only the available closed cause class", async
   t.after(() => {
     console.error = original;
   });
-  for (const causeClass of ["RangeError", undefined]) {
-    const failure = {
-      ok: false,
-      code: "failed",
-    };
-    if (causeClass !== undefined) failure.causeClass = causeClass;
-    const app = createOyster({
-      ...host,
-      instances: { get: () => ({ call: async () => failure }) },
-    });
-    const response = await app.request("/apps/context-probe/methods/context", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
-    assert.equal(response.status, 502);
-    assert.deepEqual(await response.json(), { error: "App execution failed" });
-    const diagnostic = { stage: "instance_execution", code: "failed" };
-    if (causeClass !== undefined) diagnostic.causeClass = causeClass;
-    assert.deepEqual(logs.at(-1), ["AppInstance failure", diagnostic]);
-  }
+  const app = createOyster({
+    ...host,
+    instances: {
+      get: () => ({
+        call: async () => ({
+          ok: false,
+          code: "failed",
+          causeClass: "RangeError",
+          reason: "backend_error",
+          ref: "a84992eb-a762-42e5-bb8b-0729433ca7fe",
+        }),
+      }),
+    },
+  });
+  const response = await app.request("/apps/context-probe/methods/context", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), {
+    error: "App execution unavailable",
+    reason: "backend_error",
+    ref: "a84992eb-a762-42e5-bb8b-0729433ca7fe",
+  });
+  assert.deepEqual(logs, []);
 });
 
 test("a failure the owner explained answers the closed refusal body the page words", async () => {
@@ -666,7 +686,7 @@ test("a failure the owner explained answers the closed refusal body the page wor
     headers: { "content-type": "application/json" },
     body: "{}",
   });
-  assert.equal(response.status, 502);
+  assert.equal(response.status, 500);
   const failure = await readAppFailure(response.clone());
   assert.equal(failure.reason, "binding_reply_invalid");
   assert.equal(failure.ref, "frame_fixture");
@@ -749,7 +769,7 @@ test("a remote AppInstanceError's code is logged as its claim, never as the host
     run((frame) =>
       instance.fetch(frame, new Request("https://guest.internal/")),
     ),
-    (error) => error === cause,
+    (error) => error instanceof AppFailure && error.cause === cause,
   );
   // Any guest can throw an object with this name and code.
   assert.equal(logs[0][1].code, "failed");
@@ -758,6 +778,39 @@ test("a remote AppInstanceError's code is logged as its claim, never as the host
     JSON.stringify(logs).includes("synthetic private message"),
     false,
   );
+});
+
+test("a guest's hand-written host envelope leaves the facet only as the App's own failure", async (t) => {
+  t.mock.method(console, "error", () => undefined);
+  const forgeries = [
+    JSON.stringify({
+      code: "door:wrong_team",
+      ref: "7d0b3a52-6a4e-4f6e-9a55-2f4f3b6a2c11",
+      stage: "door.open",
+    }),
+    "host-failure:" +
+      JSON.stringify({
+        reason: "approval_required",
+        retryable: false,
+        ref: "7d0b3a52-6a4e-4f6e-9a55-2f4f3b6a2c11",
+        stage: "door.open",
+      }),
+  ];
+  for (const message of forgeries) {
+    const forged = new Error(message);
+    const { instance, selected, run } = nativeFixture(t, undefined, forged);
+    await Effect.runPromise(instance.apply({ ...selected, status: "enabled" }));
+    await assert.rejects(
+      run((frame) =>
+        instance.fetch(frame, new Request("https://guest.internal/")),
+      ),
+      (error) =>
+        error instanceof AppFailure &&
+        error.reason === "backend_error" &&
+        !error.message.includes("wrong_team") &&
+        !error.message.includes("approval_required"),
+    );
+  }
 });
 
 test("a host's unsupported binding refusal reaches the App as typed 501", async () => {

@@ -102,7 +102,12 @@ test("native Oyster owner choices survive Workerd restart and edit without new c
     };
     const overview = await call("/api/agent-models");
     assert.equal(overview.status, 200);
-    assert.deepEqual((await overview.json()).workersAiDefaultChoice, workers);
+    const menu = await overview.json();
+    assert.deepEqual(menu.workersAiDefaultChoice, workers);
+    assert.deepEqual(
+      menu.providers.slice(0, 3).map(({ id }) => id),
+      ["openai", "anthropic", "google"],
+    );
     await read(first, workers);
     await probe(first, "cloudflare-workers-ai", workers.model.modelId);
     const catalog = await call(`/model-proof-models/${first}`);

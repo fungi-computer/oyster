@@ -7,7 +7,6 @@ import type {
   OysterApprovalResult,
 } from "./approval-home.js";
 export type { OysterApprovalResult };
-import type { ZodType } from "zod";
 import {
   parsePortPreviewPort,
   portPreviewReferrerPolicy,
@@ -53,10 +52,7 @@ export {
   type AppTestCopyAuthority,
 } from "./app-test-copies.js";
 
-import {
-  instanceRefusalBody,
-  instanceRefusalStatus,
-} from "./instance-refusal.js";
+import { instanceRefusal, instanceRefusalBody } from "./instance-refusal.js";
 import { appSandbox } from "./app-sandbox.js";
 import type { KnapsackComputer } from "@fungi.computer/knapsack";
 import {
@@ -72,7 +68,13 @@ import {
   type GillCall,
   type GillReply,
 } from "@fungi.computer/gills";
-import { causeClass, failureDiagnostic } from "./cause-class.js";
+import {
+  causeClass,
+  failureDiagnostic,
+  type CauseClass,
+} from "./cause-class.js";
+export type { CauseClass };
+import { reportedFailure } from "./reported-failure.js";
 import {
   appStorageKeyNameSchema,
   appStorageWriteSchema,
@@ -164,11 +166,13 @@ import {
 } from "./apps/operations.js";
 import {
   appMethodRefusalStatus,
+  type appBackendRefusalSchema,
   type AppApprovalRequired,
-  type AppFailureReason,
   type AppFailureWhere,
   type AppMethodReply,
 } from "@fungi.computer/agar/backend";
+import { AppFailureCodec } from "@fungi.computer/agar/failure";
+import type * as z from "zod";
 import type { AppCapabilityId, HostActor } from "@fungi.computer/puffball/app";
 import {
   appCallsDescriptor,
@@ -293,27 +297,33 @@ export type OysterJson = Schema.Json;
 /** The result of one Instance operation; refusals carry Oyster's error code. */
 export type InstanceResult<T> =
   | Readonly<{ ok: true; value: T }>
+  | (Readonly<{ ok: false }> & InstanceFailure);
+
+/** The refused arm of an Instance result, whichever operation settled it. */
+export type InstanceFailure =
   | Readonly<{
-      ok: false;
-      code: AppInstanceErrorCode | "failed";
+      code: AppInstanceErrorCode;
       /** Closed host diagnostic; absent when the execution owner did not supply one. */
-      causeClass?:
-        | "Error"
-        | "TypeError"
-        | "RangeError"
-        | "SyntaxError"
-        | "AbortError"
-        | "TimeoutError"
-        | "Other";
-      /** Why a `failed` execution failed, when the execution owner recorded it. */
-      reason?: AppFailureReason;
+      causeClass?: CauseClass;
+    }>
+  | Readonly<{
+      /** The execution itself failed; `reason` says why. */
+      code: "failed";
+      causeClass?: CauseClass;
+      /** Why it failed: the App's own code, a host decision, or our bug. */
+      reason: InstanceFailureReason;
+      /** Names the one host log line for this failure; shown with causes that are our bug. */
+      ref: string;
       /** For `approval_required`: the App and capability the owner must approve. */
       approval?: AppApprovalRequired;
-      /** For `permission_changed`: the connection whose access was withdrawn. */
+      /** For `permission_changed` and `not_offered`: the connection concerned. */
       where?: AppFailureWhere;
-      /** Names the owner's log line for that failure; shown to the person who reports it. */
-      ref?: string;
     }>;
+
+/** The closed reasons a failed execution states, as App pages decode them. */
+export type InstanceFailureReason = z.output<
+  typeof appBackendRefusalSchema
+>["reason"];
 
 /** One running App Instance, wherever the host runs it. */
 export type InstanceHandle = Readonly<{
@@ -639,68 +649,19 @@ function installationOperationRefusal(
     : refusal(cause.code === "unavailable" ? 503 : 409, cause.code);
 }
 
+/** An App page reads a refused method call's closed reason, never a bare code. */
+function methodRefusal(
+  reason: "invalid_argument" | "not_offered" | "request_too_large",
+): Response {
+  return AppFailureCodec.toResponse({ reason, retryable: false });
+}
+
 /** A refusal no cache may keep: its answer depends on current authority. */
 function noStoreRefusal(status: number, error: string): Response {
   return Response.json(
     { error },
     { status, headers: { "Cache-Control": "no-store" } },
   );
-}
-
-/** The refused arm of an Instance result, whichever operation settled it. */
-type InstanceFailure = Omit<
-  Extract<InstanceResult<never>, { ok: false }>,
-  "ok"
->;
-
-function instanceRefusal({
-  code,
-  causeClass,
-  reason,
-  ref,
-  approval,
-  where,
-}: InstanceFailure): Response {
-  if (code === "failed") {
-    if (reason === "not_offered")
-      return Response.json(
-        { error: "App execution unavailable", reason, where, ref },
-        { status: 501, headers: { "Cache-Control": "no-store" } },
-      );
-    // An access decision, not a host outage: 403 names what is missing.
-    if (reason === "permission_changed" || reason === "approval_required")
-      return Response.json(
-        {
-          error: "App execution unavailable",
-          reason,
-          ...(reason === "approval_required" ? { approval } : { where, ref }),
-        },
-        { status: 403, headers: { "Cache-Control": "no-store" } },
-      );
-    // The owner recorded why: say it in the closed body Apps' pages decode.
-    if (reason !== undefined)
-      return Response.json(
-        ref === undefined
-          ? { error: "App execution unavailable", reason }
-          : { error: "App execution unavailable", reason, ref },
-        { status: 502 },
-      );
-    if (causeClass === undefined)
-      console.error("AppInstance failure", {
-        stage: "instance_execution",
-        code,
-      });
-    else
-      console.error("AppInstance failure", {
-        stage: "instance_execution",
-        code,
-        causeClass,
-      });
-    return refusal(502, "App execution failed");
-  }
-  return Response.json(instanceRefusalBody(code), {
-    status: instanceRefusalStatus(code),
-  });
 }
 
 /** An App's typed refusal keeps its code and caller-facing message. */
@@ -1989,7 +1950,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
   };
   const copyForm = async <T>(
     context: Context<OysterEnv>,
-    schema: ZodType<T>,
+    schema: z.ZodType<T>,
   ) => {
     try {
       return schema.parse(await context.req.parseBody());
@@ -2917,10 +2878,10 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
           "viewId" in reply ? decodeDeclaredGillResponse(reply, gill) : reply,
         );
       } catch (error) {
-        return instanceRefusal({
-          code: "failed",
-          causeClass: causeClass(error),
-        });
+        // The App's backend answered a view this host cannot read: its bug.
+        return instanceRefusal(
+          reportedFailure("backend_error", error, "gill_reply"),
+        );
       }
     },
   );
@@ -2938,15 +2899,14 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       if (fresh instanceof Response) return fresh;
       principal = fresh;
     }
-    if (release.api === null)
-      return refusal(404, "This App declares no methods");
+    if (release.api === null) return methodRefusal("not_offered");
     let input: OysterJson;
     try {
       input = await methodInput(request);
     } catch (error) {
       if (error instanceof MethodBodyTooLarge)
-        return refusal(413, "Request too large");
-      return refusal(400, "Method input must be JSON");
+        return methodRefusal("request_too_large");
+      return methodRefusal("invalid_argument");
     }
     if (recheck !== undefined) {
       const fresh = await recheck();
@@ -2960,10 +2920,9 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       via: "ui",
     });
     if (decision.kind === "refused")
-      return refusal(
-        decision.code === "invalid_input" ? 400 : 403,
-        decision.code,
-      );
+      return decision.code === "invalid_input"
+        ? methodRefusal("invalid_argument")
+        : refusal(403, decision.code);
     const method = decision.method;
     if (method === undefined) return refusal(403, "not_declared");
     let facts: Awaited<ReturnType<typeof admittedMethodCallerFacts>>;

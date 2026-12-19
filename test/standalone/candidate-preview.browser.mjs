@@ -109,12 +109,7 @@ if (proofOptions.access) {
             link.textContent = "Preview";
             body.append(link);
           }, entry);
-        const opened = context.waitForEvent("page");
-        await launcher
-          .frameLocator("iframe")
-          .getByRole("link", { name: "Preview" })
-          .click();
-        const page = await opened;
+        const page = await openCandidateTab(launcher);
         page.setDefaultTimeout(scaledBudgetMs(20_000));
         await page.waitForLoadState();
         await page
@@ -167,6 +162,20 @@ if (proofOptions.access) {
   );
 } else {
   await selfHostedProof();
+}
+
+async function openCandidateTab(launcher) {
+  const link = launcher
+    .frameLocator("iframe")
+    .getByRole("link", { name: "Preview" });
+  await link.waitFor({ state: "visible" });
+  // Activate the real link without depending on hit testing in a newly mounted
+  // cross-origin frame. noreferrer means we must observe the context, not opener.
+  const [page] = await Promise.all([
+    launcher.context().waitForEvent("page"),
+    link.press("Enter"),
+  ]);
+  return page;
 }
 
 async function assertIsolatedCandidate(page, releaseId = "rel_preview") {
@@ -377,12 +386,7 @@ document.getElementById("status").textContent = "connected";
     });
     const launcher = await context.newPage();
     await launcher.goto(launcherOrigin);
-    const opened = context.waitForEvent("page");
-    await launcher
-      .frameLocator("iframe")
-      .getByRole("link", { name: "Preview" })
-      .click();
-    const page = await opened;
+    const page = await openCandidateTab(launcher);
     await page.waitForLoadState();
     await page
       .getByRole("button", { name: "Open preview", exact: true })

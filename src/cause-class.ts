@@ -1,5 +1,18 @@
-/** Never copy a guest-controlled name, message or stack into host diagnostics. */
-export function causeClass(cause: unknown) {
+/** The closed class of a failure's cause, never its message. */
+export type CauseClass =
+  | "Error"
+  | "TypeError"
+  | "RangeError"
+  | "SyntaxError"
+  | "AbortError"
+  | "TimeoutError"
+  | "Other";
+
+/**
+ * Classify a failure's cause without reading its text. Never copy a
+ * guest-controlled name, message or stack into host diagnostics.
+ */
+export function causeClass(cause: unknown): CauseClass {
   if (cause instanceof TypeError) return "TypeError";
   if (cause instanceof RangeError) return "RangeError";
   if (cause instanceof SyntaxError) return "SyntaxError";

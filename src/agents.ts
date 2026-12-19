@@ -59,7 +59,7 @@ export type { StarterOffer };
 import { computerTargetParam } from "./computer-target.js";
 import { modelKeyProviderChoices } from "./standalone/model-key-providers.js";
 import {
-  supportedAgentModels,
+  agentModelCatalogs,
   workersAiDefaultChoice,
 } from "./standalone/agent-model-choice.js";
 import type {
@@ -1101,20 +1101,14 @@ export function agentApprovalRoutes(agents: OysterAgents): Routes<OysterEnv> {
           })),
         );
         const keys = await agents.modelKeys();
-        const providers = [...new Set(keys.map((key) => key.provider))];
-        const catalogs = Object.fromEntries(
-          await Promise.all(
-            providers.map(
-              async (provider) =>
-                [provider, await supportedAgentModels(provider)] as const,
-            ),
-          ),
+        const { catalogs, providers } = await agentModelCatalogs(
+          keys.map((key) => key.provider),
         );
         return Response.json({
           workersAiDefaultChoice,
           agents: rows,
           catalogs,
-          providers: modelKeyProviderChoices,
+          providers,
           models: (await agents.setup()).models,
         });
       })

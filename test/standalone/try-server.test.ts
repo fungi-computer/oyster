@@ -1,3 +1,9 @@
+import {
+  captureSignalForSpy,
+  selfSignalScript,
+  signalProcess,
+  signalProcessGroup,
+} from "../../../../tooling/proof-runner/process-group.mjs";
 import { z } from "zod";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
@@ -124,7 +130,7 @@ it.each(["signal", "exit", "spawn-error"] as const)(
         "node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
       ),
       kind === "signal"
-        ? 'process.kill(process.pid, "SIGTERM");'
+        ? selfSignalScript("SIGTERM")
         : `let text = ''; process.stdin.setEncoding('utf8');
 process.stdin.on('data', chunk => { text += chunk; });
 process.stdin.on('end', () => {
@@ -173,7 +179,9 @@ it("preserves an early log-stream failure through cancellation and child cleanup
     expect(pid).toBeGreaterThan(0);
     controller.abort();
     expect(String(await running)).toContain("EISDIR");
-    expect(() => process.kill(pid, 0)).toThrow();
+    expect(() => {
+      signalProcess(pid, 0);
+    }).toThrow();
   } finally {
     watcher.close();
     controller.abort();
@@ -189,12 +197,12 @@ it("retains the startup diagnosis when signaling its own child group is refused"
     ),
     'require("node:fs").writeFileSync("worker.pid", String(process.pid)); console.error("[ERROR] Tenant origin must be HTTPS"); setInterval(() => {}, 1000);',
   );
-  const kill = process.kill.bind(process);
+  const forward = captureSignalForSpy();
   let ownedGroup: number | undefined;
   const stopOwnedGroup = () => {
     if (ownedGroup === undefined) return;
     try {
-      kill(ownedGroup, "SIGKILL");
+      signalProcessGroup(-ownedGroup, "SIGKILL");
     } catch (cause) {
       if (!(
         cause instanceof Error &&
@@ -215,7 +223,7 @@ it("retains the startup diagnosis when signaling its own child group is refused"
         ownedGroup = pid;
         throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
       }
-      return kill(pid, signal);
+      return forward(pid, signal);
     });
   try {
     await expect(startServer()).rejects.toThrow(

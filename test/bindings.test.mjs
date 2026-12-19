@@ -1023,7 +1023,7 @@ test("a Worker resolves one workspace per request for its base host and capabili
   assert.equal(captured, workspace);
 });
 
-test("Instance method failures retain only their closed cause class", async (t) => {
+test("an App method crash states backend_error with a ref and keeps only its cause class", async (t) => {
   const run = await instanceFixture(t);
   const result = await run(
     [],
@@ -1032,10 +1032,13 @@ test("Instance method failures retain only their closed cause class", async (t) 
     },
     { effect: "read", requires: [] },
   );
+  assert.match(result.ref, /^[\w-]+$/u);
   assert.deepEqual(result, {
     ok: false,
     code: "failed",
     causeClass: "RangeError",
+    reason: "backend_error",
+    ref: result.ref,
   });
 });
 

@@ -354,6 +354,8 @@ async function fixture(
                 ok: false,
                 code: "failed",
                 causeClass: "AbortError",
+                reason: "internal",
+                ref: "a84992eb-a762-42e5-bb8b-0729433ca7fe",
               })
             : result(core(id).prepare(state));
         },
@@ -371,6 +373,8 @@ async function fixture(
                 ok: false,
                 code: "failed",
                 causeClass: "TimeoutError",
+                reason: "internal",
+                ref: "a84992eb-a762-42e5-bb8b-0729433ca7fe",
               })
             : await (async () => {
                 const applied = await result(core(id).apply(state));
