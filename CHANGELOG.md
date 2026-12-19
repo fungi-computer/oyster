@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.87.11
+
+### Patch Changes
+
+- Changes since 0.87.10:
+
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Grove release.
+
 ## 0.87.10
 
 ### Patch Changes
