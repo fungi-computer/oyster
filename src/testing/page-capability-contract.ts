@@ -1,6 +1,12 @@
+import {
+  AppBackendHost,
+  AppMethodsHost,
+  AppStorageHost,
+} from "@fungi.computer/agar/app-host";
 import * as Schema from "effect/Schema";
 import assert from "node:assert/strict";
 import {
+  AppError,
   createCapabilityRegistry,
   type CapabilityDirectory,
 } from "@fungi.computer/agar";
@@ -790,4 +796,110 @@ export async function assertAgentPageContract(
       code: "INVALID_ARGUMENT",
     });
   }
+}
+
+import { appBackend, appMethods } from "@fungi.computer/agar/backend";
+import { appStorage } from "@fungi.computer/agar/storage";
+const emptyStorage = {
+  value: null,
+  source: "none",
+  team: null,
+  member: null,
+  canWriteTeam: false,
+};
+
+/** One ordinary backend, one declared method and one storage key for both page mounts. */
+export function appPageFixture() {
+  const requests: { url: URL; init: RequestInit }[] = [];
+  const mount = new AbortController();
+  return {
+    requests,
+    mount,
+    fetch: async (input: string | URL, init: RequestInit = {}) => {
+      const url = new URL(input, "https://oyster.test");
+      // Emulate a response racing page closure even when fetch ignores cancellation.
+      if (init.body === '"closing"') mount.abort();
+      requests.push({ url, init });
+      if (init.body !== undefined && init.body !== null)
+        assert.equal(await new Request(url, init).text(), init.body);
+      if (url.pathname.includes("/storage/"))
+        return Response.json({ kind: "accepted", value: emptyStorage });
+      if (url.pathname.endsWith("/methods/notes.read"))
+        return Response.json({ id: "notes" });
+      if (url.pathname.endsWith("/invoke")) return Response.json({ ok: true });
+      throw new Error(`Unexpected App path ${url.pathname}`);
+    },
+  };
+}
+
+/**
+ * A port that throws once a watch is live (the selection changed, the host is
+ * down) must answer with the typed refusal that ends the watch. A bare
+ * rejection only makes the event stream reconnect forever. Both mounts hand
+ * their native port to this one owner.
+ */
+async function assertThrownEventsPortEndsWatch() {
+  const host = new AppStorageHost(() =>
+    Promise.reject(
+      new AppError("App storage selection changed", {
+        code: "SELECTION_CHANGED",
+        retryable: false,
+      }),
+    ),
+  );
+  const events = await host.openEvents("state");
+  const refused = await events.fetch(
+    new Request("https://app-storage.fungi.invalid/events"),
+  );
+  assert.equal(refused.status, 503);
+  assert.deepEqual(await refused.json(), {
+    kind: "rejected",
+    code: "unavailable",
+  });
+  await events.close();
+  host[Symbol.dispose]();
+}
+
+/** No retained handle may invoke the host again once the page has closed. */
+export async function assertAppPageContract(
+  handles: AppHostLaunch["capabilities"],
+  fixture: ReturnType<typeof appPageFixture>,
+) {
+  const get = (id: string) => {
+    const entries = handles.filter((entry) => entry.id === id);
+    assert.equal(entries.length, 1, id);
+    return entries[0]?.handle;
+  };
+  assert.ok(get(appBackend.id) instanceof AppBackendHost);
+  assert.ok(get(appMethods.id) instanceof AppMethodsHost);
+  assert.ok(get(appStorage.id) instanceof AppStorageHost);
+  const backend = appBackend.schema.parse(get(appBackend.id));
+  const methods = appMethods.schema.parse(get(appMethods.id));
+  const storage = appStorage.schema.parse(get(appStorage.id));
+  const { requests, mount } = fixture;
+  assert.deepEqual(await backend.request("{}"), { ok: true });
+  assert.deepEqual(await methods.call("notes.read", '{"id":1}'), {
+    id: "notes",
+  });
+  assert.deepEqual(await storage.read("state"), emptyStorage);
+  assert.deepEqual(
+    requests.map(({ url, init }) => new Request(url, init).method),
+    ["PUT", "POST", "GET"],
+  );
+  for (const { init } of requests) {
+    assert.equal("credentials" in init && init.credentials, "same-origin");
+    assert.equal(init.cache, "no-store");
+    assert.ok(init.redirect === "error" || init.redirect === "manual");
+  }
+  assert.equal(requests[0]?.init.body, "{}");
+  assert.equal(requests[1]?.init.body, '{"id":1}');
+  await assert.rejects(methods.call("../invoke", "{}"));
+  assert.equal(requests.length, 3);
+  await assertThrownEventsPortEndsWatch();
+  await assert.rejects(backend.request('"closing"'), { name: "AbortError" });
+  assert.equal(mount.signal.aborted, true);
+  await assert.rejects(backend.request("{}"));
+  await assert.rejects(methods.call("notes.read", "{}"));
+  await assert.rejects(storage.read("state"));
+  assert.equal(requests.length, 4);
 }

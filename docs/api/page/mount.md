@@ -297,16 +297,18 @@ Resolve only the slots admitted for this installation by its current host.
 ### oysterStorageHandle()
 
 ```ts
-function oysterStorageHandle(installationId): AppStorageWire;
+function oysterStorageHandle(installationId, signal?): AppStorageWire;
 ```
 
-The existing Agar storage wire, scoped to an admitted installation and owner.
+Compose the shared storage owner with Oyster's native workbench routes and one
+page event stream.
 
 #### Parameters
 
-| Parameter        | Type     |
-| ---------------- | -------- |
-| `installationId` | `string` |
+| Parameter        | Type          |
+| ---------------- | ------------- |
+| `installationId` | `string`      |
+| `signal?`        | `AbortSignal` |
 
 #### Returns
 

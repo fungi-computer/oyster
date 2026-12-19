@@ -1,5 +1,29 @@
 # @fungi.computer/oyster
 
+## 0.87.8
+
+### Patch Changes
+
+- Changes since 0.87.7:
+
+  - fix(oyster): keep the thrown events port check private to the page contract
+  - fix(agar): end a storage watch with the typed refusal when the events port
+    throws
+  - fix(agar): share app storage validation and lifetime
+
+- Updated dependencies
+  - @fungi.computer/agar@0.45.13
+  - @fungi.computer/braid@0.8.12
+  - @fungi.computer/computer@0.25.12
+  - @fungi.computer/darkroom@0.14.18
+  - @fungi.computer/nacre@0.17.12
+  - @fungi.computer/parakeet@0.24.6
+  - @fungi.computer/session-wire@0.0.62
+  - @fungi.computer/shiitake@0.26.6
+  - @fungi.computer/workflows-wire@0.7.96
+  - @fungi.computer/shiitake-extensions@0.17.67
+  - @fungi.computer/zookeeper@0.1.66
+
 ## 0.87.7
 
 ### Patch Changes

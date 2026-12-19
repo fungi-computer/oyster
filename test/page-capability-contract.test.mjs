@@ -177,3 +177,23 @@ test("a single Agent descriptor grants no sibling handles", async () => {
     );
   }
 });
+
+import {
+  appPageFixture,
+  assertAppPageContract,
+} from "../src/testing/page-capability-contract.ts";
+test("Oyster honors the shared backend, methods and storage contract", async (context) => {
+  const fixture = appPageFixture();
+  context.mock.method(globalThis, "fetch", fixture.fetch);
+  const handles = await oysterAppCapabilities({
+    config: {
+      installationId: "grove",
+      storage: true,
+      backendUrl: "/invoke",
+      methodsUrl: "/methods/",
+      capabilities: [],
+    },
+    signal: fixture.mount.signal,
+  });
+  await assertAppPageContract(handles, fixture);
+});

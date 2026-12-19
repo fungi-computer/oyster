@@ -44,6 +44,14 @@ export {
   type ApprovalHostState,
   type HostConformanceCase,
 } from "./approval-host-conformance.js";
+export {
+  createStorageHostState,
+  createStorageHostTransport,
+  storageHostConformance,
+  storageHostResult,
+  type StorageHostHarness,
+  type StorageHostState,
+} from "./storage-host-conformance.js";
 
 export {
   appOpenHostConformance,
@@ -59,4 +67,8 @@ export {
 export {
   agentPageFixture,
   assertAgentPageContract,
+} from "./page-capability-contract.js";
+export {
+  appPageFixture,
+  assertAppPageContract,
 } from "./page-capability-contract.js";

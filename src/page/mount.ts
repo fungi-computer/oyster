@@ -43,7 +43,7 @@ import {
   type AppSetup,
   type CapabilityDirectory,
 } from "@fungi.computer/agar";
-import { NetworkRequestError } from "@fungi.computer/agar/errors";
+import { AppBackendHost, AppMethodsHost } from "@fungi.computer/agar/app-host";
 import { appStorage } from "@fungi.computer/agar/storage";
 import { approvals } from "@fungi.computer/agar/approvals";
 import { oysterStorageHandle } from "./storage.js";
@@ -255,40 +255,17 @@ class AgentExtensions extends RpcTarget {
   }
 }
 
-/** The App's typed methods, reached through this host's method route. */
-class Methods extends RpcTarget {
-  readonly #url: string;
-  constructor(
-    url: string,
-    readonly computerTarget?: string,
-  ) {
-    super();
-    this.#url = url;
-  }
-  async call(method: string, input: string): Promise<WhistleJsonValue> {
-    const name = Schema.decodeUnknownSync(
-      Schema.String.check(Schema.isPattern(/^[A-Za-z][A-Za-z0-9_.]{0,79}$/u)),
-    )(method);
-    const body = Schema.decodeUnknownSync(Schema.String)(input);
-    return answer(
-      await fetch(
-        computerTargetUrl(`${this.#url}${name}`, this.computerTarget),
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body,
-          credentials: "same-origin",
-          cache: "no-store",
-          redirect: "error",
-        },
-      ).catch((cause: unknown) => {
-        // fetch rejects with a TypeError only when the request never arrived.
-        throw cause instanceof TypeError
-          ? new NetworkRequestError({ cause })
-          : cause;
-      }),
-    );
-  }
+function oysterMethods(
+  url: string,
+  computerTarget?: string,
+  signal?: AbortSignal,
+) {
+  return new AppMethodsHost({
+    signal,
+    resolve: (name) => ({
+      url: computerTargetUrl(url + encodeURIComponent(name), computerTarget),
+    }),
+  });
 }
 
 /** A member-only declared deputy; identity and approval are rechecked by the host route. */
@@ -331,27 +308,6 @@ class Calls extends RpcTarget {
         },
       ),
     );
-  }
-}
-
-/** The App's backend, reached through this host's admitted backend route. */
-class Backend extends RpcTarget {
-  readonly #url: string;
-  constructor(url: string) {
-    super();
-    this.#url = url;
-  }
-  async request(input: string): Promise<WhistleJsonValue> {
-    const body = Schema.decodeUnknownSync(Schema.String)(input);
-    const response = await fetch(this.#url, {
-      method: "PUT",
-      headers: { "Content-Type": "text/plain" },
-      body,
-      credentials: "same-origin",
-      cache: "no-store",
-      redirect: "error",
-    });
-    return answer(response);
   }
 }
 
@@ -409,7 +365,7 @@ export function oysterShellHandles(config: OysterAppConfig) {
     storage: config.storage
       ? appStorage.schema.parse(oysterStorageHandle(config.installationId))
       : null,
-    methods: appMethods.schema.parse(new Methods(config.methodsUrl)),
+    methods: appMethods.schema.parse(oysterMethods(config.methodsUrl)),
   };
 }
 
@@ -928,13 +884,19 @@ export async function oysterAppCapabilities(
   const resolved: AppHostLaunch["capabilities"][number][] = [
     {
       ...appBackend,
-      handle: new Backend(
-        computerTargetUrl(config.backendUrl, options.computerTarget),
-      ),
+      handle: new AppBackendHost({
+        signal: options.signal,
+        resolve: () =>
+          computerTargetUrl(config.backendUrl, options.computerTarget),
+      }),
     },
     {
       ...appMethods,
-      handle: new Methods(config.methodsUrl, options.computerTarget),
+      handle: oysterMethods(
+        config.methodsUrl,
+        options.computerTarget,
+        options.signal,
+      ),
     },
     ...capabilities,
     ...(config.regionUrl === undefined
@@ -954,7 +916,7 @@ export async function oysterAppCapabilities(
   if (config.storage)
     resolved.push({
       ...appStorage,
-      handle: oysterStorageHandle(config.installationId),
+      handle: oysterStorageHandle(config.installationId, options.signal),
     });
   return resolved;
 }

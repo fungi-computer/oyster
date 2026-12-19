@@ -144,7 +144,7 @@ it("a refused App watch reaches Agar as the owner's code, not as unavailable", a
   vi.stubGlobal("EventSource", FakeSource);
   const handle = await oysterStorageHandle("app-refused").openEvents("state");
   const answer = handle.fetch(
-    new Request("https://app-storage.invalid/events"),
+    new Request("https://app-storage.fungi.invalid/events"),
   );
   await settle();
   FakeSource.created

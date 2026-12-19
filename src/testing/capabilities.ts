@@ -6,6 +6,8 @@ import {
   createAppBuild,
   emptyAppDeclaration,
   type AppCapabilityId,
+  type AppDeclaration,
+  type AppStorageKey,
 } from "@fungi.computer/puffball/app";
 import { computerList } from "@fungi.computer/agar/computer";
 import { agentApprovalRoutes, type OysterAgents } from "../agents.js";
@@ -43,6 +45,11 @@ export type CapabilityFixtureOptions = Readonly<{
   liveKey?: (keyId: string) => Promise<LiveOysterKey | null>;
   /** The Computer the host serves; absent, the host has none. */
   computerId?: string;
+  /** Declare storage keys in the real fixture Release and serve their native owner. */
+  storage?: Readonly<{
+    keys: readonly AppStorageKey[];
+    workbench: NonNullable<OysterHost["workbench"]>;
+  }>;
 }>;
 
 /** One Oyster host with a single installation whose capability grants the options shape. */
@@ -68,12 +75,11 @@ export async function capabilityFixture(
     releaseId: string,
     capabilities: readonly AppCapabilityId[],
   ): Promise<Installation["release"]> {
+    let declaration: AppDeclaration = { capabilities, handlers: [], roles: [] };
+    if (options.storage !== undefined)
+      declaration = { ...declaration, storage: options.storage.keys };
     const root = await put(
-      encode(
-        JSON.stringify(
-          createAppBuild(ui, null, { capabilities, handlers: [], roles: [] }),
-        ),
-      ),
+      encode(JSON.stringify(createAppBuild(ui, null, declaration))),
     );
     return Schema.decodeUnknownSync(releaseSchema)({
       releaseId,
@@ -188,6 +194,8 @@ export async function capabilityFixture(
     base = { ...base, keys: { live: options.liveKey } };
   if (options.computerId !== undefined)
     base = { ...base, computerId: options.computerId };
+  if (options.storage !== undefined)
+    base = { ...base, workbench: options.storage.workbench };
   const host: OysterHost =
     options.agents === undefined
       ? base
