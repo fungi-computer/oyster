@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.87.6
+
+### Patch Changes
+
+- Changes since 0.87.5:
+
+  - Updated starter Apps for the Shiitake-extensions release.
+
+- Updated dependencies
+  - @fungi.computer/shiitake-extensions@0.17.66
+
 ## 0.87.5
 
 ### Patch Changes
