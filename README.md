@@ -33,6 +33,15 @@ Open the sign-in link it gives you. The desktop starts at
 the background. Press Ctrl-C to stop. Run the same command inside `my-oyster` to
 restart.
 
+The `my-oyster` directory it creates holds `worker.ts`, which is the whole
+Oyster. A TypeScript host of it uses `lib: ["ES2024", "ESNext.Disposable"]`,
+`types: ["@cloudflare/workers-types/experimental"]` and `skipLibCheck: true`:
+
+```ts title="worker.ts"
+export * from "@fungi.computer/oyster/standalone";
+export { default } from "@fungi.computer/oyster/standalone";
+```
+
 ## Common tasks
 
 ### Keep a trial running on another port

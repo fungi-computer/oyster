@@ -1,5 +1,27 @@
 # @fungi.computer/oyster
 
+## 0.88.5
+
+### Patch Changes
+
+- Changes since 0.88.4:
+
+  - fix(package-docs): make package quick starts compile
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.46.5
+  - @fungi.computer/darkroom@0.14.26
+  - @fungi.computer/braid@0.9.10
+  - @fungi.computer/computer@0.25.21
+  - @fungi.computer/nacre@0.18.5
+  - @fungi.computer/parakeet@0.25.2
+  - @fungi.computer/session-wire@0.0.71
+  - @fungi.computer/shiitake@0.27.2
+  - @fungi.computer/workflows-wire@0.7.107
+  - @fungi.computer/shiitake-extensions@0.17.76
+  - @fungi.computer/zookeeper@0.1.75
+
 ## 0.88.4
 
 ### Patch Changes
