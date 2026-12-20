@@ -88,6 +88,7 @@ type PackOptions = Readonly<{
   sourceRevision: string;
   recipe: AppPublisherCoreConfigInput["recipe"];
   packageStoreDirectory?: string;
+  packageCacheDirectory?: string;
   outDirectory: string;
   signal?: AbortSignal;
 }>;

@@ -1,12 +1,19 @@
+import { createHash } from "node:crypto";
+import * as Data from "effect/Data";
 import { CleanupError } from "../build/process-group.js";
 // Starter Apps for the local Oyster trial. The trial starts a local Computer
-// for files and commands. These Apps are built here from public source with
-// the ordinary local packer, then installed. Tourtois is the home installation;
+// for files and commands. Tourtois uses its prebuilt public Release; other
+// starters use the ordinary local packer. Tourtois is the home installation;
 // its shell is approved the same way `install-apps` does.
 import { runGit } from "../build/local-build.js";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { ReadEntry, x as extract } from "tar";
+import * as Schema from "effect/Schema";
+import { releaseSchema } from "@fungi.computer/puffball/effect";
 import * as z from "zod";
 import { installRelease, packRelease } from "../pack.js";
 import type { UiBootCheckOutcome } from "../boot-gate.js";
@@ -269,7 +276,169 @@ export async function localDesktopState(
   return entry.status === 403 ? "approval-required" : "unavailable";
 }
 
-/** Build one starter App from source on this machine and install it. */
+/** A prebuilt desktop refused before any bytes are uploaded to Oyster. */
+export class PrebuiltDesktopError extends Data.TaggedError(
+  "PrebuiltDesktopError",
+)<{
+  readonly reason:
+    | "not_found"
+    | "http"
+    | "rate_limited"
+    | "network"
+    | "metadata"
+    | "integrity"
+    | "revision"
+    | "archive";
+  readonly message: string;
+  readonly cause?: unknown;
+}> {}
+
+const githubReleaseSchema = z.object({
+  assets: z.array(z.object({ name: z.string(), digest: z.string().nullish() })),
+});
+const githubCommitSchema = z.object({
+  sha: z.string().regex(/^[a-f0-9]{40}$/u),
+});
+const githubDigestSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/u);
+const desktopGithubApi = "https://api.github.com/repos/fungi-computer/tourtois";
+
+async function desktopBytes(
+  url: string,
+  tag: string,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  try {
+    const response = await fetch(url, { signal });
+    if (response.status === 403)
+      throw new PrebuiltDesktopError({
+        reason: "rate_limited",
+        message: "GitHub is rate-limiting downloads; try again in an hour.",
+      });
+    if (response.status === 422)
+      throw new PrebuiltDesktopError({
+        reason: "not_found",
+        message: `This Oyster version has no Tourtois release tag (${tag}).`,
+      });
+    if (!response.ok)
+      throw new PrebuiltDesktopError({
+        reason: response.status === 404 ? "not_found" : "http",
+        message:
+          response.status === 404
+            ? `Tourtois has no prebuilt release ${tag} to install.`
+            : `Tourtois ${tag} could not be downloaded: GitHub answered HTTP ${String(response.status)}. Try again when GitHub is available.`,
+      });
+    return new Uint8Array(await response.arrayBuffer());
+  } catch (cause) {
+    signal.throwIfAborted();
+    if (cause instanceof PrebuiltDesktopError) throw cause;
+    throw new PrebuiltDesktopError({
+      reason: "network",
+      message: `Tourtois ${tag} could not be downloaded. Check your connection and try again.`,
+      cause,
+    });
+  }
+}
+
+async function desktopMetadata<T>(
+  url: string,
+  schema: z.ZodType<T>,
+  tag: string,
+  signal: AbortSignal,
+): Promise<T> {
+  const bytes = await desktopBytes(url, tag, signal);
+  try {
+    return schema.parse(JSON.parse(new TextDecoder().decode(bytes)));
+  } catch (cause) {
+    throw new PrebuiltDesktopError({
+      reason: "metadata",
+      message: `GitHub returned invalid verification metadata for Tourtois ${tag}. No App was installed.`,
+      cause,
+    });
+  }
+}
+
+/** Verify GitHub's upload-time digest and the tag's commit before installing. */
+async function fetchDesktopRelease(
+  directory: string,
+  tag: string,
+  signal: AbortSignal,
+): Promise<void> {
+  // Establish that a release exists before asking GitHub to resolve its tag.
+  // Otherwise a fast commits-API 422 can hide the release lookup's 404.
+  const metadata = await desktopMetadata(
+    `${desktopGithubApi}/releases/tags/${encodeURIComponent(tag)}`,
+    githubReleaseSchema,
+    tag,
+    signal,
+  );
+  // The commits API peels annotated tags as well as lightweight tags.
+  const commit = await desktopMetadata(
+    `${desktopGithubApi}/commits/${encodeURIComponent(`tags/${tag}`)}`,
+    githubCommitSchema,
+    tag,
+    signal,
+  );
+  const published = githubDigestSchema.safeParse(
+    metadata.assets.find((asset) => asset.name === "tourtois.release.tgz")
+      ?.digest,
+  );
+  if (!published.success)
+    throw new PrebuiltDesktopError({
+      reason: "metadata",
+      message: `Tourtois ${tag} has no published SHA-256 for its prebuilt archive. No App was installed.`,
+    });
+  const bytes = await desktopBytes(
+    `https://github.com/fungi-computer/tourtois/releases/download/${encodeURIComponent(tag)}/tourtois.release.tgz`,
+    tag,
+    signal,
+  );
+  const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+  if (digest !== published.data)
+    throw new PrebuiltDesktopError({
+      reason: "integrity",
+      message: `The downloaded Tourtois ${tag} archive does not match its published SHA-256. No App was installed.`,
+    });
+  try {
+    await mkdir(directory, { recursive: true });
+    await pipeline(
+      Readable.from([bytes]),
+      extract({
+        cwd: directory,
+        strict: true,
+        filter: (path, entry) =>
+          entry instanceof ReadEntry &&
+          (entry.type === "File" || entry.type === "Directory") &&
+          (path === "release.json" ||
+            path === "artifacts" ||
+            path.startsWith("artifacts/")),
+      }),
+      { signal },
+    );
+    const release = Schema.decodeUnknownSync(
+      Schema.fromJsonString(releaseSchema),
+    )(await readFile(join(directory, "release.json"), "utf8"));
+    if (release.appId !== desktopApp.appId)
+      throw new PrebuiltDesktopError({
+        reason: "archive",
+        message: "The prebuilt Tourtois release belongs to another App.",
+      });
+    if (release.artifact.provenance.sourceRevision !== `git:${commit.sha}`)
+      throw new PrebuiltDesktopError({
+        reason: "revision",
+        message: `The prebuilt Tourtois ${tag} release was built from a different commit than its version tag. No App was installed.`,
+      });
+  } catch (cause) {
+    signal.throwIfAborted();
+    if (cause instanceof PrebuiltDesktopError) throw cause;
+    throw new PrebuiltDesktopError({
+      reason: "archive",
+      message: `The prebuilt Tourtois ${tag} archive could not be read. No App was installed.`,
+      cause,
+    });
+  }
+}
+
+/** Install Tourtois's prebuilt Release, or build another starter from source. */
 export async function installLocalStarter(
   app: StarterApp,
   input: Readonly<{
@@ -294,31 +463,37 @@ export async function installLocalStarter(
     const source = join(canonical, app.repository);
     const tag = await starterReleaseTag();
     input.onProgress?.(`fetching ${app.displayName} ${tag}`);
-    await git(canonical, starterCloneArguments(app, tag, source), signal).catch(
-      (cause: unknown) => {
+    const release = join(scratch, "release");
+    if (app.installationId === desktopApp.installationId) {
+      await fetchDesktopRelease(release, tag, signal);
+    } else {
+      await git(
+        canonical,
+        starterCloneArguments(app, tag, source),
+        signal,
+      ).catch((cause: unknown) => {
         throw new Error(
           `${app.installationId} has no release ${tag} to install; it is published with each Oyster release.`,
           { cause },
         );
-      },
-    );
-    const commit = await git(source, ["rev-parse", "HEAD"], signal);
-    const release = join(scratch, "release");
-    input.onProgress?.(`building ${app.displayName}`);
-    await packRelease({
-      appId: app.appId,
-      sourceDirectory: source,
-      sourceRevision: `git:${commit}`,
-      packageStoreDirectory: input.packageStoreDirectory,
-      recipe: appBuildRecipe(
-        readBuildManifest(
-          await git(source, ["show", `${commit}:package.json`], signal),
+      });
+      const commit = await git(source, ["rev-parse", "HEAD"], signal);
+      input.onProgress?.(`building ${app.displayName}`);
+      await packRelease({
+        appId: app.appId,
+        sourceDirectory: source,
+        sourceRevision: `git:${commit}`,
+        packageStoreDirectory: input.packageStoreDirectory,
+        recipe: appBuildRecipe(
+          readBuildManifest(
+            await git(source, ["show", `${commit}:package.json`], signal),
+          ),
+          "",
         ),
-        "",
-      ),
-      outDirectory: release,
-      signal,
-    });
+        outDirectory: release,
+        signal,
+      });
+    }
     input.onProgress?.("waiting for Oyster");
     await input.beforeInstall?.();
     signal.throwIfAborted();

@@ -42,6 +42,7 @@ import {
   normalizeAppPublisherRecipe,
   type AppPublisherCoreConfigInput,
   type SourceCapture,
+  type LocalBuildExecutorOptions,
 } from "./build.js";
 import {
   templateSeedClaimSchema,
@@ -73,6 +74,8 @@ export type PackOptions = Readonly<{
   recipe: AppPublisherCoreConfigInput["recipe"];
   /** Optional local pnpm content store used by the captured source compiler. */
   packageStoreDirectory?: string;
+  /** Host-hydrated metadata for a cache-only frozen install. */
+  packageCacheDirectory?: string;
   /** Where to write `release.json` and the immutable `artifacts/` directory. */
   outDirectory: string;
   /** Interrupt local preparation and await its owned scratch/process cleanup. */
@@ -105,14 +108,21 @@ async function packCapturedSource(
   const revision = parseSourceRevision(options.sourceRevision);
   const out = resolve(options.outDirectory);
   const artifactsDirectory = join(out, "artifacts");
+  let buildOptions: LocalBuildExecutorOptions = {};
+  if (options.packageStoreDirectory !== undefined)
+    buildOptions = {
+      ...buildOptions,
+      packageStoreDirectory: options.packageStoreDirectory,
+    };
+  if (options.packageCacheDirectory !== undefined)
+    buildOptions = {
+      ...buildOptions,
+      packageCacheDirectory: options.packageCacheDirectory,
+    };
   const preparer = createAppCandidatePreparer({
     config: { appId: options.appId, recipe: options.recipe },
     sourceCapture,
-    buildExecutor: createLocalBuildExecutor(
-      options.packageStoreDirectory === undefined
-        ? {}
-        : { packageStoreDirectory: options.packageStoreDirectory },
-    ),
+    buildExecutor: createLocalBuildExecutor(buildOptions),
   });
   const packed = await Effect.runPromiseExit(
     Effect.gen(function* () {

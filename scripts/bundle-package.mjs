@@ -583,6 +583,29 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
         banner: nodeBanner,
         keepNames: name === "cli",
       });
+    // The release producer runs before npm publication. Bundle its Node graph
+    // from this locked build rather than loading shared SDK chunks, whose
+    // unrelated optional peers intentionally accept public version ranges.
+    await runGraph(
+      "desktop-producer",
+      [join(source, "scripts/pack-tourtois-release.mjs")],
+      {
+        platform: "node",
+        outfile: join(output, "dist/standalone/pack-tourtois-release.mjs"),
+        banner: nodeBanner,
+        alias: {
+          "@fungi.computer/oyster/pack": join(stage, "dist/pack.js"),
+          "@fungi.computer/oyster/build": join(stage, "dist/build.js"),
+        },
+        external: [
+          ...nodeExternal.filter(
+            (name) =>
+              !["react", "react-dom", "use-sync-external-store"].includes(name),
+          ),
+          ...identityExternal.filter(identityCriticalPeer),
+        ],
+      },
+    );
     // Bundle only Local's existing Computer entry. Its original dist-relative
     // native/seatbelt/preload/metadata layout survives beneath this stable root.
     // It bundles its own Pi runtime: the SDK's Pi chunks import optional peers.
@@ -943,7 +966,15 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       )
         continue;
       const peer = peerExternal.includes(name);
-      if (peer && !uses.every((use) => consumerReasons.has(use.reason)))
+      if (
+        peer &&
+        !uses.every(
+          (use) =>
+            consumerReasons.has(use.reason) ||
+            (use.reason === "runtime:desktop-producer" &&
+              identityCriticalPeer(name)),
+        )
+      )
         throw new OysterBundleError(
           "bundled_peer",
           `${name} is imported by the bundled CLI, Worker or Computer; it cannot be an optional peer. Uses: ${JSON.stringify(uses)}`,

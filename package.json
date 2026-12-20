@@ -1,6 +1,6 @@
 {
   "name": "@fungi.computer/oyster",
-  "version": "0.87.21",
+  "version": "0.87.22",
   "author": "Levi <levi@technomancy.dev>",
   "description": "Oyster by Fungi: open-source Apps for people and AI agents. Try with one command or run on your own Cloudflare account.",
   "homepage": "https://docs.fungi.computer/oyster",
@@ -505,6 +505,7 @@
     "ssri": "13.0.1",
     "standardwebhooks": "1.1.1",
     "strip-ansi": "7.2.0",
+    "tar": "7.5.22",
     "tldts": "7.4.11",
     "wrangler": "4.159.0",
     "zod": "4.4.3"
@@ -532,6 +533,7 @@
     "@types/range-parser": "1.2.7",
     "@types/react": "18.3.3",
     "@types/react-dom": "18.3.0",
+    "@types/semver": "7.8.0",
     "@types/ssri": "7.1.5",
     "@vitejs/plugin-react": "6.1.1",
     "esbuild": "0.28.2",
@@ -544,7 +546,6 @@
     "playwright": "1.62.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "@types/semver": "7.8.0",
     "rollup": "4.71.0",
     "rollup-plugin-dts": "6.5.1",
     "tailwindcss": "4.2.1",

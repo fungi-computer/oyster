@@ -213,6 +213,8 @@
     "package/dist/standalone/install-apps-cli.js.LEGAL.txt",
     "package/dist/standalone/media.d.ts",
     "package/dist/standalone/media.js",
+    "package/dist/standalone/pack-tourtois-release.mjs",
+    "package/dist/standalone/pack-tourtois-release.mjs.LEGAL.txt",
     "package/dist/standalone/prebuilt/worker.js",
     "package/dist/standalone/prebuilt/worker.js.map",
     "package/dist/standalone/try-worker.js",

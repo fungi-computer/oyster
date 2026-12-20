@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.87.22
+
+### Patch Changes
+
+- Changes since 0.87.21:
+
+  - fix(oyster): bundle the Tourtois producer Node graph
+  - fix(oyster): explain missing starter tags and GitHub rate limits
+  - fix(oyster): verify prebuilt Tourtois and preserve check failures
+  - perf(oyster): install prebuilt Tourtois for local trials
+
 ## 0.87.21
 
 ### Patch Changes

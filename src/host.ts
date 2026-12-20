@@ -2603,19 +2603,25 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       if (claim === "not_owed") return refusal(404, "Not found");
       if (claim === "running") return refusal(409, "ui_check_running");
       if (claim.kind === "recorded") return Response.json(claim.outcome);
-      let outcome: UiBootCheckOutcome | null = null;
+      let outcome: UiBootCheckOutcome;
       try {
         const { release } = await releaseOf(current.release);
         outcome = await host.bootUi(release);
       } catch (cause) {
         outcome = await failedUiCheck(cause);
-      } finally {
+      }
+      try {
         await operations.settleUiCheck(
           installationId,
           releaseId,
           claim.token,
           outcome,
         );
+      } catch (cause) {
+        // A storage failure must not hide the browser's original failed check.
+        // Successful/inconclusive checks still require a durable settlement.
+        if (outcome.kind !== "failed") throw cause;
+        console.error("Could not record the failed UI check", cause);
       }
       return Response.json(outcome);
     },

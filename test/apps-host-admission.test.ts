@@ -2234,6 +2234,43 @@ describe("POST /api/installations/:id/ui-check", () => {
     expect(f.bootUiCalls).toEqual(["check"]);
   });
 
+  it.each(["failed", "passed"] as const)(
+    "preserves failure precedence after a %s browser check",
+    async (verdict) => {
+      const f = await trialHello();
+      f.setBootUi(() => {
+        f.database.exec(`CREATE TRIGGER refuse_ui_check_settlement
+          BEFORE UPDATE ON installation_recovery BEGIN
+            SELECT RAISE(FAIL, 'settlement storage unavailable');
+          END`);
+        return verdict === "failed"
+          ? Promise.reject(new Error("the original browser failure"))
+          : Promise.resolve({ kind: "passed" });
+      });
+      const logged = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      try {
+        const response = await f.check();
+        if (verdict === "failed") {
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({
+            kind: "failed",
+            code: "ui_check_failed",
+            cause: "the original browser failure",
+          });
+        } else {
+          // A successful browser run cannot fabricate a durable settlement.
+          expect(response.status).toBe(500);
+        }
+        expect(f.recorded()).toContain("boot_deferred");
+        expect(logged).toHaveBeenCalled();
+      } finally {
+        logged.mockRestore();
+      }
+    },
+  );
+
   it.each(["\n", "\u200b\u200d\ufeff"])(
     "records a fixed failed verdict for an empty sanitized cause (%j)",
     async (message) => {
