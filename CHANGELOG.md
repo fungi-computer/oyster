@@ -1,5 +1,31 @@
 # @fungi.computer/oyster
 
+## 0.87.17
+
+### Patch Changes
+
+- Changes since 0.87.16:
+
+  - perf(oyster): construct private installation codecs on first use
+  - fix(oyster): generate the upgraded SDK chunk inventory
+  - fix(oyster): retain upstream notices for bundled AWS packages
+  - fix(oyster): admit a current Together tool model
+  - perf(oyster): defer Pi model acquisition code
+
+- @fungi.computer/knapsack@0.4.75
+  - @fungi.computer/mycelium@0.6.24
+  - @fungi.computer/nacre@0.17.14
+  - @fungi.computer/parakeet@0.24.8
+  - @fungi.computer/session-wire@0.0.64
+  - @fungi.computer/shiitake@0.26.8
+  - @fungi.computer/shiitake-extensions@0.17.69
+  - @fungi.computer/computer@0.25.14
+  - @fungi.computer/computer-contract@0.6.55
+  - @fungi.computer/braid@0.9.3
+  - @fungi.computer/veil@0.14.6
+  - @fungi.computer/zookeeper@0.1.68
+  - @fungi.computer/workflows-wire@0.7.100
+
 ## 0.87.16
 
 ### Patch Changes

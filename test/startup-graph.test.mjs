@@ -45,6 +45,14 @@ const deferred = [
     /\/@earendil-works\/pi-ai\/dist\/providers\/openai\.js$/,
     "a Luna model acquisition",
   ],
+  [
+    /\/@earendil-works\/pi-ai\/dist\/providers\/cloudflare-workers-ai\.js$/,
+    "a Workers AI model acquisition",
+  ],
+  [
+    /\/@earendil-works\/pi-ai\/dist\/models\.js$/,
+    "an Agent's model acquisition or model list request",
+  ],
   [/\/@modelcontextprotocol\/server\//, "the MCP owner's first request"],
   [/\/@modelcontextprotocol\/core\//, "the MCP owner's first request"],
   [

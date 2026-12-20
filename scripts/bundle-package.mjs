@@ -1039,7 +1039,7 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
         licenseInputs.add(resolve(base, input));
     }
     const upstream = join(dirname(cordycepsMetadata), "upstream");
-    const missingNotices = [];
+    const missingNotices = new Set();
     for (const input of licenseInputs) {
       const owner = await namedPackageOwner(input);
       if (owners.has(owner.directory)) continue;
@@ -1052,7 +1052,7 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       texts.push(...(supplements.get(`${owner.name}@${owner.version}`) ?? []));
       if (texts.length === 0) {
         if (owner.name.startsWith("@fungi.computer/")) continue;
-        missingNotices.push(`${owner.name}@${owner.version}`);
+        missingNotices.add(`${owner.name}@${owner.version}`);
         continue;
       }
       owners.set(owner.directory, {
@@ -1061,10 +1061,10 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
         texts,
       });
     }
-    if (missingNotices.length > 0)
+    if (missingNotices.size > 0)
       throw new OysterBundleError(
         "bundle_invalid",
-        `No upstream notice text for bundled packages ${missingNotices.join(", ")}`,
+        `No upstream notice text for bundled packages ${[...missingNotices].sort().join(", ")}`,
       );
     await writeFile(
       join(output, "THIRD_PARTY_NOTICES"),

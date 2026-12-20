@@ -16,11 +16,11 @@
       "@aws-sdk/credential-provider-login@3.972.79",
       "@aws-sdk/nested-clients@3.997.46"
     ],
-    "revisionEvidence": "The npm archives omit the license; package.json declares Apache-2.0 and repository aws/aws-sdk-js-v3 (no gitHead). Repository LICENSE revision pinned below.",
+    "revisionEvidence": "The npm archives identify aws/aws-sdk-js-v3 and Apache-2.0 but provide no gitHead or license files. All three exact versions match packages-internal/*/package.json at Publish v3.1138.0, c68e50e4a6e0469a20c2894fe8a29c140553ebb8 (nested-clients moved from the packages/ path named by npm). The repository root LICENSE is pinned below; the root and these package directories have no separate NOTICE.",
     "notices": [
       {
-        "file": "aws-sdk-js-v3-LICENSE",
-        "source": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/5734d9d55de9e87190ab2badd5cd4805c29300e7/LICENSE",
+        "file": "aws-sdk-js-v3-c68e50e4a6-LICENSE",
+        "source": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/c68e50e4a6e0469a20c2894fe8a29c140553ebb8/LICENSE",
         "sha256": "edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d"
       }
     ]

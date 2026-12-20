@@ -2,7 +2,6 @@ import { modelOrder, providerOrder } from "@fungi.computer/shiitake/model-list";
 import { supplierCauseSentence } from "@fungi.computer/mule";
 import { ShiitakeError } from "@fungi.computer/session-wire";
 import { ModelPreferenceSchema } from "@fungi.computer/session-wire/model-preference";
-import { cloudflareWorkersAIProvider } from "@earendil-works/pi-ai/providers/cloudflare-workers-ai";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import {
   isStandaloneModelKeyProvider as isStandaloneProvider,
@@ -89,9 +88,11 @@ const retiredWorkersAiModels: ReadonlySet<string> = new Set([
   "@cf/deepseek-ai/deepseek-v4-flash-0731",
 ]);
 
-function admittedWorkersAiModel(id: string): Model<Api> {
+async function admittedWorkersAiModel(id: string): Promise<Model<Api>> {
   if (retiredWorkersAiModels.has(id))
     throw new AgentModelRefused("model_retired");
+  const { cloudflareWorkersAIProvider } =
+    await import("@earendil-works/pi-ai/providers/cloudflare-workers-ai");
   const model = cloudflareWorkersAIProvider()
     .getModels()
     .find((model) => model.id === id);
@@ -101,8 +102,10 @@ function admittedWorkersAiModel(id: string): Model<Api> {
 
 /** Pi's maintained catalog for each provider a key may be brought for. */
 const piCatalogs = {
-  "cloudflare-workers-ai": () =>
-    Promise.resolve(cloudflareWorkersAIProvider().getModels()),
+  "cloudflare-workers-ai": async () =>
+    (await import("@earendil-works/pi-ai/providers/cloudflare-workers-ai"))
+      .cloudflareWorkersAIProvider()
+      .getModels(),
   anthropic: async () =>
     (await import("@earendil-works/pi-ai/providers/anthropic"))
       .anthropicProvider()
@@ -158,7 +161,7 @@ function byokCatalog(
 }
 
 /**
- * Pi 1.5.2's Model/getModels contract has no tool-calling flag (reasoning and
+ * Pi 1.10.0's Model/getModels contract has no tool-calling flag (reasoning and
  * supportsStrictMode are not capability flags). Until it does, keep this small
  * Agent shortlist beside the existing catalog, never copy names or prices.
  * Workers AI's shortlist is verified against the provider and pinned catalog.
@@ -183,7 +186,9 @@ const agentToolModels = {
   mistral: ["mistral-large-latest", "mistral-medium-latest"],
   deepseek: ["deepseek-v4-pro", "deepseek-flash"],
   cerebras: ["gpt-oss-120b"],
-  together: ["openai/gpt-oss-120b"],
+  // Together lists GLM-5.3 Flash with function calling; Pi 1.10 dropped GPT OSS.
+  // https://docs.together.ai/docs/changelog (August 26, 2026)
+  together: ["zai-org/GLM-5.3-Flash"],
   moonshotai: ["kimi-k3"],
 } as const satisfies Readonly<
   Record<StandaloneModelKeyProvider, readonly string[]>
@@ -291,7 +296,7 @@ export async function selectAgentModel(
       throw new AgentModelRefused("unsupported_key_source");
     const found =
       providerId === "cloudflare-workers-ai"
-        ? admittedWorkersAiModel(modelId)
+        ? await admittedWorkersAiModel(modelId)
         : (await byokCatalog(providerId)).find((item) => item.id === modelId);
     if (found === undefined || (reasoning !== undefined && !found.reasoning))
       throw new AgentModelRefused("model_unavailable");
@@ -307,7 +312,7 @@ export async function selectAgentModel(
   // Pi's OpenAI provider is needed only when Luna is selected, not at boot.
   const model =
     choice.keySource === "workers-ai"
-      ? admittedWorkersAiModel(modelId)
+      ? await admittedWorkersAiModel(modelId)
       : (await import("@earendil-works/pi-ai/providers/openai"))
           .openaiProvider()
           .getModels()
@@ -336,7 +341,7 @@ export function agentModelChoice(
       })(stored);
       if (choice.keySource !== "workers-ai") return choice;
       try {
-        admittedWorkersAiModel(choice.model.modelId);
+        await admittedWorkersAiModel(choice.model.modelId);
         return choice;
       } catch (cause) {
         if (

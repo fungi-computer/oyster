@@ -274,8 +274,6 @@ import {
   createAiBindingFetch,
 } from "@earendil-works/pi-ai/api/cloudflare-ai-binding";
 import { cloudflareAccountReady } from "./cloudflare-account.js";
-import { cloudflareWorkersAIProvider } from "@earendil-works/pi-ai/providers/cloudflare-workers-ai";
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/models";
 import { agentModelListSchema } from "@fungi.computer/shiitake/model-list";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -684,10 +682,12 @@ function refusedModels(
  * Workers AI over the AI binding. Requests go through AI Gateway's
  * `workers-ai` passthrough on the binding, so no API token is needed.
  */
-function workersAiModels(
+async function workersAiModels(
   ai: AiBinding,
   options: WorkersAiOptions,
-): StandaloneModelSource {
+): Promise<StandaloneModelSource> {
+  const { cloudflareWorkersAIProvider } =
+    await import("@earendil-works/pi-ai/providers/cloudflare-workers-ai");
   const id = options.model;
   const listed = cloudflareWorkersAIProvider()
     .getModels()
@@ -1548,6 +1548,8 @@ export abstract class StandaloneAgentBase<
     // The same owner checks the chosen source before reporting it as available.
     await this.sourceFor(choice);
     const model = await selectAgentModel(choice);
+    const { getSupportedThinkingLevels } =
+      await import("@earendil-works/pi-ai/models");
     return Response.json(
       agentModelListSchema.parse([
         {

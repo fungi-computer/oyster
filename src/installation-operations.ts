@@ -180,17 +180,22 @@ export type HeldRelease = z.output<typeof heldReleaseSchema>;
 export type InstallationAdmission = z.output<
   typeof installationAdmissionSchema
 >;
-const activatedReleaseSchema = z.strictObject({
-  release: releaseCodec,
-  uiCheck: uiBootCheckOutcomeSchema,
-});
-const recoveryRecordSchema = z.strictObject({
-  scope: scopeSchema,
-  generation: z.string().min(1),
-  instanceId: ownerCodec(instanceIdSchema).nullable(),
-  current: activatedReleaseSchema,
-  previous: activatedReleaseSchema.nullable(),
-});
+// Build stored-record codecs when an operation reads those records.
+const activatedReleaseSchema = z.lazy(() =>
+  z.strictObject({
+    release: releaseCodec,
+    uiCheck: uiBootCheckOutcomeSchema,
+  }),
+);
+const recoveryRecordSchema = z.lazy(() =>
+  z.strictObject({
+    scope: scopeSchema,
+    generation: z.string().min(1),
+    instanceId: ownerCodec(instanceIdSchema).nullable(),
+    current: activatedReleaseSchema,
+    previous: activatedReleaseSchema.nullable(),
+  }),
+);
 const installationRecoverySchema = installationRecoverySelectionSchema.extend({
   release: releaseCodec,
   uiCheck: uiBootCheckOutcomeSchema,
@@ -224,19 +229,23 @@ export const retainedInstallationCommandSchema = z.strictObject({
 export type RetainedInstallationCommand = z.output<
   typeof retainedInstallationCommandSchema
 >;
-const settledInstallationCommandSchema = z.strictObject({
-  kind: z.literal("settled"),
-  inputDigest: z.string().regex(/^[a-f0-9]{64}$/u),
-  scope: scopeSchema,
-  generation: z.string().min(1),
-  acceptedAt: z.number().int().nonnegative(),
-  settledAt: z.number().int().nonnegative(),
-  operation: terminalOperationSchema,
-});
-const storedCommandSchema = z.union([
-  retainedInstallationCommandSchema,
-  settledInstallationCommandSchema,
-]);
+const settledInstallationCommandSchema = z.lazy(() =>
+  z.strictObject({
+    kind: z.literal("settled"),
+    inputDigest: z.string().regex(/^[a-f0-9]{64}$/u),
+    scope: scopeSchema,
+    generation: z.string().min(1),
+    acceptedAt: z.number().int().nonnegative(),
+    settledAt: z.number().int().nonnegative(),
+    operation: terminalOperationSchema,
+  }),
+);
+const storedCommandSchema = z.lazy(() =>
+  z.union([
+    retainedInstallationCommandSchema,
+    settledInstallationCommandSchema,
+  ]),
+);
 type StoredCommand = z.output<typeof storedCommandSchema>;
 const inputDigest = (
   input: InstallationAdmission | RetainedInstallationCommand["admission"],
@@ -256,21 +265,26 @@ const inputDigest = (
     )
     .digest("hex");
 
-const uiCheckClaimTokenSchema = z
-  .string()
-  .max(256)
-  .refine((value): boolean => installationCommandIds.claim.is(value));
-const uiCheckClaimSchema = z.union([
-  z.enum(["running", "not_owed"]),
-  z.strictObject({
-    kind: z.literal("granted"),
-    token: uiCheckClaimTokenSchema,
-  }),
-  z.strictObject({
-    kind: z.literal("recorded"),
-    outcome: uiBootCheckOutcomeSchema,
-  }),
-]);
+// These codecs run on UI-check RPCs, never during Worker startup.
+const uiCheckClaimTokenSchema = z.lazy(() =>
+  z
+    .string()
+    .max(256)
+    .refine((value): boolean => installationCommandIds.claim.is(value)),
+);
+const uiCheckClaimSchema = z.lazy(() =>
+  z.union([
+    z.enum(["running", "not_owed"]),
+    z.strictObject({
+      kind: z.literal("granted"),
+      token: uiCheckClaimTokenSchema,
+    }),
+    z.strictObject({
+      kind: z.literal("recorded"),
+      outcome: uiBootCheckOutcomeSchema,
+    }),
+  ]),
+);
 /** The token fences settlement to the check that acquired the claim. */
 export type UiCheckClaim = z.output<typeof uiCheckClaimSchema>;
 
