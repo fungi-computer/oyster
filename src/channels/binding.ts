@@ -122,6 +122,22 @@ export const channelPartySchema = z.discriminatedUnion("kind", [
 /** One channel party. */
 export type ChannelParty = z.infer<typeof channelPartySchema>;
 
+/** The party's own id, as the channel author's `id`: opaque, never a member's. */
+export function partyAuthorId(party: ChannelParty): string {
+  switch (party.kind) {
+    case "visitor":
+      return party.visitorId;
+    case "discord-user":
+      return party.userId;
+    case "email-sender":
+      return party.address;
+    case "player":
+      return party.playerId;
+    case "source":
+      return party.source;
+  }
+}
+
 /** Short human label for a party, used in author metadata and owner rows. */
 export function partyLabel(party: ChannelParty): string {
   switch (party.kind) {

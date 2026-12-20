@@ -389,7 +389,12 @@ it("an authenticated Oyster member follow-up releases a live question; host foll
     await channel.prompt(sessionId, {
       requestId: "channel-reply",
       text: "Channel report",
-      meta: authorMeta({ id: "channel-member", name: "Visitor" }),
+      meta: authorMeta({
+        kind: "channel",
+        channel: "visitor",
+        id: "channel-member",
+        name: "Visitor",
+      }),
     });
     await new Promise((resolve) => setTimeout(resolve, 1_100));
     expect(await questionStatus()).toBe("live");

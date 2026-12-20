@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { messageAuthor } from "@fungi.computer/agar/agents";
+import { messageDisplayAuthor } from "@fungi.computer/agar/agents";
 import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@fungi.computer/agar/query";
@@ -65,7 +65,7 @@ function Widget({
         </header>
         <div className="min-h-0 flex-1">
           <Parakeet
-            authorOf={messageAuthor}
+            authorOf={messageDisplayAuthor}
             visitor={{ agentName: name }}
             session={session}
             markdownPolicy="visitor"

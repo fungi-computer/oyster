@@ -288,7 +288,7 @@ it("refuses a visitor's pasted key in a channel prompt and a takeover line, keep
     expect(
       conversations.takeOver(
         opened.sessionId,
-        { id: "sam", name: "Sam" },
+        { kind: "member", id: "sam", name: "Sam" },
         0,
         true,
       ),

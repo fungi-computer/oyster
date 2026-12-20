@@ -2435,7 +2435,9 @@ for (const outcome of [
           await (
             await hosts.get(child.agentId).client()
           )
-            .withMeta({ author: { id: "owner", name: "Owner" } })
+            .withMeta({
+              author: { kind: "member", id: "owner", name: "Owner" },
+            })
             .session("main")
             .abort();
           release();

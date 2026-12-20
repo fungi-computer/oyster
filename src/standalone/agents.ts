@@ -68,6 +68,7 @@ import {
   type ChannelConversation,
   type ChannelConversations,
 } from "../channels/conversations.js";
+import { upgradeStoredAuthors } from "../channels/stored-authors.js";
 import {
   transcriptLine,
   type WebsiteTranscript,
@@ -3360,6 +3361,19 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS app_tool_policies (agent_id TEXT PRIMARY KEY, policy TEXT NOT NULL) STRICT",
     );
+    // Stored authors from before every author carried a kind are upgraded once.
+    ctx.storage.transactionSync(() => {
+      const done = ctx.storage.sql
+        .exec("SELECT 1 AS done FROM counters WHERE name = 'stored_authors_v1'")
+        .toArray();
+      if (done.length > 0) return;
+      upgradeStoredAuthors(ctx.storage.sql, (skipped) => {
+        console.warn("stored_author_upgrade_skipped", skipped);
+      });
+      ctx.storage.sql.exec(
+        "INSERT INTO counters (name, value) VALUES ('stored_authors_v1', 1)",
+      );
+    });
   }
 
   private async computerOwner(

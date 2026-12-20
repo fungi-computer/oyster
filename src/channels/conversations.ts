@@ -13,6 +13,7 @@ import {
   partyLabel,
   type ConversationBinding,
   type ChannelParty,
+  partyAuthorId,
 } from "./binding.js";
 
 export type HandoffEvent = Readonly<{ expectedVersion: number }> &
@@ -20,7 +21,7 @@ export type HandoffEvent = Readonly<{ expectedVersion: number }> &
     | Readonly<{ kind: "request"; reason: string; at: number }>
     | Readonly<{
         kind: "take_over";
-        member: FungiAuthor;
+        member: Extract<FungiAuthor, { kind: "member" }>;
         confirm: boolean;
         at: number;
       }>
@@ -246,7 +247,7 @@ export type SessionDoor = Readonly<{
   ) => Promise<ChannelWithdrawResult>;
   latestPending: (
     sessionId: string,
-    visitor: FungiAuthor,
+    visitor: Extract<FungiAuthor, { kind: "channel" }>,
   ) => Promise<VisitorPendingPrompt | null>;
   participantDocument: (
     sessionId: string,
@@ -282,7 +283,10 @@ export type SessionDoor = Readonly<{
       text: string;
     }> &
       (
-        | Readonly<{ author: "operator"; identity: FungiAuthor }>
+        | Readonly<{
+            author: "operator";
+            identity: Extract<FungiAuthor, { kind: "member" }>;
+          }>
         | Readonly<{
             author: "party";
             meta: AuthorMeta & Readonly<{ sourceRequestId?: string }>;
@@ -851,16 +855,9 @@ export function createChannelConversations(
     const delivery = priorIntake === null ? "new" : "replay";
     const party = event.party;
     const author: FungiAuthor = {
-      id:
-        party.kind === "visitor"
-          ? party.visitorId
-          : party.kind === "discord-user"
-            ? party.userId
-            : party.kind === "email-sender"
-              ? party.address
-              : party.kind === "player"
-                ? party.playerId
-                : party.source,
+      kind: "channel",
+      channel: party.kind,
+      id: partyAuthorId(party),
       name: partyLabel(party).slice(0, 128),
     };
     const meta =
@@ -1200,7 +1197,7 @@ export function createChannelConversations(
   /** The same transition function owns requests, takeovers, hand back and dismissal. */
   const takeOver = (
     sessionId: string,
-    member: FungiAuthor,
+    member: Extract<FungiAuthor, { kind: "member" }>,
     expectedVersion: number,
     confirm: boolean,
   ) =>

@@ -111,6 +111,8 @@ export function createAuthenticatedVisitorChannel(
       const conversation = options.conversations().find(bindingId, visitorId);
       if (conversation === null) return null;
       return await options.sessionDoor().latestPending(conversation.sessionId, {
+        kind: "channel",
+        channel: "visitor",
         id: visitorId,
         name: partyLabel({ kind: "visitor", visitorId }),
       });

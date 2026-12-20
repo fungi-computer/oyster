@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.88.7
+
+### Patch Changes
+
+- Changes since 0.88.6:
+
+  - fix(oyster): never fail an Agent on a malformed stored author
+  - fix(oyster): upgrade stored authors and scope pending lookup by author kind
+  - fix(hub): type every Session author so setup completes for the signed-in
+    member
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.46.6
+  - @fungi.computer/bird-dog@0.3.27
+  - @fungi.computer/nacre@0.18.6
+  - @fungi.computer/session-wire@0.0.72
+  - @fungi.computer/shiitake@0.27.3
+  - @fungi.computer/braid@0.9.11
+  - @fungi.computer/computer@0.25.22
+  - @fungi.computer/darkroom@0.14.27
+  - @fungi.computer/parakeet@0.25.4
+  - @fungi.computer/workflows-wire@0.7.108
+  - @fungi.computer/shiitake-extensions@0.17.77
+  - @fungi.computer/zookeeper@0.1.76
+
 ## 0.88.6
 
 ### Patch Changes
