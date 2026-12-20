@@ -1,5 +1,42 @@
 # @fungi.computer/oyster
 
+## 0.88.4
+
+### Patch Changes
+
+- Changes since 0.88.3:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Bonsai release.
+  - Updated starter Apps for the Shed release.
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Agar release.
+  - Updated starter Apps for the Almanac release.
+
+- Updated dependencies
+  - @fungi.computer/agar@0.46.4
+  - @fungi.computer/braid@0.9.9
+  - @fungi.computer/computer@0.25.20
+  - @fungi.computer/darkroom@0.14.25
+  - @fungi.computer/nacre@0.18.4
+  - @fungi.computer/parakeet@0.25.1
+  - @fungi.computer/session-wire@0.0.70
+  - @fungi.computer/shiitake@0.27.1
+  - @fungi.computer/workflows-wire@0.7.106
+  - @fungi.computer/carrier@0.3.14
+  - @fungi.computer/shiitake-extensions@0.17.75
+  - @fungi.computer/watchdog@0.4.3
+  - @fungi.computer/zookeeper@0.1.74
+  - @fungi.computer/seam@0.2.27
+  - @fungi.computer/approvals@0.6.9
+  - @fungi.computer/bird-dog@0.3.26
+  - @fungi.computer/puffball@0.26.8
+  - @fungi.computer/veil@0.14.10
+  - @fungi.computer/forage@0.8.23
+  - @fungi.computer/mycelium@0.6.28
+  - @fungi.computer/knapsack@0.4.79
+  - @fungi.computer/computer-contract@0.6.59
+
 ## 0.88.3
 
 ### Patch Changes
