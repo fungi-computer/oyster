@@ -798,6 +798,27 @@ test("only an owner who accepts file loss can restart the unresponsive runtime",
   assert.deepEqual(events, ["destroy", "close", "start"]);
 });
 
+test("a local trial refuses to start an extra Computer without a connected runner", async (t) => {
+  const database = new DatabaseSync(":memory:");
+  t.after(() => database.close());
+  const computer = new ComputerDO(
+    { id: { name: "extra" }, storage: fromNodeSqlite(database) },
+    { OYSTER_COMPUTER_BACKEND: "local" },
+  );
+  const grant = {
+    computerId: "extra",
+    actions: new Set(["start"]),
+    expiresAt: Date.now() + 60_000,
+    provenance: { actor: "owner" },
+  };
+  assert.deepEqual(await computer.readHostedComputerState(grant), {
+    state: "sleeping",
+  });
+  assert.deepEqual(await computer.startHostedComputer(grant), {
+    error: "no_runtime",
+  });
+});
+
 test("multiple Computers start independently on standalone and foreign grants wake neither", async () => {
   const pushed = [];
   class HostedComputer extends ComputerDO {

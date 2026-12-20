@@ -197,7 +197,7 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
   if (config.shellModuleUrl === null)
     throw new Error("This home shell Release ships no shell module");
   const shellModule = new URL(config.shellModuleUrl, window.location.origin);
-  const theme = applyOysterPageTheme();
+  applyOysterPageTheme();
   const mountController = new AbortController();
   const mountSignal = mountController.signal;
   const agentBrowser = new OysterAgentBrowserHost(mountSignal);
@@ -406,7 +406,6 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
             reservedChords: windowShellReservedChordsForUserAgent(
               navigator.userAgent,
             ),
-            theme,
             handlers: {
               ...options.commands.handlers,
               onDisconnect: () => {

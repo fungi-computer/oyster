@@ -216,6 +216,11 @@ test("the configured Computer pages first, then the Computers the owner created"
     operation: "create",
     request: { name: "second", requestId: "second" },
   });
+  assert.equal(created.size, "default");
+  assert.equal(
+    (await fleet({ operation: "read", computerId: created.computerId })).size,
+    "default",
+  );
   assert.deepEqual(
     await fleet({ operation: "list", page: { limit: 1, offset: 0 } }),
     { computers: [workspace], nextOffset: 1 },

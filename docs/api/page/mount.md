@@ -121,7 +121,6 @@ type OysterAppConnectionOptions = Readonly<{
   setup?: AppSetup;
   permissions?: AppPermissions;
   reservedChords: readonly AppHostReservedChord[];
-  theme: string;
 }>;
 ```
 
@@ -176,14 +175,14 @@ Read the server-admitted configuration this page was served with.
 ### applyOysterPageTheme()
 
 ```ts
-function applyOysterPageTheme(): "mocha" | "latte";
+function applyOysterPageTheme(): void;
 ```
 
 Apply this host's shared page styles and the person's color theme.
 
 #### Returns
 
-`"mocha"` \| `"latte"`
+`void`
 
 ---
 

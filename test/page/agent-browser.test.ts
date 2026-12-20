@@ -44,15 +44,57 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
+  document.documentElement.removeAttribute("data-theme");
 });
 
+const acceptedTheme = {
+  themeFailure: false,
+  catchUpTheme: "mocha",
+  expectedInitialTheme: "mocha",
+  expectedReports: [],
+};
+
 it.each([
-  { writable: true, closing: "pagehide", terminal: "exec-only" },
-  { writable: true, closing: "disconnect", terminal: "ready" },
-  { writable: false, closing: "pagehide", terminal: undefined },
+  {
+    ...acceptedTheme,
+    writable: true,
+    closing: "pagehide",
+    terminal: "exec-only",
+  },
+  {
+    ...acceptedTheme,
+    writable: true,
+    closing: "disconnect",
+    terminal: "ready",
+  },
+  {
+    ...acceptedTheme,
+    writable: false,
+    closing: "pagehide",
+    terminal: undefined,
+  },
+  {
+    writable: true,
+    closing: "pagehide",
+    terminal: "exec-only",
+    themeFailure: true,
+    catchUpTheme: "x".repeat(513),
+    expectedInitialTheme: "latte",
+    expectedReports: [
+      [expect.stringContaining('"operation":"oyster_app_theme_update_failed"')],
+    ],
+  },
 ])(
-  "publishes setup ($terminal) and only admitted commands (write=$writable) until $closing",
-  async ({ writable, closing, terminal }) => {
+  "publishes setup ($terminal) and only admitted commands (write=$writable, theme refused=$themeFailure) until $closing",
+  async ({
+    writable,
+    closing,
+    terminal,
+    catchUpTheme,
+    expectedInitialTheme,
+    expectedReports,
+  }) => {
+    const logged = vi.spyOn(console, "error");
     useNativeFetchRequest();
     const write = new Request("https://fixture.invalid", {
       method: "POST",
@@ -216,6 +258,10 @@ it.each([
       );
     });
     let connecting: Promise<AppRoot>;
+    // The shell can change appearance while the App is still opening.
+    // A shell can set any DOM attribute, but Agar bounds theme identities to
+    // 512 characters. Exercise a real rejected update, without replacing RPC.
+    parent.document.documentElement.dataset.theme = catchUpTheme;
     connectionAbort = new AbortController();
     vi.stubGlobal("window", child);
     try {
@@ -236,6 +282,25 @@ it.each([
     expect(postChild).toHaveBeenCalledOnce();
     expect(postChild.mock.calls[0]?.[0]).toMatchObject({ protocolVersion: 5 });
     [host, app] = await Promise.all([mounting, connecting]);
+    expect(app.theme.get()).toBe(expectedInitialTheme);
+    expect(
+      logged.mock.calls.filter(([message]) => {
+        const text = z.string().safeParse(message);
+        return (
+          text.success &&
+          text.data.includes('"operation":"oyster_app_theme_update_failed"')
+        );
+      }),
+    ).toEqual(expectedReports);
+    logged.mockRestore();
+    parent.document.documentElement.dataset.theme = "latte";
+    await vi.waitFor(() => {
+      expect(app?.theme.get()).toBe("latte");
+    });
+    parent.document.documentElement.dataset.theme = "mocha";
+    await vi.waitFor(() => {
+      expect(app?.theme.get()).toBe("mocha");
+    });
     // The real standalone endpoint reports exec-only for a paired local Folder.
     // Shed consumes this App context to choose Commands instead of a PTY socket.
     expect(app.context.get().setup).toEqual(setup);

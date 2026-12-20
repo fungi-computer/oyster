@@ -1,5 +1,32 @@
 # @fungi.computer/oyster
 
+## 0.87.19
+
+### Patch Changes
+
+- Changes since 0.87.18:
+
+  - fix(oyster): keep app opens alive when theme updates fail
+  - fix(oyster): keep settings and app frames in the shell theme
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.46.0
+  - @fungi.computer/caps@0.24.0
+  - @fungi.computer/nacre@0.18.0
+  - @fungi.computer/sigils@0.4.0
+  - @fungi.computer/braid@0.9.5
+  - @fungi.computer/computer@0.25.16
+  - @fungi.computer/darkroom@0.14.21
+  - @fungi.computer/parakeet@0.24.10
+  - @fungi.computer/session-wire@0.0.66
+  - @fungi.computer/shiitake@0.26.10
+  - @fungi.computer/workflows-wire@0.7.102
+  - @fungi.computer/shiitake-extensions@0.17.71
+  - @fungi.computer/zookeeper@0.1.70
+
 ## 0.87.18
 
 ### Patch Changes

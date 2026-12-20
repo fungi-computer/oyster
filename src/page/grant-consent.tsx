@@ -17,9 +17,11 @@ const config = appPermissionPageSchema.parse(JSON.parse(element.textContent));
 const styles = document.createElement("style");
 styles.textContent = OYSTER_SHELL_STYLES;
 document.head.append(styles);
-bootstrapIsolatedPageTheme();
-
 const framed = window.parent !== window;
+// This route permits only same-origin framing. Settings owns its theme.
+bootstrapIsolatedPageTheme(
+  framed ? window.parent.document.documentElement : undefined,
+);
 if (framed) {
   // The standalone host composition is not repeated inside Settings.
   document.body.replaceChildren(root);

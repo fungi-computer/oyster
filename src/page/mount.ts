@@ -1,4 +1,5 @@
 import { appToolPolicySchema } from "../apps/tools.js";
+import { getTheme, subscribeTheme } from "@fungi.computer/stipe/theme";
 import type { ComputerRequest } from "../computer-handles.js";
 import { AppApprovalsHandle } from "../approval-handles.js";
 import {
@@ -345,14 +346,13 @@ export function readOysterPageConfig(): OysterAppConfig {
 }
 
 /** Apply this host's shared page styles and the person's color theme. */
-export function applyOysterPageTheme(): "mocha" | "latte" {
+export function applyOysterPageTheme(): void {
   const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const theme = dark ? "mocha" : "latte";
+  const theme = getTheme() ?? (dark ? "mocha" : "latte");
   document.documentElement.dataset.theme = theme;
   const style = document.createElement("style");
   style.textContent = OYSTER_SHELL_STYLES;
   document.head.append(style);
-  return theme;
 }
 
 /**
@@ -403,7 +403,7 @@ export async function mountOysterPage(): Promise<AppHost> {
     throw new Error("Oyster App frame is missing");
   const config = readOysterPageConfig();
   const lifetime = createPageLifetime(window);
-  const theme = applyOysterPageTheme();
+  applyOysterPageTheme();
   // The App's commands are still admitted against its Release declaration.
   const commands = createAppSurfaceCommandHost();
   const mount = commands.mount(config.installationId, config.commands);
@@ -463,7 +463,6 @@ export async function mountOysterPage(): Promise<AppHost> {
     signal: lifetime.signal,
     askToSave: access.askToSave,
     reservedChords: [],
-    theme,
     handlers: {
       ...mount.handlers,
       reportStatus: status.publish,
@@ -513,7 +512,6 @@ export type OysterAppConnectionOptions = Readonly<{
   /** Which declared rights this App holds, when the host can read its grants. */
   permissions?: AppPermissions | undefined;
   reservedChords: readonly import("@fungi.computer/agar/host").AppHostReservedChord[];
-  theme: string;
 }>;
 /** The App's own ready window: once its document loads, it announces itself for 10 s. */
 const APP_CONNECT_TIMEOUT_MS = 10_000;
@@ -605,6 +603,29 @@ async function openOysterApp(
     options.agentCommands,
   );
   options.signal.addEventListener("abort", releaseBrowser, { once: true });
+  const lifetime = createPageLifetime(window);
+  let host: AppHost | undefined = undefined;
+  let themeVersion = 1;
+  const currentTheme = () =>
+    getTheme() ??
+    (window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "mocha"
+      : "latte");
+  const launchedTheme = currentTheme();
+  const publishTheme = async () => {
+    await host?.updateTheme({ version: ++themeVersion, value: currentTheme() });
+  };
+  lifetime.own(
+    subscribeTheme(() => {
+      void publishTheme().catch((cause: unknown) => {
+        reportCatchFailure("oyster_app_theme_update_failed", cause);
+      });
+    }),
+  );
+  options.signal.addEventListener("abort", lifetime.dispose, { once: true });
+  lifetime.own(() => {
+    options.signal.removeEventListener("abort", lifetime.dispose);
+  });
   const connecting = connectAppHost({
     appWindow,
     expectedAppOrigin: "null",
@@ -633,7 +654,7 @@ async function openOysterApp(
       },
       lifecycle: { version: 1, value: "connected" },
       reservedChords: { version: 0, value: options.reservedChords },
-      theme: { version: 1, value: options.theme },
+      theme: { version: themeVersion, value: launchedTheme },
     },
     handlers: {
       ...options.handlers,
@@ -642,6 +663,7 @@ async function openOysterApp(
         await options.handlers.reportAgentSessionSelection(selection);
       },
       onDisconnect: async () => {
+        lifetime.dispose();
         releaseBrowser();
         await options.handlers.onDisconnect();
       },
@@ -654,20 +676,27 @@ async function openOysterApp(
     },
   });
   navigate();
-  const host = await connecting.catch((cause: unknown) => {
+  const connected = await connecting.catch((cause: unknown) => {
+    lifetime.dispose();
     releaseBrowser();
     throw cause;
   });
-  if (options.signal.aborted) host.dispose();
+  host = connected;
+  // A slow handshake may have missed changes before the host was available.
+  if (currentTheme() !== launchedTheme)
+    await publishTheme().catch((cause: unknown) => {
+      reportCatchFailure("oyster_app_theme_update_failed", cause);
+    });
+  if (options.signal.aborted) connected.dispose();
   else
     options.signal.addEventListener(
       "abort",
       () => {
-        host.dispose();
+        connected.dispose();
       },
       { once: true },
     );
-  return host;
+  return connected;
 }
 
 export { oysterStorageHandle } from "./storage.js";
