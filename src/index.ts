@@ -728,7 +728,7 @@ export function createAppInstance<Host>(
           subject.kind !== "lifecycle" ||
           subject.name !== "syncRefused" ||
           frame.facts.grants.length !== 0 ||
-          subject.lane !== refusal.lane ||
+          subject.memberId !== refusal.memberId ||
           subject.code !== refusal.code
         )
           return failure("invalid_invocation_facts");

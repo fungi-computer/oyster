@@ -732,7 +732,7 @@ await test("syncRefused has no actor or binding grants", () => {
     subject: {
       kind: "lifecycle",
       name: "syncRefused",
-      lane: "member:member_one",
+      memberId: "member_one",
       code: "access_changed",
     },
     grants: [],

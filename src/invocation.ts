@@ -136,11 +136,9 @@ export const invocationFactsSchema = Schema.Struct({
     Schema.Struct({
       kind: Schema.Literal("lifecycle"),
       name: Schema.Literal("syncRefused"),
-      lane: Schema.String.check(
-        Schema.makeFilter(
-          (lane) =>
-            lane.startsWith("member:") && lane.length > 7 && lane.length <= 263,
-        ),
+      memberId: Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(256),
       ),
       code: Schema.Literals(backgroundRefusalCodeSchema.options),
     }),

@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.88.8
+
+### Patch Changes
+
+- Changes since 0.88.7:
+
+  - fix(puffball): refuse background lanes by member id, not lane text
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/forage@0.8.25
+  - @fungi.computer/knapsack@0.4.81
+  - @fungi.computer/mycelium@0.6.30
+  - @fungi.computer/puffball@0.26.10
+  - @fungi.computer/computer-contract@0.6.61
+  - @fungi.computer/veil@0.14.12
+  - @fungi.computer/shiitake-extensions@0.17.78
+  - @fungi.computer/computer@0.25.23
+  - @fungi.computer/parakeet@0.25.5
+  - @fungi.computer/shiitake@0.27.4
+  - @fungi.computer/braid@0.9.12
+  - @fungi.computer/session-wire@0.0.73
+  - @fungi.computer/agar@0.46.7
+  - @fungi.computer/darkroom@0.14.28
+  - @fungi.computer/nacre@0.18.7
+  - @fungi.computer/workflows-wire@0.7.109
+  - @fungi.computer/zookeeper@0.1.77
+
 ## 0.88.7
 
 ### Patch Changes

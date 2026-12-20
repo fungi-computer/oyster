@@ -209,7 +209,7 @@ export async function deliverBackground(
       return { status: "refused", more: false };
     const release = await readRelease(current.release);
     const authority = invocationAuthorityOf(current, release);
-    const refusal = { lane: wake.lane, code: decision.code };
+    const refusal = { memberId: wake.actor.memberId, code: decision.code };
     await host.instances
       .get(authority.instanceId, guestLimits(host.guestLimits))
       .syncRefused(

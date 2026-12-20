@@ -453,7 +453,7 @@ test("Workflows admits an onGitPush lifecycle frame without a forged call contex
           subject: {
             kind: "lifecycle",
             name: "syncRefused",
-            lane: "member:owner",
+            memberId: "owner",
             code: "access_changed",
           },
           grants: [],

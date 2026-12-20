@@ -1284,7 +1284,7 @@ it("a removed member receives zero-grant syncRefused without a continuation call
     subject: {
       kind: "lifecycle",
       name: "syncRefused",
-      lane: "member:owner",
+      memberId: "owner",
       code: "access_changed",
     },
     grants: [],

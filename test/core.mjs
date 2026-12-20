@@ -218,7 +218,7 @@ await assert.rejects(
   run(deliverPush({ ...selected, authorityVersion: 2 }, pushFact)),
 );
 assert.equal(receivedPushes.length, 1);
-const syncRefusal = { lane: "member:member_fixture", code: "access_changed" };
+const syncRefusal = { memberId: "member_fixture", code: "access_changed" };
 await run(
   inFrame(
     selected,
@@ -232,7 +232,7 @@ await expectFailure(
     selected,
     { kind: "lifecycle", name: "syncRefused", ...syncRefusal },
     (frame) =>
-      runtime.syncRefused(frame, { ...syncRefusal, lane: "member:other" }),
+      runtime.syncRefused(frame, { ...syncRefusal, memberId: "other" }),
   ),
   "invalid_invocation_facts",
 );
