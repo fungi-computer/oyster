@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import console from "node:console";
 import { bundleTrialComputer } from "./bundle-trial-computer.mjs";
+import { assertProducerSdkPeers } from "./producer-sdk-peers.mjs";
 // Prepare the published CLI, shared SDK, declarations and runtime assets.
 import { build } from "esbuild";
 import { rollup, VERSION } from "rollup";
@@ -586,7 +587,7 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
     // The release producer runs before npm publication. Bundle its Node graph
     // from this locked build rather than loading shared SDK chunks, whose
     // unrelated optional peers intentionally accept public version ranges.
-    await runGraph(
+    const producerMetafile = await runGraph(
       "desktop-producer",
       [join(source, "scripts/pack-tourtois-release.mjs")],
       {
@@ -1014,6 +1015,10 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       Object.fromEntries(
         Object.keys(peers).map((name) => [name, { optional: true }]),
       ),
+    );
+    assertProducerSdkPeers(
+      producerMetafile,
+      Object.keys(manifest.peerDependencies),
     );
     // Linked legal comments are emitted by esbuild. Preserve complete license
     // texts with the existing maintained notice-file discovery owner too.

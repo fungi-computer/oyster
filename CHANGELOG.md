@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.88.1
+
+### Patch Changes
+
+- Changes since 0.88.0:
+
+  - fix(release): refuse Tourtois producer peer drift
+
 ## 0.88.0
 
 ### Minor Changes
