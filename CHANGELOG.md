@@ -1,5 +1,37 @@
 # @fungi.computer/oyster
 
+## 0.87.20
+
+### Patch Changes
+
+- Changes since 0.87.19:
+
+  - Updated starter Apps for the Watchdog release.
+
+- Updated dependencies
+  - @fungi.computer/watchdog@0.4.1
+  - @fungi.computer/agar@0.46.1
+  - @fungi.computer/approvals@0.6.7
+  - @fungi.computer/bird-dog@0.3.24
+  - @fungi.computer/braid@0.9.6
+  - @fungi.computer/carrier@0.3.12
+  - @fungi.computer/computer@0.25.17
+  - @fungi.computer/darkroom@0.14.22
+  - @fungi.computer/puffball@0.26.6
+  - @fungi.computer/shiitake@0.26.11
+  - @fungi.computer/shiitake-extensions@0.17.72
+  - @fungi.computer/veil@0.14.8
+  - @fungi.computer/parakeet@0.24.11
+  - @fungi.computer/workflows-wire@0.7.103
+  - @fungi.computer/seam@0.2.25
+  - @fungi.computer/forage@0.8.21
+  - @fungi.computer/mycelium@0.6.26
+  - @fungi.computer/nacre@0.18.1
+  - @fungi.computer/zookeeper@0.1.71
+  - @fungi.computer/session-wire@0.0.67
+  - @fungi.computer/knapsack@0.4.77
+  - @fungi.computer/computer-contract@0.6.57
+
 ## 0.87.19
 
 ### Patch Changes
