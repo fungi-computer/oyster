@@ -435,9 +435,13 @@ export async function mountOysterPage(): Promise<AppHost> {
       ask((host) => host.activateNavigation(activation));
     },
   });
-  const status = createDirectAppStatus(frame, (action) => {
-    ask((host) => host.activateStatus(action));
-  });
+  const status = createDirectAppStatus(
+    frame,
+    (action) => {
+      ask((host) => host.activateStatus(action));
+    },
+    header.setOverflowContainer,
+  );
   const access = createDirectAppAccess({
     installationId: config.installationId,
     computerId: config.computerId,
@@ -466,7 +470,10 @@ export async function mountOysterPage(): Promise<AppHost> {
     handlers: {
       ...mount.handlers,
       reportStatus: status.publish,
-      reportNavigation: header.publish,
+      reportNavigation: (navigation) => {
+        status.keepForViews((navigation.views?.length ?? 0) > 0);
+        return header.publish(navigation);
+      },
       requestAppPermissions: access.request,
       openNavigation: denied,
       reportFocus: () => Promise.resolve(),

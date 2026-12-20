@@ -1,6 +1,9 @@
 import { defaultTenant, tenantScope } from "../../src/tenant.ts";
 import { memoryOwnerSessions } from "../memory-owner-sessions.mjs";
-import { createShedFactsVisual } from "./shed-facts-visual.fixture.mjs";
+import {
+  createShedFactsVisual,
+  chooseHeaderView,
+} from "./shed-facts-visual.fixture.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -555,46 +558,23 @@ try {
       documentResponse.headers()["content-security-policy"];
     assert.ok(documentPolicy.endsWith(`sandbox ${sandbox}`));
     const frame = page.frameLocator("#oyster-app");
-    // A Computer Fungi does not bill says so: in the header's cost on a wide
-    // page, and under the menu's Details on a phone, where cost moves there.
-    const openDetails = async () => {
-      await frame
-        .getByRole("button", { name: "More for workspace", exact: true })
-        .click();
-      await frame
-        .getByRole("menuitem", { name: "Details", exact: true })
-        .click();
-    };
-    if (width === 390) {
-      await openDetails();
-      await frame
-        .locator("[data-computer-facts]")
-        .filter({ hasText: "not billed by Fungi" })
-        .waitFor();
-    } else
-      await frame
-        .locator("[data-computer-price]")
-        .filter({ hasText: "not billed by Fungi" })
-        .waitFor();
+    // The host footer keeps this billing fact visible at desktop and phone widths.
+    const cost = page
+      .locator(".caps-app-status-bar")
+      .getByRole("status")
+      .filter({ hasText: "not billed by Fungi" })
+      .locator(".caps-app-status-item-text");
+    await cost.waitFor();
+    assert.equal(
+      await cost.evaluate((text) => text.scrollWidth > text.clientWidth),
+      false,
+      "The footer's billing fact must remain readable",
+    );
     await capture(
       page,
       new URL(`instrument-${width}-${colorScheme}.png`, work).pathname,
     );
-    if (width === 390) await page.keyboard.press("Escape");
-    else
-      assert.equal(
-        await frame
-          .locator("[data-computer-price]")
-          .evaluate((price) => price.scrollWidth > price.clientWidth),
-        false,
-        "The header's reported cost must remain readable",
-      );
-    if (width === 390) {
-      await frame
-        .getByRole("button", { name: "More for workspace", exact: true })
-        .click();
-      await frame.getByRole("menuitem", { name: "Usage", exact: true }).click();
-    } else await frame.getByRole("tab", { name: /^Usage/ }).click();
+    await chooseHeaderView(page, "Usage");
     await frame
       .getByRole("heading", { name: "Not billed by Fungi", exact: true })
       .waitFor();
@@ -602,7 +582,7 @@ try {
       page,
       new URL(`usage-${width}-${colorScheme}.png`, work).pathname,
     );
-    await frame.getByRole("tab", { name: /^Ports/ }).click();
+    await chooseHeaderView(page, "Ports");
     const button = frame.getByRole("button", {
       name: "Open port 3000 in a new tab",
       exact: true,

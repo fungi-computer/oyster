@@ -274,7 +274,6 @@ import {
   createAiBindingFetch,
 } from "@earendil-works/pi-ai/api/cloudflare-ai-binding";
 import { cloudflareAccountReady } from "./cloudflare-account.js";
-import { agentModelListSchema } from "@fungi.computer/shiitake/model-list";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -1541,6 +1540,8 @@ export abstract class StandaloneAgentBase<
       ))
     )
       return new Response("Agent scope is unavailable", { status: 403 });
+    const { agentModelListSchema, publishedCost } =
+      await import("@fungi.computer/shiitake/model-list");
     const choice = await this.readModelChoice();
     // Offer only what can run: a model whose provider is not connected is not a choice.
     if (choice.keySource === "workers-ai" && !cloudflareAccountReady(this.env))
@@ -1565,6 +1566,7 @@ export abstract class StandaloneAgentBase<
           reasoning: getSupportedThinkingLevels(model).filter(
             (level) => level !== "off",
           ),
+          cost: publishedCost(model.cost),
         },
       ]),
     );

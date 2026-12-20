@@ -4,6 +4,23 @@ import { URL } from "node:url";
 import { build } from "esbuild";
 const { Response } = globalThis;
 
+/** Select the App view through the host's measured title-bar presentation. */
+export async function chooseHeaderView(page, label) {
+  const views = page.locator(".caps-window-header .caps-window-views");
+  const tab = views.getByRole("tab", { name: label, exact: true });
+  const menu = views.getByRole("button", { name: /^View:/ });
+  await tab.or(menu).first().waitFor();
+  if (await tab.isVisible()) await tab.click();
+  else {
+    await menu.click();
+    await page
+      .getByRole("menuitemradio", {
+        name: new RegExp(`^${label}(?: [0-9]+)?$`, "u"),
+      })
+      .click();
+  }
+}
+
 /** Metered presentation samples complement the native unmetered host proof.
  * These are the maintained Shed workbench readings, not a Billing receipt.
  */
@@ -76,34 +93,42 @@ export async function createShedFactsVisual() {
       const page = await context.newPage();
       try {
         await page.goto(`${origin}${prefix}?theme=${colorScheme}`);
-        // Cost sits in the header on a wide page; size and capacity are under
-        // the menu's Details (a phone keeps cost there too).
+        // Billing stays visible in the host footer at every width.
+        const cost = page
+          .locator(".caps-app-status-bar")
+          .getByRole("status")
+          .filter({ hasText: "$0.35 today" })
+          .locator(".caps-app-status-item-text");
+        await cost.waitFor();
         const openDetails = async () => {
-          await page
-            .getByRole("button", { name: "More for field-notes", exact: true })
-            .click();
+          await page.getByRole("button", { name: "More", exact: true }).click();
           await page
             .getByRole("menuitem", { name: "Details", exact: true })
             .click();
         };
         await page
-          .getByRole("switch", { name: "Running: turn off to stop" })
+          .getByRole("button", { name: "Stop Computer", exact: true })
           .waitFor();
-        if (width !== 390)
-          await page.locator("[data-computer-price]").waitFor();
         await openDetails();
         const facts = page.locator("[data-computer-facts]");
         await facts.filter({ hasText: "Standard 4" }).waitFor();
         await facts.filter({ hasText: "4 vCPU · 12 GiB" }).waitFor();
         if (width === 390) await facts.filter({ hasText: "$0.16/h" }).waitFor();
         await page.keyboard.press("Escape");
-        if (width === 390)
-          await page.getByRole("tab", { name: /^Terminal/ }).click();
+        if (width === 390) await chooseHeaderView(page, "Terminal");
         await page
           .locator(".terminal-host canvas")
           .waitFor({ state: "visible" });
-        if (width === 390) assert.equal(await page.getByRole("tab").count(), 4);
-        else
+        if (width === 390) {
+          const views = page.locator(".caps-window-header .caps-window-views");
+          const tabs = await views.getByRole("tab").count();
+          if (tabs > 0) assert.equal(tabs, 6);
+          else {
+            await views.getByRole("button", { name: /^View:/ }).click();
+            assert.equal(await page.getByRole("menuitemradio").count(), 6);
+            await page.keyboard.press("Escape");
+          }
+        } else
           assert.equal(
             await page
               .locator(".terminal-host")
@@ -119,22 +144,12 @@ export async function createShedFactsVisual() {
             .pathname,
           animations: "disabled",
         });
-        if (width !== 390)
-          assert.equal(
-            await page
-              .locator("[data-computer-price]")
-              .evaluate((price) => price.scrollWidth > price.clientWidth),
-            false,
-            `The cost must remain readable (${String(width)} ${colorScheme})`,
-          );
-        if (width === 390) {
-          await page
-            .getByRole("button", { name: "More for field-notes", exact: true })
-            .click();
-          await page
-            .getByRole("menuitem", { name: "Usage", exact: true })
-            .click();
-        } else await page.getByRole("tab", { name: /^Usage/ }).click();
+        assert.equal(
+          await cost.evaluate((text) => text.scrollWidth > text.clientWidth),
+          false,
+          `The footer billing fact must remain readable (${String(width)} ${colorScheme})`,
+        );
+        await chooseHeaderView(page, "Usage");
         await page
           .getByRole("region", { name: "Recorded Computer usage" })
           .waitFor();

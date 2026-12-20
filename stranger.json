@@ -316,7 +316,7 @@
   "hashedTarballFiles": [
     {
       "pattern": "package/dist/chunks/sdk/shared-<hash>.js",
-      "count": 241
+      "count": 242
     },
     {
       "pattern": "package/dist/chunks/types/shared-<hash>.d.ts",

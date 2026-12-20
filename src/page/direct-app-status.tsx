@@ -10,10 +10,12 @@ function DirectAppStatus({
   frame,
   items,
   onAction,
+  onOverflow,
 }: {
   frame: HTMLIFrameElement;
   items: readonly AppStatusItem[];
   onAction: (action: AppStatusAction) => void;
+  onOverflow: (container: HTMLElement | null) => void;
 }) {
   const phone = usePhone();
   const render = (item: AppStatusItem) => (
@@ -46,18 +48,20 @@ function DirectAppStatus({
       end={end.length === 0 ? undefined : end.map(render)}
     >
       {start.length === 0 ? undefined : start.map(render)}
+      <span ref={onOverflow} className="caps-window-secondary" />
     </AppStatusBar>
   );
 }
 
 /**
  * The status bar an App opened on its own page gets: the readouts and
- * controls a desktop window draws in its footer, under the App's frame. An
- * App that reports none gets no bar.
+ * controls a desktop window draws in its footer, under the App's frame.
+ * Header views retain the bar for secondary-control overflow without readouts.
  */
 export function createDirectAppStatus(
   frame: HTMLIFrameElement,
   onAction: (action: AppStatusAction) => void,
+  onOverflow: (container: HTMLElement | null) => void,
 ) {
   let element: HTMLElement | undefined;
   let root: ReturnType<typeof createRoot> | undefined;
@@ -67,21 +71,38 @@ export function createDirectAppStatus(
     root = undefined;
     element = undefined;
   };
+  let items: readonly AppStatusItem[] = [];
+  let hasViews = false;
+  const render = () => {
+    if (items.length === 0 && !hasViews) {
+      dispose();
+      return;
+    }
+    if (root === undefined) {
+      element = document.createElement("div");
+      element.style.flexShrink = "0";
+      frame.after(element);
+      root = createRoot(element);
+    }
+    root.render(
+      <DirectAppStatus
+        frame={frame}
+        items={items}
+        onAction={onAction}
+        onOverflow={onOverflow}
+      />,
+    );
+  };
   return {
-    publish: (items: readonly AppStatusItem[]) => {
-      if (items.length === 0) dispose();
-      else {
-        if (root === undefined) {
-          element = document.createElement("div");
-          element.style.flexShrink = "0";
-          frame.after(element);
-          root = createRoot(element);
-        }
-        root.render(
-          <DirectAppStatus frame={frame} items={items} onAction={onAction} />,
-        );
-      }
+    publish: (next: readonly AppStatusItem[]) => {
+      items = next;
+      render();
       return Promise.resolve();
+    },
+    keepForViews: (present: boolean) => {
+      if (hasViews === present) return;
+      hasViews = present;
+      render();
     },
     dispose,
   };

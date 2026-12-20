@@ -1,4 +1,3 @@
-import { modelOrder, providerOrder } from "@fungi.computer/shiitake/model-list";
 import { supplierCauseSentence } from "@fungi.computer/mule";
 import { ShiitakeError } from "@fungi.computer/session-wire";
 import { ModelPreferenceSchema } from "@fungi.computer/session-wire/model-preference";
@@ -215,6 +214,7 @@ export type SupportedAgentModel = Readonly<{
 export async function agentModelCatalogs(
   keys: readonly StandaloneModelKeyProvider[],
 ) {
+  const { providerOrder } = await import("@fungi.computer/shiitake/model-list");
   const connected = new Set(keys);
   const compare = providerOrder(connected);
   const providers = [...modelKeyProviderChoices].sort((a, b) =>
@@ -235,6 +235,7 @@ export async function agentModelCatalogs(
 export async function supportedAgentModels(
   provider: StandaloneModelKeyProvider,
 ): Promise<readonly SupportedAgentModel[]> {
+  const { modelOrder } = await import("@fungi.computer/shiitake/model-list");
   const newest = modelOrder(provider);
   return (await byokCatalog(provider))
     .map((model) => ({

@@ -8,7 +8,10 @@ import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL, fileURLToPath } from "node:url";
-import { provePackageStranger } from "../../../../tooling/repository/src/artifacts/stranger.ts";
+import {
+  packPackageTarball,
+  provePackageStranger,
+} from "../../../../tooling/repository/src/artifacts/stranger.ts";
 import { proveTryRuntimeReuse } from "./try-runtime.mjs";
 import {
   runCommand,
@@ -206,59 +209,76 @@ async function nativeConsumer(directory) {
   }
 }
 
+const runner = async (command, options) => {
+  // Packing can overlap the standalone tests after their shared build edge.
+  // Even an identical final map hides Wrangler's temporary sourcesContent.
+  const packsOyster =
+    command[0] === "pnpm" &&
+    command[1] === "pack" &&
+    options?.cwd !== undefined &&
+    resolve(options.cwd) === resolve(packageDirectory);
+  const artifacts = ["worker.js", "worker.js.map"].map((name) =>
+    join(packageDirectory, "dist/standalone/prebuilt", name),
+  );
+  const identity = async () =>
+    Promise.all(
+      artifacts.map(async (path) => {
+        const { ino, mtimeNs, size } = await stat(path, { bigint: true });
+        return { ino, mtimeNs, size };
+      }),
+    );
+  const before = packsOyster ? await identity() : undefined;
+  const result = await runCommand(command, options);
+  if (packsOyster)
+    assert.deepEqual(
+      await identity(),
+      before,
+      "Packing must not rewrite the build-owned Worker or source map",
+    );
+  const isPortable =
+    command.length === 2 &&
+    command[0] === process.execPath &&
+    basename(command[1]) === "stranger-runtime.mjs";
+  // One compiler run per declared typecheck; every one must pass.
+  const isDeclarations =
+    command[0] === process.execPath && basename(command[1]) === "tsc";
+  if (isDeclarations)
+    declarationsStatus =
+      commandSucceeded(result) && declarationsStatus !== "fail"
+        ? "pass"
+        : "fail";
+  if (isPortable) portableStatus = commandSucceeded(result) ? "pass" : "fail";
+  if (!commandSucceeded(result)) return result;
+  if (isPortable) {
+    assert.ok(
+      options?.cwd,
+      "The repository runtime command must name its fresh consumer",
+    );
+    nativeStatus = "fail";
+    nativeProof = await nativeConsumer(options.cwd);
+    nativeStatus = "pass";
+  }
+  return result;
+};
+// The stranger installs tarballs and never packs: build and pack Oyster's
+// dependencies through the repository's one `pack` task, then pack Oyster
+// here so the build-owned Worker identity check still covers its prepack.
+const dependencyPacks = await runCommand(
+  [
+    "pnpm",
+    "turbo:run",
+    "run",
+    "pack",
+    "--filter=@fungi.computer/oyster^...",
+    "--output-logs=new-only",
+  ],
+  { cwd: repositoryRoot },
+);
+assert.ok(commandSucceeded(dependencyPacks), dependencyPacks.stderr);
+await packPackageTarball(packageDirectory, { runner });
 const evidence = await provePackageStranger(packageDirectory, {
   repositoryRoot,
-  runner: async (command, options) => {
-    // Packing can overlap the standalone tests after their shared build edge.
-    // Even an identical final map hides Wrangler's temporary sourcesContent.
-    const packsOyster =
-      command[0] === "pnpm" &&
-      command[1] === "pack" &&
-      options?.cwd !== undefined &&
-      resolve(options.cwd) === resolve(packageDirectory);
-    const artifacts = ["worker.js", "worker.js.map"].map((name) =>
-      join(packageDirectory, "dist/standalone/prebuilt", name),
-    );
-    const identity = async () =>
-      Promise.all(
-        artifacts.map(async (path) => {
-          const { ino, mtimeNs, size } = await stat(path, { bigint: true });
-          return { ino, mtimeNs, size };
-        }),
-      );
-    const before = packsOyster ? await identity() : undefined;
-    const result = await runCommand(command, options);
-    if (packsOyster)
-      assert.deepEqual(
-        await identity(),
-        before,
-        "Packing must not rewrite the build-owned Worker or source map",
-      );
-    const isPortable =
-      command.length === 2 &&
-      command[0] === process.execPath &&
-      basename(command[1]) === "stranger-runtime.mjs";
-    // One compiler run per declared typecheck; every one must pass.
-    const isDeclarations =
-      command[0] === process.execPath && basename(command[1]) === "tsc";
-    if (isDeclarations)
-      declarationsStatus =
-        commandSucceeded(result) && declarationsStatus !== "fail"
-          ? "pass"
-          : "fail";
-    if (isPortable) portableStatus = commandSucceeded(result) ? "pass" : "fail";
-    if (!commandSucceeded(result)) return result;
-    if (isPortable) {
-      assert.ok(
-        options?.cwd,
-        "The repository runtime command must name its fresh consumer",
-      );
-      nativeStatus = "fail";
-      nativeProof = await nativeConsumer(options.cwd);
-      nativeStatus = "pass";
-    }
-    return result;
-  },
+  runner,
 });
 if (evidence.status === "pass")
   assert.ok(

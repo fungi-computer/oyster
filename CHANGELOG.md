@@ -1,5 +1,86 @@
 # @fungi.computer/oyster
 
+## 0.88.0
+
+### Minor Changes
+
+- Changes since 0.87.22:
+
+  - fix(shed): keep billing visible in Oyster host chrome
+  - fix(oyster): refresh combined SDK chunk inventory
+  - fix(tooling): pack each package once for every stranger proof
+  - perf(oyster): load model picker metadata on request
+  - feat(parakeet): show cost and smarts marks and sort the model picker
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.46.3
+  - @fungi.computer/approvals@0.6.8
+  - @fungi.computer/bird-dog@0.3.25
+  - @fungi.computer/braid@0.9.8
+  - @fungi.computer/burrow@0.3.2
+  - @fungi.computer/cairn@0.1.2
+  - @fungi.computer/caps@0.24.1
+  - @fungi.computer/carrier@0.3.13
+  - @fungi.computer/computer-contract@0.6.58
+  - @fungi.computer/computer@0.25.19
+  - @fungi.computer/cordyceps@0.5.3
+  - @fungi.computer/darkroom@0.14.24
+  - @fungi.computer/ear-tag@0.3.4
+  - @fungi.computer/forage@0.8.22
+  - @fungi.computer/gills@0.4.2
+  - @fungi.computer/knapsack@0.4.78
+  - @fungi.computer/lantern@0.4.13
+  - @fungi.computer/mycelium@0.6.27
+  - @fungi.computer/nacre@0.18.3
+  - @fungi.computer/parakeet@0.25.0
+  - @fungi.computer/puffball@0.26.7
+  - @fungi.computer/seam@0.2.26
+  - @fungi.computer/session-wire@0.0.69
+  - @fungi.computer/shiitake-extensions@0.17.74
+  - @fungi.computer/shiitake@0.27.0
+  - @fungi.computer/sigils@0.4.1
+  - @fungi.computer/sprite-zdog@0.3.5
+  - @fungi.computer/sprite@0.2.5
+  - @fungi.computer/veil@0.14.9
+  - @fungi.computer/watchdog@0.4.2
+  - @fungi.computer/whistle@0.5.0
+  - @fungi.computer/workflows-wire@0.7.105
+  - @fungi.computer/zookeeper@0.1.73
+
 ## 0.87.22
 
 ### Patch Changes
