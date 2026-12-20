@@ -81,9 +81,12 @@ test(
             available = false;
             const page = await context.newPage();
             await page.clock.install();
-            await page.goto(`${origin}/`, {
-              waitUntil: "domcontentloaded",
-            });
+            const directoryUrl = `${origin}/api/workbench/directory`;
+            const [initialResponse] = await Promise.all([
+              page.waitForResponse(directoryUrl),
+              page.goto(`${origin}/`, { waitUntil: "domcontentloaded" }),
+            ]);
+            assert.equal(await initialResponse.finished(), null);
             const retry = page.getByRole("button", {
               name: "Retry",
               exact: true,
@@ -97,8 +100,13 @@ test(
             await expect(retry).not.toBeVisible();
             await expect.poll(() => reads).toBe(1);
             for (let tick = 0; tick < 40 && reads < 20; tick += 1) {
-              await page.clock.runFor(15000);
-              await page.waitForLoadState("networkidle");
+              // Jump to the next poll, then finish its real HTTP response
+              // before advancing the request's ten-second timeout.
+              const [pollResponse] = await Promise.all([
+                page.waitForResponse(directoryUrl),
+                page.clock.fastForward(15000),
+              ]);
+              assert.equal(await pollResponse.finished(), null);
             }
             await page.screenshot({
               path: join(
