@@ -1,5 +1,46 @@
 # @fungi.computer/oyster
 
+## 0.87.18
+
+### Patch Changes
+
+- Changes since 0.87.17:
+
+  - Updated starter Apps for the Shed release.
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Agar release.
+  - Updated starter Apps for the Watchdog release.
+  - Updated starter Apps for the Carrier release.
+  - Updated starter Apps for the Darkroom release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.45.15
+  - @fungi.computer/carrier@0.3.11
+  - @fungi.computer/darkroom@0.14.20
+  - @fungi.computer/watchdog@0.4.0
+  - @fungi.computer/braid@0.9.4
+  - @fungi.computer/computer@0.25.15
+  - @fungi.computer/nacre@0.17.15
+  - @fungi.computer/parakeet@0.24.9
+  - @fungi.computer/session-wire@0.0.65
+  - @fungi.computer/shiitake@0.26.9
+  - @fungi.computer/workflows-wire@0.7.101
+  - @fungi.computer/seam@0.2.24
+  - @fungi.computer/approvals@0.6.6
+  - @fungi.computer/bird-dog@0.3.23
+  - @fungi.computer/puffball@0.26.5
+  - @fungi.computer/shiitake-extensions@0.17.70
+  - @fungi.computer/veil@0.14.7
+  - @fungi.computer/zookeeper@0.1.69
+  - @fungi.computer/forage@0.8.20
+  - @fungi.computer/mycelium@0.6.25
+  - @fungi.computer/knapsack@0.4.76
+  - @fungi.computer/computer-contract@0.6.56
+
 ## 0.87.17
 
 ### Patch Changes
