@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.88.2
+
+### Patch Changes
+
+- Changes since 0.88.1:
+
+  - fix(tourtois): declare app.storage on widgets.available so agents can list
+    widgets
+
 ## 0.88.1
 
 ### Patch Changes

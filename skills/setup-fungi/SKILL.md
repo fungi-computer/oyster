@@ -383,7 +383,11 @@ pending.
      the input unchanged, including `basedOn`; a newer layout needs a new
      decision. A denial, expired question, free-text answer or refused call
      settles the offer: move on without retrying or asking again. If
-     `env.TOURTOIS` is missing, skip the offer.
+     `env.TOURTOIS` is missing, skip the offer. A refused or failed
+     `widgets.available`, `layout.get` or `layout.place` call (an HTTP 403, an
+     approval or permission refusal, or any error) also settles the offer: do
+     not retry it, do not wait for dashboard access, and carry on to the cleanup
+     and the finish step below, so `setup.complete` is still called.
    - After the widget decision, report the actual result in one short line, make
      no file edit except the cleanup below, then carry on with the finish step.
      A refused write has not placed a widget. An `approval_pending` result waits

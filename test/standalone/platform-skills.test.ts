@@ -379,6 +379,10 @@ describe("the built-in skill bundle", () => {
       "authorizes this exact write without a second prompt",
     );
     expect(dashboard).toContain("move on without retrying or asking again");
+    // A refused or failed dashboard lookup settles the offer; setup still completes.
+    expect(dashboard).toMatch(
+      /A refused or failed\s+`widgets\.available`[^]*?also settles the offer: do\s+not retry it, do not wait for dashboard access, and carry on to the\s+cleanup and the finish step below, so `setup\.complete` is still called/u,
+    );
     expect(dashboard).toMatch(/at most 2 matching widgets/u);
     expect(dashboard).toMatch(/Skip a widget only when a required parameter/u);
     // Every required parameter is passed, so the person never approves a doomed call.
