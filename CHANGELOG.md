@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.88.3
+
+### Patch Changes
+
+- Changes since 0.88.2:
+
+  - Updated starter Apps for the Trellis release.
+
 ## 0.88.2
 
 ### Patch Changes
