@@ -167,6 +167,7 @@ async function fixture(
   return {
     directory,
     second,
+    installation,
     received,
     run: (source: string, ...flags: string[]) =>
       new Promise<{ code: number | null; stdout: string; stderr: string }>(
@@ -250,12 +251,30 @@ it.each(["directory", "release.json"])(
       expect(f.received.map((request) => request.authorization)).toEqual(
         f.received.map(() => "Bearer " + key),
       );
-      expect(result.stdout).toContain("cli-demo");
+      expect(result.stdout).toBe("Installed cli-demo.\n");
     } finally {
       await f.close();
     }
   },
 );
+
+it("keeps the complete installation result on stdout behind --json", async () => {
+  const f = await fixture();
+  try {
+    const result = await f.run(
+      f.directory,
+      "--installation-id",
+      "cli-demo",
+      "--yes",
+      "--json",
+    );
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual(f.installation);
+    expect(result.stderr).toContain("Open ");
+  } finally {
+    await f.close();
+  }
+});
 
 it("an upload refusal exits nonzero without attempting installation", async () => {
   const f = await fixture(403);

@@ -109,14 +109,18 @@ Tourtois desktop from its public source, installs a one-page Hello App and opens
 your browser through a one-time sign-in link. You land on the desktop with Hello
 in the launcher; the page it opens reads **Hello from my first Oyster App**.
 Hello and Tourtois prepare while Oyster starts. Progress shows each App
-separately and reports how long startup took.
+separately and reports how long startup took. If you sign in while the desktop
+is still being installed, the page shows its progress and opens the desktop when
+it is ready.
 
 Once the desktop is up, `try` keeps building the other starter Apps from their
 public sources in the background, two at a time, and prints a line for each:
 Grove, Prints, Inkcap, Trellis and Bonsai run fully on your computer. Truffle,
 installed with Oyster, attaches the trial’s `computer/` folder so Shed can run
 commands when the local sandbox is available. Running `try` again leaves
-installed Apps untouched.
+installed Apps untouched. When an installed desktop update is ready, the running
+desktop offers **New version available · Reload**. It switches to that Release
+when you choose Reload.
 
 The owner key is readable through `my-oyster/.oyster-owner` and never printed.
 Private trial files live under `~/.config/fungi/oyster-trials/`; the project
@@ -293,7 +297,10 @@ oyster install ./notes-release --installation-id notes
 
 It lists what the App asks for and asks you to confirm once. Several Releases
 may be given, and then one list covers them all. Add `--yes` to confirm without
-asking; a run with no terminal and no `--yes` installs nothing.
+asking; a run with no terminal and no `--yes` installs nothing. Successful
+installs print a short `Installed <id>.` summary. Add `--json` for the complete
+installation record on stdout (one JSON object per Release); progress stays on
+stderr.
 
 When you need more, add one layer at a time:
 

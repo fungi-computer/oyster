@@ -1593,13 +1593,23 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         };
       }),
     );
+    let options: Parameters<typeof page>[1] = { apps, reset };
+    if (
+      host.homeInstallationId !== undefined &&
+      directory?.installing?.some(
+        (app) =>
+          app.installationId === host.homeInstallationId &&
+          app.state === "installing",
+      )
+    )
+      options = { ...options, desktopInstalling: host.homeInstallationId };
     return page(
       host.homeInstallationId !== undefined
         ? "desktop-missing"
         : apps.length === 0
           ? "empty"
           : "root",
-      { apps, reset },
+      options,
     );
   });
 

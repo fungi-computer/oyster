@@ -1248,7 +1248,7 @@ describe("oyster try", () => {
       .mock.calls.map(([, list]) =>
         list.map((entry) => `${entry.installationId}:${entry.state}`),
       );
-    expect(reports[0]).toEqual([
+    expect(reports.find((list) => list.includes("grove:installing"))).toEqual([
       "grove:installing",
       "prints:installing",
       "inkcap:installing",
@@ -2100,4 +2100,21 @@ describe("trial model-key custody", () => {
     expect(await readFile(join(root, ".env.local"), "utf8")).toBe(before);
     expect(keychain.values.size).toBe(0);
   });
+});
+
+it("reports desktop preparation before installation and its failure afterward", async () => {
+  const reports: string[] = [];
+  const fixture = effects({
+    reportStarters: (_input, apps) => {
+      reports.push(...apps.map((app) => `${app.installationId}:${app.state}`));
+      return Promise.resolve();
+    },
+    installDesktop: async ({ beforeInstall }) => {
+      await beforeInstall?.();
+      expect(reports).toContain("tourtois:installing");
+      throw new Error("desktop build failed");
+    },
+  });
+  await runTry([root, "--no-open"], fixture.fake, plain().ui);
+  expect(reports).toContain("tourtois:failed");
 });

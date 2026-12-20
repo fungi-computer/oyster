@@ -493,3 +493,25 @@ test("owner directory names skipped Apps, keeps healthy Apps usable and clears a
   );
   await fixture.assertRetained();
 });
+
+test("a trial still installing its desktop shows progress and watches for readiness", async () => {
+  const app = await homePageFixture({
+    home: "tourtois",
+    rootDirectory: (directory) => ({
+      ...directory,
+      roles: {},
+      installing: [
+        {
+          installationId: "tourtois",
+          displayName: "Tourtois",
+          state: "installing",
+        },
+      ],
+    }),
+  });
+  const response = await app.request("/");
+  const body = await response.text();
+  assert.match(body, /Preparing your desktop/);
+  assert.match(body, /data-desktop-installing="tourtois"/);
+  assert.doesNotMatch(body, /Your desktop can’t open/);
+});

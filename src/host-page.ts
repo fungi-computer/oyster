@@ -194,6 +194,8 @@ export type HostPageOptions = Readonly<{
     updateWaiting?: boolean;
   }>[];
   reset?: boolean;
+  /** The trial is still preparing this desktop installation. */
+  desktopInstalling?: string;
   /** Login only: this browser has signed in to this Oyster before. */
   returning?: boolean;
   /** Login only: the visitor arrived through a one-time link that was already used. */
@@ -517,7 +519,7 @@ function pageContent(options: HostPageOptions, url: (path: string) => string) {
           ),
         ),
       );
-    if (state === "desktop-missing")
+    if (state === "desktop-missing" && options.desktopInstalling === undefined)
       content.push(
         h(
           "p",
@@ -725,9 +727,31 @@ function paneMain(
     { className: "stage pane" },
     h(
       "section",
-      { className: "pane-block", "aria-labelledby": "page-heading" },
+      {
+        className: "pane-block",
+        "aria-labelledby": "page-heading",
+        "data-desktop-installing": options.desktopInstalling,
+      },
       h("h1", { className: "pane-title", id: "page-heading" }, heading),
-      h("p", { className: "pane-how" }, description),
+      h(
+        "p",
+        {
+          className: "pane-how",
+          role: options.desktopInstalling ? "status" : undefined,
+        },
+        description,
+      ),
+      options.desktopInstalling
+        ? h(
+            "div",
+            { "data-desktop-retry": "", hidden: true },
+            h(
+              Button,
+              { type: "button", variant: "outline", size: "sm" },
+              "Retry",
+            ),
+          )
+        : null,
       state === "empty"
         ? h(
             "p",
@@ -849,13 +873,17 @@ export async function hostPage(options: HostPageOptions): Promise<Response> {
   const description =
     state === "open-preview" && options.previewEntry
       ? `An App asked to open port ${String(options.previewEntry.port)} on Computer ${options.previewEntry.computerId}, signed in as you. Nothing opens until you choose Open preview.`
-      : baseDescription;
+      : options.desktopInstalling !== undefined
+        ? "Your desktop is being installed. It will open here when it is ready."
+        : baseDescription;
   const heading =
     state === "preview"
       ? (options.preview?.appName ?? "Opening preview…")
       : state === "login" && options.returning === true
         ? "Welcome back."
-        : baseHeading;
+        : options.desktopInstalling !== undefined
+          ? "Preparing your desktop…"
+          : baseHeading;
   const url = (path: string) =>
     options.oysterUrl ? new URL(path, options.oysterUrl).href : path;
   // A failed decorative module must still leave the form and recovery readable.

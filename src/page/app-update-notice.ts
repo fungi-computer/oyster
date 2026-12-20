@@ -44,3 +44,27 @@ export async function announceAppUpdates(): Promise<void> {
       },
     });
 }
+
+/** Offer an installed shell Release without interrupting Apps or unsaved work. */
+export function announceShellRelease(): () => void {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const react = createRoot(root);
+  const id = "oyster-shell-release";
+  react.render(createElement(Toaster, { id }));
+  const notice = toast.info("New version available", {
+    toasterId: id,
+    duration: Infinity,
+    action: {
+      label: "Reload",
+      onClick: () => {
+        window.location.reload();
+      },
+    },
+  });
+  return () => {
+    toast.dismiss(notice);
+    react.unmount();
+    root.remove();
+  };
+}

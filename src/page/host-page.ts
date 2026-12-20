@@ -1,3 +1,4 @@
+import { watchDesktopInstallation } from "./desktop-installation.js";
 import { mountInkDrawing, type InkDrawing } from "@fungi.computer/sprite/ink";
 import * as z from "zod/mini";
 import { signOutRefusalSchema } from "../owner-sign-out.js";
@@ -177,4 +178,26 @@ if (signOutForm && signOutButton) {
     event.preventDefault();
     void signOut();
   });
+}
+
+const desktop = document.querySelector<HTMLElement>(
+  "[data-desktop-installing]",
+);
+const desktopInstalling = desktop?.dataset.desktopInstalling;
+const desktopHeading = desktop?.querySelector("h1");
+const desktopDescription = desktop?.querySelector(".pane-how");
+const desktopRetry = desktop?.querySelector<HTMLElement>(
+  "[data-desktop-retry]",
+);
+if (desktopInstalling && desktopHeading && desktopDescription && desktopRetry) {
+  const enter = () => {
+    window.location.replace("/");
+  };
+  const stop = watchDesktopInstallation(desktopInstalling, enter, (message) => {
+    desktopHeading.textContent = "Your desktop isn't ready";
+    desktopDescription.textContent = message;
+    desktopRetry.hidden = false;
+  });
+  desktopRetry.querySelector("button")?.addEventListener("click", enter);
+  window.addEventListener("pagehide", stop, { once: true });
 }

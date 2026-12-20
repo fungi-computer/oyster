@@ -346,13 +346,12 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
   });
 }
 
-for (const [model, gateway] of [
-  // JSON input: the gateway option reaches the binding.
-  ["@cf/black-forest-labs/flux-1-schnell", { id: "bonsai-preview" }],
-  // flux-2's multipart input is a ReadableStream, which AI Gateway rejects.
-  ["@cf/black-forest-labs/flux-2-klein-4b", undefined],
+// Both JSON and buffered multipart retain the configured gateway.
+for (const model of [
+  "@cf/black-forest-labs/flux-1-schnell",
+  "@cf/black-forest-labs/flux-2-klein-4b",
 ]) {
-  test(`AI_GATEWAY_ID reaches the Workers AI binding only for gateway-compatible inputs (${model})`, async (t) => {
+  test(`AI_GATEWAY_ID reaches the Workers AI binding for every input transport (${model})`, async (t) => {
     const { bucket, operations } = mediaStorage(t, ["APP_ARTIFACTS"]);
     const files = r2FileSource(bucket, "selected-computer/");
     const png = Buffer.from(
@@ -400,7 +399,7 @@ for (const [model, gateway] of [
     assert.equal(response.status, 200);
     const outcome = await response.json();
     assert.equal(outcome.kind, "succeeded", JSON.stringify(outcome));
-    assert.deepEqual(seenOptions?.gateway, gateway);
+    assert.deepEqual(seenOptions?.gateway, { id: "bonsai-preview" });
   });
 }
 

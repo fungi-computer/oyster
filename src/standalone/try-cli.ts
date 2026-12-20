@@ -1,3 +1,4 @@
+import { reportCatchFailure } from "@fungi.computer/agar/host-contract";
 import { correlationKey } from "@fungi.computer/cairn";
 import oysterManifest from "../../package.json" with { type: "json" };
 import {
@@ -1109,6 +1110,30 @@ export async function tryOyster(
       };
     const screenHint =
       "Open the App to see it working; Oyster checks its screen again when you install a new version.";
+    const reportDesktop = async (state: "installing" | "failed" | null) => {
+      try {
+        await effects.reportStarters(
+          { url, key, signal: startupSignal },
+          state === null
+            ? []
+            : [
+                {
+                  installationId: desktopApp.installationId,
+                  displayName: desktopApp.displayName,
+                  appId: desktopApp.appId,
+                  state,
+                },
+              ],
+        );
+      } catch (cause) {
+        startupSignal.throwIfAborted();
+        reportCatchFailure("desktop.installation.report", cause);
+        ui.warn(
+          "Desktop setup progress is unavailable.",
+          "Installation continues; reopen Oyster when it finishes.",
+        );
+      }
+    };
     const serverPromise = task("Starting Oyster", async (update) => {
       const resource = await effects.startServer({
         directory,
@@ -1130,6 +1155,7 @@ export async function tryOyster(
         exited.resolve(code);
         preparation.abort(serverFailure);
       });
+      await reportDesktop("installing");
       return resource;
     }).catch((cause: unknown) => {
       if (
@@ -1198,18 +1224,24 @@ export async function tryOyster(
       });
       if (state === "ready") backgroundChecks.resume("tourtois");
       return state;
-    }).catch((cause: unknown) => {
-      if (startupSignal.aborted || cause instanceof CleanupError)
-        return failed(cause);
-      const failure = new DesktopSetupError(cause);
-      ui.warn(
-        `Tourtois, the desktop, could not be built (${innermostError(failure).message}). Oyster is available for recovery; the desktop is not ready.`,
-        isNetworkFailure(innermostError(failure))
-          ? `Check your connection, stop this trial with Ctrl-C, then run \`${retry}\` to retry the desktop.`
-          : `Stop this trial with Ctrl-C, then run \`${retryWithLogs()}\` and report the desktop build error.`,
-      );
-      return "failed" as const;
-    });
+    })
+      .catch((cause: unknown) => {
+        if (startupSignal.aborted || cause instanceof CleanupError)
+          return failed(cause);
+        const failure = new DesktopSetupError(cause);
+        ui.warn(
+          `Tourtois, the desktop, could not be built (${innermostError(failure).message}). Oyster is available for recovery; the desktop is not ready.`,
+          isNetworkFailure(innermostError(failure))
+            ? `Check your connection, stop this trial with Ctrl-C, then run \`${retry}\` to retry the desktop.`
+            : `Stop this trial with Ctrl-C, then run \`${retryWithLogs()}\` and report the desktop build error.`,
+        );
+        return "failed" as const;
+      })
+      .then(async (status) => {
+        await serverPromise;
+        await reportDesktop(status === "failed" ? "failed" : null);
+        return status;
+      });
     const computerPromise = task(
       "Starting the local Computer",
       async (update) => {

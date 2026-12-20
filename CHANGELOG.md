@@ -1,5 +1,33 @@
 # @fungi.computer/oyster
 
+## 0.87.21
+
+### Patch Changes
+
+- Changes since 0.87.20:
+
+  - fix(oyster): bound desktop preparation and offer Retry
+  - fix(prints): identify AI characters and keep Seedance on the gateway
+  - fix(oyster): summarize installs unless JSON is requested
+  - fix(apps): refresh desktop releases and stale opening selections
+  - fix(oyster): open the desktop when trial preparation finishes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.46.2
+  - @fungi.computer/darkroom@0.14.23
+  - @fungi.computer/lantern@0.4.12
+  - @fungi.computer/braid@0.9.7
+  - @fungi.computer/computer@0.25.18
+  - @fungi.computer/nacre@0.18.2
+  - @fungi.computer/parakeet@0.24.12
+  - @fungi.computer/session-wire@0.0.68
+  - @fungi.computer/shiitake@0.26.12
+  - @fungi.computer/workflows-wire@0.7.104
+  - @fungi.computer/shiitake-extensions@0.17.73
+  - @fungi.computer/zookeeper@0.1.72
+
 ## 0.87.20
 
 ### Patch Changes

@@ -1,6 +1,10 @@
 import { observeDesktopGill } from "./gill-observation.js";
 import { watchStorageKey } from "./storage-events.js";
-import { announceAppUpdates } from "./app-update-notice.js";
+import {
+  announceAppUpdates,
+  announceShellRelease,
+} from "./app-update-notice.js";
+import { watchShellRelease } from "./shell-release.js";
 import { showStorageRefusal } from "./storage-notice.js";
 import { OysterAgentBrowserHost } from "./agent-browser.js";
 import { createShellAppAccess } from "./app-access.js";
@@ -99,8 +103,12 @@ const directory = sharedRead(async () => {
   return lastDirectory;
 });
 const knownDirectory = async () => lastDirectory ?? (await directory());
-async function configuration(href: string): Promise<OysterAppConfig> {
+async function configuration(
+  href: string,
+  signal?: AbortSignal,
+): Promise<OysterAppConfig> {
   const response = await fetch(href, {
+    signal: signal ?? null,
     headers: { Accept: "application/json" },
     credentials: "same-origin",
     cache: "no-store",
@@ -559,8 +567,10 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
       console.error(event, fields);
     },
   });
+  let closeReleaseNotice: (() => void) | undefined;
   const dispose = () => {
     mountController.abort();
+    closeReleaseNotice?.();
     for (const close of gillWatches) close();
     workbench[Symbol.dispose]();
     platform.dispose();
@@ -572,6 +582,18 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
       storage: own.storage,
       methods: own.methods,
     });
+    watchShellRelease(
+      config,
+      (signal) =>
+        configuration(
+          `/apps/${encodeURIComponent(config.installationId)}/`,
+          signal,
+        ),
+      () => {
+        closeReleaseNotice = announceShellRelease();
+      },
+      mountSignal,
+    );
     return () => {
       unmountShell();
       dispose();
