@@ -96,7 +96,7 @@ function standalone(
       },
     },
   });
-  const directory = new AgentDirectory(state, env);
+  let directory = new AgentDirectory(state, env);
   const policyDirectories: string[] = [];
   const replacements: (string | null)[] = [];
   const kept: string[] = [];
@@ -117,9 +117,16 @@ function standalone(
           // The setup prompt an Agent with no Home keeps on its own record.
           seedFirstConversation: (content: string, actor: string) => {
             expect(JSON.parse(actor)).toEqual(owner);
-            kept.push(content);
+            if (kept.length === 0) kept.push(content);
             return Promise.resolve();
           },
+          readInstructions: () =>
+            Promise.resolve({
+              home: null,
+              content: null,
+              bytes: 0,
+              limit: 32_000,
+            }),
           // The create-only write the Home instructions file performs.
           replaceInstructions: async (
             _actor: string,
@@ -147,6 +154,7 @@ function standalone(
     /** A new adapter, as each Worker request builds one. */
     request: () => standaloneAgents(env),
     directory,
+    reopen: () => (directory = new AgentDirectory(state, env)),
     policyDirectories,
     replacements,
     kept,
@@ -286,7 +294,7 @@ it("never adopts an Agent another Agent created under the starter's request id",
   expect(status()).toMatchObject({ state: "failed" });
 });
 
-it("never seeds a store that settled its starter before the seed existed", async () => {
+it("repairs a settled old starter without replacing existing Home instructions", async () => {
   const { agents, sql, home, replacements, alarm } = standalone({
     content: "written long ago\n",
   });
@@ -299,9 +307,9 @@ it("never seeds a store that settled its starter before the seed existed", async
     "INSERT INTO starter_agent(id, version, outcome, agent_id, at) VALUES(1, 1, 'created', ?, 0)",
     old.agentId,
   );
-  expect(await agents.offerStarter(owner)).toBe("already-offered");
+  expect(await agents.offerStarter(owner)).toBe("owed");
   await alarm();
-  expect(replacements).toEqual([]);
+  expect(replacements).toHaveLength(1);
   expect(home.content).toBe("written long ago\n");
 });
 
@@ -318,9 +326,7 @@ it("finishes a starter a store left unseeded, from the alarm, with no read", asy
   expect(status()).toMatchObject({ state: "failed" });
   await alarm();
   expect(status()).toEqual({ state: "ready", agentId: old.agentId });
-  // That Agent has no Home: the section stays on its own record.
-  expect(kept).toHaveLength(1);
-  expect(kept[0]).toContain(firstRunSection);
+  expect(kept).toEqual([]);
 });
 
 it("gives the starter the host's configured Computer as its Home when it is created", async () => {
@@ -347,7 +353,7 @@ it("gives the starter the host's configured Computer as its Home when it is crea
   expect(await oyster.agents.list()).toHaveLength(1);
 });
 
-it.each(["none", "refused"] as const)(
+it.each(["none"] as const)(
   "keeps the setup prompt on the Agent when the host has no Computer to attach (%s)",
   async (runtime) => {
     const oyster = standalone({ runtime });
@@ -368,17 +374,24 @@ it.each(["none", "refused"] as const)(
   },
 );
 
-it("still records and seeds the starter when the Home attach fails outright, and reports why", async () => {
+it("records a visible failed Home seed when attachment fails outright", async () => {
   const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const oyster = standalone({ runtime: "throws" });
-  await firstRun(oyster);
+  await oyster.agents.offerStarter(owner);
+  await oyster.alarm();
+  const status = oyster.status();
+  expect(status.state).toBe("failed");
+  if (status.state !== "failed") throw new Error("Expected a failed Home seed");
+  expect(status.reason).toMatch(
+    /^The service is unavailable\. Try again\. Reference: [0-9a-f-]{36}$/u,
+  );
   const [starter] = await oyster.agents.list();
   expect(
     await oyster.directory.readAgentComputers(starter?.agentId ?? "", owner),
   ).toMatchObject({ kind: "ok", projection: { attachments: [] } });
   expect(oyster.kept).toHaveLength(1);
   expect(oyster.kept[0]).toContain(firstRunSection);
-  expect(logged).toHaveBeenCalledTimes(1);
+  expect(logged).toHaveBeenCalledTimes(2);
   const entry: unknown = JSON.parse(String(logged.mock.calls[0]?.[0]));
   expect(entry).toMatchObject({
     event: "host_door_failed",
@@ -387,10 +400,11 @@ it("still records and seeds the starter when the Home attach fails outright, and
     cause: { kind: "error", name: "Error" },
   });
   expect(JSON.stringify(entry)).not.toContain("fleet unavailable");
-  // The ledger was written: the next read neither re-creates nor re-seeds.
-  expect(await oyster.agents.offerStarter(owner)).toBe("already-offered");
+  // The same seed stays owed; its setup prompt and Agent are not duplicated.
+  expect(await oyster.agents.offerStarter(owner)).toBe("owed");
   await oyster.alarm();
   expect(oyster.kept).toHaveLength(1);
+  expect(oyster.kept[0]).toContain(firstRunSection);
   expect(await oyster.agents.list()).toHaveLength(1);
 });
 
@@ -444,4 +458,205 @@ it("creates nothing for an owner who no longer owns the Oyster when the alarm ru
     reason: starterRequesterGone,
   });
   expect(await oyster.armed()).toBeNull();
+});
+
+it("upgrades an existing starter with no Computer once without replacing its files", async () => {
+  const oyster = standalone({ content: "the owner's existing instructions\n" });
+  const old = await storedStarter(oyster.agents, oyster.sql);
+  oyster.sql.exec(
+    "CREATE TABLE starter_agent (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, outcome TEXT NOT NULL, agent_id TEXT, at INTEGER NOT NULL) STRICT",
+  );
+  oyster.sql.exec(
+    "INSERT INTO starter_agent(id, version, outcome, agent_id, at) VALUES(1, 1, 'created', ?, 0)",
+    old.agentId,
+  );
+  await oyster.agents.offerStarter(owner);
+  await oyster.alarm();
+  const attached = await oyster.directory.readAgentComputers(
+    old.agentId,
+    owner,
+  );
+  expect(attached).toMatchObject({
+    kind: "ok",
+    projection: {
+      attachments: [
+        { computerId: "agent-fixture", attachmentId: "starter-home:v1" },
+      ],
+    },
+  });
+  expect(oyster.home.content).toBe("the owner's existing instructions\n");
+  const reopened = oyster.reopen();
+  await oyster.agents.offerStarter(owner);
+  await oyster.alarm();
+  expect(await reopened.readAgentComputers(old.agentId, owner)).toEqual(
+    attached,
+  );
+  expect(await oyster.agents.list()).toHaveLength(1);
+});
+
+it("keeps a failed configured Home attach visible on the starter instead of declaring it ready", async () => {
+  const oyster = standalone({ runtime: "refused" });
+  await oyster.agents.offerStarter(owner);
+  await oyster.alarm();
+  const status = oyster.status();
+  expect(status.state).toBe("failed");
+  if (status.state !== "failed")
+    throw new Error("Expected a failed Home attach");
+  expect(status.reason).toContain("Computer");
+  expect(await oyster.agents.list()).toHaveLength(1);
+  expect(oyster.kept).toHaveLength(1);
+  expect(oyster.kept[0]).toContain(firstRunSection);
+  expect(oyster.kept[0]).toContain('skill.load({name: "setup-fungi"})');
+});
+
+it("does not undo a person's detached Computer when the old starter is upgraded", async () => {
+  const oyster = standalone();
+  await firstRun(oyster);
+  const [starter] = await oyster.agents.list();
+  if (starter === undefined) throw new Error("Expected the starter Agent");
+  const agentId = starter.agentId;
+  expect(
+    await oyster.directory.detachComputer(
+      {
+        agentId,
+        computerId: "agent-fixture",
+        attachmentId: "starter-home:v1",
+        requestId: "owner-detached",
+      },
+      owner,
+    ),
+  ).toMatchObject({ kind: "ok" });
+  await oyster.agents.offerStarter(owner);
+  await oyster.alarm();
+  expect(
+    await oyster.reopen().readAgentComputers(agentId, owner),
+  ).toMatchObject({ kind: "ok", projection: { attachments: [] } });
+});
+
+it("repairs concurrent owner reads once and preserves the attachment revision after restart", async () => {
+  const oyster = standalone();
+  const old = await storedStarter(oyster.agents, oyster.sql);
+  oyster.sql.exec(
+    "CREATE TABLE starter_agent (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, outcome TEXT NOT NULL, agent_id TEXT, at INTEGER NOT NULL) STRICT",
+  );
+  oyster.sql.exec(
+    "INSERT INTO starter_agent(id, version, outcome, agent_id, at) VALUES(1, 1, 'created', ?, 0)",
+    old.agentId,
+  );
+  await Promise.all([
+    oyster.request().offerStarter(owner),
+    oyster.request().offerStarter(owner),
+  ]);
+  await Promise.all([oyster.alarm(), oyster.alarm()]);
+  expect(oyster.replacements).toHaveLength(1);
+  expect(
+    await oyster.reopen().readAgentComputers(old.agentId, owner),
+  ).toMatchObject({
+    kind: "ok",
+    projection: {
+      revision: 1,
+      attachments: [{ computerId: "agent-fixture", version: 1 }],
+    },
+  });
+  expect(await oyster.agents.list()).toHaveLength(1);
+});
+
+it("names a revoked owner's attach refusal without writing a Home", async () => {
+  const oyster = standalone();
+  const old = await storedStarter(oyster.agents, oyster.sql);
+  oyster.sql.exec(
+    "CREATE TABLE starter_agent (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, outcome TEXT NOT NULL, agent_id TEXT, at INTEGER NOT NULL) STRICT",
+  );
+  oyster.sql.exec(
+    "INSERT INTO starter_agent(id, version, outcome, agent_id, at) VALUES(1, 1, 'created', ?, 0)",
+    old.agentId,
+  );
+  await oyster.agents.offerStarter(owner);
+  oyster.current.ownerId = "successor";
+  await oyster.alarm();
+  expect(oyster.status()).toMatchObject({
+    state: "failed",
+    reason: "The owner no longer has permission to attach this Computer",
+  });
+  expect(oyster.replacements).toEqual([]);
+  expect(oyster.home.content).toBeNull();
+  expect(
+    oyster.sql
+      .exec("SELECT COUNT(*) AS count FROM hub_agent_computers")
+      .toArray(),
+  ).toEqual([{ count: 0 }]);
+});
+
+it("exposes a failed repair with its Computer and cause through the ordinary Home read", async () => {
+  const oyster = standalone({ runtime: "refused" });
+  await oyster.agents.offerStarter(owner);
+  await oyster.alarm();
+  const [starter] = await oyster.agents.list();
+  if (starter === undefined) throw new Error("Expected the starter Agent");
+  const agentId = starter.agentId;
+  expect(await oyster.agents.readInstructions(agentId, owner)).toMatchObject({
+    agentId,
+    home: null,
+    homeRepair: {
+      state: "failed",
+      computerId: "agent-fixture",
+      reason: "The configured Computer is not available on this Oyster",
+    },
+  });
+  const file = await oyster.agents.readInstructions(agentId, owner);
+  if ("error" in file) throw new Error(file.error);
+  if (file.homeRepair?.state !== "failed")
+    throw new Error("Expected a failed repair");
+  expect(file.homeRepair.at).toBeGreaterThan(0);
+});
+
+it("does not report missing Home as a failed attachment when no attempt failed", async () => {
+  const oyster = standalone({ runtime: "none" });
+  await firstRun(oyster);
+  const [starter] = await oyster.agents.list();
+  if (starter === undefined) throw new Error("Expected the starter Agent");
+  const agentId = starter.agentId;
+  expect(
+    await oyster.agents.readInstructions(agentId, owner),
+  ).not.toHaveProperty("homeRepair");
+});
+
+it("reports a pending existing-starter repair before its wake runs", async () => {
+  const oyster = standalone();
+  const old = await storedStarter(oyster.agents, oyster.sql);
+  await oyster.agents.offerStarter(owner);
+  expect(
+    await oyster.agents.readInstructions(old.agentId, owner),
+  ).toMatchObject({
+    homeRepair: { state: "pending", computerId: "agent-fixture" },
+  });
+});
+
+it("keeps setup on an existing starter when its Home repair fails across restart", async () => {
+  const oyster = standalone({ runtime: "refused" });
+  const old = await storedStarter(oyster.agents, oyster.sql);
+  await oyster.agents.offerStarter(owner);
+  await oyster.alarm();
+  expect(oyster.status()).toMatchObject({
+    state: "failed",
+    agentId: old.agentId,
+    reason: "The configured Computer is not available on this Oyster",
+  });
+  expect(oyster.kept).toHaveLength(1);
+  expect(oyster.kept[0]).toContain(firstRunSection);
+  expect(
+    await oyster.agents.readInstructions(old.agentId, owner),
+  ).toMatchObject({
+    home: null,
+    homeRepair: {
+      state: "failed",
+      reason: "The configured Computer is not available on this Oyster",
+    },
+  });
+  oyster.reopen();
+  await oyster.agents.offerStarter(owner);
+  await oyster.alarm();
+  expect(oyster.kept).toHaveLength(1);
+  expect(await oyster.agents.list()).toHaveLength(1);
+  expect(oyster.home.content).toBeNull();
 });

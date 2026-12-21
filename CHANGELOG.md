@@ -1,5 +1,28 @@
 # @fungi.computer/oyster
 
+## 0.88.16
+
+### Patch Changes
+
+- Changes since 0.88.15:
+
+  - fix(oyster): keep starter setup when home attachment fails
+  - fix(oyster): expose an in-progress home repair
+  - fix(oyster): repair existing starters without a home computer
+
+- Updated dependencies
+  - @fungi.computer/agar@0.46.8
+  - @fungi.computer/braid@0.9.13
+  - @fungi.computer/computer@0.25.24
+  - @fungi.computer/darkroom@0.14.29
+  - @fungi.computer/nacre@0.18.8
+  - @fungi.computer/parakeet@0.25.10
+  - @fungi.computer/session-wire@0.0.74
+  - @fungi.computer/shiitake@0.27.5
+  - @fungi.computer/workflows-wire@0.7.110
+  - @fungi.computer/shiitake-extensions@0.17.81
+  - @fungi.computer/zookeeper@0.1.78
+
 ## 0.88.15
 
 ### Patch Changes

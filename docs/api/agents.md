@@ -41,6 +41,7 @@ An Agent's hosted extensions as the owner chooses them.
 
 ```ts
 type OysterAgentInstructions = Readonly<{
+  homeRepair?: AppAgentInstructions["homeRepair"];
   home: Readonly<{
     name: string;
   }> | null;
@@ -288,6 +289,7 @@ type OysterAgents = Readonly<{
   readModelChoice: Promise<AgentModelChoiceView | null>;
   readInstructions: Promise<
      | Readonly<object & Readonly<{
+     homeRepair?: AppAgentInstructions["homeRepair"];
      home:   | Readonly<{
         name: ...;
       }>
@@ -301,6 +303,7 @@ type OysterAgents = Readonly<{
   }>>;
   setInstructions: Promise<
      | Readonly<object & Readonly<{
+     homeRepair?: AppAgentInstructions["homeRepair"];
      home:   | Readonly<{
         name: ...;
       }>

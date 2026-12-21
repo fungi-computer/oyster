@@ -1,5 +1,6 @@
 import { doorFailureHandler } from "./door-errors.js";
 import type { AppSetup } from "@fungi.computer/agar";
+import type { AppAgentInstructions } from "@fungi.computer/agar/agents";
 /**
  * Agents for Apps on a standalone Oyster: one adapter shape and the routes
  * the App page calls. Apps reach agents through Agar's `agent.list`,
@@ -100,6 +101,7 @@ export type OysterAgentExtensionChoices = Readonly<{
 
 /** An Agent's AGENTS.md on its Home Computer, with the byte limit the host enforces. */
 export type OysterAgentInstructions = Readonly<{
+  homeRepair?: AppAgentInstructions["homeRepair"];
   /** The Home Computer holding the file; null when the Agent has none. */
   home: Readonly<{ name: string }> | null;
   /** The file's text; null when there is no Home or the file does not exist yet. */

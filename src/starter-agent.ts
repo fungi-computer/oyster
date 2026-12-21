@@ -427,6 +427,36 @@ export function createStarterLedger(
   };
 }
 
+/** Reopen only an identified, settled starter for the host's one-time Home upgrade. */
+export function repairStarterHome(
+  sql: WatchdogSqliteOwner["sql"],
+  agentId: string,
+  requestedBy: string,
+  now: number,
+): void {
+  const ledger = createStarterLedger(sql);
+  if (ledger.read() === undefined)
+    ledger.record({
+      version: starterAgent.version,
+      outcome: "seed-pending",
+      agentId,
+      at: now,
+      attemptAt: null,
+      failure: null,
+      dueAt: now,
+      attempts: 0,
+      requestedBy,
+    });
+  else
+    sql.exec(
+      "UPDATE starter_agent SET outcome = 'seed-pending', agent_id = ?, due_at = ?, attempt_at = NULL, failure_reason = NULL, failure_at = NULL, attempts = 0, requested_by = ? WHERE id = 1 AND ((outcome = 'created' AND agent_id = ?) OR outcome = 'team-not-empty')",
+      agentId,
+      now,
+      requestedBy,
+      agentId,
+    );
+}
+
 /**
  * An owner's read offers the starter if this Team never had its chance. It
  * runs in the read's own turn and only writes what is owed: the host's wake

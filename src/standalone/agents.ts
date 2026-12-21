@@ -320,6 +320,8 @@ import {
 } from "../agent-avatars.js";
 import {
   createStarterLedger,
+  repairStarterHome,
+  starterAgent,
   offerStarterAgent,
   runStarterAgent,
   seedStarterHome,
@@ -3997,6 +3999,41 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
         this.ctx.id.name !== scope.durableName("agents")
       )
         return "not-owner";
+      // Old starters predate Home attachment. Stage their repair once; the
+      // existing durable seed workflow owns retries and visible failure reasons.
+      if (this.env.OYSTER_COMPUTER_ID) {
+        const done = this.ctx.storage.sql
+          .exec("SELECT value FROM counters WHERE name = 'starter_home_v1'")
+          .toArray();
+        if (done.length === 0) {
+          const recorded = this.starterLedger.read()?.agentId;
+          const receipt = this.directory.readCreationReceipt(
+            this.grant(),
+            starterAgent.requestId,
+          );
+          const agentId = recorded ?? receipt?.agent.agentId;
+          const existing = this.list().find(
+            (agent) => agent.agentId === agentId && agent.createdBy === null,
+          );
+          if (existing !== undefined) {
+            this.ctx.storage.transactionSync(() => {
+              if (this.computers.revision(existing.agentId) === 0)
+                repairStarterHome(
+                  this.ctx.storage.sql,
+                  existing.agentId,
+                  JSON.stringify({
+                    tenantId,
+                    memberId: principal.actor.memberId,
+                  }),
+                  Date.now(),
+                );
+              this.ctx.storage.sql.exec(
+                "INSERT OR IGNORE INTO counters(name, value) VALUES('starter_home_v1', 1)",
+              );
+            });
+          }
+        }
+      }
       const offer = offerStarterAgent(
         {
           ledger: this.starterLedger,
@@ -4043,9 +4080,8 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
           oysterPrincipalId(current) === asked.memberId
         );
       },
-      // The ordinary create, then the ordinary owner attach of the host's own
-      // configured Computer as its Home. A host with no such Computer, or one
-      // the attach refuses, leaves the starter without a Home.
+      // The ordinary create commits before Home attachment. The durable seed
+      // step then attaches the configured Computer and records any refusal.
       // An Oyster is never suspended: the owner's own host runs its Home.
       maySeed: () => Promise.resolve(true),
       create: async (requestedBy, request) => {
@@ -4112,25 +4148,6 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
           },
           "owner-direct",
         );
-        const computerId = this.env.OYSTER_COMPUTER_ID;
-        // The Agent exists now; a failed Home attach must not fail the
-        // create, or the starter ledger is never written. It is reported,
-        // and the seed falls back to the Agent's own record.
-        if (computerId !== "")
-          await Promise.resolve()
-            .then(() =>
-              this.attachComputer(
-                {
-                  agentId: agent.agentId,
-                  attachmentId: starterHomeAttachment,
-                  computerId,
-                  requestId: starterHomeAttachment,
-                },
-                principal,
-                asked.tenantId,
-              ),
-            )
-            .catch(report);
         return { status: "created", agentId: agent.agentId };
       },
       // No money step on Oyster: the owner brings their own model, so the
@@ -4142,6 +4159,41 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
         if (creator === null) throw new Error("the starter has no creator");
         const actor = JSON.stringify(asOwner(creator));
         const agent = this.env.AGENTS.getByName(agentId);
+        const computerId = this.env.OYSTER_COMPUTER_ID;
+        if (computerId && this.computers.revision(agentId) === 0) {
+          const requested = decodeStarterRequester(
+            this.starterLedger.read()?.requestedBy ?? "",
+          );
+          try {
+            const attached = await this.attachComputer(
+              {
+                agentId,
+                attachmentId: starterHomeAttachment,
+                computerId,
+                requestId: starterHomeAttachment,
+              },
+              asOwner(creator),
+              requested?.tenantId ?? defaultTenant,
+            );
+            if (attached.kind !== "ok")
+              throw new Error(
+                attached.error === "not_found"
+                  ? "The configured Computer is not available on this Oyster"
+                  : attached.error === "not_granted"
+                    ? "The owner no longer has permission to attach this Computer"
+                    : "The Computer attachment conflicts with an earlier request",
+              );
+          } catch (cause: unknown) {
+            // The starter can begin setup while its Home repair remains failed.
+            // Keep the original attach cause for the durable status and UI action.
+            await seedStarterHome((content) =>
+              withDoorFailures(() =>
+                agent.seedFirstConversation(content, actor),
+              ),
+            );
+            throw cause;
+          }
+        }
         await seedStarterHome(async (content) => {
           const result = await withDoorFailures(() =>
             agent.replaceInstructions(actor, null, content),
@@ -4867,14 +4919,41 @@ export function standaloneAgents(
       if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
       if (!(await withDoorFailures(() => directory().has(agentId))))
         return { error: "not_found" };
-      return {
-        agentId,
-        ...(await withDoorFailures(() =>
-          env.AGENTS.getByName(agentId).readInstructions(
-            JSON.stringify(principal),
-          ),
-        )),
-      };
+      const file = await withDoorFailures(() =>
+        env.AGENTS.getByName(agentId).readInstructions(
+          JSON.stringify(principal),
+        ),
+      );
+      if (file.home === null && env.OYSTER_COMPUTER_ID) {
+        const status = await withDoorFailures(() =>
+          directory().starterStatus(),
+        );
+        if (
+          (status.state === "seeding" || status.state === "queued") &&
+          status.agentId === agentId
+        )
+          return {
+            agentId,
+            ...file,
+            homeRepair: {
+              computerId: env.OYSTER_COMPUTER_ID,
+              state: "pending",
+            },
+          };
+        if (status.state === "failed" && status.agentId === agentId) {
+          return {
+            agentId,
+            ...file,
+            homeRepair: {
+              computerId: env.OYSTER_COMPUTER_ID,
+              state: "failed",
+              reason: status.reason,
+              at: status.at,
+            },
+          };
+        }
+      }
+      return { agentId, ...file };
     },
     setInstructions: async (agentId, edit, principal) => {
       if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
