@@ -1362,7 +1362,7 @@ export async function tryOyster(
     if ((await effects.modelSetup({ url, key, signal })) === "missing")
       ui.warn(
         "No model is connected yet, so Agents can't answer.",
-        `Open Oyster, choose Keys, then Model keys, and add a key. Guide: ${modelKeyGuideUrl}`,
+        `Open Oyster, choose System Settings, then Vault, and add a model key. Guide: ${modelKeyGuideUrl}`,
       );
     // The rest of the starter Apps build here, two at a time, while the desktop
     // is already usable. Each reports one line; a failure never stops the rest.

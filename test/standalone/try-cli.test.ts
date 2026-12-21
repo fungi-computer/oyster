@@ -1276,7 +1276,7 @@ describe("oyster try", () => {
       missing.ui,
     );
     expect(missing.text()).toContain("No model is connected yet");
-    expect(missing.text()).toContain("Keys, then Model keys");
+    expect(missing.text()).toContain("System Settings, then Vault");
     expect(missing.text()).toContain(
       "docs.fungi.computer/models/your-own-key/",
     );

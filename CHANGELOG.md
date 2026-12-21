@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.89.2
+
+### Patch Changes
+
+- Changes since 0.89.1:
+
+  - fix(oyster): align first-run proof and model key guidance
+
 ## 0.89.1
 
 ### Patch Changes
