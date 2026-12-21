@@ -1,5 +1,20 @@
 # @fungi.computer/oyster
 
+## 0.88.14
+
+### Patch Changes
+
+- Changes since 0.88.13:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Bonsai release.
+  - Updated starter Apps for the Grove release.
+  - Updated starter Apps for the Caps release.
+
+- Updated dependencies
+  - @fungi.computer/caps@0.25.1
+  - @fungi.computer/parakeet@0.25.8
+
 ## 0.88.13
 
 ### Patch Changes
