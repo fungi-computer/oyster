@@ -492,7 +492,24 @@ async function appPermissionsProof(t, control = {}) {
       // The trusted-origin code already loaded is not evicted. Its next load
       // must be refused, and the owner must retain the shell-less consent link.
       await page.goto("http://localhost/");
-      await page.getByRole("link", { name: "App access" }).click();
+      await page
+        .getByText("Your desktop needs approval before it can open.", {
+          exact: true,
+        })
+        .waitFor();
+      const review = page.getByRole("link", {
+        name: "Review desktop access",
+        exact: true,
+      });
+      assert.equal(
+        await review.getAttribute("href"),
+        "/api/installations/desktop/grants",
+      );
+      assert.equal(await page.locator(".app-grid").count(), 0);
+      await review.click();
+      await page.waitForURL(
+        "http://localhost/api/installations/desktop/grants",
+      );
       const consent = page.getByLabel("Shell permissions", { exact: true });
       await consent
         .getByLabel("Shell not allowed")
