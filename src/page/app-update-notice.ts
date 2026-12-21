@@ -11,7 +11,9 @@ const toasterId = "oyster-app-updates";
  * the Desktop App, so it also works when the Desktop itself is what waits.
  * Declined updates stay quiet; the App's permissions still offer them.
  */
-export async function announceAppUpdates(): Promise<void> {
+export async function announceAppUpdates(
+  review?: (installationId: string) => void,
+): Promise<void> {
   const response = await fetch("/api/app-updates", {
     headers: { Accept: "application/json" },
     credentials: "same-origin",
@@ -35,6 +37,10 @@ export async function announceAppUpdates(): Promise<void> {
       action: {
         label: "Review",
         onClick: () => {
+          if (review !== undefined) {
+            review(installationId);
+            return;
+          }
           window.open(
             `/api/installations/${encodeURIComponent(installationId)}/grants`,
             "_blank",

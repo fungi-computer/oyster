@@ -16,6 +16,7 @@ import {
   sharedRead,
 } from "./child-selection.js";
 import { createGillClient } from "@fungi.computer/gills";
+import { addressKey } from "@fungi.computer/nacre/app-directory";
 import { createRoot } from "react-dom/client";
 import { Alert } from "@fungi.computer/caps/components/alert";
 import { Button } from "@fungi.computer/caps/components/button";
@@ -594,6 +595,23 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
       },
       mountSignal,
     );
+    void announceAppUpdates(
+      controls.sections?.includes("apps") === false
+        ? undefined
+        : (installationId) => {
+            controls.openSettings(
+              controls.parseSettings({
+                category: "apps",
+                appKey: addressKey({ kind: "installation", installationId }),
+                section: "permissions",
+              }),
+              { restoreFocus: true },
+            );
+          },
+    ).catch((cause: unknown) => {
+      // The App's permissions still show the update; the desktop opens anyway.
+      console.error("app_updates_unavailable", cause);
+    });
     return () => {
       unmountShell();
       dispose();
@@ -613,10 +631,6 @@ const start = async (): Promise<void> => {
   // The shell and every App it opened leave with the page.
   window.addEventListener("pagehide", await mountShell(config), {
     once: true,
-  });
-  await announceAppUpdates().catch((cause: unknown) => {
-    // The App's permissions still show the update; the desktop opens anyway.
-    console.error("app_updates_unavailable", cause);
   });
 };
 

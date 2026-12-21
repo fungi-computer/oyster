@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.88.13
+
+### Patch Changes
+
+- Changes since 0.88.12:
+
+  - fix(oyster): open update reviews inside the desktop
+
 ## 0.88.12
 
 ### Patch Changes

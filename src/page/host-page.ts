@@ -79,8 +79,6 @@ if (panel && live && panel.dataset.ink) {
           };
         },
       });
-      const canvas = live.querySelector("canvas");
-      if (canvas) canvas.style.height = "100%";
       panel.dataset.ready = "true";
     } catch (cause) {
       // Decoration is optional. Keep the approved static plate on any failure.
