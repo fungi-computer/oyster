@@ -14,6 +14,9 @@ import type { Artifacts, ArtifactsForkResult } from "@fungi.computer/burrow";
 import { normalizeAppPublisherRecipe } from "@fungi.computer/oyster/build-contract";
 import {
   forkAppSource,
+  createAppSourceForkRequests,
+  appSourceForkSchemaStatements,
+  readAppSourceForkParent,
   AppSourceForkError,
   parseTemplateSeedClaim,
   recordTemplateSeed,
@@ -908,6 +911,65 @@ it("refuses a recovered destination from a different valid seed of the same App"
         f,
       ),
     ).toMatchObject({ kind: "refused", code: "fork_conflict" });
+  } finally {
+    f.database.close();
+  }
+});
+
+it("exposes fork lineage only after the server workflow completes in its own home", async () => {
+  const f = fixture();
+  const owner = fromNodeSqlite(f.database);
+  try {
+    await seedPlatform(f);
+    for (const statement of appSourceForkSchemaStatements)
+      owner.sql.exec(statement);
+    let available = false;
+    const requests = createAppSourceForkRequests({
+      teamId,
+      sql: owner.sql,
+      commit: (body) => Promise.resolve(owner.transactionSync(body)),
+      authorize: () => Promise.resolve(null),
+      installedSource: () =>
+        Promise.resolve({
+          kind: "installed" as const,
+          release: released(platformAppId),
+        }),
+      repository: (appId) => appId,
+      forkAndRegister: async (input) =>
+        available
+          ? forkAppSource(input, f)
+          : {
+              kind: "refused",
+              code: "provider_unavailable",
+              message: "unavailable",
+            },
+      recordFailure: f.recordFailure,
+    });
+    const input = {
+      actorUserId: "owner",
+      requestId: "fork-lineage",
+      platformAppId,
+    };
+    await requests.fork(input);
+    const row = owner.sql
+      .exec(
+        "SELECT json_extract(receipt,'$.appId') AS appId FROM app_source_fork_requests",
+      )
+      .toArray()[0];
+    const forkId = parseAppId(row?.appId);
+    expect(readAppSourceForkParent(owner.sql, teamId, forkId)).toBeNull();
+    available = true;
+    expect(await requests.fork(input)).toMatchObject({
+      kind: "forked",
+      appId: forkId,
+    });
+    expect(readAppSourceForkParent(owner.sql, teamId, forkId)).toBe(
+      platformAppId,
+    );
+    expect(readAppSourceForkParent(owner.sql, "team_other", forkId)).toBeNull();
+    expect(
+      readAppSourceForkParent(owner.sql, teamId, parseAppId("app_unknown")),
+    ).toBeNull();
   } finally {
     f.database.close();
   }

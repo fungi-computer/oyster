@@ -13,6 +13,15 @@ import {
 } from "../../src/standalone/try-worker.js";
 import { holdPort, startOnFreePort } from "./free-port.js";
 
+// Miniflare can finish trace-store writes after its runtime has torn down.
+// Node retries transient busy/non-empty directories; persistent failures escape.
+const trialDirectoryRemoval = {
+  recursive: true,
+  force: true,
+  maxRetries: 5,
+  retryDelay: 100,
+} as const;
+
 it("delivers active and retained wrapping keys as private Worker bindings", () => {
   const configuration = trialWorkerConfiguration({
     directory: "/synthetic",
@@ -139,7 +148,7 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
   } finally {
     await worker?.dispose();
     process.chdir(previousCwd);
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, trialDirectoryRemoval);
     vi.unstubAllEnvs();
   }
 }, 30_000);
@@ -188,7 +197,7 @@ it("names a taken port, or a Worker that cannot load, instead of waiting forever
     await expect(startOnFreePort(start)).rejects.toThrow();
   } finally {
     process.chdir(previousCwd);
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, trialDirectoryRemoval);
     vi.unstubAllEnvs();
   }
 }, 30_000);

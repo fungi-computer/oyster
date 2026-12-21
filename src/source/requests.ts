@@ -51,6 +51,24 @@ const recordSchema = Schema.Union([pendingSchema, completeSchema]);
 const recordCodec = Schema.fromJsonString(recordSchema);
 const inputCodec = Schema.fromJsonString(requestSchema);
 const closed = { onExcessProperty: "error" } as const;
+/** Only a completed, server-recorded fork in this home can inherit its source's installation. */
+export function readAppSourceForkParent(
+  sql: WatchdogSqliteOwner["sql"],
+  teamId: string,
+  appId: AppId,
+): AppId | null {
+  const row = sql
+    .exec(
+      "SELECT input,receipt FROM app_source_fork_requests WHERE home_key=? AND json_extract(receipt,'$.state')='complete' AND json_extract(receipt,'$.appId')=? ORDER BY rowid DESC LIMIT 1",
+      teamId,
+      appId,
+    )
+    .toArray()[0];
+  if (row === undefined) return null;
+  Schema.decodeUnknownSync(recordCodec, closed)(row.receipt);
+  return Schema.decodeUnknownSync(inputCodec, closed)(row.input).platformAppId;
+}
+
 export type AppSourceForkRequest = Schema.Schema.Type<typeof requestSchema>;
 /** The host supplies its installed selection, never an App-supplied Release. */
 export type InstalledForkSource =

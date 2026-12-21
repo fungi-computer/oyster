@@ -1,3 +1,4 @@
+import { WhistleAgentAuthority } from "@fungi.computer/whistle";
 // @vitest-environment jsdom
 import { createCapabilityRegistry } from "@fungi.computer/agar";
 import {
@@ -117,10 +118,12 @@ it("shares only this admitted desktop's live Agent commands, not another page's 
   );
   try {
     await printsCommands.handlers.registerCommands({
+      agentAuthority: new WhistleAgentAuthority("automatic"),
       commands: [edit, submit, human],
       invoke,
     });
     await otherCommands.handlers.registerCommands({
+      agentAuthority: new WhistleAgentAuthority("automatic"),
       commands: [edit],
       invoke: otherInvoke,
     });
@@ -238,6 +241,7 @@ it.each(["resolve", "reject"] as const)(
     });
     try {
       await first.handlers.registerCommands({
+        agentAuthority: new WhistleAgentAuthority("automatic"),
         commands: [definition],
         invoke: () => {
           signalStarted();
@@ -259,6 +263,7 @@ it.each(["resolve", "reject"] as const)(
       const replacement = commands.mount("prints", [definition]);
       const nextInvoke = vi.fn(() => Promise.resolve("new window"));
       await replacement.handlers.registerCommands({
+        agentAuthority: new WhistleAgentAuthority("automatic"),
         commands: [definition],
         invoke: nextInvoke,
       });
@@ -353,8 +358,13 @@ it("one page owner releases departed windows and identically named Sessions acro
   const closeFirst = browser.mount(firstFrame, first.agentCommands);
   const invoke = vi.fn(() => Promise.resolve("first"));
   try {
-    await first.handlers.registerCommands({ commands: [paint, human], invoke });
+    await first.handlers.registerCommands({
+      agentAuthority: new WhistleAgentAuthority("automatic"),
+      commands: [paint, human],
+      invoke,
+    });
     await second.handlers.registerCommands({
+      agentAuthority: new WhistleAgentAuthority("automatic"),
       commands: [paint],
       invoke: () => Promise.resolve("second"),
     });

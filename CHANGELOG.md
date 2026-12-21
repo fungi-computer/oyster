@@ -1,5 +1,39 @@
 # @fungi.computer/oyster
 
+## 0.88.18
+
+### Patch Changes
+
+- Changes since 0.88.17:
+
+  - fix(whistle): guard native agent execution and form schemas
+  - fix(hub): require recorded source lineage for app replacement
+  - fix(oyster): declare the lazy ui host sdk chunk in the tarball
+  - fix(knapsack): defer live app tools until first use
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.47.0
+  - @fungi.computer/caps@0.26.0
+  - @fungi.computer/knapsack@0.5.0
+  - @fungi.computer/nacre@0.18.10
+  - @fungi.computer/parakeet@0.25.12
+  - @fungi.computer/shiitake-extensions@0.17.83
+  - @fungi.computer/whistle@0.6.0
+  - @fungi.computer/braid@0.9.15
+  - @fungi.computer/computer@0.25.26
+  - @fungi.computer/darkroom@0.14.31
+  - @fungi.computer/session-wire@0.0.76
+  - @fungi.computer/shiitake@0.27.7
+  - @fungi.computer/workflows-wire@0.7.112
+  - @fungi.computer/computer-contract@0.6.63
+  - @fungi.computer/zookeeper@0.1.80
+
 ## 0.88.17
 
 ### Patch Changes

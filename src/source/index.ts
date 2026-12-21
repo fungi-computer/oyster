@@ -43,6 +43,7 @@ export {
 
 export {
   createAppSourceForkRequests,
+  readAppSourceForkParent,
   appSourceForkSchemaStatements,
   type AppSourceForkRequest,
   type InstalledForkSource,

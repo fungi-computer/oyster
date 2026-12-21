@@ -85,7 +85,7 @@ it.each([
     ],
   },
 ])(
-  "publishes setup ($terminal) and only admitted commands (write=$writable, theme refused=$themeFailure) until $closing",
+  "publishes setup ($terminal) and fences guest commands with unclassified backend handles (write=$writable, theme refused=$themeFailure) until $closing",
   async ({
     writable,
     closing,
@@ -322,13 +322,18 @@ it.each([
     const firstDiscovery = await discoverUiCommands(ui, "session_stage");
     expect(firstDiscovery).toMatchObject([{ command: { id: "set-scene" } }]);
     const firstKey = await discoverUiCommand(ui, "session_stage", "set-scene");
-    expect(await invokeUi(ui, "session_stage", "execute", firstKey)).toEqual({
-      status: "handled",
-      result: "scene updated",
+    // Oyster always supplies the unclassified app.backend/app.methods handles.
+    // Discovery stays live, but PR1's guard refuses before guest dispatch.
+    expect(
+      await invokeUi(ui, "session_stage", "execute", firstKey),
+    ).toMatchObject({
+      status: "failed",
+      error: { code: "human_confirmation_required" },
     });
-    expect(handler).toHaveBeenCalledOnce();
+    expect(handler).not.toHaveBeenCalled();
     remove();
-    await app.commands.register(replacement, () => "scene replaced");
+    const replacementHandler = vi.fn(() => "scene replaced");
+    await app.commands.register(replacement, replacementHandler);
     const replacementDiscovery = await discoverUiCommands(ui, "session_stage");
     expect(replacementDiscovery).toMatchObject([
       { command: { id: "replace-scene" } },
@@ -357,10 +362,11 @@ it.each([
     });
     expect(
       await invokeUi(ui, "session_second", "execute", replacementKey),
-    ).toEqual({
-      status: "handled",
-      result: "scene replaced",
+    ).toMatchObject({
+      status: "failed",
+      error: { code: "human_confirmation_required" },
     });
+    expect(replacementHandler).not.toHaveBeenCalled();
     await app.ui.reportAgentSessionSelection(null);
     expect(await invokeUi(ui, "session_second", "discover")).toEqual({
       status: "unavailable",
