@@ -3,7 +3,11 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { parseSha256Digest } from "@fungi.computer/puffball";
+import {
+  parseReleaseId,
+  parseSha256Digest,
+  parseStableRoute,
+} from "@fungi.computer/puffball";
 import type * as z from "zod";
 import { quotedAppName } from "../../src/apps/held-updates.js";
 import { AppPermissionsView } from "../../src/page/app-permissions.js";
@@ -17,6 +21,57 @@ import {
 } from "../../src/apps/permissions.js";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+it("the shared update card offers a public revision without an access approval and preserves Retry", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+  const onUpdate = vi.fn();
+  const render = (disabled: boolean, retry = false) => {
+    act(() => {
+      root.render(
+        createElement(AppUpdateCard, {
+          kind: "available",
+          appName: "Notes",
+          update: {
+            releaseId: parseReleaseId("rel_next"),
+            surfaceRoute: parseStableRoute("/notes"),
+            currentSequence: 4,
+            nextSequence: 7,
+          },
+          canDecide: true,
+          disabled,
+          retry,
+          onUpdate,
+        }),
+      );
+    });
+  };
+  render(false);
+  expect(container.textContent).toContain("Update available: Rev. 4 → Rev. 7");
+  expect(container.textContent).not.toContain("Update and allow");
+  expect(container.textContent).not.toContain("Keep current version");
+  const button = () => container.querySelector("button");
+  act(() => {
+    button()?.click();
+  });
+  expect(onUpdate).toHaveBeenCalledOnce();
+  render(true);
+  expect(button()?.disabled).toBe(true);
+  render(false, true);
+  expect(button()?.textContent).toBe("Retry update");
+  act(() => {
+    button()?.click();
+  });
+  expect(onUpdate).toHaveBeenCalledTimes(2);
+  expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+});
 
 function updatePage(update: z.input<typeof appPermissionPageSchema>["update"]) {
   const digest = `sha256:${"a".repeat(64)}`;
@@ -826,6 +881,7 @@ it.each([
     const render = (state: "waiting" | "declined") =>
       renderToStaticMarkup(
         createElement(AppUpdateCard, {
+          kind: "held",
           appName: "Notes",
           update: {
             releaseId: "rel_next",
@@ -952,6 +1008,7 @@ it("shows an unreadable held update with Retry while retaining the permissions e
 it("offers activation Retry without pretending the already selected version can be declined", () => {
   const html = renderToStaticMarkup(
     createElement(AppUpdateCard, {
+      kind: "held",
       appName: "Inkcap",
       update: {
         releaseId: "rel_next",

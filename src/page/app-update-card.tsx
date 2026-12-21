@@ -1,6 +1,9 @@
 import { Alert } from "@fungi.computer/caps/components/alert";
 import { Button } from "@fungi.computer/caps/components/button";
-import type { HeldUpdateView } from "@fungi.computer/nacre/app-directory";
+import type {
+  AppPermissionFacts,
+  HeldUpdateView,
+} from "@fungi.computer/nacre/app-directory";
 import type { ReactNode } from "react";
 import { quotedAppName } from "../apps/held-updates.js";
 
@@ -60,26 +63,53 @@ function NewLines({
   );
 }
 
-/**
- * The one card for an App update that asks for more access: everything it adds,
- * and a decision on the whole update. Once declined it stays, quietly, so
- * the update can still be taken but never asks again by itself.
- */
-export function AppUpdateCard({
-  appName,
-  update,
-  canDecide,
-  disabled,
-  onDecide,
-  needsActivation = false,
-}: Readonly<{
-  appName: string;
-  update: HeldUpdateView;
-  canDecide: boolean;
-  disabled: boolean;
-  onDecide: (decision: "accept" | "decline") => void;
-  needsActivation?: boolean;
-}>) {
+/** One update presentation for Settings hosts, before and during access review. */
+export function AppUpdateCard(
+  props: Readonly<{
+    appName: string;
+    canDecide: boolean;
+    disabled: boolean;
+  }> &
+    (
+      | Readonly<{
+          kind: "available";
+          update: NonNullable<AppPermissionFacts["availableUpdate"]>;
+          retry: boolean;
+          onUpdate: () => void;
+        }>
+      | Readonly<{
+          kind: "held";
+          update: HeldUpdateView;
+          onDecide: (decision: "accept" | "decline") => void;
+          needsActivation?: boolean;
+        }>
+    ),
+) {
+  const { appName, canDecide, disabled } = props;
+  if (props.kind === "available") {
+    const { update, retry, onUpdate } = props;
+    return (
+      <Alert
+        tone="info"
+        role="status"
+        title={`Update available: Rev. ${String(update.currentSequence)} → Rev. ${String(update.nextSequence)}`}
+        description="You’ll be asked before the App gets any new access."
+        action={
+          canDecide ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={disabled}
+              onClick={onUpdate}
+            >
+              {retry ? "Retry update" : "Update"}
+            </Button>
+          ) : undefined
+        }
+      />
+    );
+  }
+  const { update, onDecide, needsActivation = false } = props;
   const name = quotedAppName(appName);
   const declined = update.state === "declined";
   const copy = words(name, update.followsDefault === true, canDecide);

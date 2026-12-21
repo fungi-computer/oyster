@@ -677,6 +677,7 @@ function PermissionEditor({
       )}
       {view.update !== null && (
         <AppUpdateCard
+          kind="held"
           appName={view.appName}
           needsActivation={view.updateNeedsActivation === true}
           update={view.update}

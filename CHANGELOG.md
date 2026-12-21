@@ -1,5 +1,35 @@
 # @fungi.computer/oyster
 
+## 0.88.17
+
+### Patch Changes
+
+- Changes since 0.88.16:
+
+  - Updated starter Apps for the Inkcap release.
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Grove release.
+  - Updated starter Apps for the Puffball release.
+
+- Updated dependencies
+  - @fungi.computer/puffball@0.26.11
+  - @fungi.computer/agar@0.46.9
+  - @fungi.computer/braid@0.9.14
+  - @fungi.computer/darkroom@0.14.30
+  - @fungi.computer/forage@0.8.26
+  - @fungi.computer/mycelium@0.6.31
+  - @fungi.computer/nacre@0.18.9
+  - @fungi.computer/parakeet@0.25.11
+  - @fungi.computer/workflows-wire@0.7.111
+  - @fungi.computer/computer@0.25.25
+  - @fungi.computer/session-wire@0.0.75
+  - @fungi.computer/shiitake@0.27.6
+  - @fungi.computer/knapsack@0.4.82
+  - @fungi.computer/veil@0.14.13
+  - @fungi.computer/shiitake-extensions@0.17.82
+  - @fungi.computer/zookeeper@0.1.79
+  - @fungi.computer/computer-contract@0.6.62
+
 ## 0.88.16
 
 ### Patch Changes
