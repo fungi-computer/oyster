@@ -394,7 +394,8 @@ it("pins each installation's latest settlement while a newer command is still pe
     expect(await port.read("books-latest", "books")).toMatchObject({
       state: "refused",
     });
-    expect(state.executions()).toBe(4);
+    // The queued command also expires from its retained admission time.
+    expect(state.executions()).toBe(3);
   } finally {
     clock.mockRestore();
     state.database.close();
@@ -1336,7 +1337,7 @@ it("refuses a replay that changes the retained install origin", async () => {
 });
 
 it.each(["threw", "unconfirmed"] as const)(
-  "settles an executor that %s before the commit as not applied",
+  "settles an executor that %s preserves its failure reason before commit",
   async (exit) => {
     const lost = new TypeError("Loopback executor disconnected");
     const state = fixture(async (command, port) => {
@@ -1351,8 +1352,11 @@ it.each(["threw", "unconfirmed"] as const)(
       await runtime.tick();
       expect(await port.read(admission.requestId, "notes")).toMatchObject({
         state: "refused",
-        status: 503,
-        code: "installation_not_applied",
+        status: exit === "threw" ? 500 : 503,
+        code:
+          exit === "threw"
+            ? "installation_execution_failed"
+            : "installation_not_applied",
       });
       expect(state.rows.has("notes")).toBe(false);
       if (exit === "threw")
@@ -1431,3 +1435,31 @@ it("an expired UI check claimant cannot release or settle its successor's claim"
     state.database.close();
   }
 });
+
+it.each(["throw", "reply"] as const)(
+  "keeps the step timeout reason when a late %s beats its timer callback",
+  async (answer) => {
+    const at = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(at);
+    const state = fixture(async (command, port) => {
+      await port.progress(command.admission.requestId, "preparing");
+      clock.mockReturnValue(at + 120_001);
+      if (answer === "throw")
+        throw new Error("Instance reply arrived after its deadline");
+      return { state: "refused", status: 503, code: "fixture_late_failure" };
+    });
+    try {
+      const { runtime, port } = await state.make();
+      await port.admit(admission);
+      await runtime.tick();
+      expect(await port.read(admission.requestId, "notes")).toMatchObject({
+        state: "refused",
+        status: 504,
+        code: "installation_preparing_timed_out",
+      });
+    } finally {
+      clock.mockRestore();
+      state.database.close();
+    }
+  },
+);

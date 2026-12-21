@@ -71,12 +71,14 @@ export function AppUpdateCard({
   canDecide,
   disabled,
   onDecide,
+  needsActivation = false,
 }: Readonly<{
   appName: string;
   update: HeldUpdateView;
   canDecide: boolean;
   disabled: boolean;
   onDecide: (decision: "accept" | "decline") => void;
+  needsActivation?: boolean;
 }>) {
   const name = quotedAppName(appName);
   const declined = update.state === "declined";
@@ -91,7 +93,7 @@ export function AppUpdateCard({
         onDecide("accept");
       }}
     >
-      Update and allow
+      {needsActivation ? "Retry update" : "Update and allow"}
     </Button>
   );
   return (
@@ -100,9 +102,17 @@ export function AppUpdateCard({
       aria-label={`${name} update`}
       tone={declined ? "neutral" : "info"}
       title={
-        declined ? copy.declined : `An update to ${name} asks for more access`
+        needsActivation
+          ? `The new version of ${name} needs to finish starting`
+          : declined
+            ? copy.declined
+            : `An update to ${name} asks for more access`
       }
-      {...(!declined && { description: copy.waiting })}
+      {...(!declined && {
+        description: needsActivation
+          ? "Oyster selected this version but did not confirm it started. Retry to finish switching over."
+          : copy.waiting,
+      })}
       action={declined && canDecide ? accept : undefined}
     >
       <ul style={{ listStyle: "disc", margin: 0, paddingLeft: "1rem" }}>
@@ -138,17 +148,19 @@ export function AppUpdateCard({
           }}
         >
           {accept}
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={disabled}
-            onClick={() => {
-              onDecide("decline");
-            }}
-          >
-            {copy.decline}
-          </Button>
+          {!needsActivation && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => {
+                onDecide("decline");
+              }}
+            >
+              {copy.decline}
+            </Button>
+          )}
         </div>
       )}
     </Alert>

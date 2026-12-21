@@ -842,6 +842,12 @@ type InstallationOperations = Readonly<{
         }>;
      };
      state: "pending";
+     phase?:   | "queued"
+        | "downloading"
+        | "checking"
+        | "preparing"
+        | "activating"
+        | "done";
   }>;
   read: Promise<
      | {
@@ -1007,6 +1013,12 @@ type InstallationOperations = Readonly<{
         }>;
      };
      state: "pending";
+     phase?:   | "queued"
+        | "downloading"
+        | "checking"
+        | "preparing"
+        | "activating"
+        | "done";
    }
     | null>;
   awaitSettled: Promise<
@@ -1173,6 +1185,12 @@ type InstallationOperations = Readonly<{
         }>;
      };
      state: "pending";
+     phase?:   | "queued"
+        | "downloading"
+        | "checking"
+        | "preparing"
+        | "activating"
+        | "done";
    }
     | null>;
   load: Promise<
@@ -1389,6 +1407,12 @@ type InstallationOperations = Readonly<{
            }>;
         };
         state: "pending";
+        phase?:   | "queued"
+           | "downloading"
+           | "checking"
+           | "preparing"
+           | "activating"
+           | "done";
      };
    }
     | null>;
@@ -1410,6 +1434,7 @@ type InstallationOperations = Readonly<{
      state: "declined" | "waiting";
    }
     | null>;
+  progress: Promise<void>;
   declineUpdate: Promise<void>;
   hold: Promise<{
      release: {
@@ -1701,6 +1726,12 @@ type InstallationOperations = Readonly<{
            }>;
         };
         state: "pending";
+        phase?:   | "queued"
+           | "downloading"
+           | "checking"
+           | "preparing"
+           | "activating"
+           | "done";
      };
   }>;
   commit: Promise<InstallationCommit>;

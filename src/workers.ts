@@ -537,13 +537,21 @@ export class OysterRegistry<
       registryName: ctx.id.name ?? "",
       generation: () => this.generation(),
       get: (installationId) => this.get(installationId),
-      compareAndPut: (installation, version, generation, scope, answered) =>
+      compareAndPut: (
+        installation,
+        version,
+        generation,
+        scope,
+        answered,
+        deadlineAt,
+      ) =>
         this.#installations.compareAndPut(
           installation,
           version,
           generation,
           scope.tenantId,
           answered,
+          deadlineAt,
         ),
       execute: (command) =>
         ctx.exports

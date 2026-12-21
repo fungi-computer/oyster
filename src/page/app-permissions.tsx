@@ -1,3 +1,5 @@
+import { AppUpdateProgress } from "./app-update-progress.js";
+import type { InstallationPhase } from "../installation-progress.js";
 import { failureMessage } from "@fungi.computer/agar/errors";
 import { appCallMethodLabel } from "@fungi.computer/nacre/app-directory";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -33,6 +35,15 @@ import {
   type PermissionEdit,
 } from "../apps/permissions.js";
 
+// Settings hosts may compose the owner-provided pieces without its full editor.
+export { AppUpdateCard } from "./app-update-card.js";
+export { AppUpdateProgress } from "./app-update-progress.js";
+export {
+  installationSteps,
+  installationPhaseSchema,
+  type InstallationPhase,
+} from "../installation-progress.js";
+
 /** The shared editor's host navigation guard, not an approval decision. */
 export type PermissionLeaveState = "clean" | "dirty" | "pending" | "uncertain";
 
@@ -41,6 +52,15 @@ export type AppPermissionsViewProps = Readonly<{
   appKey: string;
   onAccepted?: () => Promise<void>;
   onStateChange?: (state: PermissionLeaveState) => void;
+  /** The host routes update notices to its desktop, independent of editor layout. */
+  onUpdateNotice?: (
+    notice: Readonly<{
+      kind: "success" | "failure";
+      appName: string;
+      message: string;
+      retry?: () => void;
+    }>,
+  ) => void;
 }>;
 
 const gridHeadings = {
@@ -217,9 +237,19 @@ function PermissionEditor({
   appKey,
   onAccepted,
   onStateChange,
+  onUpdateNotice,
 }: AppPermissionsViewProps) {
   const [view, setView] = useState<AppPermissionsViewData | null>(null);
+  const currentView = useRef<AppPermissionsViewData | null>(null);
+  const adoptView = useCallback((next: AppPermissionsViewData) => {
+    currentView.current = next;
+    setView(next);
+  }, []);
   const [draft, setDraft] = useState<PermissionDraft>(new Map());
+  const [updatePhase, setUpdatePhase] = useState<InstallationPhase | null>(
+    null,
+  );
+  const [updateFailed, setUpdateFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [retired, setRetired] = useState(false);
@@ -231,6 +261,10 @@ function PermissionEditor({
   const asked = useRef<ReadonlySet<PermissionGroup["id"]> | null>(null);
   const describeId = useId();
   const mounted = useRef(true);
+  const retryUpdate = useRef<(answer: UpdateDecision, appName: string) => void>(
+    () => undefined,
+  );
+  const retryHeldRead = useRef<() => void>(() => undefined);
   /** Failures and flow notices are toasts, never text that reflows the form. */
   const toastError = (text: string) =>
     toast.error(text, { toasterId: describeId, closeButton: true });
@@ -250,8 +284,17 @@ function PermissionEditor({
           retire();
           return;
         }
-        setView(next);
-        setDraft(draftOf(next.permissions.authority));
+        const previous = currentView.current;
+        adoptView(next);
+        setDraft((current) =>
+          previous === null
+            ? draftOf(next.permissions.authority)
+            : rebaseDraft(
+                current,
+                previous.permissions.authority,
+                next.permissions.authority,
+              ),
+        );
       },
       (cause: unknown) => {
         if (current)
@@ -264,7 +307,24 @@ function PermissionEditor({
       current = false;
       mounted.current = false;
     };
-  }, [port, appKey, reload, retire]);
+  }, [port, appKey, reload, retire, adoptView]);
+  useEffect(() => {
+    if (view?.updateError === undefined) return;
+    if (onUpdateNotice !== undefined)
+      onUpdateNotice({
+        kind: "failure",
+        appName: view.appName,
+        message: view.updateError,
+        retry: () => {
+          retryHeldRead.current();
+        },
+      });
+    else
+      toast.error(view.updateError, {
+        toasterId: describeId,
+        closeButton: true,
+      });
+  }, [view?.updateError, view?.appName, onUpdateNotice, describeId]);
   const changes =
     view === null ? [] : planGrantChange(view.permissions.authority, draft);
   const leaveState: PermissionLeaveState = saving
@@ -283,7 +343,7 @@ function PermissionEditor({
       await onAccepted?.();
       if (!mounted.current) return;
       setRefreshNeeded(false);
-      toast.success(saved, { toasterId: describeId });
+      if (saved !== "") toast.success(saved, { toasterId: describeId });
     } catch (cause) {
       console.error("App permissions surrounding-screen refresh failed", cause);
       if (!mounted.current) return;
@@ -311,6 +371,27 @@ function PermissionEditor({
     setSaving(true);
     setRefreshNeeded(false);
     setMessage(null);
+    if (decision?.answer.decision === "accept") {
+      setUpdatePhase("queued");
+      setUpdateFailed(false);
+    }
+    const updateFailure = (text: string) => {
+      if (decision?.answer.decision !== "accept") {
+        toastError(text);
+        return;
+      }
+      setUpdateFailed(true);
+      if (onUpdateNotice !== undefined)
+        onUpdateNotice({
+          kind: "failure",
+          appName: view.appName,
+          message: text,
+          retry: () => {
+            retryUpdate.current(decision.answer, view.appName);
+          },
+        });
+      else toastError(text);
+    };
     try {
       if (!uncertain) {
         const pins = {
@@ -329,34 +410,57 @@ function PermissionEditor({
                 ),
                 reason: null,
               }
-            : await port.decide(appKey, pins, decision.answer);
+            : await port.decide(appKey, pins, decision.answer, (phase) => {
+                if (isMounted()) setUpdatePhase(phase);
+              });
         if (!isMounted()) return;
         if (reason !== null) {
-          toastError(reason);
+          updateFailure(reason);
           return;
         }
         if (result === "unavailable") {
+          if (decision !== undefined)
+            updateFailure(
+              "This App is no longer available. Reload before trying to update it.",
+            );
           retire();
           return;
         }
         if (result === "unconfirmed") {
           setUncertain(true);
-          toastError(
-            "The change could not be confirmed. Review current permissions before trying again.",
+          updateFailure(
+            decision === undefined
+              ? "The change could not be confirmed. Review current permissions before trying again."
+              : "Oyster did not return a confirmed result. Retry to read the selected version before trying again.",
           );
           return;
         }
         if (result === "owner_required") {
-          toastError("Only an owner may approve or choose the shell");
+          updateFailure(
+            decision === undefined
+              ? "Only an owner may approve or choose the shell"
+              : "Only an owner can accept this App update.",
+          );
           return;
         }
         if (result === "refused") {
-          toastError(
-            "This permission change was refused. No approval was confirmed.",
+          updateFailure(
+            decision === undefined
+              ? "This permission change was refused. No approval was confirmed."
+              : "Oyster refused this update. No approval was confirmed.",
           );
           return;
         }
         if (result === "accepted") {
+          if (
+            decision?.answer.decision === "accept" &&
+            onUpdateNotice !== undefined
+          )
+            onUpdateNotice({
+              kind: "success",
+              appName: view.appName,
+              message: `${view.appName} updated`,
+            });
           // A failed read after a successful write must not replay the old draft.
           setUncertain(true);
           const next = await port.read(appKey);
@@ -365,12 +469,17 @@ function PermissionEditor({
             retire();
             return;
           }
-          setView(next);
+          adoptView(next);
           setDraft(draftOf(next.permissions.authority));
           setUncertain(false);
           if (confirmation !== undefined)
             toast.success(confirmation, { toasterId: describeId });
-          await refreshAfterAcceptance(decision?.done);
+          await refreshAfterAcceptance(
+            decision?.answer.decision === "accept" &&
+              onUpdateNotice !== undefined
+              ? ""
+              : decision?.done,
+          );
           return;
         }
       }
@@ -380,7 +489,7 @@ function PermissionEditor({
         retire();
         return;
       }
-      setView(next);
+      adoptView(next);
       setDraft(
         rebaseDraft(
           nextDraft,
@@ -389,17 +498,20 @@ function PermissionEditor({
         ),
       );
       setUncertain(false);
-      toast.warning(
-        decision === undefined
-          ? "Current permissions loaded. Review your edits before saving again."
-          : "Your answer was not saved, because this App or its update changed in the meantime. Review what is shown now.",
-        { toasterId: describeId, closeButton: true },
-      );
+      if (decision !== undefined)
+        updateFailure(
+          "Your answer was not saved, because this App or its update changed in the meantime. Review what is shown now.",
+        );
+      else
+        toast.warning(
+          "Current permissions loaded. Review your edits before saving again.",
+          { toasterId: describeId, closeButton: true },
+        );
     } catch (cause) {
       console.error("App permissions could not be confirmed", cause);
       if (isMounted()) {
         setUncertain(true);
-        toastError(
+        updateFailure(
           `${failureMessage("The change could not be confirmed", cause)} Review current permissions before trying again.`,
         );
       }
@@ -407,6 +519,47 @@ function PermissionEditor({
       if (isMounted()) setSaving(false);
     }
   }
+
+  retryHeldRead.current = () => {
+    if (saving) {
+      toastError(
+        "Wait for the current permission change to finish before retrying the update read.",
+      );
+      return;
+    }
+    setReload((value) => value + 1);
+  };
+  retryUpdate.current = (answer, appName) => {
+    if (!mounted.current) return;
+    const update = currentView.current?.update;
+    if (
+      update?.releaseId !== answer.releaseId ||
+      update.state !== answer.state ||
+      update.declaredOperationsDigest !== answer.declaredOperationsDigest ||
+      update.asksDigest !== answer.asksDigest
+    ) {
+      setUpdatePhase(null);
+      setUpdateFailed(false);
+      setReload((value) => value + 1);
+      const message =
+        "The waiting update changed. Review the current update and click its accept button to approve it.";
+      if (onUpdateNotice !== undefined)
+        onUpdateNotice({
+          kind: "failure",
+          appName,
+          message,
+          retry: () => {
+            retryHeldRead.current();
+          },
+        });
+      else toastError(message);
+      return;
+    }
+    void save(draft, undefined, {
+      answer,
+      done: `${appName} updated`,
+    });
+  };
 
   if (loadError !== null)
     return (
@@ -496,9 +649,36 @@ function PermissionEditor({
     >
       <Toaster id={describeId} />
       {!screen.canEdit && <p>Only an owner can change these permissions.</p>}
+      {view.updateError !== undefined && (
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            minHeight: 28,
+          }}
+        >
+          <span>Waiting update unavailable</span>
+          <Button
+            type="button"
+            size="xs"
+            disabled={saving || changes.length > 0}
+            onClick={() => {
+              setReload((value) => value + 1);
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+      {updatePhase !== null && (
+        <AppUpdateProgress phase={updatePhase} failed={updateFailed} />
+      )}
       {view.update !== null && (
         <AppUpdateCard
           appName={view.appName}
+          needsActivation={view.updateNeedsActivation === true}
           update={view.update}
           canDecide={screen.canEdit}
           disabled={disabled || changes.length > 0}

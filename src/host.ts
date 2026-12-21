@@ -1,3 +1,4 @@
+import { installationDeadlineMs } from "./installation-progress.js";
 import {
   AppMethodRefused,
   repositoryScopeUnsupportedMessage,
@@ -835,7 +836,10 @@ async function settledInstallation(
             installationId,
             maxSettlementWaitMs,
           ),
-        signal,
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(installationDeadlineMs + 5_000),
+        ]),
       }),
     );
   } catch (cause) {
@@ -846,7 +850,11 @@ async function settledInstallation(
       return installationOperationRefusal(cause.cause);
     if (cause instanceof InstallationObservationError)
       return Response.json(
-        { error: "Installation outcome unconfirmed", requestId },
+        {
+          error: "installation_observation_failed",
+          message: `Oyster could not read the update result: ${cause.cause instanceof Error && cause.cause.name === "TimeoutError" ? "the owner did not answer before the two-minute deadline" : "the connection to the installation owner failed"}. Retry to check the selected version. Reference ${requestId}.`,
+          requestId,
+        },
         { status: 503 },
       );
     throw cause;
@@ -979,11 +987,13 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       );
       return { kind: "held" as const, release, view };
     } catch (cause) {
-      console.error("Waiting App update unavailable", {
-        installationId: current.installationId,
-        ...failureDiagnostic(cause),
+      const failure = reportedFailure("internal", cause, "held_update_read", {
+        subject: "Waiting App update unavailable",
       });
-      return { kind: "unreadable" as const };
+      return {
+        kind: "unreadable" as const,
+        message: `Oyster could not read the waiting update: internal error, ref ${failure.ref}. Retry to read it again.`,
+      };
     }
   };
 
@@ -2403,6 +2413,10 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         artifactDigest: current.release.artifact.artifactDigest,
         canEdit: oysterPrincipalIsOwner(principal),
         update: held.kind === "held" ? held.view : null,
+        updateNeedsActivation:
+          held.kind === "held" &&
+          held.release.releaseId === current.release.releaseId,
+        ...(held.kind === "unreadable" && { updateError: held.message }),
         resources:
           host.permissionResources === undefined
             ? host.computerId === undefined
@@ -2520,6 +2534,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         (await host.installations.list()).map(async (installation) => {
           if (installation.status === "deleted") return [];
           const held = await heldUpdateOf(installation);
+          if (held.kind === "unreadable") return [{ error: held.message }];
           if (held.kind !== "held") return [];
           return [
             {
@@ -2532,9 +2547,20 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         }),
       )
     ).flat();
-    return Response.json(oysterAppUpdatesSchema.parse({ updates }), {
-      headers: { "Cache-Control": "no-store" },
-    });
+    const unreadable = updates.find((item) => "error" in item);
+    if (unreadable !== undefined && "error" in unreadable)
+      return Response.json(
+        { error: "held_update_unavailable", message: unreadable.error },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    return Response.json(
+      oysterAppUpdatesSchema.parse({
+        updates: updates.filter((item) => !("error" in item)),
+      }),
+      {
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
   });
 
   table.post(
@@ -2570,17 +2596,29 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
           );
           return new Response(null, { status: 204 });
         }
+        const requestId = installationRequestIdSchema.safeParse(
+          context.req.header("Idempotency-Key") ??
+            installationCommandIds.request.generate(),
+        );
+        if (!requestId.success)
+          return refusal(400, "Invalid update request id");
+        const admitted = await operations.admit({
+          requestId: requestId.data,
+          installationId: id.data,
+          actor: principal.actor,
+          intent: "accept-update",
+          origin: "owner-direct",
+          ...answer,
+          ...fence,
+        });
+        if (context.req.header("Prefer") === "respond-async")
+          return Response.json(admitted, {
+            status: 202,
+            headers: { "Cache-Control": "no-store" },
+          });
         return await settledInstallation(
           host,
-          await operations.admit({
-            requestId: installationCommandIds.request.generate(),
-            installationId: id.data,
-            actor: principal.actor,
-            intent: "accept-update",
-            origin: "owner-direct",
-            ...answer,
-            ...fence,
-          }),
+          admitted,
           context.req.raw.signal,
         );
       } catch (cause) {

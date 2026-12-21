@@ -1,3 +1,4 @@
+import { installationDeadlineMs } from "./installation-progress.js";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -57,9 +58,13 @@ const instanceRetryDelaysMs = [500, 2_000] as const;
  */
 async function withColdRetry<T>(
   step: "preparation" | "activation",
+  command: RetainedInstallationCommand,
   run: () => Promise<InstanceResult<T>>,
 ): Promise<InstanceResult<T>> {
+  const deadlineAt = command.acceptedAt + installationDeadlineMs;
   for (let attempt = 1; ; attempt++) {
+    if (Date.now() >= deadlineAt)
+      throw new InstallationOperationError("stale_authority");
     // The Instance's RPC can throw instead of answering (a dropped
     // connection, a reset Durable Object). That says nothing about whether
     // the step ran, and repeating either step is safe, so it is one more
@@ -74,8 +79,11 @@ async function withColdRetry<T>(
         }),
       }),
     );
+    if (Date.now() >= deadlineAt)
+      throw new InstallationOperationError("stale_authority");
     if (outcome.ok || outcome.code !== "failed") return outcome;
     console.error(`Installation ${step} failed`, {
+      requestId: command.admission.requestId,
       attempt,
       causeClass: outcome.causeClass,
       reason: outcome.reason,
@@ -83,7 +91,9 @@ async function withColdRetry<T>(
     });
     const wait = instanceRetryDelaysMs[attempt - 1];
     if (wait === undefined) return outcome;
-    await new Promise((resolve) => setTimeout(resolve, wait));
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(wait, Math.max(0, deadlineAt - Date.now()))),
+    );
   }
 }
 
@@ -109,6 +119,8 @@ export async function executeInstallation(
   if ((await host.installations.generation()) !== command.generation)
     return refused(409, "stale_authority");
   let verified;
+  // Progress checks retained authority; its refusal is not an artifact failure.
+  await operations.progress(command.admission.requestId, "downloading");
   try {
     // Default verification reads UI/artifact bytes HERE, never inside REGISTRY.
     verified = await verifyRelease(host.artifacts, command.admission.release);
@@ -120,6 +132,7 @@ export async function executeInstallation(
     });
     return unconfirmed;
   }
+  await operations.progress(command.admission.requestId, "checking");
   if (command.plan === null) {
     const declaration = verified.declaration ?? emptyAppDeclaration;
     const baseline = command.baseline;
@@ -258,6 +271,7 @@ export async function executeInstallation(
     appId: verified.release.appId,
     trialLaunchId: host.trialLaunchId,
   });
+  await operations.progress(command.admission.requestId, "preparing");
   let uiCheck = plan.uiCheck;
   if (!alreadyCommitted && !plan.prepared) {
     if (instance === null) {
@@ -274,7 +288,7 @@ export async function executeInstallation(
         return unconfirmed;
       }
     } else {
-      const prepared = await withColdRetry("preparation", () =>
+      const prepared = await withColdRetry("preparation", command, () =>
         instance.prepare(
           state,
           next.release,
@@ -292,11 +306,12 @@ export async function executeInstallation(
   }
   if (uiCheck === undefined || (next.status === "enabled" && uiCheck === null))
     return unconfirmed;
+  await operations.progress(command.admission.requestId, "activating");
   const commit = await operations.commit(command.admission.requestId, uiCheck);
   if (!commit.ok) return refused(409, commit.code);
   if (instance !== null) {
     // Replay the pinned fact; NEVER derive version N+1 from a current row here.
-    const applied = await withColdRetry("activation", () =>
+    const applied = await withColdRetry("activation", command, () =>
       instance.apply(state, next.release),
     );
     if (!applied.ok) {

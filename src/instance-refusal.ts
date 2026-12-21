@@ -1,3 +1,4 @@
+import { installationTimeoutMessage } from "./installation-progress.js";
 import * as Schema from "effect/Schema";
 import { BootGateError, bootFailureSchema } from "./boot-gate.js";
 import type { AppInstanceErrorCode } from "./index.js";
@@ -47,11 +48,23 @@ export async function isWaitingForOwner(response: Response): Promise<boolean> {
 }
 
 /** Only closed host-authored reasons produce a caller-facing message. */
-export function instanceRefusalBody(code: string) {
+export function instanceRefusalBody(code: string, requestId?: string) {
+  const reference =
+    requestId === undefined ? "" : ` Internal error, ref ${requestId}.`;
+  if (code === "installation_execution_failed")
+    return {
+      error: code,
+      message: `Oyster could not complete the update.${reference} Retry to check its current state.`,
+    };
+  const timeout = installationTimeoutMessage(code);
+  if (timeout !== null) return { error: code, message: timeout };
   if (code === "installation_not_applied")
-    return { error: code, message: installationNotAppliedMessage };
+    return { error: code, message: installationNotAppliedMessage + reference };
   if (code === "installation_not_activated")
-    return { error: code, message: installationNotActivatedMessage };
+    return {
+      error: code,
+      message: installationNotActivatedMessage + reference,
+    };
   if (code === "running_release_unavailable")
     return { error: code, message: runningReleaseUnavailableMessage };
   if (code === "needs_consent")

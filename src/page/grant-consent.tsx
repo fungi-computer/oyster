@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createRoot } from "react-dom/client";
 import { Button } from "@fungi.computer/caps/components/button";
 import { appPermissionPageSchema } from "../apps/permissions.js";
@@ -37,10 +38,45 @@ function notify(event: "accepted" | "state", state: PermissionLeaveState) {
     );
 }
 
+const retryRead = () => {
+  window.location.reload();
+};
+let retryUpdate: () => void = retryRead;
+const retryMessage = z.strictObject({ type: z.literal("oyster.update-retry") });
+if (framed)
+  window.addEventListener("message", (event: MessageEvent) => {
+    if (
+      event.source === window.parent &&
+      event.origin === window.location.origin &&
+      retryMessage.safeParse(event.data).success
+    )
+      retryUpdate();
+  });
+function updateNotice(
+  notice: Readonly<{
+    kind: "success" | "failure";
+    appName: string;
+    message: string;
+    retry?: () => void;
+  }>,
+) {
+  retryUpdate = notice.retry ?? retryRead;
+  window.parent.postMessage(
+    {
+      type: "oyster.app-update",
+      event: notice.kind,
+      installationId: config.installationId,
+      appName: notice.appName,
+      message: notice.message,
+    },
+    window.location.origin,
+  );
+}
 const editor = (
   <AppPermissionsView
     port={createOysterAppPermissionsPort()}
     appKey={config.installationId}
+    {...(framed && { onUpdateNotice: updateNotice })}
     onAccepted={() => {
       notify("accepted", "clean");
       return Promise.resolve();

@@ -71,12 +71,14 @@ export function createInstallationStore(
       expectedGeneration: string,
       tenantId: TenantId,
       answered: AnsweredUpdate | null = null,
+      deadlineAt?: number,
     ): Promise<InstallationCommit> {
       const stale = { ok: false, code: "stale_authority" } as const;
       const { installationId } = next;
       const current = () => {
         const record = get(installationId);
-        return generation() === expectedGeneration &&
+        return (deadlineAt === undefined || Date.now() < deadlineAt) &&
+          generation() === expectedGeneration &&
           versionOf(record) === expectedAuthorityVersion &&
           (answered === null ||
             (record !== null &&
@@ -84,6 +86,7 @@ export function createInstallationStore(
                 installationId,
                 record.release.releaseId,
                 answered,
+                true,
               )))
           ? { record }
           : null;
@@ -126,7 +129,10 @@ export function createInstallationStore(
         if (next.status === "deleted") {
           heldUpdates.forget(installationId);
           ports.purge(installationId);
-        } else if (previous?.release.releaseId !== next.release.releaseId)
+        } else if (
+          answered === null &&
+          previous?.release.releaseId !== next.release.releaseId
+        )
           heldUpdates.choose(installationId, next.release.releaseId);
         return { ok: true };
       });

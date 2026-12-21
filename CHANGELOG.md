@@ -1,5 +1,20 @@
 # @fungi.computer/oyster
 
+## 0.88.15
+
+### Patch Changes
+
+- Changes since 0.88.14:
+
+  - fix(oyster): bind update retries to reviewed decisions
+  - fix(oyster): preserve authority failures and lazy startup
+  - fix(oyster): bound app updates and report progress in tourtois
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.25.2
+  - @fungi.computer/parakeet@0.25.9
+
 ## 0.88.14
 
 ### Patch Changes

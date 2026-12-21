@@ -64,7 +64,7 @@ type InstallationCompletion = Exclude<
 >;
 ```
 
-An installation operation that has finished: it is no longer pending.
+An operation that has left pending.
 
 ---
 
@@ -145,6 +145,14 @@ const installationOperationSchema: ZodDiscriminatedUnion<[ZodObject<{
      };
   }, unknown>>>;
   state: ZodLiteral<"pending">;
+  phase: ZodOptional<ZodEnum<{
+     queued: "queued";
+     downloading: "downloading";
+     checking: "checking";
+     preparing: "preparing";
+     activating: "activating";
+     done: "done";
+  }>>;
 }, $strict>, ZodObject<{
   requestId: ZodString;
   requestedInstallationId: ZodLazy<ZodString>;

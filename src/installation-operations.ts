@@ -1,6 +1,11 @@
+import {
+  installationDeadlineMs,
+  installationPhaseSchema,
+  installationTimeoutCode,
+  type InstallationPhase,
+} from "./installation-progress.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { defineIdFamily } from "@fungi.computer/cairn/id";
 import {
   Watchdog,
   type WatchdogSqliteOwner,
@@ -12,7 +17,6 @@ import {
   installationIdSchema,
   installationSchema,
   isApprovalDetail,
-  isCommittedInstallation,
   ownerCodec,
   type Installation,
 } from "./apps/installation.js";
@@ -34,100 +38,31 @@ import {
 } from "./boot-gate.js";
 
 // Request identity has Watchdog's public job-key bound; it is not a retry cap.
-export const installationRequestIdSchema = z.string().min(1).max(256);
+export {
+  installationCommandIds,
+  installationRequestIdSchema,
+  installationOperationSchema,
+  type InstallationOperation,
+  type InstallationOutcome,
+} from "./installation-operation.js";
+import {
+  installationCommandIds,
+  matchesReference,
+  installationRequestIdSchema,
+  installationOperationSchema,
+  installationOutcomeSchema,
+  pendingOperationSchema,
+  terminalOperationSchema,
+  creationSchema,
+  type InstallationOperation,
+  type InstallationOutcome,
+} from "./installation-operation.js";
 const scopeSchema = z.strictObject({
   tenantId: ownerCodec(tenantIdSchema),
   origin: z.url(),
 });
 // Compile the owner release decoder only when an installation is decoded.
 const releaseCodec = z.lazy(() => ownerCodec(releaseSchema));
-const identity = {
-  requestId: installationRequestIdSchema,
-  requestedInstallationId: installationIdSchema,
-  installationId: installationIdSchema,
-  release: releaseCodec,
-};
-const creationSchema = z.enum(["fresh", "replacement", "reminted"]);
-const refusalSchema = z.strictObject({
-  state: z.literal("refused"),
-  status: z.number().int().min(400).max(599),
-  code: z.string().min(1).max(200),
-});
-const successSchema = z.strictObject({
-  state: z.literal("succeeded"),
-  installation: installationSchema,
-  creation: creationSchema,
-  uiCheck: uiBootCheckOutcomeSchema.nullable(),
-});
-const unconfirmedSchema = z.strictObject({
-  state: z.literal("unconfirmed"),
-  outcome: z.enum(["outcome_unknown", "interrupted", "cancelled"]),
-});
-/** Application evidence, never a classification of an edge's HTTP response. */
-const installationOutcomeSchema = z.discriminatedUnion("state", [
-  successSchema,
-  refusalSchema,
-  unconfirmedSchema,
-]);
-export type InstallationOutcome = z.output<typeof installationOutcomeSchema>;
-const pendingOperationSchema = z.strictObject({
-  ...identity,
-  state: z.literal("pending"),
-});
-const successReferenceSchema = z.strictObject({
-  ...identity,
-  state: z.literal("succeeded"),
-  reference: z.strictObject({
-    generation: z.string().min(1),
-    instanceId: ownerCodec(instanceIdSchema),
-    authorityVersion: z.number().int().positive(),
-    status: z.enum(["enabled", "disabled", "deleted"]),
-  }),
-  creation: creationSchema,
-  uiCheck: uiBootCheckOutcomeSchema.nullable(),
-});
-type SuccessReference = z.output<typeof successReferenceSchema>;
-function matchesReference(
-  operation: SuccessReference,
-  installation: Installation | null,
-) {
-  return isCommittedInstallation(
-    installation,
-    {
-      owner: { kind: "installation", id: operation.installationId },
-      instanceId: operation.reference.instanceId,
-      appId: operation.release.appId,
-      releaseId: operation.release.releaseId,
-      authorityVersion: operation.reference.authorityVersion,
-      status: operation.reference.status,
-    },
-    operation.release,
-  );
-}
-const terminalOperationSchema = z.discriminatedUnion("state", [
-  successReferenceSchema,
-  refusalSchema.extend(identity),
-  unconfirmedSchema.extend(identity),
-]);
-/** One wire contract for admission and subsequent authoritative observation. */
-/** Parses the owner's answer about one installation request: pending, installed, refused or unconfirmed. */
-export const installationOperationSchema = z.discriminatedUnion("state", [
-  pendingOperationSchema,
-  successReferenceSchema
-    .extend({ installation: installationSchema.nullable() })
-    .refine(
-      (operation) =>
-        operation.installation === null ||
-        matchesReference(operation, operation.installation),
-      "Installation does not match its committed reference",
-    ),
-  refusalSchema.extend(identity),
-  unconfirmedSchema.extend(identity),
-]);
-/** The owner's answer about one installation request. */
-export type InstallationOperation = z.output<
-  typeof installationOperationSchema
->;
 const directInstallationAdmissionSchema = z.strictObject({
   requestId: installationRequestIdSchema,
   installationId: installationIdSchema,
@@ -313,6 +248,8 @@ export type InstallationOperations = Readonly<{
   load(requestId: string): Promise<RetainedInstallationCommand | null>;
   /** The update waiting for the owner on this installation, if any. */
   heldUpdate(installationId: string): Promise<HeldRelease | null>;
+  /** Publish the real executor step, fenced to a live command and its deadline. */
+  progress(requestId: string, phase: InstallationPhase): Promise<void>;
   /** Keep the running Release; the same update does not ask again. */
   declineUpdate(
     installationId: string,
@@ -393,6 +330,12 @@ const installationOperationRequestSchema = z.lazy(() =>
       requestId: installationRequestIdSchema,
       installationId: installationIdSchema,
       waitMs: z.number().int().min(0).max(maxSettlementWaitMs),
+    }),
+    z.strictObject({
+      action: z.literal("progress"),
+      scope: scopeSchema,
+      requestId: installationRequestIdSchema,
+      phase: installationPhaseSchema,
     }),
     z.strictObject({
       action: z.literal("load"),
@@ -611,6 +554,9 @@ export function installationOperationsPort(
         throw new InstallationOperationError("unavailable");
       return reply.commit;
     },
+    async progress(requestId, phase) {
+      await call({ action: "progress", scope, requestId, phase });
+    },
     async claimUiCheck(installationId, releaseId) {
       const reply = await call({
         action: "claim-ui-check",
@@ -636,15 +582,7 @@ export function installationOperationsPort(
     },
   };
 }
-export const installationCommandIds = defineIdFamily({
-  family: "app-installation",
-  version: 1,
-  kinds: {
-    installation: { prefix: "installation" },
-    request: { prefix: "installreq" },
-    claim: { prefix: "uiclaim" },
-  },
-});
+
 const storedRow = z.strictObject({
   command: z.string(),
   provisional_outcome: z.string().nullable(),
@@ -722,6 +660,7 @@ export async function createInstallationOperations(
       scope: RetainedInstallationCommand["scope"],
       /** The held update this commit accepts; it must still be the one kept. */
       answered: AnsweredUpdate | null,
+      deadlineAt: number,
     ): Promise<InstallationCommit>;
     execute(command: RetainedInstallationCommand): Promise<InstallationOutcome>;
     scheduleWake(at: number): Promise<void>;
@@ -811,7 +750,7 @@ export async function createInstallationOperations(
     const held =
       current === null || current.status === "deleted"
         ? null
-        : heldUpdates.read(installationId, current.release.releaseId);
+        : heldUpdates.read(installationId, current.release.releaseId, true);
     return held === null
       ? null
       : { release: readStored(releaseCodec, held.target), state: held.state };
@@ -971,8 +910,26 @@ export async function createInstallationOperations(
         )
         .toArray()[0],
     ).due;
+  // Transient display state only: the retained acceptedAt owns the deadline.
+  // Reopening an older store needs no data rewrite; an interrupted step reads queued.
+  const phases = new Map<string, InstallationPhase>();
+  const timeoutOf = (
+    command: RetainedInstallationCommand,
+  ): InstallationOutcome => ({
+    state: "refused",
+    status: 504,
+    code: installationTimeoutCode(
+      phases.get(command.admission.requestId) ??
+        (command.plan?.prepared === true ? "activating" : "queued"),
+    ),
+  });
   const operationOf = (command: StoredCommand): InstallationOperation => {
     const operation = command.operation;
+    if (operation.state === "pending")
+      return {
+        ...operation,
+        phase: phases.get(operation.requestId) ?? "queued",
+      };
     if (operation.state !== "succeeded") return operation;
     const current =
       ports.generation() === command.generation &&
@@ -1014,6 +971,51 @@ export async function createInstallationOperations(
     waiters.delete(requestId);
     for (const resume of waiting) resume();
   };
+  const executeBeforeDeadline = async (
+    command: RetainedInstallationCommand,
+  ): Promise<InstallationOutcome> => {
+    let executed: InstallationOutcome;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const remaining = command.acceptedAt + installationDeadlineMs - Date.now();
+    try {
+      executed =
+        remaining <= 0
+          ? timeoutOf(command)
+          : await Promise.race([
+              new Promise<InstallationOutcome>((resolve) => {
+                timer = setTimeout(
+                  () => {
+                    resolve(timeoutOf(command));
+                  },
+                  Math.max(
+                    0,
+                    command.acceptedAt + installationDeadlineMs - Date.now(),
+                  ),
+                );
+              }),
+              Promise.resolve().then(() => ports.execute(command)),
+            ]);
+    } catch (cause) {
+      if (Date.now() >= command.acceptedAt + installationDeadlineMs)
+        executed = timeoutOf(command);
+      else {
+        console.error("Installation execution failed", {
+          requestId: command.admission.requestId,
+          ...failureDiagnostic(cause),
+        });
+        executed = {
+          state: "refused",
+          status: 500,
+          code: "installation_execution_failed",
+        };
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    if (Date.now() >= command.acceptedAt + installationDeadlineMs)
+      executed = timeoutOf(command);
+    return installationOutcomeSchema.parse(executed);
+  };
   const watchdog = await Watchdog.make({
     owner,
     isAlive: () => Promise.resolve(false),
@@ -1041,14 +1043,23 @@ export async function createInstallationOperations(
         command.plan?.prepared !== true &&
         (command.plan === null ||
           !same(ports.get(command.installationId), command.plan.installation));
-      const result: InstallationOutcome = definitive
+      let result: InstallationOutcome = definitive
         ? proposed
         : neverCommitted
-          ? { state: "refused", status: 503, code: "installation_not_applied" }
+          ? {
+              state: "refused",
+              status: 503,
+              code: "installation_not_applied",
+            }
           : {
               state: "unconfirmed",
               outcome: stopped ? settled.outcome : "outcome_unknown",
             };
+      if (
+        !definitive &&
+        Date.now() >= command.acceptedAt + installationDeadlineMs
+      )
+        result = timeoutOf(command);
       if (
         result.state === "succeeded" &&
         result.installation.status === "enabled" &&
@@ -1084,6 +1095,14 @@ export async function createInstallationOperations(
           JSON.stringify(recorded),
         );
       }
+      if (
+        result.state === "succeeded" &&
+        command.admission.intent === "accept-update"
+      )
+        heldUpdates.complete(
+          command.installationId,
+          command.admission.releaseId,
+        );
       if (
         result.state === "succeeded" &&
         result.installation.status === "deleted"
@@ -1122,6 +1141,7 @@ export async function createInstallationOperations(
         "UPDATE installation_commands SET provisional_outcome=NULL WHERE request_id=?",
         payload,
       );
+      phases.delete(payload);
       settledInTick.add(payload);
     },
     execute: async (job): Promise<WatchdogExecutionDecision> => {
@@ -1130,18 +1150,7 @@ export async function createInstallationOperations(
         return { kind: "outcome_unknown" };
       // Persist the wake handoff before awaiting work in another execution context.
       await ports.scheduleWake(Date.now());
-      let executed: InstallationOutcome;
-      try {
-        executed = await ports.execute(command);
-      } catch (cause) {
-        // Watchdog keeps only a closed failure reason; keep the cause here.
-        console.error("Installation execution failed", {
-          requestId: command.admission.requestId,
-          ...failureDiagnostic(cause),
-        });
-        throw cause;
-      }
-      const result = installationOutcomeSchema.parse(executed);
+      const result = await executeBeforeDeadline(command);
       const latest = load(command.admission.requestId);
       if (latest === null || !("admission" in latest))
         throw new InstallationOperationError("stale_authority");
@@ -1175,7 +1184,10 @@ export async function createInstallationOperations(
     const command = load(requestId);
     if (command === null || !same(command.scope, scope))
       throw new InstallationOperationError("unavailable");
-    if (!("admission" in command))
+    if (
+      !("admission" in command) ||
+      Date.now() >= command.acceptedAt + installationDeadlineMs
+    )
       throw new InstallationOperationError("stale_authority");
     return command;
   };
@@ -1360,7 +1372,10 @@ export async function createInstallationOperations(
           payload: request.input.requestId,
           state: "queued",
         });
-        return { kind: "operation", operation } as const;
+        return {
+          kind: "operation",
+          operation: { ...operation, phase: "queued" as const },
+        } as const;
       });
       // A waiter whose admission acknowledgement was lost learns of it now.
       wake(request.input.requestId);
@@ -1441,6 +1456,10 @@ export async function createInstallationOperations(
         return { kind: "held", held: heldRelease(command.installationId) };
       });
     }
+    if (request.action === "progress") {
+      phases.set(request.requestId, request.phase);
+      return { kind: "operation", operation: operationOf(command) };
+    }
     if (request.action === "plan") {
       const next = request.installation;
       if (
@@ -1502,6 +1521,7 @@ export async function createInstallationOperations(
           command.admission.intent === "accept-update"
             ? command.admission
             : null,
+          command.acceptedAt + installationDeadlineMs,
         );
     return { kind: "commit", commit };
   };

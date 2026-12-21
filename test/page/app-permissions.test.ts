@@ -18,6 +18,34 @@ import {
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+function updatePage(update: z.input<typeof appPermissionPageSchema>["update"]) {
+  const digest = `sha256:${"a".repeat(64)}`;
+  return appPermissionPageSchema.parse({
+    storeGeneration: "generation",
+    installationId: "notes",
+    appId: "app_notes",
+    appName: "Notes",
+    appCalls: [],
+    artifactDigest: digest,
+    canEdit: true,
+    update,
+    resources: [],
+    permissions: {
+      authority: {
+        authorityVersion: 3,
+        declaredOperationsDigest: digest,
+        approvedGrants: [],
+        approval: null,
+      },
+      declaredOperations: {
+        artifactDigest: digest,
+        digest,
+        capabilities: [],
+      },
+    },
+  });
+}
+
 it("Shell uses one compact row and inline confirmation, saving every pending permission together", async () => {
   const digest = `sha256:${"a".repeat(64)}`;
   let view = appPermissionPageSchema.parse({
@@ -656,35 +684,9 @@ it("one pending request is a single Allow row over one one-line grid, with decid
 });
 
 it("one card shows everything an update adds, takes one answer, and names the host's reason when it cannot apply", async () => {
-  const digest = `sha256:${"a".repeat(64)}`;
   const next = appPermissionPageSchema.shape.artifactDigest.parse(
     `sha256:${"b".repeat(64)}`,
   );
-  const page = (update: z.input<typeof appPermissionPageSchema>["update"]) =>
-    appPermissionPageSchema.parse({
-      storeGeneration: "generation",
-      installationId: "notes",
-      appId: "app_notes",
-      appName: "Notes",
-      appCalls: [],
-      artifactDigest: digest,
-      canEdit: true,
-      update,
-      resources: [],
-      permissions: {
-        authority: {
-          authorityVersion: 3,
-          declaredOperationsDigest: digest,
-          approvedGrants: [],
-          approval: null,
-        },
-        declaredOperations: {
-          artifactDigest: digest,
-          digest,
-          capabilities: [],
-        },
-      },
-    });
   const held = {
     releaseId: "rel_next",
     declaredOperationsDigest: next,
@@ -713,7 +715,7 @@ it("one card shows everything an update adds, takes one answer, and names the ho
       },
     ],
   };
-  let view = page(held);
+  let view = updatePage(held);
   const answers: Parameters<AppPermissionsPort["decide"]>[] = [];
   const outcomes: Awaited<ReturnType<AppPermissionsPort["decide"]>>[] = [
     { result: "stale", reason: null },
@@ -726,8 +728,9 @@ it("one card shows everything an update adds, takes one answer, and names the ho
     submit: () => Promise.reject(new Error("No grant edit")),
     decide: (...args) => {
       answers.push(args);
-      if (answers.length === 3) view = page({ ...held, state: "declined" });
-      if (answers.length === 4) view = page(null);
+      if (answers.length === 3)
+        view = updatePage({ ...held, state: "declined" });
+      if (answers.length === 4) view = updatePage(null);
       return Promise.resolve(
         outcomes[answers.length - 1] ?? { result: "refused", reason: null },
       );
@@ -790,6 +793,7 @@ it("one card shows everything an update adds, takes one answer, and names the ho
       declaredOperationsDigest: next,
       asksDigest: next,
     },
+    expect.any(Function),
   ]);
   // Another tab decided first: say the answer was lost, not "your edits".
   await vi.waitFor(() => {
@@ -855,3 +859,228 @@ it.each([
 ])("an App's own name %j cannot leave its quotes", (name, shown) => {
   expect(quotedAppName(name)).toBe(shown);
 });
+
+it("shows an unreadable held update with Retry while retaining the permissions editor", async () => {
+  const digest = `sha256:${"a".repeat(64)}`;
+  const view = appPermissionPageSchema.parse({
+    storeGeneration: "generation",
+    installationId: "inkcap",
+    appId: "app_inkcap",
+    appName: "Inkcap",
+    appCalls: [],
+    artifactDigest: digest,
+    canEdit: true,
+    update: null,
+    updateError:
+      "Oyster could not read the waiting update: internal error, ref proof. Retry to read it again.",
+    resources: [],
+    permissions: {
+      authority: {
+        authorityVersion: 1,
+        declaredOperationsDigest: digest,
+        approvedGrants: [],
+        approval: null,
+      },
+      declaredOperations: {
+        artifactDigest: digest,
+        digest,
+        capabilities: [
+          { capability: "agent.send", operations: [], fingerprints: {} },
+        ],
+      },
+    },
+  });
+  let reads = 0;
+  const port: AppPermissionsPort = {
+    read: () => {
+      reads++;
+      return Promise.resolve(view);
+    },
+    submit: () => Promise.reject(new Error("No grant edit")),
+    decide: () => Promise.reject(new Error("No update decision")),
+  };
+  const notices: string[] = [];
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+  let noticeRetry: (() => void) | undefined;
+  const onUpdateNotice = (
+    notice: Readonly<{ message: string; retry?: () => void }>,
+  ) => {
+    noticeRetry = notice.retry;
+    notices.push(notice.message);
+  };
+  await act(() => {
+    root.render(
+      createElement(AppPermissionsView, {
+        port,
+        appKey: "inkcap",
+        onUpdateNotice,
+      }),
+    );
+    return Promise.resolve();
+  });
+  expect(container.textContent).toContain("Waiting update unavailable");
+  expect(notices).toEqual([view.updateError]);
+  const toggle = container.querySelector<HTMLInputElement>(
+    'input[type="checkbox"]:not(:disabled)',
+  );
+  expect(toggle).not.toBeNull();
+  await act(() => {
+    toggle?.click();
+    return Promise.resolve();
+  });
+  expect(toggle?.checked).toBe(true);
+  await act(() => {
+    noticeRetry?.();
+    return Promise.resolve();
+  });
+  expect(
+    container.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]:not(:disabled)',
+    )?.checked,
+  ).toBe(true);
+  expect(reads).toBe(2);
+});
+
+it("offers activation Retry without pretending the already selected version can be declined", () => {
+  const html = renderToStaticMarkup(
+    createElement(AppUpdateCard, {
+      appName: "Inkcap",
+      update: {
+        releaseId: "rel_next",
+        state: "waiting",
+        asksDigest: parseSha256Digest(`sha256:${"a".repeat(64)}`),
+        declaredOperationsDigest: parseSha256Digest(`sha256:${"a".repeat(64)}`),
+        asks: [],
+      },
+      needsActivation: true,
+      canDecide: true,
+      disabled: false,
+      onDecide: () => undefined,
+    }),
+  );
+  expect(html).toContain("Retry update");
+  expect(html).not.toContain("Keep current version");
+});
+
+it.each([
+  "releaseId",
+  "state",
+  "declaredOperationsDigest",
+  "asksDigest",
+  "unchanged",
+] as const)(
+  "notice Retry keeps the reviewed decision when %s changes",
+  async (field) => {
+    const digest = parseSha256Digest(`sha256:${"a".repeat(64)}`);
+    const other = parseSha256Digest(`sha256:${"b".repeat(64)}`);
+    const held = {
+      releaseId: "rel_reviewed",
+      state: "waiting" as const,
+      declaredOperationsDigest: digest,
+      asksDigest: digest,
+      asks: [],
+    };
+    const changed =
+      field === "unchanged"
+        ? held
+        : {
+            ...held,
+            [field]:
+              field === "releaseId"
+                ? "rel_unreviewed"
+                : field === "state"
+                  ? "declined"
+                  : other,
+          };
+    let view = updatePage(held);
+    const decide = vi.fn<AppPermissionsPort["decide"]>(() => {
+      view = appPermissionPageSchema.parse({ ...view, update: changed });
+      return Promise.resolve({ result: "stale", reason: null });
+    });
+    const read = vi.fn(() => Promise.resolve(view));
+    const port: AppPermissionsPort = {
+      read,
+      decide,
+      submit: () => Promise.reject(new Error("No grant edit")),
+    };
+    let retry: (() => void) | undefined;
+    const notices: string[] = [];
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    onTestFinished(() => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    });
+    await act(async () => {
+      root.render(
+        createElement(AppPermissionsView, {
+          port,
+          appKey: "notes",
+          onUpdateNotice: (notice) => {
+            retry = notice.retry;
+            notices.push(notice.message);
+          },
+        }),
+      );
+      await Promise.resolve();
+    });
+    const accept = () =>
+      [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Update and allow",
+      );
+    await act(async () => {
+      accept()?.click();
+      await Promise.resolve();
+    });
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(retry).toBeTypeOf("function");
+    const originalRetry = retry;
+    await act(async () => {
+      originalRetry?.();
+      await Promise.resolve();
+    });
+    expect(decide).toHaveBeenCalledTimes(field === "unchanged" ? 2 : 1);
+    for (const call of decide.mock.calls)
+      expect(call[2]).toEqual({
+        decision: "accept",
+        releaseId: held.releaseId,
+        state: held.state,
+        declaredOperationsDigest: held.declaredOperationsDigest,
+        asksDigest: held.asksDigest,
+      });
+    expect(view.permissions.authority.approvedGrants).toEqual([]);
+    if (field !== "unchanged") {
+      expect(read.mock.calls.length).toBeGreaterThanOrEqual(3);
+      expect(notices.at(-1)).toContain("click its accept button");
+      await act(async () => {
+        accept()?.click();
+        await Promise.resolve();
+      });
+      expect(decide).toHaveBeenCalledTimes(2);
+      expect(decide.mock.calls[1]?.[2]).toEqual({
+        decision: "accept",
+        releaseId: changed.releaseId,
+        state: changed.state,
+        declaredOperationsDigest: changed.declaredOperationsDigest,
+        asksDigest: changed.asksDigest,
+      });
+      // Even after a fresh decision, an older notice must keep its own snapshot.
+      await act(async () => {
+        originalRetry?.();
+        await Promise.resolve();
+      });
+      expect(decide).toHaveBeenCalledTimes(2);
+    }
+  },
+);

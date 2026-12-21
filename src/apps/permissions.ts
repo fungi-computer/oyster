@@ -1,3 +1,4 @@
+import type { InstallationPhase } from "../installation-progress.js";
 import * as z from "zod";
 import type { AppPermissionRequest } from "@fungi.computer/agar";
 import {
@@ -573,6 +574,10 @@ export const appPermissionPageSchema = z.strictObject({
   permissions: appPermissionsWireSchema,
   /** An update that asks for more and waits for a person, or null. */
   update: heldUpdateViewSchema.nullable(),
+  /** A failed held read is distinct from no update; permission edits remain available. */
+  updateError: z.string().min(1).optional(),
+  /** The selected held version still needs a confirmed activation. */
+  updateNeedsActivation: z.boolean().optional(),
   canEdit: z.boolean(),
   resources: z.array(
     z.strictObject({
@@ -621,5 +626,6 @@ export type AppPermissionsPort = Readonly<{
     appKey: string,
     pins: PermissionPins,
     decision: UpdateDecision,
+    onProgress?: (phase: InstallationPhase) => void,
   ): Promise<UpdateAnswer>;
 }>;

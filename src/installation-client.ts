@@ -1,4 +1,13 @@
-import { addAbortListener } from "node:events";
+import {
+  observeInstallation,
+  InstallationObservationError,
+  type InstallationCompletion,
+} from "./installation-observer.js";
+export {
+  type InstallationCompletion,
+  observeInstallation,
+  InstallationObservationError,
+} from "./installation-observer.js";
 import type { Release } from "@fungi.computer/puffball";
 import * as Schema from "effect/Schema";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
@@ -15,12 +24,6 @@ import {
   maxSettlementWaitMs,
   type InstallationOperation,
 } from "./installation-operations.js";
-
-/** An installation operation that has finished: it is no longer pending. */
-export type InstallationCompletion = Exclude<
-  InstallationOperation,
-  { state: "pending" }
->;
 
 /** An `onCompleted` hook that hands a settled install's recorded UI check to `report`. */
 export function reportUiCheck(
@@ -143,66 +146,6 @@ export function installationObservationSignal(
     ? timer
     : AbortSignal.any([input.signal, timer]);
 }
-/** Observer failure supplies no installation outcome and never cancels its owner. */
-export class InstallationObservationError extends Error {
-  constructor(
-    readonly requestId: string,
-    options?: ErrorOptions,
-  ) {
-    super(`Installation outcome unconfirmed (${requestId})`, options);
-  }
-}
-
-/**
- * Observe one retained command, over either HTTP or the host's decoded port.
- * Each `read` is the owner's settlement wait: it answers as soon as the owner
- * settles (or admits) the command, or with the still-pending state after the
- * owner's bounded wait, so this loop never sleeps between reads.
- */
-export async function observeInstallation(
-  input: Readonly<{
-    requestId: string;
-    initial: InstallationOperation | null;
-    read(): Promise<InstallationOperation | null>;
-    signal: AbortSignal;
-  }>,
-): Promise<InstallationCompletion> {
-  try {
-    input.signal.throwIfAborted();
-    let operation = input.initial;
-    while (operation === null || operation.state === "pending") {
-      input.signal.throwIfAborted();
-      // The decoded RPC port has no cancellation argument. Stop THIS wait
-      // without cancelling the retained command or abandoning its late reply.
-      let listener: ReturnType<typeof addAbortListener> | undefined;
-      try {
-        operation = await new Promise<InstallationOperation | null>(
-          (resolve, reject) => {
-            listener = addAbortListener(input.signal, () => {
-              reject(
-                new InstallationObservationError(input.requestId, {
-                  cause: input.signal.reason,
-                }),
-              );
-            });
-            // Both late outcomes remain handled after the observer has left.
-            Promise.resolve()
-              .then(() => input.read())
-              .then(resolve, reject);
-          },
-        );
-      } finally {
-        listener?.[Symbol.dispose]();
-      }
-      input.signal.throwIfAborted();
-    }
-    return operation;
-  } catch (cause) {
-    if (cause instanceof InstallationObservationError) throw cause;
-    throw new InstallationObservationError(input.requestId, { cause });
-  }
-}
-
 /** Completed HTTP meaning shared by pack and the retained PUT selection door. */
 export function completedInstallationResponse(
   operation: InstallationCompletion,
@@ -210,9 +153,12 @@ export function completedInstallationResponse(
   if (operation.state === "unconfirmed")
     throw new InstallationObservationError(operation.requestId);
   if (operation.state === "refused")
-    return Response.json(instanceRefusalBody(operation.code), {
-      status: operation.status,
-    });
+    return Response.json(
+      instanceRefusalBody(operation.code, operation.requestId),
+      {
+        status: operation.status,
+      },
+    );
   if (operation.installation === null)
     return Response.json(
       {

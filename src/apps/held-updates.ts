@@ -70,6 +70,7 @@ export function createHeldUpdates(sql: WatchdogSqliteOwner["sql"]) {
   const read = (
     installationId: string,
     runningReleaseId: string,
+    includeSelected = false,
   ): HeldUpdate | null => {
     const row = sql
       .exec(
@@ -79,8 +80,9 @@ export function createHeldUpdates(sql: WatchdogSqliteOwner["sql"]) {
       .toArray()[0];
     if (row === undefined) return null;
     const held = heldUpdateRow.parse(row);
-    return held.running_release_id !== runningReleaseId ||
-      held.release_id === runningReleaseId
+    return (held.running_release_id !== runningReleaseId ||
+      held.release_id === runningReleaseId) &&
+      !(includeSelected && held.release_id === runningReleaseId)
       ? null
       : {
           releaseId: held.release_id,
@@ -99,8 +101,9 @@ export function createHeldUpdates(sql: WatchdogSqliteOwner["sql"]) {
     installationId: string,
     runningReleaseId: string,
     answered: AnsweredUpdate,
+    includeSelected = false,
   ): boolean => {
-    const held = read(installationId, runningReleaseId);
+    const held = read(installationId, runningReleaseId, includeSelected);
     return (
       held?.releaseId === answered.releaseId && held.state === answered.state
     );
@@ -164,6 +167,19 @@ export function createHeldUpdates(sql: WatchdogSqliteOwner["sql"]) {
         declinedUpdateLimit,
       );
       return true;
+    },
+    /** Activation completed: remove only the offer that actually succeeded. */
+    complete(installationId: string, releaseId: string): void {
+      sql.exec(
+        "DELETE FROM app_held_updates WHERE installation_id=? AND release_id=?",
+        installationId,
+        releaseId,
+      );
+      sql.exec(
+        "DELETE FROM app_declined_updates WHERE installation_id=? AND release_id=?",
+        installationId,
+        releaseId,
+      );
     },
     /** A person chose this version, so nothing waits and it is not declined. */
     choose(installationId: string, releaseId: string): void {

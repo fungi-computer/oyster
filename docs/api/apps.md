@@ -153,6 +153,8 @@ readonly read(appKey): Promise<
      }>[];
    }
      | null;
+  updateError?: string;
+  updateNeedsActivation?: boolean;
   canEdit: boolean;
   resources: object[];
 }>;
@@ -210,7 +212,8 @@ readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`,
 `asks`: readonly `Readonly`\<\{ `label`: `string`; `description`: `string`;
 `warning`: `string` \| `null`; `details`: readonly `string`[]; `calls`: readonly
 `Readonly`\<\{ `appId`: ...; `method`: ...; \}\>[]; \}\>[]; \} \| `null`;
-`canEdit`: `boolean`; `resources`: `object`[]; \}\>
+`updateError?`: `string`; `updateNeedsActivation?`: `boolean`; `canEdit`:
+`boolean`; `resources`: `object`[]; \}\>
 
 ##### submit()
 
@@ -247,7 +250,8 @@ digest. The host checks authorization and freshness before saving.
 readonly decide(
    appKey,
    pins,
-   decision
+   decision,
+   onProgress?
 ): Promise<Readonly<{
   result: PermissionSubmission;
   reason: string | null;
@@ -259,15 +263,16 @@ is the host's own words for why an accepted update did not apply.
 
 ###### Parameters
 
-| Parameter                       | Type                                                                                                                                           | Description                                                                                      |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `appKey`                        | `string`                                                                                                                                       | -                                                                                                |
-| `pins`                          | \{ `storeGeneration`: `string`; `authorityVersion`: `number`; `artifactDigest`: `Sha256Digest`; `declaredOperationsDigest`: `Sha256Digest`; \} | -                                                                                                |
-| `pins.storeGeneration`          | `string`                                                                                                                                       | -                                                                                                |
-| `pins.authorityVersion`         | `number`                                                                                                                                       | -                                                                                                |
-| `pins.artifactDigest`           | `Sha256Digest`                                                                                                                                 | -                                                                                                |
-| `pins.declaredOperationsDigest` | `Sha256Digest`                                                                                                                                 | The declared-operations digest the owner saw; a save against a changed host snapshot is refused. |
-| `decision`                      | [`UpdateDecision`](#updatedecision)                                                                                                            | -                                                                                                |
+| Parameter                        | Type                                                                                                                                           | Description                                                                                      |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `appKey`                         | `string`                                                                                                                                       | -                                                                                                |
+| `pins`                           | \{ `storeGeneration`: `string`; `authorityVersion`: `number`; `artifactDigest`: `Sha256Digest`; `declaredOperationsDigest`: `Sha256Digest`; \} | -                                                                                                |
+| `pins.storeGeneration`           | `string`                                                                                                                                       | -                                                                                                |
+| `pins.authorityVersion`          | `number`                                                                                                                                       | -                                                                                                |
+| `pins.artifactDigest?`           | `Sha256Digest`                                                                                                                                 | -                                                                                                |
+| `pins.declaredOperationsDigest?` | `Sha256Digest`                                                                                                                                 | The declared-operations digest the owner saw; a save against a changed host snapshot is refused. |
+| `decision?`                      | [`UpdateDecision`](#updatedecision)                                                                                                            | -                                                                                                |
+| `onProgress?`                    | (`phase`) => `void`                                                                                                                            | -                                                                                                |
 
 ###### Returns
 
@@ -1944,6 +1949,8 @@ const appPermissionPageSchema: ZodObject<{
         calls: ZodReadonly<...>;
      }, $strict>>>>;
   }, $strict>>;
+  updateError: ZodOptional<ZodString>;
+  updateNeedsActivation: ZodOptional<ZodBoolean>;
   canEdit: ZodBoolean;
   resources: ZodArray<ZodObject<{
      kind: ZodString;
@@ -2227,15 +2234,16 @@ Callers run each write inside their own store transaction.
 
 #### Returns
 
-| Name          | Type                                                                                                                                                        | Description                                                                                                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read()`      | (`installationId`, `runningReleaseId`) => \| `Readonly`\<\{ `releaseId`: `string`; `target`: `string`; `state`: `"declined"` \| `"waiting"`; \}\> \| `null` | The update this installation keeps back from its running Release, if any.                                                                                                                       |
-| `isCurrent()` | (`installationId`, `runningReleaseId`, `answered`) => `boolean`                                                                                             | Whether exactly the update a person answered is still the one kept.                                                                                                                             |
-| `offer()`     | ( `installationId`, `runningReleaseId`, `update`, `offeredAt` ) => [`HeldUpdate`](#heldupdate)                                                              | Keep one update per installation. A different Release replaces the one waiting. A Release the person declined never asks again, and never takes the place of another that still waits for them. |
-| `decline()`   | ( `installationId`, `runningReleaseId`, `answered` ) => `boolean`                                                                                           | Keep the running version; false when the update is not as it was read.                                                                                                                          |
-| `choose()`    | (`installationId`, `releaseId`) => `void`                                                                                                                   | A person chose this version, so nothing waits and it is not declined.                                                                                                                           |
-| `follow()`    | ( `installationId`, `previousReleaseId`, `runningReleaseId` ) => `void`                                                                                     | The host itself moved the running version; what waited over the previous one still waits. A row bound to any other version stays void.                                                          |
-| `forget()`    | (`installationId`) => `void`                                                                                                                                | The installation is gone, and every question about it.                                                                                                                                          |
+| Name          | Type                                                                                                                                                                           | Description                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read()`      | (`installationId`, `runningReleaseId`, `includeSelected`) => \| `Readonly`\<\{ `releaseId`: `string`; `target`: `string`; `state`: `"declined"` \| `"waiting"`; \}\> \| `null` | The update this installation keeps back from its running Release, if any.                                                                                                                       |
+| `isCurrent()` | (`installationId`, `runningReleaseId`, `answered`, `includeSelected`) => `boolean`                                                                                             | Whether exactly the update a person answered is still the one kept.                                                                                                                             |
+| `offer()`     | ( `installationId`, `runningReleaseId`, `update`, `offeredAt` ) => [`HeldUpdate`](#heldupdate)                                                                                 | Keep one update per installation. A different Release replaces the one waiting. A Release the person declined never asks again, and never takes the place of another that still waits for them. |
+| `decline()`   | ( `installationId`, `runningReleaseId`, `answered` ) => `boolean`                                                                                                              | Keep the running version; false when the update is not as it was read.                                                                                                                          |
+| `complete()`  | (`installationId`, `releaseId`) => `void`                                                                                                                                      | Activation completed: remove only the offer that actually succeeded.                                                                                                                            |
+| `choose()`    | (`installationId`, `releaseId`) => `void`                                                                                                                                      | A person chose this version, so nothing waits and it is not declined.                                                                                                                           |
+| `follow()`    | ( `installationId`, `previousReleaseId`, `runningReleaseId` ) => `void`                                                                                                        | The host itself moved the running version; what waited over the previous one still waits. A row bound to any other version stays void.                                                          |
+| `forget()`    | (`installationId`) => `void`                                                                                                                                                   | The installation is gone, and every question about it.                                                                                                                                          |
 
 ---
 

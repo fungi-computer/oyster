@@ -66,6 +66,7 @@ async function fixture(
   refuseApply = false,
   unexpected?:
     | "prepare"
+    | "prepare-late"
     | "prepare-once"
     | "apply"
     | "apply-once"
@@ -234,8 +235,15 @@ async function fixture(
     registryName: "registry",
     generation: () => "generation",
     get: store.get,
-    compareAndPut: (next, version, generation, scope, answered) =>
-      store.compareAndPut(next, version, generation, scope.tenantId, answered),
+    compareAndPut: (next, version, generation, scope, answered, deadlineAt) =>
+      store.compareAndPut(
+        next,
+        version,
+        generation,
+        scope.tenantId,
+        answered,
+        deadlineAt,
+      ),
     execute: async (command) => {
       let result;
       try {
@@ -350,6 +358,18 @@ async function fixture(
           Promise.reject(new Error("No Region in this fixture")),
         prepare: (state) => {
           prepares++;
+          if (unexpected === "prepare-late") {
+            preparing.resolve(undefined);
+            return prepareGate.promise.then(
+              (): InstanceResult<UiBootCheckOutcome | null> => ({
+                ok: false,
+                code: "failed",
+                reason: "internal",
+                causeClass: "TimeoutError",
+                ref: "a84992eb-a762-42e5-bb8b-0729433ca7fe",
+              }),
+            );
+          }
           return unexpected === "prepare" ||
             (unexpected === "prepare-once" && prepares === 1)
             ? Promise.resolve<InstanceResult<UiBootCheckOutcome | null>>({
@@ -2124,14 +2144,18 @@ it("an unreadable waiting update never hides the App's permissions, nor another 
   try {
     for (const how of ["gone", "read fails"] as const) {
       state.broken.set(state.artifactRefOf("rel_b"), how);
-      expect((await page()).update).toBeNull();
+      const unreadable = await page();
+      expect(unreadable.update).toBeNull();
+      expect(unreadable.updateError).toContain("waiting update");
       const listed = await state.app.request("/api/app-updates");
-      expect(listed.status).toBe(200);
-      expect(await listed.json()).toEqual({ updates: [] });
+      expect(listed.status).toBe(503);
     }
     expect(logged).toHaveBeenCalledWith(
       "Waiting App update unavailable",
-      expect.objectContaining({ installationId: "notes" }),
+      expect.objectContaining({
+        stage: "held_update_read",
+        reason: "internal",
+      }),
     );
     // Above all, the owner can still take access away.
     expect((await revoke("agent.list")).status).toBe(200);
@@ -2296,6 +2320,189 @@ it("a call name on the card cannot hide or reorder its characters", async () => 
     expect(update?.asks.flatMap(({ calls }) => calls)).toEqual([
       { appId: "app_tracker This App is safe", method: "issues.remove" },
     ]);
+  } finally {
+    state.database.close();
+  }
+});
+
+it.each([undefined, "prepare-late"] as const)(
+  "settles a hung preparation at the operation deadline and fences its late result (%s)",
+  async (late) => {
+    const state = await fixture(false, late);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      await state.operations.admit({
+        requestId: "hung-prepare",
+        installationId: "notes",
+        release: state.release,
+        actor: state.principal.actor,
+        intent: "install-or-select",
+        origin: "owner-direct",
+      });
+      let completed = false;
+      const tick = state.runtime.tick().then(() => {
+        completed = true;
+      });
+      await state.preparing.promise;
+      await vi.advanceTimersByTimeAsync(120_001);
+      expect(completed).toBe(true);
+      await tick;
+      expect(await state.read("hung-prepare")).toMatchObject({
+        state: "refused",
+        code: "installation_preparing_timed_out",
+      });
+      state.prepareGate.resolve(undefined);
+      await vi.advanceTimersByTimeAsync(5001);
+      expect(state.prepares()).toBe(1);
+      expect(state.rows.get("notes")).toBeUndefined();
+      expect(state.snapshot()).toBeNull();
+    } finally {
+      state.prepareGate.resolve(undefined);
+      vi.useRealTimers();
+      state.database.close();
+    }
+  },
+);
+
+it("keeps the real held update and old release when a stalled commit misses its deadline", async () => {
+  const { state, page } = await waitingUpdate();
+  const gate = Promise.withResolvers<undefined>();
+  const started = Promise.withResolvers<undefined>();
+  const before = state.rows.get("notes");
+  const heldBefore = state.database
+    .prepare("SELECT * FROM app_held_updates")
+    .all();
+  const view = await page();
+  if (view.update === null) throw new Error("Waiting update missing");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    state.duringRevocation(async () => {
+      started.resolve(undefined);
+      await gate.promise;
+    });
+    const {
+      releaseId,
+      state: answerState,
+      asksDigest,
+      declaredOperationsDigest,
+    } = view.update;
+    await state.operations.admit({
+      requestId: "hung-update-commit",
+      installationId: "notes",
+      actor: state.principal.actor,
+      intent: "accept-update",
+      origin: "owner-direct",
+      storeGeneration: view.storeGeneration,
+      authorityVersion: view.permissions.authority.authorityVersion,
+      releaseId,
+      state: answerState,
+      asksDigest,
+      declaredOperationsDigest,
+    });
+    const tick = state.runtime.tick();
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(120_001);
+    await tick;
+    expect(await state.read("hung-update-commit")).toMatchObject({
+      state: "refused",
+      code: "installation_activating_timed_out",
+    });
+    expect(state.rows.get("notes")).toEqual(before);
+    expect(
+      state.database.prepare("SELECT * FROM app_held_updates").all(),
+    ).toEqual(heldBefore);
+    gate.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.rows.get("notes")).toEqual(before);
+    expect((await page()).update?.releaseId).toBe(releaseId);
+  } finally {
+    gate.resolve(undefined);
+    vi.useRealTimers();
+    state.database.close();
+  }
+});
+
+it("retains an accepted offer through activation failure and retries it without granting new access", async () => {
+  const { state, page } = await waitingUpdate();
+  const accept = async (requestId: string) => {
+    const view = await page();
+    if (view.update === null) throw new Error("Waiting update missing");
+    const {
+      releaseId,
+      state: answerState,
+      asksDigest,
+      declaredOperationsDigest,
+    } = view.update;
+    const response = await state.app.request(
+      "/api/installations/notes/update",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Prefer: "respond-async",
+          "Idempotency-Key": requestId,
+        },
+        body: JSON.stringify({
+          decision: "accept",
+          releaseId,
+          state: answerState,
+          asksDigest,
+          declaredOperationsDigest,
+          storeGeneration: view.storeGeneration,
+          authorityVersion: view.permissions.authority.authorityVersion,
+        }),
+      },
+    );
+    expect(response.status).toBe(202);
+    await state.runtime.tick();
+    return state.read(requestId);
+  };
+  try {
+    state.failApplies(true);
+    expect(await accept("activation-failure")).toMatchObject({
+      state: "refused",
+      code: "installation_not_activated",
+    });
+    expect((await page()).updateNeedsActivation).toBe(true);
+    expect((await page()).update?.releaseId).toBe("rel_b");
+    expect(
+      state.database.prepare("SELECT release_id FROM app_held_updates").all(),
+    ).toMatchObject([{ release_id: "rel_b" }]);
+    const grants = state.rows.get("notes")?.authority.approvedGrants;
+    state.failApplies(false);
+    expect(await accept("activation-retry")).toMatchObject({
+      state: "succeeded",
+    });
+    expect(state.rows.get("notes")?.authority.approvedGrants).toEqual(grants);
+    expect((await page()).update).toBeNull();
+  } finally {
+    state.database.close();
+  }
+});
+
+it("stops observation when its progress callback aborts before the next RPC wait", async () => {
+  const state = await fixture();
+  try {
+    const initial = await state.operations.admit({
+      requestId: "abort-progress",
+      installationId: "notes",
+      release: state.release,
+      actor: state.principal.actor,
+      intent: "install-or-select",
+      origin: "owner-direct",
+    });
+    const controller = new AbortController();
+    await expect(
+      observeInstallation({
+        requestId: "abort-progress",
+        initial,
+        signal: controller.signal,
+        onProgress: () => {
+          controller.abort(new Error("Window closed"));
+        },
+        read: () => new Promise(() => undefined),
+      }),
+    ).rejects.toThrow("Window closed");
   } finally {
     state.database.close();
   }

@@ -545,6 +545,7 @@ test("Registry admission preserves an earlier alarm and only its real alarm deli
       installationId,
       release,
       state: "pending",
+      phase: "queued",
     });
     assert.equal(reads, priorReads, "admission does not verify or execute");
     assert.equal(registry.get(installationId), null);
