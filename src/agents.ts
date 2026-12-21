@@ -57,11 +57,6 @@ import { agentAvatarSchema } from "./agent-avatars.js";
 import type { StarterOffer } from "./starter-agent.js";
 export type { StarterOffer };
 import { computerTargetParam } from "./computer-target.js";
-import { modelKeyProviderChoices } from "./standalone/model-key-providers.js";
-import {
-  agentModelCatalogs,
-  workersAiDefaultChoice,
-} from "./standalone/agent-model-choice.js";
 import type {
   AgentModelChoice,
   AgentModelChoiceView,
@@ -397,7 +392,11 @@ export type OysterAgents = Readonly<{
    * before it takes a prompt. Reads configuration; never reaches a provider.
    */
   setup(): Promise<
-    Readonly<{ models: "ready" | "missing"; media: "ready" | "missing" }>
+    Readonly<{
+      models: "ready" | "missing";
+      media: "ready" | "missing";
+      defaultChoice: AgentModelChoice;
+    }>
   >;
   /** The instance's sealed model keys, never their secrets. */
   modelKeys(): Promise<readonly ModelKeyRecord[]>;
@@ -1101,15 +1100,18 @@ export function agentApprovalRoutes(agents: OysterAgents): Routes<OysterEnv> {
           })),
         );
         const keys = await agents.modelKeys();
+        const { agentModelCatalogs } =
+          await import("./standalone/agent-model-catalog.js");
         const { catalogs, providers } = await agentModelCatalogs(
           keys.map((key) => key.provider),
         );
+        const setup = await agents.setup();
         return Response.json({
-          workersAiDefaultChoice,
+          defaultChoice: setup.defaultChoice,
           agents: rows,
           catalogs,
           providers,
-          models: (await agents.setup()).models,
+          models: setup.models,
         });
       })
       .get("/api/agent-models/:agentId", owner("direct"), async (context) => {
@@ -1230,17 +1232,6 @@ export function agentApprovalRoutes(agents: OysterAgents): Routes<OysterEnv> {
 }
 
 const keyIdPattern = /^cred_[A-Za-z0-9_-]{1,64}$/u;
-const sealRequestSchema = Schema.Struct({
-  provider: Schema.Literals(modelKeyProviderChoices.map((choice) => choice.id)),
-  accountId: Schema.optional(
-    Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/u)),
-  ),
-  label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
-  apiKey: Schema.String.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(16_384),
-  ),
-});
 const modelKeyRefusalStatus = {
   invalid_key: 400,
   key_rejected: 422,
@@ -1263,19 +1254,39 @@ export function modelKeyRoutes(
     .get("/api/model-keys", owner("direct"), async () =>
       Response.json({ keys: await agents.modelKeys() }),
     )
-    .get("/api/setup", owner("direct"), async () =>
-      Response.json({
-        ...(await agents.setup()),
+    .get("/api/setup", owner("direct"), async () => {
+      const { models, media } = await agents.setup();
+      return Response.json({
+        models,
+        media,
         // Git and the terminal are read from the Computer, which reports them.
         git: "unknown",
         terminal: "unknown",
         ...(await computerSetup?.()),
-      }),
-    )
+      });
+    })
     .post(
       "/api/model-keys",
       owner("direct"),
       async (context) => {
+        const { modelKeyProviderChoices } =
+          await import("./standalone/model-key-providers.js");
+        const sealRequestSchema = Schema.Struct({
+          provider: Schema.Literals(
+            modelKeyProviderChoices.map((choice) => choice.id),
+          ),
+          accountId: Schema.optional(
+            Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/u)),
+          ),
+          label: Schema.String.check(
+            Schema.isMinLength(1),
+            Schema.isMaxLength(64),
+          ),
+          apiKey: Schema.String.check(
+            Schema.isMinLength(1),
+            Schema.isMaxLength(16_384),
+          ),
+        });
         const input = Schema.decodeUnknownOption(
           Schema.fromJsonString(sealRequestSchema),
           { onExcessProperty: "error" },

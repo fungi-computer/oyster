@@ -1,12 +1,12 @@
+import {
+  gatewayDefaultChoice,
+  retiredWorkersAiModels,
+  workersAiDefaultChoice,
+} from "./agent-model-sources.js";
 import { supplierCauseSentence } from "@fungi.computer/mule";
 import { ShiitakeError } from "@fungi.computer/session-wire";
 import { ModelPreferenceSchema } from "@fungi.computer/session-wire/model-preference";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import {
-  isStandaloneModelKeyProvider as isStandaloneProvider,
-  modelKeyProviderChoices,
-  type StandaloneModelKeyProvider,
-} from "./model-key-providers.js";
 import * as Schema from "effect/Schema";
 
 /**
@@ -66,26 +66,12 @@ export class AgentModelRefused extends ShiitakeError {
 }
 
 const key = "agent-model-choice";
-/** Ordered Workers AI tool shortlist, verified live on 2026-12-16. Pi owns model metadata. */
-export const workersAiToolModelIds = [
-  "@cf/zai-org/glm-5.3",
-  "@cf/openai/gpt-oss-120b",
-] as const;
-
-/** Host default exposed to the shell; the UI never supplies a model id of its own. */
-export const workersAiDefaultChoice: AgentModelChoice = {
-  keySource: "workers-ai",
-  model: {
-    providerId: "cloudflare-workers-ai",
-    modelId: workersAiToolModelIds[0],
-  },
-};
-
-// Provider-confirmed HTTP 410 / 5028 retirements. Catalog presence alone is not admission.
-const retiredWorkersAiModels: ReadonlySet<string> = new Set([
-  "@cf/moonshotai/kimi-k2.6",
-  "@cf/deepseek-ai/deepseek-v4-flash-0731",
-]);
+/** Reachable host sources and sealed key references, never credential values. */
+export type AgentModelReadiness = Readonly<{
+  workersAi: boolean;
+  gateway: boolean;
+  keys: readonly Readonly<{ keyId: string; provider: string }>[];
+}>;
 
 async function admittedWorkersAiModel(id: string): Promise<Model<Api>> {
   if (retiredWorkersAiModels.has(id))
@@ -99,177 +85,24 @@ async function admittedWorkersAiModel(id: string): Promise<Model<Api>> {
   return model;
 }
 
-/** Pi's maintained catalog for each provider a key may be brought for. */
-const piCatalogs = {
-  "cloudflare-workers-ai": async () =>
-    (await import("@earendil-works/pi-ai/providers/cloudflare-workers-ai"))
-      .cloudflareWorkersAIProvider()
-      .getModels(),
-  anthropic: async () =>
-    (await import("@earendil-works/pi-ai/providers/anthropic"))
-      .anthropicProvider()
-      .getModels(),
-  openai: async () =>
-    (await import("@earendil-works/pi-ai/providers/openai"))
-      .openaiProvider()
-      .getModels(),
-  openrouter: async () =>
-    (await import("@earendil-works/pi-ai/providers/openrouter"))
-      .openrouterProvider()
-      .getModels(),
-  google: async () =>
-    (await import("@earendil-works/pi-ai/providers/google"))
-      .googleProvider()
-      .getModels(),
-  xai: async () =>
-    (await import("@earendil-works/pi-ai/providers/xai"))
-      .xaiProvider()
-      .getModels(),
-  groq: async () =>
-    (await import("@earendil-works/pi-ai/providers/groq"))
-      .groqProvider()
-      .getModels(),
-  mistral: async () =>
-    (await import("@earendil-works/pi-ai/providers/mistral"))
-      .mistralProvider()
-      .getModels(),
-  deepseek: async () =>
-    (await import("@earendil-works/pi-ai/providers/deepseek"))
-      .deepseekProvider()
-      .getModels(),
-  cerebras: async () =>
-    (await import("@earendil-works/pi-ai/providers/cerebras"))
-      .cerebrasProvider()
-      .getModels(),
-  together: async () =>
-    (await import("@earendil-works/pi-ai/providers/together"))
-      .togetherProvider()
-      .getModels(),
-  moonshotai: async () =>
-    (await import("@earendil-works/pi-ai/providers/moonshotai"))
-      .moonshotaiProvider()
-      .getModels(),
-} as const satisfies Readonly<
-  Record<StandaloneModelKeyProvider, () => Promise<readonly Model<Api>[]>>
->;
-
-function byokCatalog(
-  provider: StandaloneModelKeyProvider,
-): Promise<readonly Model<Api>[]> {
-  return piCatalogs[provider]();
-}
-
-/**
- * Pi 1.10.0's Model/getModels contract has no tool-calling flag (reasoning and
- * supportsStrictMode are not capability flags). Until it does, keep this small
- * Agent shortlist beside the existing catalog, never copy names or prices.
- * Workers AI's shortlist is verified against the provider and pinned catalog.
- * Granite failed its first execute call. The other
- * entries are the providers' tool-capable Sonnet/Luna choices:
- * https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview
- * https://platform.openai.com/docs/guides/function-calling
- * OpenRouter exposes that same Luna model. Other entries remain selectable as chat only;
- * this is an admission policy for Agents, not a claim they cannot chat.
- * Replace this fallback when Pi exposes its source's tool-calling flag.
- */
-const agentToolModels = {
-  "cloudflare-workers-ai": workersAiToolModelIds,
-  anthropic: ["claude-sonnet-4-6"],
-  openai: ["gpt-6-luna", "openai/gpt-6-luna"],
-  openrouter: ["openai/gpt-6-luna"],
-  // Each is the provider's documented function-calling flagship; none has
-  // had a Grove write/read proof yet, unlike DeepSeek above.
-  google: ["gemini-2.5-pro"],
-  xai: ["grok-4.3"],
-  groq: ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"],
-  mistral: ["mistral-large-latest", "mistral-medium-latest"],
-  deepseek: ["deepseek-v4-pro", "deepseek-flash"],
-  cerebras: ["gpt-oss-120b"],
-  // Together lists GLM-5.3 Flash with function calling; Pi 1.10 dropped GPT OSS.
-  // https://docs.together.ai/docs/changelog (August 26, 2026)
-  together: ["zai-org/GLM-5.3-Flash"],
-  moonshotai: ["kimi-k3"],
-} as const satisfies Readonly<
-  Record<StandaloneModelKeyProvider, readonly string[]>
->;
-
-export function agentModelSupportsTools(
-  model: Pick<Model<Api>, "provider" | "id">,
-): boolean {
-  if (!isStandaloneProvider(model.provider)) return false;
-  const admitted: readonly string[] = agentToolModels[model.provider];
-  return admitted.includes(model.id);
-}
-
-/** A supported model and Pi's USD prices per million tokens, without credentials. */
-export type SupportedAgentModel = Readonly<{
-  id: string;
-  name: string;
-  input: number;
-  output: number;
-  tools: boolean;
-}>;
-
-/** The standalone host offers connected catalogs first, once per provider. */
-export async function agentModelCatalogs(
-  keys: readonly StandaloneModelKeyProvider[],
-) {
-  const { providerOrder } = await import("@fungi.computer/shiitake/model-list");
-  const connected = new Set(keys);
-  const compare = providerOrder(connected);
-  const providers = [...modelKeyProviderChoices].sort((a, b) =>
-    compare({ id: a.id, name: a.label }, { id: b.id, name: b.label }),
-  );
-  const catalogs = Object.fromEntries(
-    await Promise.all(
-      [...connected].map(
-        async (provider) =>
-          [provider, await supportedAgentModels(provider)] as const,
-      ),
-    ),
-  );
-  return { providers, catalogs };
-}
-
-/** Pi's full catalog: verified tools first, then chat only; newest first in each group. */
-export async function supportedAgentModels(
-  provider: StandaloneModelKeyProvider,
-): Promise<readonly SupportedAgentModel[]> {
-  const { modelOrder } = await import("@fungi.computer/shiitake/model-list");
-  const newest = modelOrder(provider);
-  return (await byokCatalog(provider))
-    .map((model) => ({
-      id: model.id,
-      name: model.name,
-      input: model.cost.input,
-      output: model.cost.output,
-      tools: agentModelSupportsTools(model),
-    }))
-    .sort((a, b) => Number(b.tools) - Number(a.tools) || newest(a, b));
-}
-
 /**
  * An Agent with no saved choice runs on a model its host can reach, chosen when
- * it runs: Workers AI where a Cloudflare account answers, then the Fungi
- * gateway, then the first stored provider key's catalog default. A key added
- * later just works; one removed moves the default on. Nothing is saved, so an
+ * it runs: Luna through the Fungi gateway first, then Workers AI where a
+ * Cloudflare account answers, then the first stored provider key's catalog default.
+ * A key added later just works; one removed moves the default on. Nothing is saved, so an
  * Agent's own choice always wins.
  */
 export async function resolveDefaultChoice(
-  ready: Readonly<{
-    workersAi: boolean;
-    gateway: boolean;
-    keys: readonly Readonly<{ keyId: string; provider: string }>[];
-  }>,
+  ready: AgentModelReadiness,
 ): Promise<AgentModelChoice> {
+  if (ready.gateway) return gatewayDefaultChoice;
   if (ready.workersAi) return workersAiDefaultChoice;
-  if (ready.gateway)
-    return {
-      keySource: "ai-gateway",
-      model: { providerId: "openai", modelId: "openai/gpt-6-luna" },
-    };
   for (const { keyId, provider } of ready.keys) {
+    const { isStandaloneModelKeyProvider: isStandaloneProvider } =
+      await import("./model-key-providers.js");
     if (!isStandaloneProvider(provider)) continue;
+    const { byokCatalog, agentModelSupportsTools } =
+      await import("./agent-model-providers.js");
     const catalog = (await byokCatalog(provider)).filter(
       agentModelSupportsTools,
     );
@@ -293,8 +126,11 @@ export async function selectAgentModel(
   const { providerId, modelId, reasoning } = choice.model;
   if (choice.keySource === "byok") {
     // Only a catalogued provider's own models.
+    const { isStandaloneModelKeyProvider: isStandaloneProvider } =
+      await import("./model-key-providers.js");
     if (!isStandaloneProvider(providerId))
       throw new AgentModelRefused("unsupported_key_source");
+    const { byokCatalog } = await import("./agent-model-providers.js");
     const found =
       providerId === "cloudflare-workers-ai"
         ? await admittedWorkersAiModel(modelId)

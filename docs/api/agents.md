@@ -391,6 +391,7 @@ type OysterAgents = Readonly<{
   setup: Promise<Readonly<{
      models: "ready" | "missing";
      media: "ready" | "missing";
+     defaultChoice: AgentModelChoice;
   }>>;
   modelKeys: Promise<readonly Readonly<{
      keyId: string;

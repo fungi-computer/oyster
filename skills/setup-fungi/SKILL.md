@@ -399,11 +399,13 @@ pending.
      set up. You can explore Pro in Settings whenever you want." Then call
      `setup.complete()` once in your final `execute`, by exactly
      `await env.setup.complete({})`: never search or list with `forage` to find
-     it. If you created the setup goal, that same invocation must first await
-     `env.goal.update_goal({status: "complete", reason: "Useful result delivered; name and widget offers settled; setup progress cleaned up."})`,
-     then await `env.setup.complete({})`. Keep the two calls together so the
-     hand-off cannot leave the setup goal unfinished. Leave any other current
-     goal alone.
+     it. Await its successful completion receipt before requesting that a goal
+     finish. If you created the setup goal, that same invocation must first
+     await `env.setup.complete({})`, then await
+     `env.goal.update_goal({status: "complete", reason: "Useful result delivered; name and widget offers settled; setup completion receipt saved."})`.
+     If setup completion fails or is refused, leave the setup goal active and
+     report the cause; never mark it achieved without that receipt. Keep the two
+     calls together. Leave any other current goal alone.
    - When the `setup.complete` tool is absent, finish after the offers and
      cleanup above are complete. If you created the setup goal, your final tool
      call is

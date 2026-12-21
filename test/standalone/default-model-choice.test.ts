@@ -1,12 +1,12 @@
+import { supportedAgentModels } from "../../src/standalone/agent-model-catalog.js";
+import { agentModelSupportsTools } from "../../src/standalone/agent-model-providers.js";
 import { describe, expect, it } from "vitest";
 import {
   agentModelChoice,
-  workersAiToolModelIds,
   resolveDefaultChoice,
-  supportedAgentModels,
   selectAgentModel,
-  agentModelSupportsTools,
 } from "../../src/standalone/agent-model-choice.js";
+import { workersAiToolModelIds } from "../../src/standalone/agent-model-sources.js";
 
 import { modelKeyProviderChoices } from "../../src/standalone/model-key-providers.js";
 

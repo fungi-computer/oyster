@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   nativeArtifactBucket,
@@ -103,37 +104,49 @@ test("native Oyster owner choices survive Workerd restart and edit without new c
     const overview = await call("/api/agent-models");
     assert.equal(overview.status, 200);
     const menu = await overview.json();
-    assert.deepEqual(menu.workersAiDefaultChoice, workers);
+    assert.deepEqual(menu.defaultChoice, gateway);
+    const setupResponse = await call("/api/setup");
+    assert.equal(setupResponse.status, 200);
+    const setup = await setupResponse.json();
+    assert.equal(
+      "defaultChoice" in setup,
+      false,
+      "public setup retains its strict flags-only wire contract",
+    );
     assert.deepEqual(
       menu.providers.slice(0, 3).map(({ id }) => id),
       ["openai", "anthropic", "google"],
     );
-    await read(first, workers);
-    await probe(first, "cloudflare-workers-ai", workers.model.modelId);
+    await read(first, gateway);
+    await probe(first, "openai", gateway.model.modelId);
     const catalog = await call(`/model-proof-models/${first}`);
     assert.equal(catalog.status, 200, await catalog.clone().text());
+    const options = await catalog.json();
+    if (process.env.OYSTER_MODEL_OPTIONS_PROOF_DIR !== undefined) {
+      await writeFile(
+        `${process.env.OYSTER_MODEL_OPTIONS_PROOF_DIR}/native-catalog.json`,
+        JSON.stringify(options, null, 2),
+      );
+    }
     assert.deepEqual(
-      (await catalog.json()).map(({ providerId, providerName, id }) => ({
-        providerId,
-        providerName,
-        id,
-      })),
-      [
-        {
-          providerId: workers.model.providerId,
-          providerName: "Workers AI",
-          id: workers.model.modelId,
-        },
-      ],
+      options.slice(0, 3).map(({ id }) => id),
+      ["openai/gpt-6-luna", "@cf/zai-org/glm-5.3", "@cf/openai/gpt-oss-120b"],
+    );
+    const luna = options.filter(
+      ({ upstream }) => upstream === "openai/gpt-6-luna",
+    );
+    assert.equal(luna.length, 1);
+    assert.equal(luna[0].name, "GPT-6 Luna");
+    assert.equal(luna[0].id, gateway.model.modelId);
+    assert.equal(
+      options.some(({ id }) => id === "gpt-6-luna"),
+      false,
     );
     await put(first, workers, 200);
     await put(second, gateway, 200);
     const gatewayCatalog = await call(`/model-proof-models/${second}`);
     assert.equal(gatewayCatalog.status, 200);
-    assert.equal(
-      (await gatewayCatalog.json())[0].providerName,
-      "Fungi Gateway",
-    );
+    assert.equal((await gatewayCatalog.json())[0].providerName, "OpenAI");
     await host.restart();
     await read(first, workers);
     await read(second, gateway);
@@ -158,18 +171,9 @@ test("native Oyster owner choices survive Workerd restart and edit without new c
     const byokCatalog = await call(`/model-proof-models/${first}`);
     assert.equal(byokCatalog.status, 200, await byokCatalog.clone().text());
     assert.deepEqual(
-      (await byokCatalog.json()).map(({ providerId, providerName, id }) => ({
-        providerId,
-        providerName,
-        id,
-      })),
-      [
-        {
-          providerId: "openai",
-          providerName: "Your provider key",
-          id: "gpt-6-luna",
-        },
-      ],
+      await byokCatalog.json(),
+      options,
+      "discovery is independent of the current default",
     );
     await put(second, { keySource: "byok", model: gateway.model }, 400, {
       error: "Invalid model choice",

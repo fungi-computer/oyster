@@ -1,5 +1,26 @@
 # @fungi.computer/oyster
 
+## 0.88.12
+
+### Patch Changes
+
+- Republish current source after an earlier publication advanced npm beyond the
+  source version.
+- Changes since 0.88.10:
+
+  - fix(oyster): offer one luna model with its display name
+  - fix(hub): require the setup receipt before goal completion
+  - perf(oyster): defer model catalog state until first use
+  - fix(oyster): identify gateway choices in the model menu
+  - fix(oyster): keep model defaults out of the public setup flags
+  - fix(oyster): offer reachable agent models and default to gateway luna
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/shiitake-extensions@0.17.80
+  - @fungi.computer/parakeet@0.25.7
+
 ## 0.88.10
 
 ### Patch Changes

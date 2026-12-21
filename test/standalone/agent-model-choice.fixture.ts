@@ -16,6 +16,21 @@ export * from "../../src/standalone/worker.js";
  * never a live provider secret.
  */
 export class AgentDirectory extends NativeAgentDirectory {
+  override async listModelKeys(): ReturnType<
+    NativeAgentDirectory["listModelKeys"]
+  > {
+    return [
+      ...(await super.listModelKeys()),
+      {
+        keyId: "model-proof-openai",
+        provider: "openai",
+        label: "Proof key",
+        createdAt: 1,
+        validatedAt: 1,
+      },
+    ];
+  }
+
   override modelKey(
     keyId: string,
   ): ReturnType<NativeAgentDirectory["modelKey"]> {

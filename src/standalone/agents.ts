@@ -260,16 +260,15 @@ import {
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
   agentModelChoice,
-  workersAiToolModelIds,
   agentModelChoiceSchema,
   AgentModelRefused,
-  agentModelSupportsTools,
   resolveDefaultChoice,
   selectAgentModel,
   type AgentModelChoice,
   type AgentModelChoiceView,
   type AgentModelRefusal,
 } from "./agent-model-choice.js";
+import { workersAiToolModelIds } from "./agent-model-sources.js";
 import {
   CLOUDFLARE_GATEWAY_BINDING_AUTH_SENTINEL,
   createAiBindingFetch,
@@ -1543,33 +1542,31 @@ export abstract class StandaloneAgentBase<
       return new Response("Agent scope is unavailable", { status: 403 });
     const { agentModelListSchema, publishedCost } =
       await import("@fungi.computer/shiitake/model-list");
-    const choice = await this.readModelChoice();
-    // Offer only what can run: a model whose provider is not connected is not a choice.
-    if (choice.keySource === "workers-ai" && !cloudflareAccountReady(this.env))
-      return Response.json(agentModelListSchema.parse([]));
-    // The same owner checks the chosen source before reporting it as available.
-    await this.sourceFor(choice);
-    const model = await selectAgentModel(choice);
+    const { availableAgentModels } = await import("./agent-model-catalog.js");
+    const { modelKeyProviderChoices } =
+      await import("./model-key-providers.js");
+    const entries = await availableAgentModels(await this.modelReadiness());
     const { getSupportedThinkingLevels } =
       await import("@earendil-works/pi-ai/models");
     return Response.json(
-      agentModelListSchema.parse([
-        {
+      agentModelListSchema.parse(
+        entries.map(({ choice, model }) => ({
           providerId: choice.model.providerId,
           providerName:
-            choice.keySource === "byok"
-              ? "Your provider key"
-              : choice.keySource === "workers-ai"
-                ? "Workers AI"
-                : "Fungi Gateway",
+            choice.model.providerId === "cloudflare-workers-ai"
+              ? "Workers AI"
+              : (modelKeyProviderChoices.find(
+                  (provider) => provider.id === choice.model.providerId,
+                )?.label ?? choice.model.providerId),
           id: choice.model.modelId,
           name: model.name,
+          upstream: `${model.provider}/${model.id}`,
           reasoning: getSupportedThinkingLevels(model).filter(
             (level) => level !== "off",
           ),
           cost: publishedCost(model.cost),
-        },
-      ]),
+        })),
+      ),
     );
   }
 
@@ -1958,6 +1955,24 @@ export abstract class StandaloneAgentBase<
       throw new AgentModelRefused("key_source_mismatch");
   }
 
+  /** The same source readiness governs discovery, defaults and Session selection. */
+  private async modelReadiness() {
+    const pin = await this.policyDirectory();
+    return {
+      workersAi: cloudflareAccountReady(this.env),
+      gateway:
+        configuredProviderEgress(this.env).baseUrl("ai-gateway") !== null,
+      keys:
+        pin === null
+          ? []
+          : await withDoorFailures(() =>
+              this.env.AGENT_DIRECTORY.getByName(
+                pin.directoryName,
+              ).listModelKeys(),
+            ),
+    };
+  }
+
   private choice() {
     return agentModelChoice(
       this.ctx.storage,
@@ -1971,23 +1986,7 @@ export abstract class StandaloneAgentBase<
         if (choice.keySource === "workers-ai" && this.env.AI === undefined)
           throw new AgentModelRefused("key_not_connected");
       },
-      async () => {
-        const pin = await this.policyDirectory();
-        return resolveDefaultChoice({
-          workersAi:
-            this.env.AI !== undefined && cloudflareAccountReady(this.env),
-          gateway:
-            configuredProviderEgress(this.env).baseUrl("ai-gateway") !== null,
-          keys:
-            pin === null
-              ? []
-              : await withDoorFailures(() =>
-                  this.env.AGENT_DIRECTORY.getByName(
-                    pin.directoryName,
-                  ).listModelKeys(),
-                ),
-        });
-      },
+      async () => resolveDefaultChoice(await this.modelReadiness()),
     );
   }
 
@@ -2149,22 +2148,39 @@ export abstract class StandaloneAgentBase<
         input.signal.throwIfAborted();
         const choice = await this.readModelChoice();
         const preference = input.preference;
-        if (
-          preference !== null &&
-          (preference.providerId !== choice.model.providerId ||
-            (choice.keySource === "workers-ai" &&
+        let selected = choice;
+        if (preference !== null) {
+          const modelId =
+            choice.keySource === "workers-ai" &&
             choice.retirement?.modelId === preference.modelId
               ? choice.model.modelId
-              : preference.modelId) !== choice.model.modelId)
-        )
-          throw new AgentModelRefused("key_source_mismatch");
-        const selected = {
-          ...choice,
-          model: {
-            ...choice.model,
-            reasoning: preference?.reasoning ?? choice.model.reasoning,
-          },
-        };
+              : preference.modelId;
+          if (
+            preference.providerId !== choice.model.providerId ||
+            modelId !== choice.model.modelId
+          ) {
+            const { availableAgentModels } =
+              await import("./agent-model-catalog.js");
+            const available = await availableAgentModels(
+              await this.modelReadiness(),
+            );
+            const match = available.find(
+              ({ choice, model }) =>
+                choice.model.providerId === preference.providerId &&
+                (choice.model.modelId === modelId || model.id === modelId),
+            );
+            if (match === undefined)
+              throw new AgentModelRefused("model_unavailable");
+            selected = match.choice;
+          }
+          selected = {
+            ...selected,
+            model: {
+              ...selected.model,
+              reasoning: preference.reasoning ?? selected.model.reasoning,
+            },
+          };
+        }
         const source = await this.sourceFor(selected);
         const acquired = await source.acquire(input);
         return {
@@ -2192,15 +2208,16 @@ export abstract class StandaloneAgentBase<
     const modelChoice = await selectAgentModel(choice);
     // Saved choices remain readable, but an Agent needs tools. Stop before a
     // provider request instead of letting a chat-only choice fail opaquely.
-    if (
-      modelChoice.provider !== "cloudflare-workers-ai" &&
-      !agentModelSupportsTools(modelChoice)
-    )
-      return refusedModels(
-        normalizeModel(modelChoice),
-        "Model request failed (tools_unsupported). Pick a model marked tools.",
-        "tools_unsupported",
-      );
+    if (modelChoice.provider !== "cloudflare-workers-ai") {
+      const { agentModelSupportsTools } =
+        await import("./agent-model-providers.js");
+      if (!agentModelSupportsTools(modelChoice))
+        return refusedModels(
+          normalizeModel(modelChoice),
+          "Model request failed (tools_unsupported). Pick a model marked tools.",
+          "tools_unsupported",
+        );
+    }
     if (choice.keySource === "byok" && choice.keyId !== undefined) {
       await this.admitKey(choice);
       const directory = await this.keyDirectory();
@@ -4892,9 +4909,14 @@ export function standaloneAgents(
       const account = cloudflareAccountReady(env);
       const gateway =
         configuredProviderEgress(env).baseUrl("ai-gateway") !== null;
-      const stored =
-        (await withDoorFailures(() => directory().listModelKeys())).length > 0;
+      const keys = await withDoorFailures(() => directory().listModelKeys());
+      const stored = keys.length > 0;
       return {
+        defaultChoice: await resolveDefaultChoice({
+          workersAi: account,
+          gateway,
+          keys,
+        }),
         models: account || gateway || stored ? "ready" : "missing",
         media: account ? "ready" : "missing",
       };

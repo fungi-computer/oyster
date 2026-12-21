@@ -21,6 +21,10 @@ const config = join(oyster, "deploy/wrangler.jsonc");
 
 /** Loaded on first use, never at startup: [module path pattern, first-use owner]. */
 const deferred = [
+  [
+    /\/standalone\/agent-model-(?:catalog|providers)\.(?:js|ts)$/,
+    "a model catalog request or BYOK selection",
+  ],
   [/\/shiitake\/dist\/model-list\.js$/, "an Agent model catalog request"],
   [/\/isomorphic-git\/index\.(?:js|cjs)$/, "the first Git operation"],
   [
