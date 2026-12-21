@@ -1,5 +1,18 @@
 # @fungi.computer/oyster
 
+## 0.89.1
+
+### Patch Changes
+
+- Changes since 0.89.0:
+
+  - Updated starter Apps for the Trellis release.
+  - Updated starter Apps for the Caps release.
+
+- Updated dependencies
+  - @fungi.computer/caps@0.27.1
+  - @fungi.computer/parakeet@0.25.14
+
 ## 0.89.0
 
 ### Minor Changes
