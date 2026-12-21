@@ -1,3 +1,5 @@
+import { AppFailureCodec } from "@fungi.computer/agar/failure";
+import { failureCause } from "@fungi.computer/agar/errors";
 import {
   AppBackendHost,
   AppMethodsHost,
@@ -635,7 +637,12 @@ const instructions = {
 export function agentPageFixture(enveloped: boolean) {
   const requests: { url: URL; init: RequestInit }[] = [];
   let malformed = false;
+  let attachmentRefusal = false;
   return {
+    refuseAttachment() {
+      malformed = false;
+      attachmentRefusal = true;
+    },
     sendMalformedReplies() {
       malformed = true;
     },
@@ -661,6 +668,18 @@ export function agentPageFixture(enveloped: boolean) {
           enveloped ? { agents: [agentRecord] } : [agentRecord],
         );
       }
+      if (path.endsWith("/agent-computers/agent_one") && attachmentRefusal)
+        return AppFailureCodec.toResponse({
+          reason: "computer_refused",
+          detail: "That Computer is no longer available",
+          retryable: true,
+        });
+      if (path.endsWith("/agent-computers/agent_one"))
+        return Response.json({
+          computerId: "studio",
+          name: "Studio",
+          createdAt: 1,
+        });
       if (path.endsWith("/agent-computers"))
         return Response.json(enveloped ? { computers: [] } : null);
       if (path.endsWith("/agent-instructions/agent_one"))
@@ -692,6 +711,21 @@ export async function assertAgentPageContract(
   assert.deepEqual(await list.list(), [agentRecord]);
   const manage = agentManage.schema.parse(get(agentManage.id));
   assert.deepEqual(await manage.computers(), enveloped ? [] : null);
+  assert.deepEqual(
+    await manage.attachComputer({
+      agentId: "agent_one",
+      computerId: "studio",
+      requestId: "home-one",
+    }),
+    { computerId: "studio", name: "Studio", createdAt: 1 },
+  );
+  const attached = fixture.requests.at(-1);
+  assert.ok(attached);
+  assert.equal(attached.init.method, "PUT");
+  assert.deepEqual(requestBody(attached), {
+    computerId: "studio",
+    requestId: "home-one",
+  });
   assert.deepEqual(
     await manage.create({ name: "One", requestId: "create-one" }),
     agentRecord,
@@ -784,6 +818,15 @@ export async function assertAgentPageContract(
     code: "INVALID_ARGUMENT",
   });
   assert.equal(fixture.requests.length, count);
+  await assert.rejects(
+    manage.attachComputer({
+      agentId: "..",
+      computerId: "studio",
+      requestId: "invalid-path",
+    }),
+    { code: "INVALID_ARGUMENT" },
+  );
+  assert.equal(fixture.requests.length, count);
   fixture.sendMalformedReplies();
   for (const call of [
     () => list.list(),
@@ -796,6 +839,18 @@ export async function assertAgentPageContract(
       code: "INVALID_ARGUMENT",
     });
   }
+  fixture.refuseAttachment();
+  await assert.rejects(
+    manage.attachComputer({
+      agentId: "agent_one",
+      computerId: "studio",
+      requestId: "home-refused",
+    }),
+    (cause: unknown) => {
+      assert.equal(failureCause(cause), "That Computer is no longer available");
+      return true;
+    },
+  );
 }
 
 import { appBackend, appMethods } from "@fungi.computer/agar/backend";

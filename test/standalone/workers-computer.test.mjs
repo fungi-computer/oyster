@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers";
 import console from "node:console";
 import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { Buffer } from "node:buffer";
@@ -718,25 +719,42 @@ test("a Computer no named wake has reached refuses to guess its identity", () =>
   }
 });
 
-test("only an owner who accepts file loss can restart the unresponsive runtime", async (t) => {
+test("only an admitted owner can restart a recovered unresponsive runtime after saving", async (t) => {
   const database = new DatabaseSync(":memory:");
   t.after(() => database.close());
   const storage = directoryStorage(database);
   const events = [];
   let running = true;
+  let responsive = false;
   class Unresponsive extends ComputerDO {
     workspace() {
       return {
+        ready: async () => undefined,
+        blockWrites: async () => {
+          let held = true;
+          return {
+            assertHeld() {
+              assert.equal(held, true);
+            },
+            [Symbol.dispose]() {
+              held = false;
+            },
+          };
+        },
+        fs: { mkdir: async () => undefined },
+        pull: async () => {
+          events.push("pull");
+        },
         close: async () => {
           events.push("close");
         },
         push: async () => {
-          if (running) {
+          if (running && !responsive) {
             // This fake Workspace bypasses the backend that records a refused probe.
             await storage.put("computer:unresponsive:container", "before");
             throw Object.assign(
               new Error(
-                "The Computer stopped responding. Unsaved files may be lost.",
+                "The Computer stopped responding. Restart is refused if its Workspace cannot be saved.",
               ),
               {
                 code: "computer_unresponsive",
@@ -745,15 +763,17 @@ test("only an owner who accepts file loss can restart the unresponsive runtime",
             );
           }
           await storage.delete("computer:unresponsive:container");
-          events.push("start");
+          events.push(running ? "push" : "start");
           running = true;
         },
       };
     }
-    getWorkspaceContainer() {
+    getWorkspaceContainer({ saveWorkspace } = {}) {
       return {
+        status: async () => ({ running, runtimeId: "before" }),
         discardForRestart: async (id) => {
           if (id !== "before") return false;
+          await saveWorkspace(id);
           events.push("destroy");
           running = false;
           return true;
@@ -768,6 +788,15 @@ test("only an owner who accepts file loss can restart the unresponsive runtime",
     {
       id: { name: "workspace", toString: () => "object" },
       storage,
+      container: {
+        get running() {
+          return running;
+        },
+        setInactivityTimeout: async () => undefined,
+      },
+      waitUntil: (work) => {
+        void work;
+      },
     },
     {},
   );
@@ -779,7 +808,10 @@ test("only an owner who accepts file loss can restart the unresponsive runtime",
   };
   const failed = await computer.startHostedComputer(grant);
   assert.equal(failed.error, "computer_unresponsive");
-  assert.match(failed.message, /unsaved files may be lost/i);
+  assert.match(
+    failed.message,
+    /Restart is refused if its Workspace cannot be saved/u,
+  );
   await assert.rejects(
     computer.restartHostedComputer(
       { ...grant, actions: new Set(["start"]) },
@@ -791,11 +823,23 @@ test("only an owner who accepts file loss can restart the unresponsive runtime",
     error: "runtime_changed",
   });
   assert.deepEqual(events, []);
+  const cancelled = await computer.restartHostedComputer(
+    grant,
+    failed.runtimeId,
+  );
+  assert.equal(cancelled.error, "save_failed");
+  assert.match(
+    cancelled.message,
+    /Restart cancelled.*Computer stopped responding/s,
+  );
+  assert.equal(running, true);
+  assert.deepEqual(events, []);
+  responsive = true;
   assert.deepEqual(
     await computer.restartHostedComputer(grant, failed.runtimeId),
     { state: "running" },
   );
-  assert.deepEqual(events, ["destroy", "close", "start"]);
+  assert.deepEqual(events, ["push", "pull", "destroy", "close", "start"]);
 });
 
 test("a local trial refuses to start an extra Computer without a connected runner", async (t) => {
@@ -5940,6 +5984,85 @@ test("a refused probe survives Workspace push and frozen Stop as a restartable 5
   assert.deepEqual(events, ["probe", "probe"]);
 });
 
+test(
+  "a failed cold launch returns its named save refusal and keeps startup writes through Restart",
+  { timeout: 5_000 },
+  async (t) => {
+    const { fleetResponse } =
+      await import("../../src/standalone/computer-fleet.ts");
+    const database = new DatabaseSync(":memory:");
+    t.after(() => database.close());
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    const events = [];
+    const files = new Map();
+    const pending = [];
+    const exit = Promise.withResolvers();
+    const ctx = {
+      id: { name: "workspace", toString: () => "object" },
+      storage: directoryStorage(database),
+      waitUntil: (work) => pending.push(work),
+      exports: { WorkspaceProxy: () => ({}), OysterComputerEgress: () => ({}) },
+      container: {
+        running: false,
+        start() {
+          this.running = true;
+          if (!events.includes("start"))
+            files.set("/workspace/boot-draft", "unsaved startup edit");
+          events.push("start");
+        },
+        interceptOutboundHttp: async () => undefined,
+        interceptAllOutboundHttp: async () => undefined,
+        interceptOutboundHttps: async () => undefined,
+        setInactivityTimeout: async () => undefined,
+        monitor: () => exit.promise,
+        getTcpPort: () => ({
+          fetch: async () => {
+            events.push("probe");
+            now += 31_000;
+            throw new Error("Startup daemon connection refused");
+          },
+        }),
+        destroy: async () => {
+          events.push("destroy");
+          files.clear();
+          ctx.container.running = false;
+          exit.resolve();
+        },
+      },
+    };
+    const grant = {
+      computerId: "workspace",
+      actions: new Set(["start", "stop"]),
+      expiresAt: now + 600_000,
+      provenance: { actor: "owner" },
+    };
+    const first = new ComputerDO(ctx, {});
+    const response = fleetResponse(await first.startHostedComputer(grant));
+    assert.equal(response.status, 503);
+    const failure = await response.json();
+    assert.equal(failure.error, "computer_unresponsive");
+    assert.match(
+      failure.message,
+      /not restarted.*Startup daemon connection refused/u,
+    );
+    assert.equal(files.get("/workspace/boot-draft"), "unsaved startup edit");
+    assert.deepEqual(events, ["start", "probe"]);
+    const rebuilt = new ComputerDO({ ...ctx }, {});
+    const restart = fleetResponse(
+      await rebuilt.restartHostedComputer(grant, failure.runtimeId),
+    );
+    assert.equal(restart.status, 503);
+    const refused = await restart.json();
+    assert.equal(refused.error, "save_failed");
+    assert.match(refused.message, /Startup daemon connection refused/u);
+    assert.equal(files.get("/workspace/boot-draft"), "unsaved startup edit");
+    assert.equal(ctx.container.running, true);
+    await Promise.all(pending);
+    assert.deepEqual(events, ["start", "probe", "probe"]);
+  },
+);
+
 test("a VM owner restarts only the observed generation after reconstruction", async (t) => {
   const database = new DatabaseSync(":memory:");
   t.after(() => database.close());
@@ -5951,7 +6074,8 @@ test("a VM owner restarts only the observed generation after reconstruction", as
         running: async () => running,
         status: async () => ({ running, runtimeId: running ? "one" : null }),
         state: async () => ({ running, runtimeId: running ? "one" : null }),
-        discardForRestart: async (id) => {
+        discardForRestart: async (id, beforeDiscard) => {
+          beforeDiscard();
           if (id !== "one") return false;
           running = false;
           events.push("destroy");
@@ -5961,10 +6085,26 @@ test("a VM owner restarts only the observed generation after reconstruction", as
     }
     workspace() {
       return {
+        ready: async () => undefined,
+        blockWrites: async () => {
+          let held = true;
+          return {
+            assertHeld() {
+              assert.equal(held, true);
+            },
+            [Symbol.dispose]() {
+              held = false;
+            },
+          };
+        },
+        fs: { mkdir: async () => undefined },
+        pull: async () => {
+          events.push("pull");
+        },
         close: async () => events.push("close"),
         push: async () => {
+          events.push(running ? "push" : "start");
           running = true;
-          events.push("start");
         },
       };
     }
@@ -6007,5 +6147,402 @@ test("a VM owner restarts only the observed generation after reconstruction", as
     await build().restartHostedComputer(grant, state.runtimeId),
     { state: "running" },
   );
-  assert.deepEqual(events, ["destroy", "close", "start"]);
+  assert.deepEqual(events, ["push", "pull", "destroy", "close", "start"]);
 });
+
+// Exercise the shared Computer owner for both hosted backings. Cloudflare's
+// container/VM transport is replaced; identity and saved files use real SQLite.
+for (const backing of ["platform-container", "on-box-vm"]) {
+  function restartFixture(t, failAt) {
+    const database = new DatabaseSync(":memory:");
+    const storage = directoryStorage(database);
+    class SavedFiles extends ComputerDO {
+      attachedBackends() {
+        return [];
+      }
+    }
+    const durable = new SavedFiles(
+      { id: { name: "workspace" }, storage },
+      {},
+    ).workspace();
+    const events = [];
+    let writesBlocked = false;
+    let beforeDestroy;
+    class GuestFiles extends Map {
+      set(path, value) {
+        if (writesBlocked)
+          throw new Error("Guest writes are paused while saving");
+        return super.set(path, value);
+      }
+    }
+    const guest = new GuestFiles([
+      ["/workspace/draft.txt", "unsaved terminal edit"],
+    ]);
+    let runtimeId = "one";
+    let running = true;
+    const exited = Promise.withResolvers();
+    const id = backing === "platform-container" ? "container" : "vm-box";
+    const host = {
+      start: async () => ({ runtimeId }),
+      status: async () => ({ running, runtimeId }),
+      state: async () => ({ running, runtimeId }),
+      discardForRestart: async (expected, beforeDiscard) => {
+        beforeDiscard?.();
+        if (!running || expected !== runtimeId) return false;
+        beforeDestroy?.();
+        events.push("destroy");
+        guest.clear();
+        running = false;
+        return true;
+      },
+    };
+    const workspace = {
+      blockWrites: async () => {
+        writesBlocked = true;
+        return {
+          assertHeld() {
+            if (!writesBlocked)
+              throw new Error(
+                "The Computer connection closed while protecting saved files",
+              );
+          },
+          [Symbol.dispose]() {
+            writesBlocked = false;
+          },
+        };
+      },
+      push: async () => {
+        events.push("push");
+        if (failAt === "push") throw new Error("Workspace push timed out");
+      },
+      pull: async (_backendId, options) => {
+        assert.deepEqual(options, { flushOpenFiles: true });
+        events.push("pull");
+        if (failAt === "pull") throw new Error("Workspace storage is full");
+        await durable.fs.mkdir("/workspace", { recursive: true });
+        for (const [path, content] of guest)
+          await durable.fs.writeFile(path, content);
+      },
+      close: async () => {
+        events.push("close");
+      },
+    };
+    class Restartable extends ComputerDO {
+      containerRuntimeStarted(start) {
+        assert.equal(start.runtimeId, runtimeId);
+      }
+      hostedRuntimeStarted() {
+        events.push("admitted-start");
+      }
+      onBoxVmHost() {
+        return host;
+      }
+      readyWorkspace() {
+        return Promise.resolve(workspace);
+      }
+      workspace() {
+        return workspace;
+      }
+    }
+    const ctx = {
+      id: { name: "workspace", toString: () => "object" },
+      storage,
+      container: {
+        get running() {
+          return running;
+        },
+        setInactivityTimeout: async () => undefined,
+        monitor: () => exited.promise,
+        destroy: async () => {
+          beforeDestroy?.();
+          events.push("destroy");
+          guest.clear();
+          running = false;
+          exited.resolve();
+        },
+      },
+      waitUntil: (work) => {
+        void work;
+      },
+    };
+    const computer = new Restartable(
+      ctx,
+      backing === "on-box-vm" ? { COMPUTER_VM_DEFAULT_HOST: "box" } : {},
+    );
+    const grant = {
+      computerId: "workspace",
+      actions: new Set(["start", "stop"]),
+      expiresAt: Date.now() + 60_000,
+      provenance: { actor: "owner" },
+    };
+    t.after(async () => {
+      await durable.close();
+      database.close();
+    });
+    return {
+      computer,
+      grant,
+      writesBlocked: () => writesBlocked,
+      beforeDestroy: (check) => {
+        beforeDestroy = check;
+      },
+      events,
+      guest,
+      durable,
+      workspace,
+      markUnresponsive: async () => {
+        if (backing === "platform-container")
+          await storage.put("computer:container-runtime-identity", {
+            id: runtimeId,
+            healthy: true,
+          });
+        await storage.put("computer:unresponsive:" + id, "one");
+      },
+      replace: async () => {
+        runtimeId = "two";
+        if (backing === "platform-container")
+          await storage.put("computer:container-runtime-identity", {
+            id: runtimeId,
+            healthy: true,
+          });
+      },
+      running: () => running,
+    };
+  }
+
+  test(`${backing} owner Restart saves terminal edits before destroying the runtime`, async (t) => {
+    const f = restartFixture(t);
+    await f.markUnresponsive();
+    assert.equal(await f.computer.discardHostedRuntime(f.grant, "one"), true);
+    assert.deepEqual(f.events, ["push", "pull", "destroy", "close"]);
+    assert.equal(f.guest.size, 0);
+    assert.equal(
+      await f.durable.fs.readFile("/workspace/draft.txt", "utf8"),
+      "unsaved terminal edit",
+    );
+  });
+
+  test(`${backing} owner Restart holds guest writes from the checkpoint through destruction`, async (t) => {
+    const f = restartFixture(t);
+    await f.markUnresponsive();
+    const pull = f.workspace.pull;
+    f.workspace.pull = async (...args) => {
+      await pull(...args);
+      assert.throws(
+        () => f.guest.set("/workspace/racing.txt", "late"),
+        /paused.*saving/,
+      );
+    };
+    f.beforeDestroy(() => {
+      assert.equal(f.writesBlocked(), true);
+      assert.throws(
+        () => f.guest.set("/workspace/racing.txt", "late"),
+        /paused.*saving/,
+      );
+    });
+    assert.equal(await f.computer.discardHostedRuntime(f.grant, "one"), true);
+    assert.equal(f.writesBlocked(), false);
+    assert.equal(
+      await f.durable.fs.readFile("/workspace/draft.txt", "utf8"),
+      "unsaved terminal edit",
+    );
+    assert.equal(f.guest.has("/workspace/racing.txt"), false);
+  });
+
+  test(`${backing} owner Restart refuses when its write barrier is lost after the snapshot`, async (t) => {
+    const f = restartFixture(t);
+    await f.markUnresponsive();
+    let barrier;
+    const blockWrites = f.workspace.blockWrites;
+    f.workspace.blockWrites = async (...args) => {
+      barrier = await blockWrites(...args);
+      return barrier;
+    };
+    const pull = f.workspace.pull;
+    f.workspace.pull = async (...args) => {
+      await pull(...args);
+      barrier[Symbol.dispose]();
+    };
+    const result = await f.computer.restartHostedComputer(f.grant, "one");
+    assert.equal(result.error, "save_failed");
+    assert.match(result.message, /connection closed/);
+    assert.equal(f.running(), true);
+    assert.equal(f.events.includes("destroy"), false);
+    assert.equal(f.writesBlocked(), false);
+  });
+
+  for (const stage of ["push", "pull"]) {
+    test(`${backing} owner Restart times out a hung ${stage} save and releases its reconnect lease`, async (t) => {
+      const f = restartFixture(t);
+      await f.markUnresponsive();
+      const entered = Promise.withResolvers();
+      const hung = Promise.withResolvers();
+      t.after(() => hung.resolve());
+      f.workspace[stage] = async () => {
+        f.events.push(stage);
+        entered.resolve();
+        await hung.promise;
+      };
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      let result;
+      const restarting = f.computer
+        .restartHostedComputer(f.grant, "one")
+        .then((value) => {
+          result = value;
+        });
+      await entered.promise;
+      t.mock.timers.tick(30_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(result?.error, "save_failed");
+      assert.match(
+        result.message,
+        /Restart cancelled: saving files timed out after 30s/,
+      );
+      assert.equal(f.running(), true);
+      assert.equal(f.writesBlocked(), false);
+      assert.equal(f.events.includes("destroy"), false);
+      const route =
+        backing === "platform-container"
+          ? { kind: "platform-container" }
+          : { kind: "on-box-vm", hostId: "box" };
+      await f.computer.hostedContainerHost(route).start({}, false);
+      assert.equal(f.events.includes("admitted-start"), true);
+      hung.resolve();
+      await restarting;
+      await new Promise((resolve) => setImmediate(resolve));
+      if (stage === "push") assert.equal(f.events.includes("pull"), false);
+      assert.equal(f.events.includes("destroy"), false);
+    });
+  }
+
+  test(`${backing} owner Restart refuses a checkpoint completed after a delayed deadline timer`, async (t) => {
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    const f = restartFixture(t);
+    await f.markUnresponsive();
+    const pull = f.workspace.pull;
+    f.workspace.pull = async (...args) => {
+      await pull(...args);
+      now += 30_001;
+    };
+    await assert.rejects(
+      f.computer.discardHostedRuntime(f.grant, "one"),
+      /Restart cancelled: saving files timed out after 30s/,
+    );
+    assert.equal(f.writesBlocked(), false);
+    assert.equal(f.events.includes("destroy"), false);
+    assert.equal(f.running(), true);
+  });
+
+  test(`${backing} owner Restart releases a write barrier that arrives after its deadline`, async (t) => {
+    const f = restartFixture(t);
+    await f.markUnresponsive();
+    const entered = Promise.withResolvers();
+    const late = Promise.withResolvers();
+    const blockWrites = f.workspace.blockWrites;
+    f.workspace.blockWrites = async (...args) => {
+      entered.resolve();
+      await late.promise;
+      return blockWrites(...args);
+    };
+    t.after(() => late.resolve());
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let result;
+    const restarting = f.computer
+      .restartHostedComputer(f.grant, "one")
+      .then((value) => {
+        result = value;
+      });
+    await entered.promise;
+    t.mock.timers.tick(30_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(result?.error, "save_failed");
+    late.resolve();
+    await restarting;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(f.writesBlocked(), false);
+    assert.equal(f.events.includes("pull"), false);
+    assert.equal(f.events.includes("destroy"), false);
+    f.guest.set("/workspace/after-timeout", "kept");
+    assert.equal(f.running(), true);
+  });
+
+  for (const failure of ["push", "pull"]) {
+    test(`${backing} owner Restart keeps the runtime when ${failure} fails and names the cause`, async (t) => {
+      const f = restartFixture(t, failure);
+      await f.markUnresponsive();
+      const result = await f.computer.restartHostedComputer(f.grant, "one");
+      assert.equal(result.error, "save_failed");
+      const { fleetResponse } =
+        await import("../../src/standalone/computer-fleet.ts");
+      const response = fleetResponse(result);
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), result);
+      assert.match(result.message, /Restart cancelled/);
+      assert.match(
+        result.message,
+        failure === "push" ? /push timed out/ : /storage is full/,
+      );
+      assert.equal(f.running(), true);
+      assert.equal(
+        f.guest.get("/workspace/draft.txt"),
+        "unsaved terminal edit",
+      );
+      assert.equal(f.events.includes("destroy"), false);
+      assert.equal(f.events.includes("close"), false);
+    });
+  }
+
+  test(`${backing} owner Restart refuses a replacement before saving`, async (t) => {
+    const f = restartFixture(t);
+    await f.markUnresponsive();
+    await f.replace();
+    assert.equal(await f.computer.discardHostedRuntime(f.grant, "one"), false);
+    assert.deepEqual(f.events, []);
+    assert.equal(f.running(), true);
+  });
+
+  test(`${backing} concurrent owner Restarts destroy the confirmed runtime once`, async (t) => {
+    const f = restartFixture(t);
+    await f.markUnresponsive();
+    const results = await Promise.all([
+      f.computer.discardHostedRuntime(f.grant, "one"),
+      f.computer.discardHostedRuntime(f.grant, "one"),
+    ]);
+    assert.deepEqual(results.sort(), [false, true]);
+    assert.equal(f.events.filter((event) => event === "destroy").length, 1);
+    assert.equal(
+      await f.durable.fs.readFile("/workspace/draft.txt", "utf8"),
+      "unsaved terminal edit",
+    );
+  });
+
+  test(`${backing} owner Restart cannot stop a replacement during the save`, async (t) => {
+    const f = restartFixture(t);
+    await f.markUnresponsive();
+    const pull = f.workspace.pull;
+    f.workspace.pull = async (...args) => {
+      await pull(...args);
+      await f.replace();
+    };
+    assert.equal(await f.computer.discardHostedRuntime(f.grant, "one"), false);
+    assert.deepEqual(f.events, ["push", "pull"]);
+    assert.equal(f.running(), true);
+  });
+
+  test(`${backing} owner Restart rechecks authority after the Workspace save`, async (t) => {
+    const f = restartFixture(t);
+    await f.markUnresponsive();
+    const pull = f.workspace.pull;
+    f.workspace.pull = async (...args) => {
+      await pull(...args);
+      f.grant.expiresAt = 0;
+    };
+    await assert.rejects(f.computer.discardHostedRuntime(f.grant, "one"), {
+      name: "FleetGrantRefused",
+    });
+    assert.equal(f.running(), true);
+    assert.equal(f.guest.get("/workspace/draft.txt"), "unsaved terminal edit");
+    assert.deepEqual(f.events, ["push", "pull"]);
+  });
+}

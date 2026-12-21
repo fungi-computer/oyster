@@ -1,3 +1,6 @@
+import { chooseAgentComputer } from "../agent-computers.js";
+import type { StandaloneRegistryRpc } from "./registry.js";
+import { standaloneComputerChoices } from "./permission-resources.js";
 import { discordApprovalSqlLimiter } from "../channels/discord-approval-rate.js";
 import { discordBindingPlaceAllowed } from "../channels/discord-binding.js";
 import { discordConversationPlace } from "../channels/discord-interactions.js";
@@ -744,6 +747,10 @@ export type AgentEntry = Readonly<{
 
 /** Bindings the agent host reads. */
 export type StandaloneAgentsEnv = Readonly<{
+  /** Owner-visible Computer choices from the existing registry directory. */
+  REGISTRY: {
+    getByName(name: string): Pick<StandaloneRegistryRpc, "computerFleet">;
+  };
   /**
    * Host secret (at least 32 bytes) that signs a website visitor's identity
    * between the public edge and its website Agent. Without it no website
@@ -4865,7 +4872,55 @@ export function standaloneAgents(
     );
     return toAgent(entry);
   };
+  const computers = async (principal: TenantPrincipal) => {
+    if (!oysterPrincipalIsOwner(principal))
+      throw new Error("Only the owner can choose a Computer");
+    const registry = env.REGISTRY.getByName(
+      scope?.durableName("registry") ?? "registry",
+    );
+    return (
+      await standaloneComputerChoices(registry, principal.actor.memberId)
+    ).map((computer) => ({ ...computer, createdAt: 0 }));
+  };
   return {
+    computers,
+    attachComputer: (agentId, computerId, requestId, principal) =>
+      chooseAgentComputer(
+        { agentId, computerId, requestId },
+        {
+          choices: () => computers(principal),
+          read: async () => {
+            const result = await withDoorFailures(() =>
+              directory().readAgentComputers(
+                agentId,
+                principal,
+                scope?.tenantId ?? defaultTenant,
+              ),
+            );
+            return result.kind === "ok" ? result.projection : null;
+          },
+          attach: async (input) => {
+            const result = await withDoorFailures(() =>
+              directory().attachComputer(
+                input,
+                principal,
+                scope?.tenantId ?? defaultTenant,
+              ),
+            );
+            return result.kind === "ok"
+              ? result
+              : {
+                  kind: "refused",
+                  reason:
+                    result.error === "not_found"
+                      ? "not_found"
+                      : result.error === "not_granted"
+                        ? "not_granted"
+                        : "request_conflict",
+                };
+          },
+        },
+      ),
     list: async (options) =>
       (await withDoorFailures(() => directory().list(options))).map(toAgent),
     setArchived: async (agentId, archived, principal) => {

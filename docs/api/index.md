@@ -62,6 +62,7 @@ Error.name;
 ```ts
 readonly reason:
   | "suspended"
+  | "not_found"
   | "unavailable"
   | "cancelled"
   | "command_access"
@@ -122,7 +123,6 @@ readonly reason:
   | "computer_stopped"
   | "computer_starting"
   | "unfunded_capacity_full"
-  | "not_found"
   | "media_paused"
   | "games_paused"
   | "bazaar_listing_unavailable"

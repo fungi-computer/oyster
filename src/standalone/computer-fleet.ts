@@ -101,6 +101,7 @@ export function fleetStatus(
       case "not_enabled":
         return 400;
       case "computer_unresponsive":
+      case "save_failed":
       case "no_runtime":
       case "partial_init":
         return 503;
@@ -304,7 +305,7 @@ export function standaloneComputerFleetRoutes(
             {
               error: "confirmation_required",
               message:
-                "Unsaved files may be lost. Confirm that you want to restart this Computer.",
+                "Restart saves this Computer's files before stopping it and is refused if saving fails. Confirm that you want to restart it.",
             },
             409,
           );

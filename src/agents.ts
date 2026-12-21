@@ -1,3 +1,4 @@
+import { AppFailureCodec } from "@fungi.computer/agar/failure";
 import { doorFailureHandler } from "./door-errors.js";
 import type { AppSetup } from "@fungi.computer/agar";
 import type { AppAgentInstructions } from "@fungi.computer/agar/agents";
@@ -284,6 +285,21 @@ export type OysterAgents = Readonly<{
     actor: AgentPolicyActor,
     avatar?: Avatar,
   ): Promise<OysterAgent>;
+  /** Computers the current owner may attach to an Agent. */
+  computers(
+    principal: TenantPrincipal,
+  ): Promise<
+    readonly { computerId: string; name: string; createdAt: number }[]
+  >;
+  /** Reuse the host's ordinary, idempotent attachment owner. */
+  attachComputer(
+    agentId: string,
+    computerId: string,
+    requestId: string,
+    principal: TenantPrincipal,
+  ): Promise<
+    { computerId: string; name: string; createdAt: number } | { error: string }
+  >;
   /** Owner-only rename; refuses a name already held by another Agent. */
   rename(
     agentId: string,
@@ -506,6 +522,11 @@ export function agentCapabilities(
       methods: {
         create: { kind: "json", method: "POST", path: "agents" },
         computers: { kind: "json", method: "GET", path: "agent-computers" },
+        attachComputer: {
+          kind: "json",
+          method: "PUT",
+          path: "agent-computers/:agentId",
+        },
         open: { kind: "transport", method: "ANY", path: "agents/:agentId" },
       },
     },
@@ -685,9 +706,40 @@ function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
     routes<CapabilityEnv>()
       .onError(doorFailureHandler)
       .include(ownerAgentRoutes<CapabilityEnv>(agents, "direct-or-app"))
-      // Standalone Agents choose no Computer at creation; the owner attaches one.
-      .get("/agent-computers", owner("direct-or-app"), () =>
-        Response.json(null),
+      .get(
+        "/agent-computers",
+        owner("direct-or-app"),
+        async (_context, { principal }) =>
+          Response.json(await agents.computers(principal)),
+      )
+      .put(
+        "/agent-computers/:agentId",
+        owner("direct-or-app"),
+        async (context, { principal, delegatesAgent }) => {
+          const agentId = context.req.param("agentId");
+          if (!delegatesAgent(agentId))
+            return refusal(403, "Agent access denied");
+          const input = z
+            .object({
+              computerId: z.string().min(1).max(256),
+              requestId: z.string().min(1).max(256),
+            })
+            .safeParse(await context.req.json());
+          if (!input.success) return refusal(400, "Choose a valid Computer");
+          const selected = await agents.attachComputer(
+            agentId,
+            input.data.computerId,
+            input.data.requestId,
+            principal,
+          );
+          return "error" in selected
+            ? AppFailureCodec.toResponse({
+                reason: "computer_refused",
+                detail: selected.error,
+                retryable: false,
+              })
+            : Response.json(selected);
+        },
       )
       .get(
         "/agents",

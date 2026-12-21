@@ -22,24 +22,36 @@ export function standalonePermissionResources(
     }));
     // Follow the native picker cursor, as inventory.ids() does for inventory.
     // A transport failure refuses the read; it is never an empty directory.
-    let offset: number | null = 0;
-    while (offset !== null) {
-      const page: z.output<typeof workbenchComputerDirectorySchema> =
-        workbenchComputerDirectorySchema.parse(
-          await registry.computerFleet(principal.actor.memberId, {
-            operation: "choices",
-            page: { offset, limit: 100 },
-          }),
-        );
-      resources.push(
-        ...page.computers.map((computer) => ({
-          kind: "computer",
-          id: computer.computerId,
-          label: computer.name,
-        })),
-      );
-      offset = page.nextOffset;
-    }
+    resources.push(
+      ...(
+        await standaloneComputerChoices(registry, principal.actor.memberId)
+      ).map((computer) => ({
+        kind: "computer" as const,
+        id: computer.computerId,
+        label: computer.name,
+      })),
+    );
     return resources;
   };
+}
+
+/** The configured Computer and real fleet, through the registry's current owner admission. */
+export async function standaloneComputerChoices(
+  registry: Pick<StandaloneRegistryRpc, "computerFleet">,
+  memberId: string,
+) {
+  const computers: { computerId: string; name: string }[] = [];
+  let offset: number | null = 0;
+  while (offset !== null) {
+    const page: z.output<typeof workbenchComputerDirectorySchema> =
+      workbenchComputerDirectorySchema.parse(
+        await registry.computerFleet(memberId, {
+          operation: "choices",
+          page: { offset, limit: 100 },
+        }),
+      );
+    computers.push(...page.computers);
+    offset = page.nextOffset;
+  }
+  return computers;
 }

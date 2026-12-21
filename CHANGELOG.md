@@ -1,5 +1,45 @@
 # @fungi.computer/oyster
 
+## 0.89.0
+
+### Minor Changes
+
+- Changes since 0.88.18:
+
+  - fix(tooling): count oyster chunks from packed artifacts
+  - fix(computer): bound restart saves and hold guest writes
+  - fix(computer): require flush proof only for teardown saves
+  - fix(computer)!: require a verified save before container teardown
+  - fix(oyster): align the combined picker tarball inventory
+  - fix(computer): save workspace before owner restart
+  - fix(oyster): keep computer choices within the app contract
+  - feat(grove): select agents and computers from the footer
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.48.0
+  - @fungi.computer/caps@0.27.0
+  - @fungi.computer/computer@0.26.0
+  - @fungi.computer/cordyceps@0.5.4
+  - @fungi.computer/shiitake-extensions@0.17.84
+  - @fungi.computer/whistle@0.6.1
+  - @fungi.computer/braid@0.9.16
+  - @fungi.computer/darkroom@0.14.32
+  - @fungi.computer/nacre@0.18.11
+  - @fungi.computer/parakeet@0.25.13
+  - @fungi.computer/session-wire@0.0.77
+  - @fungi.computer/shiitake@0.27.8
+  - @fungi.computer/workflows-wire@0.7.113
+  - @fungi.computer/knapsack@0.5.1
+  - @fungi.computer/zookeeper@0.1.81
+  - @fungi.computer/computer-contract@0.6.64
+
 ## 0.88.18
 
 ### Patch Changes

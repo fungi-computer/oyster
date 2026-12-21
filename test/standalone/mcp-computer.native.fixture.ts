@@ -76,6 +76,8 @@ const proofAgents = (): OysterAgents => ({
   policyStatus: () => Promise.resolve(null),
   appToolPolicy: () => Promise.resolve(null),
   create: notInProof,
+  computers: notInProof,
+  attachComputer: notInProof,
   setArchived: notInProof,
   offerStarter: notInProof,
   rename: notInProof,

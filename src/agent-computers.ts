@@ -1,3 +1,4 @@
+import type { AppAgentComputerChoice } from "@fungi.computer/agar/agents";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { z } from "zod";
 const text = z.string().min(1).max(256);
@@ -105,6 +106,56 @@ const computerAttachmentInputSchema = z.strictObject({
 export const attachComputerInputSchema = computerAttachmentInputSchema;
 export const detachComputerInputSchema = computerAttachmentInputSchema;
 export const readAgentComputersInputSchema = z.strictObject({ agentId: text });
+/** Attach a visible Computer, preserving an existing relationship's identity.
+ * Hosts adapt their authority and wire results; this owner keeps selection,
+ * idempotent attachment identity and the selected name consistent on both hosts.
+ */
+export async function chooseAgentComputer(
+  input: { agentId: string; computerId: string; requestId: string },
+  host: {
+    choices(): Promise<readonly AppAgentComputerChoice[]>;
+    read(): Promise<AgentComputerProjection | null>;
+    attach(input: ComputerAttachmentInput): Promise<
+      | { kind: "ok"; projection: AgentComputerProjection }
+      | {
+          kind: "refused";
+          reason: "not_found" | "not_granted" | "request_conflict";
+        }
+    >;
+  },
+): Promise<AppAgentComputerChoice | { error: string }> {
+  const selected = (await host.choices()).find(
+    (computer) => computer.computerId === input.computerId,
+  );
+  if (!selected) return { error: "That Computer is no longer available" };
+  const before = await host.read();
+  if (!before)
+    return { error: "You are not allowed to attach a Computer to this Agent" };
+  const attachmentId =
+    before.attachments.find((entry) => entry.computerId === input.computerId)
+      ?.attachmentId ?? input.computerId;
+  const result = await host.attach({ ...input, attachmentId });
+  if (result.kind === "refused")
+    return {
+      error:
+        result.reason === "not_found"
+          ? "That Computer is no longer available"
+          : result.reason === "not_granted"
+            ? "You are not allowed to attach this Computer"
+            : "The Computer attachment conflicts with an earlier request",
+    };
+  const attachment = result.projection.attachments.find(
+    (entry) => entry.computerId === input.computerId,
+  );
+  if (!attachment)
+    throw new Error("The attachment owner returned no selected Computer");
+  return {
+    computerId: selected.computerId,
+    name: attachment.name,
+    createdAt: selected.createdAt,
+  };
+}
+
 export function createAgentComputers(
   options: Readonly<{
     sql: WatchdogSqliteOwner["sql"];

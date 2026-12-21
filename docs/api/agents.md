@@ -266,6 +266,16 @@ type OysterAgents = Readonly<{
      avatar: Avatar;
      sessionOperations: readonly ("agent.read" | "agent.send" | "agent.manage")[];
   }>>;
+  computers: Promise<readonly object[]>;
+  attachComputer: Promise<
+     | {
+     computerId: string;
+     name: string;
+     createdAt: number;
+   }
+     | {
+     error: string;
+  }>;
   rename: Promise<
      | Readonly<{
      agentId: string;

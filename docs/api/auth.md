@@ -88,7 +88,7 @@ How long one browser sign-in lasts, absolutely: no sliding renewal.
 function ownerKeyCredential(
   ownerKey,
   request,
-): Promise<"owner" | "refused" | "absent">;
+): Promise<"refused" | "owner" | "absent">;
 ```
 
 Whether `request` carries the owner key itself, as a Bearer token or a Git
@@ -103,7 +103,7 @@ Basic-auth password. `absent` means it carries neither.
 
 #### Returns
 
-`Promise`\<`"owner"` \| `"refused"` \| `"absent"`\>
+`Promise`\<`"refused"` \| `"owner"` \| `"absent"`\>
 
 ---
 

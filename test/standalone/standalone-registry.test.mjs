@@ -524,7 +524,10 @@ test("multiple Computers create list and start retain identities across standalo
     };
     const warning = await restart(false);
     assert.equal(warning.status, 409);
-    assert.match((await warning.json()).message, /unsaved files may be lost/i);
+    assert.equal(
+      (await warning.json()).message,
+      "Restart saves this Computer's files before stopping it and is refused if saving fails. Confirm that you want to restart it.",
+    );
     assert.equal((await restart(true, "https://foreign.test")).status, 403);
     const missing = await restart(true, null);
     assert.equal(missing.status, 403);

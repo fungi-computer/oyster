@@ -1062,7 +1062,7 @@ function putContentObject(
   object,
   body,
   mediaType,
-): Promise<"stored" | "refused">;
+): Promise<"refused" | "stored">;
 ```
 
 Stream one object into the store under its owner, digest and media type. The
@@ -1088,7 +1088,7 @@ existing object refuses the upload.
 
 #### Returns
 
-`Promise`\<`"stored"` \| `"refused"`\>
+`Promise`\<`"refused"` \| `"stored"`\>
 
 ---
 

@@ -110,6 +110,8 @@ function routedAgents(fetch: OysterAgents["fetch"]): OysterAgents {
     policyStatus: () => Promise.resolve(null),
     appToolPolicy: () => Promise.resolve(null),
     create: notInTest,
+    computers: notInTest,
+    attachComputer: notInTest,
     rename: notInTest,
     setAvatar: notInTest,
     readInstructions: notInTest,

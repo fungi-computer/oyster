@@ -864,7 +864,7 @@ export class ComputerDO
     }
   }
 
-  /** The registry admits only a direct owner who confirmed possible file loss. */
+  /** The registry admits the owner; the shared owner saves before stopping. */
   async restartHostedComputer(authority: ComputerGrant, runtimeId: string) {
     this.#accept(authority, "stop");
     this.#accept(authority, "start");
@@ -872,9 +872,13 @@ export class ComputerDO
     if (!route || !runtimeId) return { error: "no_runtime" as const };
     if (this.#fleetLifecycle().hasPendingOperations)
       return { error: "busy" as const };
-    if (!(await this.discardHostedRuntime(authority, runtimeId)))
-      return { error: "runtime_changed" as const };
-    return this.startHostedComputer(authority);
+    try {
+      if (!(await this.discardHostedRuntime(authority, runtimeId)))
+        return { error: "runtime_changed" as const };
+      return await this.startHostedComputer(authority);
+    } catch (cause) {
+      return this.unresponsiveComputer(cause);
+    }
   }
 
   /** An admitted fleet control stops exactly this Computer's hosted backend. */
