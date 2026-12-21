@@ -914,7 +914,13 @@ for (const appId of ["app_tourtois", "app_other"]) {
     assert.equal(shell.status, 403);
     const root = await app.request("/");
     assert.equal(root.status, 200);
-    assert.match(await root.text(), /App access/u);
+    const body = await root.text();
+    assert.match(body, /Your desktop needs approval before it can open\./u);
+    assert.match(
+      body,
+      /href="\/api\/installations\/tourtois\/grants"[^>]*>Review desktop access/u,
+    );
+    assert.doesNotMatch(body, /class="app-grid"|>App access</u);
   });
 }
 

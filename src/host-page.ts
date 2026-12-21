@@ -196,6 +196,8 @@ export type HostPageOptions = Readonly<{
   reset?: boolean;
   /** The trial is still preparing this desktop installation. */
   desktopInstalling?: string;
+  /** Owner recovery only: the configured shell is blocked by its missing approval. */
+  desktopApprovalHref?: string;
   /** Login only: this browser has signed in to this Oyster before. */
   returning?: boolean;
   /** Login only: the visitor arrived through a one-time link that was already used. */
@@ -467,11 +469,7 @@ function pageContent(options: HostPageOptions, url: (path: string) => string) {
       link("Back to sign-in", url("/login")),
       link("Read recovery steps", `${docs}/guides/run-your-own-oyster`, true),
     );
-  } else if (
-    state === "root" ||
-    state === "empty" ||
-    state === "desktop-missing"
-  ) {
+  } else if (state === "root" || state === "empty") {
     if (options.reset)
       content.push(
         h(
@@ -517,14 +515,6 @@ function pageContent(options: HostPageOptions, url: (path: string) => string) {
                 : null,
             ),
           ),
-        ),
-      );
-    if (state === "desktop-missing" && options.desktopInstalling === undefined)
-      content.push(
-        h(
-          "p",
-          { className: "detail" },
-          "For a local trial, retry the original try command in your terminal with the same project directory and port. If approval was revoked, use App access to review the desktop’s permissions.",
         ),
       );
     actions.push(
@@ -656,6 +646,7 @@ function paneRows(
   options: HostPageOptions,
   url: (path: string) => string,
 ): readonly PaneRow[] {
+  if (options.state === "desktop-missing") return [];
   const signOut: PaneRow = {
     kind: "post",
     label: "Sign out",
@@ -750,6 +741,16 @@ function paneMain(
               { type: "button", variant: "outline", size: "sm" },
               "Retry",
             ),
+          )
+        : null,
+      state === "desktop-missing" && options.desktopInstalling === undefined
+        ? h("a", { className: "pane-row", href: url("/") }, "Retry")
+        : null,
+      options.desktopApprovalHref
+        ? h(
+            "a",
+            { className: "pane-row", href: url(options.desktopApprovalHref) },
+            "Review desktop access",
           )
         : null,
       state === "empty"
@@ -873,9 +874,11 @@ export async function hostPage(options: HostPageOptions): Promise<Response> {
   const description =
     state === "open-preview" && options.previewEntry
       ? `An App asked to open port ${String(options.previewEntry.port)} on Computer ${options.previewEntry.computerId}, signed in as you. Nothing opens until you choose Open preview.`
-      : options.desktopInstalling !== undefined
-        ? "Your desktop is being installed. It will open here when it is ready."
-        : baseDescription;
+      : options.desktopApprovalHref !== undefined
+        ? "Your desktop needs approval before it can open."
+        : options.desktopInstalling !== undefined
+          ? "Your desktop is being installed. It will open here when it is ready."
+          : baseDescription;
   const heading =
     state === "preview"
       ? (options.preview?.appName ?? "Opening preview…")

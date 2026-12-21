@@ -226,14 +226,19 @@ test("approved shells redirect; ordinary, missing, disabled and unapproved homes
   const ordinaryRoot = await ordinary.request("/");
   assert.equal(ordinaryRoot.status, 200);
   assert.equal(ordinaryRoot.headers.get("Location"), null);
-  assert.match(await ordinaryRoot.text(), /App access/);
+  assert.doesNotMatch(
+    await ordinaryRoot.text(),
+    /App access|Review desktop access|class="app-grid"/,
+  );
   const missing = createOyster({ ...host, homeInstallationId: "missing" });
   const body = await (await missing.request("/")).text();
   assert.match(body, /Your desktop can’t open/);
   assert.doesNotMatch(body, /needs a hand|caps-trading-card/);
   assert.match(body, /class="pane-row"/);
-  assert.match(body, /context-probe/);
-  assert.match(body, /App access/);
+  assert.doesNotMatch(
+    body,
+    /context-probe|App access|Review desktop access|class="app-grid"/,
+  );
   assert.equal(body.includes("rel_contextprobe"), false);
   const disabled = createOyster({
     ...host,
@@ -257,7 +262,20 @@ test("approved shells redirect; ordinary, missing, disabled and unapproved homes
   });
   const response = await unapproved.request("/");
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /App access/);
+  const unapprovedBody = await response.text();
+  assert.match(
+    unapprovedBody,
+    /Your desktop needs approval before it can open/,
+  );
+  assert.match(
+    unapprovedBody,
+    /href="\/api\/installations\/desktop\/grants"[^>]*>Review desktop access/,
+  );
+  assert.doesNotMatch(unapprovedBody, /class="app-grid"|>App access</);
+  const memberBody = await (
+    await unapproved.request("/", { headers: { "x-who": "member" } })
+  ).text();
+  assert.doesNotMatch(memberBody, /Review desktop access/);
 });
 
 test("the helper remains single-use, with a real manual POST and a key-free used-link page", async () => {
@@ -514,4 +532,39 @@ test("a trial still installing its desktop shows progress and watches for readin
   assert.match(body, /Preparing your desktop/);
   assert.match(body, /data-desktop-installing="tourtois"/);
   assert.doesNotMatch(body, /Your desktop can’t open/);
+});
+
+test("desktop preparation does not present unrelated App access as an approval blocker", async () => {
+  for (const approved of [true, false]) {
+    const app = await homePageFixture({
+      home: "tourtois",
+      approved,
+      rootDirectory: (directory) => ({
+        ...directory,
+        roles: {},
+        installing: [
+          {
+            installationId: "tourtois",
+            displayName: "Tourtois",
+            state: "installing",
+          },
+        ],
+      }),
+    });
+    const body = await (await app.request("/")).text();
+    assert.match(body, /Preparing your desktop/);
+    assert.doesNotMatch(body, /class="app-grid"|App access/);
+  }
+});
+
+test("desktop recovery keeps the App directory on the ordinary host home", async () => {
+  const host = await computerHost(
+    { actor: { kind: "member", memberId: "fixture" }, role: "owner" },
+    null,
+    { displayName: "Notes" },
+  );
+  const app = createOyster(host);
+  const body = await (await app.request("/")).text();
+  assert.match(body, /class="app-grid"/);
+  assert.match(body, /App access/);
 });

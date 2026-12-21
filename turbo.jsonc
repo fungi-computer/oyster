@@ -2,6 +2,11 @@
   "$schema": "https://turborepo.com/schema.json",
   "extends": ["//"],
   "tasks": {
+    // Consumer prepack reads the exact library peers from this manifest.
+    // Restore it alongside the tarball when Oyster pack is a cache hit.
+    "pack": {
+      "outputs": [".botanical/tarball/**", ".botanical/package/package.json"],
+    },
     "build:workbench": {
       "dependsOn": ["build"],
       "cache": false,

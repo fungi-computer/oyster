@@ -1,5 +1,20 @@
 # @fungi.computer/oyster
 
+## 0.88.9
+
+### Patch Changes
+
+- Changes since 0.88.8:
+
+  - fix(release): restore Oyster peer manifest from pack cache
+  - fix(oyster): honor optional desktop approval props
+  - fix(oyster): keep desktop recovery focused on its blocker
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.25.0
+  - @fungi.computer/parakeet@0.25.6
+
 ## 0.88.8
 
 ### Patch Changes

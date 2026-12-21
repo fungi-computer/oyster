@@ -65,6 +65,7 @@ test(
     await once(server, "listening");
     const { port } = z.object({ port: z.number() }).parse(server.address());
     origin = `http://127.0.0.1:${port}`;
+    const recoveryDetails = [];
     let browser;
     try {
       browser = await launchIsolatedChromium(chromium, [port], {
@@ -116,6 +117,12 @@ test(
               fullPage: true,
             });
             await expect(retry).toBeVisible();
+            recoveryDetails.push({
+              width,
+              colorScheme,
+              cards: await page.getByRole("main").locator(".app-grid").count(),
+              links: await page.getByRole("main").getByRole("link").count(),
+            });
             await expect(page.getByRole("status")).toHaveText(
               "We couldn't check your desktop. Please try again.",
             );
@@ -141,6 +148,10 @@ test(
             await context.close();
           }
         }
+      assert.ok(
+        recoveryDetails.every((view) => view.cards === 0 && view.links === 0),
+        `Desktop recovery contains only its reason and Retry: ${JSON.stringify(recoveryDetails)}`,
+      );
     } finally {
       await browser?.close();
       server.closeAllConnections();

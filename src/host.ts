@@ -1593,8 +1593,28 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         };
       }),
     );
-    let options: Parameters<typeof page>[1] = { apps, reset };
+    const home = installations.find(
+      (installation) => installation.installationId === host.homeInstallationId,
+    );
+    let desktopApprovalHref: string | undefined;
+    if (home !== undefined && admitted.authority.kind === "owner") {
+      const release = await releaseOf(home.release);
+      if (
+        release.declaration?.roles.includes("shell") === true &&
+        release.ui?.kind === "assets" &&
+        shellModuleAsset(release.ui.build) !== undefined &&
+        !(await shellApproved(home, release))
+      )
+        desktopApprovalHref = `/api/installations/${encodeURIComponent(home.installationId)}/grants`;
+    }
+    let options: Parameters<typeof page>[1] = {
+      apps,
+      reset,
+    };
+    if (desktopApprovalHref !== undefined)
+      options = { ...options, desktopApprovalHref };
     if (
+      desktopApprovalHref === undefined &&
       host.homeInstallationId !== undefined &&
       directory?.installing?.some(
         (app) =>
