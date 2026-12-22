@@ -106,14 +106,14 @@ export async function createShedFactsVisual() {
             .getByRole("menuitem", { name: "Details", exact: true })
             .click();
         };
-        await page
-          .getByRole("button", { name: "Stop Computer", exact: true })
-          .waitFor();
+        const header = page.locator(".caps-window-header");
+        const stop = header.getByRole("button", { name: "Stop", exact: true });
+        await stop.waitFor();
         await openDetails();
         const facts = page.locator("[data-computer-facts]");
-        await facts.filter({ hasText: "Standard 4" }).waitFor();
-        await facts.filter({ hasText: "4 vCPU · 12 GiB" }).waitFor();
-        if (width === 390) await facts.filter({ hasText: "$0.16/h" }).waitFor();
+        await facts.filter({ hasText: "Default" }).waitFor();
+        await facts.filter({ hasText: "4 vCPU · 8 GiB" }).waitFor();
+        if (width === 390) await facts.filter({ hasText: "$0.03/h" }).waitFor();
         await page.keyboard.press("Escape");
         if (width === 390) await chooseHeaderView(page, "Terminal");
         await page
@@ -166,6 +166,9 @@ export async function createShedFactsVisual() {
           ),
           false,
         );
+        // Ordinary click proves the direct header target is reachable at both
+        // widths. This presentation fixture's stop callback does not stop a VM.
+        await stop.click();
       } finally {
         await page.close();
       }

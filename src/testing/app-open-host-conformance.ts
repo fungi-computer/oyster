@@ -67,6 +67,26 @@ export const appOpenHostConformance: readonly HostConformanceCase<AppOpenHostHar
       },
     },
     {
+      name: "apps.open refuses caller-supplied Agent origin before handoff",
+      async run(host) {
+        const page = host.capabilities.require(appsOpen);
+        for (const target of [{ appId: "inkcap" }, { role: "files" }]) {
+          const forged = {
+            ...target,
+            intent: { kind: "navigate" as const, params: [] },
+            origin: "agent" as const,
+          };
+          await assert.rejects(page.open(forged), (cause: unknown) => {
+            assert.ok(cause instanceof AppError);
+            assert.equal(cause.code, "INVALID_ARGUMENT");
+            assert.ok(cause.cause instanceof Error);
+            return true;
+          });
+        }
+        assert.deepEqual(host.opened, []);
+      },
+    },
+    {
       name: "apps.open rejects invalid roles with the typed schema cause",
       async run(host) {
         for (const role of ["", "x".repeat(81)])

@@ -16,6 +16,7 @@ import { chromium, expect } from "playwright/test";
 import { installRelease } from "@fungi.computer/oyster/pack";
 import { commitPage } from "@fungi.computer/agar/roles/files";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
+import { selectRepositoryView } from "./window-views.mjs";
 import { seedDemo } from "../../../../apps/bonsai/scripts/seed-demo.mjs";
 import { bonsaiReadmeShots } from "./bonsai-readme-shots.mjs";
 import { approvedOwnerMerge } from "./approved-owner-merge.native.mjs";
@@ -110,17 +111,18 @@ async function expectMerged(app) {
     app.getByRole("complementary", { name: "Change outcome", exact: true }),
   ).toContainText("Merged by", { timeout: 30_000 });
 }
-const section = (app, name) =>
-  app
-    .getByRole("tablist", { name: "Repository sections", exact: true })
-    .getByRole("tab", { name });
 const changeRow = (app, number) =>
   app
     .locator(".bonsai-change-row")
     .filter({ hasText: new RegExp(`#${number}(?!\\d)`, "u") });
 /** Open one Change from the repository's own list, as a person does. */
-async function openChange(app, change) {
-  await section(app, /^Changes/u).click();
+async function openChange(page, app, change) {
+  // A Change page has its own views; the path's repository leads back.
+  await page
+    .getByRole("button", { name: "koi-pond, switch", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "koi-pond", exact: true }).click();
+  await selectRepositoryView(page, "Changes");
   await changeRow(app, change.number).getByRole("link").click();
   await app
     .getByRole("heading", { level: 1, name: change.title, exact: true })
@@ -345,13 +347,11 @@ async function runProof() {
       await livePage.getByRole("button", { name: /sign in/i }).click();
       await livePage.goto(`${origin}/apps/bonsai/`);
       liveApp = bonsaiApp(livePage);
-      await liveApp
-        .getByRole("tab", { name: "Repositories", exact: true })
-        .click();
+      await selectRepositoryView(livePage, "Repositories");
       await liveApp
         .getByRole("link", { name: "koi-pond", exact: true })
         .click();
-      await section(liveApp, "Activity").click();
+      await selectRepositoryView(livePage, "Activity");
       await liveApp.locator('[data-tile="network"] svg[role="img"]').waitFor();
     }
     const proposed = await seedDemo({
@@ -434,11 +434,11 @@ async function runProof() {
     if (liveApp) {
       // Before any merge moves main, every freshly opened Change compares
       // against the exact same base: 3 ahead, and no "behind" at all.
-      await section(liveApp, /^Changes/u).click();
+      await selectRepositoryView(livePage, "Changes");
       const chanterelleRow = changeRow(liveApp, calmerKoi.number);
       await expect(chanterelleRow).toContainText("3 ahead");
       await expect(chanterelleRow).not.toContainText("behind");
-      await openChange(liveApp, await changeOf(calmerKoi.number));
+      await openChange(livePage, liveApp, await changeOf(calmerKoi.number));
       await expect(liveApp.locator(".change-meta")).toContainText("3 commits");
       await liveApp.locator(".change-file-sidebar summary").click();
       await liveApp
@@ -492,7 +492,7 @@ async function runProof() {
         change.sourceRepo.endsWith("--enoki"),
       );
       assert.ok(enokiChange);
-      await openChange(liveApp, await changeOf(enokiChange.number));
+      await openChange(livePage, liveApp, await changeOf(enokiChange.number));
       // Conflict detection is lazy: nothing records a conflict until a real
       // merge attempt runs against the current main, through the same queued
       // changes.merge as a clean merge. The page then names the files and
@@ -645,7 +645,7 @@ async function runProof() {
         topicChange,
         `changes.open for the owner's topic branch never succeeded: ${topicOpenFailure}`,
       );
-      await openChange(liveApp, topicChange);
+      await openChange(livePage, liveApp, topicChange);
       await approve(liveApp);
       assert.deepEqual(
         (await detailOf(topicChange.number)).review.approvals.map(

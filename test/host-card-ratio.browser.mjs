@@ -6,6 +6,8 @@ import process from "node:process";
 import { chromium } from "playwright";
 import { hostPageCases } from "../workbench/host-page-cases.mjs";
 
+// An absence is a quiet pane, not a help card.
+const paneStates = new Set(["not-found", "desktop-missing", "empty"]);
 const origin = process.env.OYSTER_HOST_WORKBENCH_URL;
 if (!origin)
   throw new Error(
@@ -33,6 +35,15 @@ try {
             `${origin}/?story=oyster--host-pages--${story}&mode=preview&theme=${theme}`,
           );
           const frame = page.frameLocator("iframe");
+          if (paneStates.has(state)) {
+            await frame.locator("main.pane .pane-title").waitFor();
+            assert.equal(
+              await frame.locator(".caps-trading-card").count(),
+              0,
+              `${state}-${width}-${theme}: a pane state has no card`,
+            );
+            continue;
+          }
           await frame.locator(".caps-trading-card").waitFor();
           await frame.locator("body").evaluate(async () => {
             await globalThis.document.fonts.ready;

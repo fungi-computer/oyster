@@ -2412,3 +2412,46 @@ test("an attached machine dials its owned Computer with the signed request uncha
     ],
   ]);
 });
+
+test("App build reads retry a failed tenancy initialization without restarting the registry", async (t) => {
+  const tenantsDatabase = new DatabaseSync(":memory:");
+  const registryDatabase = new DatabaseSync(":memory:");
+  t.after(() => {
+    registryDatabase.close();
+    tenantsDatabase.close();
+  });
+  const tenants = new StandaloneTenants(state(tenantsDatabase));
+  let attempts = 0;
+  const unavailable = new Error("fixture tenancy read unavailable");
+  const env = {
+    OYSTER_ORIGIN: "https://build-retry.test",
+    OYSTER_OWNER_KEY: "fixture-owner-key".repeat(3),
+    OYSTER_COMPUTER_ID: "workspace",
+    TENANTS: {
+      getByName: () => ({
+        async seed(input) {
+          if (++attempts === 1) throw unavailable;
+          return tenants.seed(input);
+        },
+      }),
+    },
+    COMPUTER: {
+      idFromName: () => ({ toString: () => "build-computer" }),
+      getByName: () => ({ buildBackend: async () => ({ kind: "hosted" }) }),
+    },
+    RELEASES: { get: async () => null, put: async () => undefined },
+  };
+  const registry = new RootRegistry(state(registryDatabase), env);
+  const first = await Promise.allSettled([
+    registry.readBuild("missing-build"),
+    registry.readBuild("another-missing-build"),
+  ]);
+  for (const result of first) {
+    assert.equal(result.status, "rejected");
+    assert.equal(result.reason, unavailable);
+  }
+  assert.equal(attempts, 1);
+  assert.equal(await registry.readBuild("missing-build"), null);
+  assert.equal(await registry.readBuild("another-missing-build"), null);
+  assert.equal(attempts, 2);
+});

@@ -322,7 +322,7 @@ export type InstanceFailure =
       ref: string;
       /** For `approval_required`: the App and capability the owner must approve. */
       approval?: AppApprovalRequired;
-      /** For `permission_changed` and `not_offered`: the connection concerned. */
+      /** The connection involved in a host-reported refusal. */
       where?: AppFailureWhere;
     }>;
 

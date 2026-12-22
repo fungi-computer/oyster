@@ -758,28 +758,33 @@ export abstract class StandaloneRegistry
 
   /** The tenant's App build owner on its one fixed Computer. */
   #appBuilds(): Promise<OysterAppBuilds> {
-    this.#builds ??= standaloneTenancy(this.#env).then((shared) => {
-      const env = this.#env;
-      const name = env.OYSTER_COMPUTER_ID;
-      return createOysterAppBuilds({
-        owner: {
-          sql: this.ctx.storage.sql,
-          transactionSync: (operation) =>
-            this.ctx.storage.transactionSync(operation),
-        },
-        tenantId: shared.tenantId,
-        computer: {
-          name,
-          objectId: env.COMPUTER.idFromName(name).toString(),
-          port: {
-            buildBackend: () => env.COMPUTER.getByName(name).buildBackend(),
-            runBuild: (input) => env.COMPUTER.getByName(name).runBuild(input),
+    this.#builds ??= standaloneTenancy(this.#env)
+      .then((shared) => {
+        const env = this.#env;
+        const name = env.OYSTER_COMPUTER_ID;
+        return createOysterAppBuilds({
+          owner: {
+            sql: this.ctx.storage.sql,
+            transactionSync: (operation) =>
+              this.ctx.storage.transactionSync(operation),
           },
-        },
-        artifacts: r2ArtifactStore(env.RELEASES),
-        templates: this.appSourceReceipts,
+          tenantId: shared.tenantId,
+          computer: {
+            name,
+            objectId: env.COMPUTER.idFromName(name).toString(),
+            port: {
+              buildBackend: () => env.COMPUTER.getByName(name).buildBackend(),
+              runBuild: (input) => env.COMPUTER.getByName(name).runBuild(input),
+            },
+          },
+          artifacts: r2ArtifactStore(env.RELEASES),
+          templates: this.appSourceReceipts,
+        });
+      })
+      .catch((cause: unknown) => {
+        this.#builds = undefined;
+        throw cause;
       });
-    });
     return this.#builds;
   }
 

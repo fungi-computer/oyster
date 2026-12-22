@@ -19,8 +19,11 @@ import { fileURLToPath } from "node:url";
 import { installRelease } from "../dist/pack.js";
 import { build } from "esbuild";
 import { createAppBuild } from "@fungi.computer/puffball/app";
+import { readAppFailure } from "@fungi.computer/agar";
+import { appErrorData, decodeFailure } from "@fungi.computer/agar/failure";
 import { parseRelease, sha256 } from "../dist/host.js";
 import { grantDeclaredAppCapabilities } from "./standalone/owner-grants.fixture.mjs";
+import { appPermissionPageSchema } from "@fungi.computer/oyster/apps";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
@@ -431,12 +434,96 @@ try {
     502,
     "a read method must not obtain a write binding",
   );
+  const readonlyFailure = await readonlyAttempt.clone().json();
+  assert.equal(readonlyFailure.reason, "read_only");
+  assert.equal(Object.hasOwn(readonlyFailure, "approval"), false);
+  assert.deepEqual(
+    decodeFailure(appErrorData(await readAppFailure(readonlyAttempt))),
+    {
+      kind: "read_only",
+      message: "This action may only read data; it cannot make changes.",
+      action: null,
+      retryable: false,
+      ref: readonlyFailure.ref,
+    },
+  );
+  // Keep the capability approved but withhold read. Method admission still
+  // succeeds; its first write is fenced, then its uncaught read needs consent.
+  const grantsUrl = `${origin}/api/installations/notes/grants`;
+  const grantsResponse = await fetch(grantsUrl, {
+    headers: { ...auth, Accept: "application/json" },
+  });
+  assert.equal(grantsResponse.status, 200);
+  const grants = appPermissionPageSchema.parse(await grantsResponse.json());
+  const storageOperations =
+    grants.permissions.declaredOperations.capabilities.find(
+      ({ capability }) => capability === "app.storage",
+    )?.operations;
+  assert.ok(storageOperations?.includes("binding:APP_STORAGE:read"));
+  const limited = await fetch(grantsUrl, {
+    method: "PUT",
+    headers: {
+      ...auth,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      storeGeneration: grants.storeGeneration,
+      authorityVersion: grants.permissions.authority.authorityVersion,
+      artifactDigest: grants.artifactDigest,
+      declaredOperationsDigest: grants.permissions.declaredOperations.digest,
+      command: {
+        kind: "change-grants",
+        changes: [
+          {
+            capability: "app.storage",
+            grant: {
+              operations: storageOperations.filter(
+                (operation) => operation !== "binding:APP_STORAGE:read",
+              ),
+              resources: "tenant-scope",
+            },
+          },
+        ],
+      },
+    }),
+  });
+  assert.equal(limited.status, 200, await limited.clone().text());
+  const escapingRead = await fetch(
+    `${origin}/apps/notes/methods/catchWriteThenRead`,
+    {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: "{}",
+    },
+  );
+  const escapingFailure = await escapingRead.clone().json();
+  assert.equal(escapingFailure.reason, "approval_required");
+  assert.equal(escapingRead.status, 403);
+  assert.deepEqual(escapingFailure.approval, {
+    appName: "Storage proof",
+    capability: "app.storage",
+  });
+  const shownFailure = decodeFailure(
+    appErrorData(await readAppFailure(escapingRead)),
+  );
+  assert.equal(shownFailure.kind, "approval_required");
+  assert.equal(shownFailure.action, "approve");
+  assert.equal(
+    shownFailure.message,
+    "Storage proof needs your approval for app.storage. Open App permissions to review it.",
+  );
+  await grantDeclaredAppCapabilities({
+    origin,
+    installationId: "notes",
+    headers: auth,
+  });
   assert.equal(
     (await call("read", {}, undefined, agents.owned)).value.source,
     "none",
   );
   const catalog = await call("catalog", {}, undefined, agents.owned);
-  // This App is a shell: it lists the Apps it opens, never itself.
+  // Nacre owns the shared desktop catalog: the shell is not an App to open.
   assert.deepEqual(catalog, {
     apps: [],
     roles: { inbox: { surfaceId: null, chosen: false } },
@@ -516,7 +603,7 @@ try {
         ],
       },
     ],
-    "the shell's catalog lists an ordinary App with its Gills",
+    "the catalog lists the ordinary App with its Gills and excludes the shell",
   );
   const regionPath = (installationId) => `/apps/${installationId}/region`;
   /** The upgrade's HTTP answer: 101 when the socket opens, else its refusal. */

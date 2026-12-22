@@ -1,7 +1,8 @@
 import type { AppFailureWhere } from "@fungi.computer/agar/backend";
 import { AppInstanceError } from "./index.js";
-import type { AppDeclaration } from "@fungi.computer/puffball/app";
+import type { AppDeclaration, AppApi } from "@fungi.computer/puffball/app";
 import { z } from "zod";
+import { correlationKey } from "@fungi.computer/cairn";
 import { appBackendBindingOperation } from "@fungi.computer/puffball/app";
 import type { AppApprovalRequired } from "@fungi.computer/agar/backend";
 import type { AppFailureReason } from "@fungi.computer/agar/backend";
@@ -23,15 +24,18 @@ export type FrameFailure =
     }>
   | Readonly<{ reason: "approval_required"; approval: AppApprovalRequired }>
   | Readonly<{ reason: "permission_changed"; binding: string; method: string }>
+  | Readonly<{ reason: "read_only"; binding: string; method: string }>
   | Readonly<{ reason: "not_offered"; where: AppFailureWhere }>;
 
-/** One mapping for both hosts: absent approval differs from access revoked after admission. */
+/** Both hosts distinguish a read-method fence, missing approval and access revoked after admission. */
 export function bindingApprovalFailure(
   cause: unknown,
   call: Readonly<{
     appName: string;
     binding: Parameters<typeof appBackendBindingOperation>[0];
     method: string;
+    /** The verified App method effect, before its operations were scoped. */
+    methodEffect: AppApi["methods"][string]["effect"] | undefined;
     input: readonly unknown[];
     descriptor:
       | Pick<FrameBindingMethod<unknown>, "decodeArgs" | "requiredOperations">
@@ -51,6 +55,14 @@ export function bindingApprovalFailure(
       : call.descriptor.requiredOperations(
           call.descriptor.decodeArgs(call.input),
         );
+  if (
+    call.methodEffect === "read" &&
+    required.some(
+      (operation) =>
+        appBackendBindingOperation(call.binding, operation)?.effect === "write",
+    )
+  )
+    return { reason: "read_only", binding: call.binding, method: call.method };
   if (
     !required.every((operation) => call.grantedOperations.includes(operation))
   ) {
@@ -79,7 +91,8 @@ export function bindingApprovalFailure(
   };
 }
 
-/** One slot per invocation; the first host failure wins, except that any
+/** One diagnostic fallback per invocation; exact escaping refusals are selected separately.
+ * The first host failure wins, except that any
  * other failure replaces an operation this host does not offer. */
 export type FrameFailureSlot = Readonly<{
   /** Keep this failure unless the frame already holds one that outranks it. */
@@ -108,6 +121,43 @@ export function createFrameFailureSlot(): FrameFailureSlot {
         ? undefined
         : held,
   };
+}
+
+/** References identify host-owned refusals within one invocation only. */
+export type FrameRefusalSlot<
+  Refusal = Exclude<FrameFailure, { reason: "binding_reply_invalid" }>,
+> = Readonly<{
+  /** Remember a refusal and return its invocation-private wire reference. */
+  record(refusal: Refusal): string;
+  /** Select only the host refusal whose private reference escaped the guest. */
+  reported(cause: unknown): Refusal | undefined;
+}>;
+
+/** The guest wire returns a private reference only for the original escaping Error. */
+export function createFrameRefusalSlot<
+  Refusal = Exclude<FrameFailure, { reason: "binding_reply_invalid" }>,
+>(): FrameRefusalSlot<Refusal> {
+  const refusals = new Map<string, Refusal>();
+  return {
+    record(refusal) {
+      const ref = correlationKey();
+      refusals.set(ref, refusal);
+      return ref;
+    },
+    reported: (cause) =>
+      cause instanceof Error ? refusals.get(cause.message) : undefined,
+  };
+}
+
+/** Both hosts prefer the exact escaping refusal, then retain decoder/HTTP diagnostics. */
+export function recordedFrameFailure<Refusal>(
+  slots: Readonly<{
+    failure: FrameFailureSlot;
+    refusal: FrameRefusalSlot<Refusal>;
+  }>,
+  cause: unknown,
+): FrameFailure | Refusal | undefined {
+  return slots.refusal.reported(cause) ?? slots.failure.reported(cause);
 }
 
 /** The field a reply decoder rejected: the deepest path among its (nested union) issues. */
@@ -177,11 +227,13 @@ export class FrameFailureError extends Error {
     super(
       failure.reason === "approval_required"
         ? "App operation needs approval"
-        : failure.reason === "not_offered"
-          ? "App binding unavailable"
-          : failure.reason === "permission_changed"
-            ? "App connection permission changed"
-            : `App connection reply invalid: ${failure.binding}.${failure.method}`,
+        : failure.reason === "read_only"
+          ? "App read-only method attempted a write"
+          : failure.reason === "not_offered"
+            ? "App binding unavailable"
+            : failure.reason === "permission_changed"
+              ? "App connection permission changed"
+              : `App connection reply invalid: ${failure.binding}.${failure.method}`,
       options,
     );
     this.name = "FrameFailureError";

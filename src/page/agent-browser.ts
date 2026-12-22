@@ -1,3 +1,8 @@
+import { AppOpenController } from "@fungi.computer/agar/host";
+import { AppError } from "@fungi.computer/agar/errors";
+import type { AppOpenRouting } from "@fungi.computer/agar/apps";
+import { appOpenCommands } from "@fungi.computer/agar/app-open-commands";
+import { createWhistle } from "@fungi.computer/whistle";
 import type {
   AgentSessionSelection,
   CapabilityDirectory,
@@ -27,6 +32,8 @@ type AgentCommands = Pick<WhistleRuntime, "snapshot" | "execute">;
 type WindowCommands = Readonly<{
   id: CorrelationKey;
   commands: AgentCommands;
+  apps: AppOpenRouting | undefined;
+  lifetime: AbortController;
 }>;
 type Selection = Readonly<{
   frame: HTMLIFrameElement;
@@ -53,8 +60,27 @@ export class OysterAgentBrowserHost {
   readonly #windows = new Map<HTMLIFrameElement, WindowCommands>();
   #active: Selection | undefined;
   #disposed = false;
+  readonly #hostCommands = createWhistle();
 
   constructor(signal: AbortSignal) {
+    const current = () => {
+      const apps =
+        this.#active === undefined
+          ? undefined
+          : this.#windows.get(this.#active.frame)?.apps;
+      if (apps === undefined)
+        throw new AppError(
+          "App opening is unavailable in this selected window",
+          { code: "HOST_UNSUPPORTED", retryable: false },
+        );
+      return apps;
+    };
+    this.#hostCommands.contribute(
+      appOpenCommands({
+        open: (input) => current().open(input),
+        role: (role) => current().role(role),
+      }),
+    );
     if (signal.aborted) this.dispose();
     else
       signal.addEventListener(
@@ -70,14 +96,27 @@ export class OysterAgentBrowserHost {
   mount(
     frame: HTMLIFrameElement,
     commands: Pick<WhistleRuntime, "snapshot" | "execute">,
+    apps?: AppOpenRouting,
   ): () => void {
     if (this.#disposed) return () => undefined;
     if (this.#windows.has(frame))
       throw new Error("Agent command window is already mounted");
-    const window = { id: correlationKey(), commands };
+    const lifetime = new AbortController();
+    const window = {
+      id: correlationKey(),
+      commands,
+      lifetime,
+      apps:
+        apps === undefined
+          ? undefined
+          : new AppOpenController(apps, { signal: lifetime.signal }),
+    };
     this.#windows.set(frame, window);
     return () => {
       if (this.#windows.get(frame) !== window) return;
+      window.lifetime.abort(
+        new DOMException("App window closed", "AbortError"),
+      );
       this.#windows.delete(frame);
       this.release(frame);
     };
@@ -94,12 +133,19 @@ export class OysterAgentBrowserHost {
   /** Release this page's window registrations and selected Agent connection. */
   dispose(): void {
     this.#disposed = true;
+    this.#hostCommands.close();
+    for (const window of this.#windows.values())
+      window.lifetime.abort(new DOMException("Page closed", "AbortError"));
     this.#windows.clear();
     if (this.#active !== undefined) this.release(this.#active.frame);
   }
 
   #commands(selection: Selection): AgentCommands {
     const live = () => this.#active === selection && !this.#disposed;
+    const hostRows = () =>
+      this.#windows.get(selection.frame)?.apps === undefined
+        ? []
+        : this.#hostCommands.snapshot().agent;
     return {
       snapshot: (): WhistleSnapshot => ({
         bindings: [],
@@ -108,16 +154,25 @@ export class OysterAgentBrowserHost {
         help: [],
         menu: [],
         agent: live()
-          ? [...this.#windows.values()].flatMap((window) =>
-              window.commands.snapshot().agent.map((row) => ({
-                ...row,
-                command: windowCommand(window, row.command),
-              })),
-            )
+          ? [
+              ...hostRows(),
+              ...[...this.#windows.values()].flatMap((window) =>
+                window.commands.snapshot().agent.map((row) => ({
+                  ...row,
+                  command: windowCommand(window, row.command),
+                })),
+              ),
+            ]
           : [],
       }),
       execute: async (command, input) => {
         if (!live() || input.origin !== "agent") return { status: "missing" };
+        if (
+          hostRows().some((row) => sameWhistleCommand(row.command, command))
+        ) {
+          const outcome = await this.#hostCommands.execute(command, input);
+          return live() ? outcome : detachedOutcome;
+        }
         for (const [frame, window] of this.#windows) {
           const row = window.commands
             .snapshot()

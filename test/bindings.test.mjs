@@ -50,8 +50,11 @@ const {
 } = await import("../dist/workers-git.js");
 const { defaultTenant, tenantScope } = await import("../dist/tenant.js");
 const { oysterWorkerHost } = await import("../dist/workers.js");
-const { frameBindingPropsSchema, backgroundFrameMethods } =
-  await import("../dist/cloudflare.js");
+const {
+  frameBindingPropsSchema,
+  backgroundFrameMethods,
+  createFrameRefusalSlot,
+} = await import("../dist/cloudflare.js");
 const guestWire = createFrameBindingWire(appInstanceErrorCodeSchema.literals);
 hooks.deregister();
 
@@ -1163,6 +1166,34 @@ for (const { operation, presentedEffect } of [
   });
 }
 
+test("a method-less workflow frame reports the verified read-method fence", async (t) => {
+  let providerCalls = 0;
+  const run = await instanceFixture(t, {
+    ARTIFACTS: {
+      delete: async () => {
+        providerCalls += 1;
+        return true;
+      },
+    },
+  });
+  // admittedCallerFacts deliberately has no method metadata, as fromWorkflowNode
+  // does. The Instance must use its verified Release method, not supplied facts.
+  const result = await run(
+    [{ name: "GIT", operations: ["read", "write"] }],
+    async ({ GIT }) => GIT.delete("draft"),
+    { effect: "read", requires: ["git.repository"] },
+  );
+  assert.equal(providerCalls, 0);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "read_only");
+  assert.equal(Object.hasOwn(result, "approval"), false);
+  assert.deepEqual(result.where, {
+    binding: "GIT",
+    method: "delete",
+    path: "",
+  });
+});
+
 test("verified read then write calls retain their scopes through the reused Loader", async (t) => {
   let providerCalls = 0;
   const run = await instanceFixture(t, {
@@ -1825,6 +1856,52 @@ test("the frame entrypoint carries a closed local refusal as data before RPC", a
     code: "revoked",
   });
   assert.equal(dispatches, 0);
+});
+
+test("the real guest wire carries only the original escaping Error's private reference", async () => {
+  const refusal = createFrameRefusalSlot();
+  const approval = {
+    reason: "approval_required",
+    approval: { appName: "Notes", capability: "app.storage" },
+  };
+  const ref = refusal.record(approval);
+  const wire = createFrameBindingWire(appInstanceErrorCodeSchema.literals);
+  const guest = wire.wrap({
+    STORE: {
+      read: async () => ({
+        kind: "local_refusal",
+        code: "binding_not_granted",
+        ref,
+      }),
+    },
+  });
+  let original;
+  await assert.rejects(guest.STORE.read(), (cause) => {
+    assert.ok(cause instanceof Error);
+    original = cause;
+    return true;
+  });
+  assert.ok(original instanceof Error);
+  assert.throws(
+    () => wire.rethrow(original),
+    (escaped) => {
+      assert.equal(refusal.reported(escaped), approval);
+      return true;
+    },
+  );
+  const forged = Object.assign(
+    new Error("App binding refused: binding_not_granted"),
+    { name: "AppInstanceError", code: "binding_not_granted" },
+  );
+  assert.throws(
+    () => wire.rethrow(forged),
+    (escaped) => {
+      assert.equal(escaped, forged);
+      assert.equal(refusal.reported(escaped), undefined);
+      return true;
+    },
+  );
+  assert.equal(refusal.reported(undefined), undefined);
 });
 
 test("the guest facade distinguishes a local refusal from a domain refusal", async () => {

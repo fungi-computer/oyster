@@ -4,6 +4,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { selectRepositoryView } from "./window-views.mjs";
 import { repoDetail } from "../../../../apps/bonsai/shared/contract.ts";
 
 /** A shipping Bonsai operation, using the real Oyster MCP and installed UI. */
@@ -33,11 +34,9 @@ export async function proveMcpFork({ origin, agentKey, ownerKey, browser }) {
         await page.getByRole("button", { name: /sign in/i }).click();
         await page.goto(`${origin}/apps/bonsai/`);
         const app = page.frameLocator("#oyster-app");
-        await app
-          .getByRole("tab", { name: "Repositories", exact: true })
-          .click();
+        await selectRepositoryView(page, "Repositories");
         await app.getByRole("link", { name: "koi-pond", exact: true }).click();
-        await app.getByRole("tab", { name: "Activity", exact: true }).click();
+        await selectRepositoryView(page, "Activity");
         const network = app.locator('[data-tile="network"]');
         await network
           .getByRole("button", { name: "Fit history", exact: true })

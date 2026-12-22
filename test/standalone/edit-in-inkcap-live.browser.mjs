@@ -1,9 +1,10 @@
+import { proofWorkDir } from "../../../../tooling/proof-workdir/proof-workdir.mjs";
 // Edit in Inkcap on the production standalone root: captured Tourtois, Bonsai
 // and Inkcap Releases, a local real Git provider, and a real browser.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { URL, fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -35,7 +36,11 @@ assert.ok(shots, "Set EDIT_IN_INKCAP_SHOTS to the review screenshot directory");
 await mkdir(shots, { recursive: true });
 
 await mkdir(`${root}.botanical`, { recursive: true });
-const work = await mkdtemp(`${root}.botanical/edit-in-inkcap-`);
+await using proofWork = await proofWorkDir(
+  `${root}.botanical`,
+  "edit-in-inkcap-",
+);
+const work = proofWork.work;
 const key = randomBytes(24).toString("hex");
 const keyFile = `${work}/owner-key`;
 await writeFile(keyFile, key, { mode: 0o600 });
@@ -621,4 +626,5 @@ async function runProof() {
     await writeFile(`${work}/worker.log`, redact(output), { mode: 0o600 });
   }
 }
-if (!(await runProof())) process.exitCode = 1;
+if (await runProof()) proofWork.pass();
+else process.exitCode = 1;

@@ -608,6 +608,7 @@ async function openOysterApp(
   const releaseBrowser = options.agentBrowser.mount(
     frame,
     options.agentCommands,
+    options.appOpen,
   );
   options.signal.addEventListener("abort", releaseBrowser, { once: true });
   const lifetime = createPageLifetime(window);

@@ -32,6 +32,9 @@ import { z } from "zod";
 import {
   FrameFailureError,
   createFrameFailureSlot,
+  createFrameRefusalSlot,
+  recordedFrameFailure,
+  type FrameRefusalSlot,
   bindingApprovalFailure,
   decodeBindingReply,
   type FrameFailureSlot,
@@ -232,6 +235,8 @@ export type OysterInvocationHost = BackgroundFrameState &
     bindingWaits: { count: number; ms: number };
     /** The reason this frame's own owner failed it, read when its guest call rejects. */
     failure: FrameFailureSlot;
+    /** The exact connection refusal that escaped this invocation. */
+    refusal: FrameRefusalSlot;
     artifact: Backend;
     declaration: AppDeclaration | null;
     /** The verified declared method; opaque backend and lifecycle frames have none. */
@@ -1611,6 +1616,7 @@ export class OysterInstance<
       limits,
       undefined,
       this.guest,
+      (frame, cause) => frame.host.refusal.reported(cause) !== undefined,
     );
   }
   private runtimeFor(input?: GuestLimits): AppInstance<OysterInvocationHost> {
@@ -1676,15 +1682,22 @@ export class OysterInstance<
     method: string,
     input: readonly unknown[],
   ): Promise<FrameBindingReply<OysterBindingResult>> {
-    return captureFrameBindingReply(() =>
-      this.executeBindingCall(raw, method, input),
+    let ref: string | undefined;
+    const reply = await captureFrameBindingReply(() =>
+      this.executeBindingCall(raw, method, input, (reference) => {
+        ref = reference;
+      }),
     );
+    return reply.kind === "local_refusal" && ref !== undefined
+      ? { ...reply, ref }
+      : reply;
   }
 
   private async executeBindingCall(
     raw: FrameBindingProps,
     method: string,
     input: readonly unknown[],
+    remember: (reference: string) => void,
   ): Promise<OysterBindingResult> {
     const props = decodeFrameBindingProps(raw);
     // The packet's own frame: a closed or foreign frame id refuses.
@@ -1698,17 +1711,25 @@ export class OysterInstance<
       if (
         cause instanceof AppInstanceError &&
         cause.code === "binding_unavailable"
-      )
-        frame.host.failure.record({
+      ) {
+        const failure = {
           reason: "not_offered",
           where: { binding: props.binding, method, path: "" },
-        });
+        } as const;
+        frame.host.failure.record(failure);
+        remember(frame.host.refusal.record(failure));
+      }
       const failure = bindingApprovalFailure(cause, {
         appName:
           frame.host.declaration?.displayName ??
           frame.host.artifact.release.appId,
         binding: props.binding,
         method,
+        methodEffect:
+          frame.host.method === undefined
+            ? undefined
+            : frame.host.declaration?.api?.methods[frame.host.method.name]
+                ?.effect,
         input,
         descriptor: this.bindings[props.binding]?.methods[method],
         grantedOperations:
@@ -1716,7 +1737,10 @@ export class OysterInstance<
             ?.operations ?? [],
         declaration: frame.host.declaration ?? emptyAppDeclaration,
       });
-      if (failure !== undefined) frame.host.failure.record(failure);
+      if (failure !== undefined) {
+        frame.host.failure.record(failure);
+        remember(frame.host.refusal.record(failure));
+      }
       throw cause;
     } finally {
       frame.host.bindingWaits.count += 1;
@@ -1962,6 +1986,7 @@ export class OysterInstance<
     let host: OysterInvocationHost = {
       bindingWaits: { count: 0, ms: 0 },
       failure: createFrameFailureSlot(),
+      refusal: createFrameRefusalSlot(),
       artifact: { release, ...resolved },
       declaration: resolved.declaration,
       origin: "unchecked",
@@ -1978,13 +2003,14 @@ export class OysterInstance<
         admitted = Date.now();
         frameRef = frame.frameId;
         const value = await work(this.runtimeFor(limits), frame);
-        const failure = host.failure.reported(undefined);
+        const failure = recordedFrameFailure(host, undefined);
         // A guest may catch an access refusal and answer with a generic HTTP failure.
         if (
           value instanceof Response &&
           !value.ok &&
           (failure?.reason === "approval_required" ||
-            failure?.reason === "permission_changed")
+            failure?.reason === "permission_changed" ||
+            failure?.reason === "read_only")
         ) {
           await value.body?.cancel();
           throw new FrameFailureError(failure, frame.frameId, {});
@@ -1992,7 +2018,7 @@ export class OysterInstance<
         return value;
       });
     } catch (cause) {
-      const failure = host.failure.reported(cause);
+      const failure = recordedFrameFailure(host, cause);
       // A typed refusal already says why; only a generic rejection takes the
       // host's own recorded reason.
       if (

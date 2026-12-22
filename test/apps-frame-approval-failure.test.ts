@@ -13,6 +13,7 @@ const call = {
   appName: "Tourtois",
   binding: "APPS",
   method: "catalog",
+  methodEffect: undefined,
   input: [],
   descriptor: undefined,
   grantedOperations: [],
@@ -58,3 +59,53 @@ it("does not turn a guest-authored reported code into a host approval request", 
     ),
   ).toBeUndefined();
 });
+
+const storageCall = {
+  appName: "Storage proof",
+  binding: "APP_STORAGE",
+  method: "write",
+  input: [],
+  descriptor: undefined,
+  grantedOperations: ["read"],
+  declaration: {
+    capabilities: ["app.storage"],
+    handlers: [],
+    roles: [],
+    backend: {
+      bindings: [
+        { name: "APP_STORAGE", operations: ["read", "write", "reset"] },
+      ],
+    },
+  },
+} as const;
+
+it("names the read-method fence instead of asking for already approved storage", () => {
+  const readonlyCall = { ...storageCall, methodEffect: "read" as const };
+  expect(
+    bindingApprovalFailure(
+      new AppInstanceError("binding_not_granted"),
+      readonlyCall,
+    ),
+  ).toEqual({ reason: "read_only", binding: "APP_STORAGE", method: "write" });
+});
+
+it.each(["read", "write"] as const)(
+  "still asks for genuinely missing storage approval for a %s method",
+  (effect) => {
+    const unapprovedCall = {
+      ...storageCall,
+      method: effect,
+      methodEffect: effect,
+      grantedOperations: [],
+    };
+    expect(
+      bindingApprovalFailure(
+        new AppInstanceError("binding_not_granted"),
+        unapprovedCall,
+      ),
+    ).toEqual({
+      reason: "approval_required",
+      approval: { appName: "Storage proof", capability: "app.storage" },
+    });
+  },
+);

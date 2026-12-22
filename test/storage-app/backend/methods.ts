@@ -45,6 +45,33 @@ export const appBackend = defineAppBackend<StorageContext>({
           }),
         ),
     }),
+    catchWriteThenRead: defineAppMethod({
+      description:
+        "Catch a read-only write, then attempt an unapproved storage read",
+      effect: "read",
+      requires: ["app.storage"],
+      input: z.strictObject({}),
+      output,
+      handler: async (_, context) => {
+        try {
+          await context.env.APP_STORAGE.write({
+            key: "desktop",
+            scope: "team",
+            basedOn: null,
+            value: { forbidden: true },
+          });
+          throw new Error("A read method unexpectedly wrote storage");
+        } catch (cause) {
+          if (
+            !(cause instanceof Error) ||
+            !("code" in cause) ||
+            cause.code !== "binding_not_granted"
+          )
+            throw cause;
+        }
+        return output.parse(await context.env.APP_STORAGE.read("desktop"));
+      },
+    }),
     read: defineAppMethod({
       description: "Read the declared desktop key",
       effect: "read",

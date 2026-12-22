@@ -20,17 +20,22 @@ catalog.
 ##### mount()
 
 ```ts
-mount(frame, commands): () => void;
+mount(
+   frame,
+   commands,
+   apps?
+): () => void;
 ```
 
 Borrow a Release-validated window view only for this exact frame lifetime.
 
 ###### Parameters
 
-| Parameter  | Type                                                    |
-| ---------- | ------------------------------------------------------- |
-| `frame`    | `HTMLIFrameElement`                                     |
-| `commands` | `Pick`\<`WhistleRuntime`, `"snapshot"` \| `"execute"`\> |
+| Parameter  | Type                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `frame`    | `HTMLIFrameElement`                                                                                                                       |
+| `commands` | `Pick`\<`WhistleRuntime`, `"snapshot"` \| `"execute"`\>                                                                                   |
+| `apps?`    | `Readonly`\<\{ `open`: `Promise`\<`void`\>; `role`: (`role`) => `Promise`\< \| \{ `displayName`: `string` \| `null`; \} \| `null`\>; \}\> |
 
 ###### Returns
 

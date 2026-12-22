@@ -347,6 +347,9 @@ export type FrameBindingMethod<Result> = Readonly<{
 
 export {
   createFrameFailureSlot,
+  createFrameRefusalSlot,
+  recordedFrameFailure,
+  type FrameRefusalSlot,
   bindingApprovalFailure,
   decodeBindingReply,
   rejectedFieldPath,

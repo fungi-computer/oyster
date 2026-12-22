@@ -62,7 +62,10 @@ export function instanceFailure(
       return { ...failed, approval: failure.approval };
     if (failure.reason === "not_offered")
       return { ...failed, where: failure.where };
-    if (failure.reason === "permission_changed")
+    if (
+      failure.reason === "permission_changed" ||
+      failure.reason === "read_only"
+    )
       return {
         ...failed,
         where: { binding: failure.binding, method: failure.method, path: "" },

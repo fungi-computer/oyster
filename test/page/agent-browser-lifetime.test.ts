@@ -1,5 +1,7 @@
 import { WhistleAgentAuthority } from "@fungi.computer/whistle";
 // @vitest-environment jsdom
+import { createWhistle } from "@fungi.computer/whistle";
+import type { AppOpenInput } from "@fungi.computer/agar/apps";
 import { createCapabilityRegistry } from "@fungi.computer/agar";
 import {
   agentSessionRead,
@@ -438,5 +440,80 @@ it("one page owner releases departed windows and identically named Sessions acro
     browser.dispose();
     commands.dispose();
     await Promise.all([firstUi.close(), secondUi.close()]);
+  }
+});
+
+it("opens Apps and files through the selected window's native routing and withdraws it on close", async () => {
+  useNativeFetchRequest();
+  const control = new AbortController();
+  const page = new OysterAgentBrowserHost(control.signal);
+  const commands = createWhistle();
+  const ui = Knapsack.ui({
+    id: "open-tools",
+    hasSession: (id) => Promise.resolve(id === "session"),
+  });
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = z.string().safeParse(input);
+      const request = new Request(
+        path.success ? new URL(path.data, "https://oyster.invalid") : input,
+        init,
+      );
+      const url = new URL(request.url);
+      url.pathname = url.pathname.slice("/agents/agent".length);
+      return fetchUiResponse(ui, request, url);
+    },
+  );
+  const opened: AppOpenInput[] = [];
+  const frame = document.createElement("iframe");
+  const close = page.mount(frame, commands, {
+    open: (input) => {
+      opened.push(input);
+      return Promise.resolve();
+    },
+    role: () => Promise.resolve(null),
+  });
+  try {
+    await page.report(
+      frame,
+      { agentId: "agent", sessionId: "session" },
+      directoryFor("grove"),
+    );
+    expect(
+      await invokeUi(ui, "session", "open_app", { appId: "inkcap" }),
+    ).toEqual({
+      status: "handled",
+      result: { opened: true },
+    });
+    expect(
+      await invokeUi(ui, "session", "open_file", { path: "/notes/README.md" }),
+    ).toEqual({ status: "handled", result: { opened: true } });
+    expect(opened).toEqual([
+      {
+        appId: "inkcap",
+        origin: "agent",
+        intent: { kind: "navigate", params: [] },
+      },
+      {
+        role: "files",
+        origin: "agent",
+        intent: {
+          kind: "navigate",
+          params: [{ key: "path", value: "/notes/README.md" }],
+        },
+      },
+    ]);
+    close();
+    await vi.waitFor(async () => {
+      expect(
+        await invokeUi(ui, "session", "open_app", { appId: "inkcap" }),
+      ).toEqual({ status: "unavailable", reason: "browser_not_connected" });
+    });
+    expect(opened).toHaveLength(2);
+  } finally {
+    control.abort();
+    commands.close();
+    await ui.close();
   }
 });

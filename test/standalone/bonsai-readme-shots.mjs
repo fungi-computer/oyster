@@ -4,6 +4,7 @@
 // and BONSAI_SEED_NO_BROWSER=1.
 import { mkdir } from "node:fs/promises";
 import { log } from "node:console";
+import { selectRepositoryView } from "./window-views.mjs";
 
 export async function bonsaiReadmeShots({ browser, origin, key, directory }) {
   await mkdir(directory, { recursive: true });
@@ -27,7 +28,7 @@ export async function bonsaiReadmeShots({ browser, origin, key, directory }) {
     await page.getByRole("button", { name: /sign in/i }).click();
     await page.goto(`${origin}/apps/bonsai/`);
     const app = page.frameLocator("#oyster-app");
-    await app.getByRole("tab", { name: "Repositories", exact: true }).click();
+    await selectRepositoryView(page, "Repositories");
     await app
       .getByRole("link", { name: "koi-pond", exact: true })
       .first()
@@ -35,7 +36,7 @@ export async function bonsaiReadmeShots({ browser, origin, key, directory }) {
     await app.locator("html").evaluate((element, value) => {
       element.style.zoom = String(value);
     }, zoom);
-    await app.getByText("Activity", { exact: true }).first().click();
+    await selectRepositoryView(page, "Activity");
     await app.locator('[data-tile="network"] svg[role="img"]').waitFor();
     await page.mouse.move(2, 2);
     await page.waitForTimeout(1500);

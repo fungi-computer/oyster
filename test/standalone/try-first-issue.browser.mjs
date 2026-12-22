@@ -11,6 +11,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL, fileURLToPath } from "node:url";
 import { chromium, expect } from "playwright/test";
+import { assertRepositoryView, selectRepositoryView } from "./window-views.mjs";
 import { installPackedTrial, packTrialTree } from "./try-proof-bootstrap.mjs";
 
 // Keep the trial outside the Oyster package so either mode uses its requested binary.
@@ -129,15 +130,17 @@ try {
     return frame;
   };
   await open("Bonsai");
-  let bonsai = await appFrame("Bonsai", "Approve Git access");
-  await bonsai
+  // Bonsai's views and primary command sit in the window header, outside its
+  // frame.
+  let bonsai = await appFrame("Bonsai", "No repositories yet");
+  await page
     .getByRole("button", { name: "Approve Git access", exact: true })
     .click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   // With Git approved and no repository yet, Bonsai's home says so.
   bonsai = await appFrame("Bonsai", "No repositories yet");
   // Bonsai's home asks for a repository name in its New repository dialog.
-  await bonsai
+  await page
     .getByRole("button", { name: "New repository", exact: true })
     .click();
   await bonsai
@@ -146,7 +149,7 @@ try {
   await bonsai
     .getByRole("button", { name: "Create repository", exact: true })
     .click();
-  await bonsai.getByRole("tab", { name: "Issues", exact: true }).click();
+  await selectRepositoryView(page, "Issues");
   await bonsai
     .getByRole("button", { name: "Write the first issue", exact: true })
     .click();
@@ -170,7 +173,8 @@ try {
   // before the dot is first drawn.
   await inkcap.getByRole("button", { name: "More", exact: true }).click();
   await expect(
-    inkcap.getByRole("menuitem", { name: "Save", exact: true }),
+    // The item's name carries its shortcut.
+    inkcap.getByRole("menuitem", { name: /^Save\s*Ctrl\+S$/u }),
   ).toBeEnabled();
   await page.keyboard.press("Escape");
   await editor.press("ControlOrMeta+s");
@@ -204,21 +208,33 @@ try {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await page.screenshot({ path: join(artifacts, `synced-${width}.png`) });
   }
+  // Open windows are saved shortly after they change; reload once the close
+  // is stored, or Inkcap returns and Bonsai comes back at half width.
+  const closeSaved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/write") &&
+      response.request().postDataJSON()?.key === "windows",
+  );
   await page
     .locator('.tourtois-app-pane[aria-label="Inkcap"]')
     .getByRole("button", { name: "Close Inkcap", exact: true })
     .click();
+  assert((await closeSaved).ok(), "the closed window must be saved");
   await page.reload();
   await open("Bonsai");
   // Bonsai reopens on Changes; the repository sits under Repositories.
-  bonsai = await appFrame("Bonsai", "Repositories");
-  await bonsai.getByRole("tab", { name: "Repositories", exact: true }).click();
+  await selectRepositoryView(page, "Repositories");
+  bonsai = page
+    .locator('.tourtois-app-pane[aria-label="Bonsai"] iframe')
+    .contentFrame();
   // Reopen the repository after a full reload, then read its committed issues.
   await bonsai
     .getByRole("link", { name: "notes", exact: true })
     .first()
     .click();
-  await bonsai.getByRole("tab", { name: "Issues", exact: true }).click();
+  // The repository's own views replace the list's before one is chosen.
+  await assertRepositoryView(page, "Code");
+  await selectRepositoryView(page, "Issues");
   await expect(bonsai.getByText("No issues yet", { exact: true })).toHaveCount(
     0,
   );

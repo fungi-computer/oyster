@@ -1,5 +1,52 @@
 # @fungi.computer/oyster
 
+## 0.90.0
+
+### Minor Changes
+
+- Changes since 0.89.8:
+
+  - fix(tooling): clean up owned proof work directories
+  - fix(oyster): report the escaping binding refusal
+  - fix(build): retain shared lint inputs for workflow proofs
+  - fix(oyster): retry failed standalone app build tenancy reads
+  - fix(release): resume bounded hourly hosted minute accounting
+  - fix(darkroom): separate platform causes from App method pins
+  - fix(oyster): distinguish read-only actions from missing approval
+  - fix(agar): reserve app opening origin for host execution
+  - perf(nacre): defer app hosting and agent commands until use
+  - perf(agar): keep app opening metadata out of the first view
+  - fix(nacre): scope agent opening to its selected app window
+  - fix(agents): expose open_app and retain human authority fencing
+  - feat(agents): open apps and files through the live browser
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.0
+  - @fungi.computer/braid@0.9.18
+  - @fungi.computer/caps@0.27.3
+  - @fungi.computer/computer@0.26.2
+  - @fungi.computer/darkroom@0.14.34
+  - @fungi.computer/knapsack@0.6.0
+  - @fungi.computer/nacre@0.19.0
+  - @fungi.computer/workflows-wire@0.7.115
+  - @fungi.computer/parakeet@0.25.18
+  - @fungi.computer/session-wire@0.0.79
+  - @fungi.computer/shiitake@0.27.10
+  - @fungi.computer/computer-contract@0.6.65
+  - @fungi.computer/shiitake-extensions@0.17.86
+  - @fungi.computer/lantern@0.4.14
+  - @fungi.computer/sigils@0.4.1
+  - @fungi.computer/zookeeper@0.1.83
+
 ## 0.89.8
 
 ### Patch Changes

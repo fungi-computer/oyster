@@ -81,7 +81,13 @@ import {
 } from "../../src/tenant.js";
 import { createAdmittedGit } from "@fungi.computer/oyster/git";
 import type { InvocationFacts } from "@fungi.computer/oyster/invocation";
-import type { WorkflowDefinition } from "@fungi.computer/braid";
+import {
+  methodOutputValues,
+  parseProjection,
+  type WorkflowDefinition,
+} from "@fungi.computer/braid";
+import type { AppApi } from "@fungi.computer/puffball/app";
+import { platformFailurePrints } from "../../../../apps/prints/test/platform-failure.fixture.mjs";
 import {
   createStandaloneWorkflowHost,
   type StandaloneWorkflowHost,
@@ -106,6 +112,9 @@ async function fixture(
   publishGranted = true,
   call: (
     facts: InvocationFacts,
+    api: AppApi,
+    method: string,
+    input: S.Json,
   ) => Promise<InstanceResult<AppMethodReply>> = () =>
     Promise.resolve({ ok: true, value: { kind: "ok", value: [] } }),
   lifecycleMember: Parameters<
@@ -326,9 +335,9 @@ async function fixture(
     },
     instances: {
       get: () => ({
-        call: (facts) => {
+        call: (facts, api, method, input) => {
           calls.push(facts);
-          return call(facts);
+          return call(facts, api, method, input);
         },
         gill: () => Promise.reject(new Error("Unexpected Gill")),
         prepare: () => Promise.reject(new Error("Unexpected prepare")),
@@ -2152,5 +2161,88 @@ it("an unsupported Bonsai node ends with its named terminal refusal before execu
     expect(f.calls).toHaveLength(0);
   } finally {
     f.close();
+  }
+});
+
+it("dispatches real Prints through an older Workflow pin when the platform adds a refusal code", async () => {
+  const failure = {
+    error: "HOST_FAILURE",
+    message: "The platform could not complete this request.",
+    stage: "provider",
+    reason: "backend_error",
+    retryable: false,
+  };
+  const prints = platformFailurePrints(failure);
+  const f = await fixture(true, true, async (facts, _api, method, input) => {
+    if (facts.subject.kind !== "call")
+      throw new Error("Expected a method caller");
+    return {
+      ok: true,
+      value: {
+        kind: "ok",
+        value: await prints.call(method, input, facts.subject.context),
+      },
+    };
+  });
+  try {
+    await f.addPrints();
+    const detail = await f.owner.catalog(f.facts, { installationId: "prints" });
+    if (!("app" in detail)) throw new Error("Prints catalog missing");
+    const method = detail.app.methods.listModels;
+    if (method === undefined) throw new Error("Prints listModels missing");
+    const definition: WorkflowDefinition = {
+      format: "fungi.workflow/v1",
+      title: "A saved media workflow",
+      apps: { prints: { appId: "app_prints" } },
+      input: { type: "object", properties: {} },
+      nodes: [
+        {
+          id: "models",
+          kind: "app",
+          app: "prints",
+          method: "listModels",
+          methodDigest: method.digest,
+          values: {},
+        },
+      ],
+      edges: [],
+      output: { refused: { node: "models", port: "refused" } },
+    };
+    const started = await f.owner.prepare(f.factsOn("storyboard-computer"), {
+      requestId: "future-media-refusal",
+      definition,
+      bindings: { prints: "prints" },
+      input: {},
+    });
+    if (!("runId" in started) || started.runId === undefined)
+      throw new Error(`Workflow did not start: ${JSON.stringify(started)}`);
+    const frozen = f.owner.store.read(started.runId)?.plan.catalog.app_prints
+      ?.methods.listModels;
+    if (frozen === undefined) throw new Error("Frozen Prints method missing");
+    const future = { ...failure, reason: "future_platform_failure" };
+    prints.reply(future);
+    const result = await f.owner.dispatch({
+      teamId: "library",
+      runId: started.runId,
+      nodeId: "models",
+      iteration: "0",
+      installationId: "prints",
+      method: "listModels",
+      methodSpec: frozen,
+      input: {},
+      idempotencyKey: "future-media-refusal-models",
+    });
+    expect(result).toMatchObject({ kind: "complete", output: future });
+    expect(prints.calls).toEqual([{ method: "listModels", input: {} }]);
+    if (result.kind !== "complete")
+      throw new Error("Workflow did not complete");
+    expect(
+      methodOutputValues(parseProjection(frozen.output), result.output),
+    ).toEqual({
+      refused: future,
+    });
+  } finally {
+    f.close();
+    prints.close();
   }
 });

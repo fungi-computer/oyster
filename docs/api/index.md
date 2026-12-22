@@ -73,6 +73,7 @@ readonly reason:
   | "disabled"
   | "timed_out"
   | "permission_changed"
+  | "read_only"
   | "backend_error"
   | "free_storage_full"
   | "restoring"

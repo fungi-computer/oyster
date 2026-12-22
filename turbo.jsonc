@@ -21,8 +21,20 @@
       "outputs": [],
     },
     // Typed stranger consumers import this package's built public declarations.
+    "typecheck": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/apps/prints/test/platform-failure.fixture.d.mts",
+      ],
+    },
     "lint": {
       "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/eslint.config.mjs",
+        "$TURBO_ROOT$/oxlint.config.ts",
+        "$TURBO_ROOT$/apps/prints/test/platform-failure.fixture.d.mts",
+      ],
     },
     // The merge tier's native machine-link proof runs the standalone host on
     // celld with the same built Apps; a native proof is never cached.
@@ -75,6 +87,7 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/prints/test/platform-failure.fixture.{mjs,d.mts}",
         // The machine-link proof reuses Hub's mesh fixtures as source; no Hub build.
         "$TURBO_ROOT$/apps/hub/test/{mesh-network.fixture,mesh-task-local.fixture,native-worker-ready}.mjs",
         "$TURBO_ROOT$/tooling/proof-runner/agar-v2-app.fixture.mjs",

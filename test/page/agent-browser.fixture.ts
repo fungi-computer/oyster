@@ -1,5 +1,5 @@
 import type { UiConnection } from "@fungi.computer/knapsack";
-import { Mycelium } from "@fungi.computer/mycelium";
+import { Mycelium, type MyceliumJsonValue } from "@fungi.computer/mycelium";
 import { directSandbox } from "@fungi.computer/mycelium/testing";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -41,8 +41,8 @@ export async function fetchUiResponse(
 export async function invokeUi(
   connection: UiConnection,
   sessionId: string,
-  operation: "discover" | "execute",
-  command: Readonly<{ namespace: string; id: string }> = {
+  operation: "discover" | "execute" | "open_app" | "open_file",
+  input: MyceliumJsonValue = {
     namespace: "stage",
     id: "set-scene",
   },
@@ -53,7 +53,13 @@ export async function invokeUi(
     sandbox: directSandbox(async (bindings) => {
       const method = bindings.ui?.[operation];
       if (method === undefined) throw new Error("UI operation missing");
-      return method(operation === "discover" ? {} : { command });
+      return method(
+        operation === "discover"
+          ? {}
+          : operation === "execute"
+            ? { command: input }
+            : input,
+      );
     }),
   });
   const lease = await runtime.acquire();

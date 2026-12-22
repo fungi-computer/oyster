@@ -378,6 +378,11 @@ type FrameFailure =
       method: string;
     }>
   | Readonly<{
+      reason: "read_only";
+      binding: string;
+      method: string;
+    }>
+  | Readonly<{
       reason: "not_offered";
       where: AppFailureWhere;
     }>;
@@ -399,8 +404,28 @@ type FrameFailureSlot = Readonly<{
 }>;
 ```
 
-One slot per invocation; the first host failure wins, except that any other
-failure replaces an operation this host does not offer.
+One diagnostic fallback per invocation; exact escaping refusals are selected
+separately. The first host failure wins, except that any other failure replaces
+an operation this host does not offer.
+
+---
+
+### FrameRefusalSlot
+
+```ts
+type FrameRefusalSlot<Refusal> = Readonly<{
+  record: string;
+  reported: Refusal | undefined;
+}>;
+```
+
+References identify host-owned refusals within one invocation only.
+
+#### Type Parameters
+
+| Type Parameter | Default type                                                                             |
+| -------------- | ---------------------------------------------------------------------------------------- |
+| `Refusal`      | `Exclude`\<[`FrameFailure`](#framefailure), \{ `reason`: `"binding_reply_invalid"`; \}\> |
 
 ---
 
@@ -1068,6 +1093,11 @@ function bindingApprovalFailure(
       method: string;
     }>
   | Readonly<{
+      reason: "read_only";
+      binding: string;
+      method: string;
+    }>
+  | Readonly<{
       reason: "not_offered";
       where: {
         binding: string;
@@ -1078,23 +1108,24 @@ function bindingApprovalFailure(
   | undefined;
 ```
 
-One mapping for both hosts: absent approval differs from access revoked after
-admission.
+Both hosts distinguish a read-method fence, missing approval and access revoked
+after admission.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                          |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cause`   | `unknown`                                                                                                                                                                                                                                                                                                                                                                                     |
-| `call`    | `Readonly`\<\{ `appName`: `string`; `binding`: `Parameters`\<_typeof_ `appBackendBindingOperation`\>\[`0`\]; `method`: `string`; `input`: readonly `unknown`[]; `descriptor`: \| `Pick`\<[`FrameBindingMethod`](#framebindingmethod)\<`unknown`\>, `"decodeArgs"` \| `"requiredOperations"`\> \| `undefined`; `grantedOperations`: readonly `string`[]; `declaration`: `AppDeclaration`; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cause`   | `unknown`                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `call`    | `Readonly`\<\{ `appName`: `string`; `binding`: `Parameters`\<_typeof_ `appBackendBindingOperation`\>\[`0`\]; `method`: `string`; `methodEffect`: `AppApi`\[`"methods"`\]\[`string`\]\[`"effect"`\] \| `undefined`; `input`: readonly `unknown`[]; `descriptor`: \| `Pick`\<[`FrameBindingMethod`](#framebindingmethod)\<`unknown`\>, `"decodeArgs"` \| `"requiredOperations"`\> \| `undefined`; `grantedOperations`: readonly `string`[]; `declaration`: `AppDeclaration`; \}\> |
 
 #### Returns
 
 \| `Readonly`\<\{ `reason`: `"approval_required"`; `approval`: \{ `appName`:
 `string`; `capability`: `string`; \}; \}\> \| `Readonly`\<\{ `reason`:
 `"permission_changed"`; `binding`: `string`; `method`: `string`; \}\> \|
-`Readonly`\<\{ `reason`: `"not_offered"`; `where`: \{ `binding`: `string`;
-`method`: `string`; `path`: `string`; \}; \}\> \| `undefined`
+`Readonly`\<\{ `reason`: `"read_only"`; `binding`: `string`; `method`: `string`;
+\}\> \| `Readonly`\<\{ `reason`: `"not_offered"`; `where`: \{ `binding`:
+`string`; `method`: `string`; `path`: `string`; \}; \}\> \| `undefined`
 
 ---
 
@@ -1109,6 +1140,57 @@ A fresh, empty failure slot for one invocation.
 #### Returns
 
 [`FrameFailureSlot`](#framefailureslot)
+
+---
+
+### createFrameRefusalSlot()
+
+```ts
+function createFrameRefusalSlot<Refusal>(): FrameRefusalSlot<Refusal>;
+```
+
+The guest wire returns a private reference only for the original escaping Error.
+
+#### Type Parameters
+
+| Type Parameter | Default type                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Refusal`      | \| `Readonly`\<\{ `reason`: `"approval_required"`; `approval`: \{ `appName`: `string`; `capability`: `string`; \}; \}\> \| `Readonly`\<\{ `reason`: `"permission_changed"`; `binding`: `string`; `method`: `string`; \}\> \| `Readonly`\<\{ `reason`: `"read_only"`; `binding`: `string`; `method`: `string`; \}\> \| `Readonly`\<\{ `reason`: `"not_offered"`; `where`: \{ `binding`: `string`; `method`: `string`; `path`: `string`; \}; \}\> |
+
+#### Returns
+
+[`FrameRefusalSlot`](#framerefusalslot)\<`Refusal`\>
+
+---
+
+### recordedFrameFailure()
+
+```ts
+function recordedFrameFailure<Refusal>(
+  slots,
+  cause,
+): FrameFailure | Refusal | undefined;
+```
+
+Both hosts prefer the exact escaping refusal, then retain decoder/HTTP
+diagnostics.
+
+#### Type Parameters
+
+| Type Parameter |
+| -------------- |
+| `Refusal`      |
+
+#### Parameters
+
+| Parameter | Type                                                                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `slots`   | `Readonly`\<\{ `failure`: [`FrameFailureSlot`](#framefailureslot); `refusal`: [`FrameRefusalSlot`](#framerefusalslot)\<`Refusal`\>; \}\> |
+| `cause`   | `unknown`                                                                                                                                |
+
+#### Returns
+
+[`FrameFailure`](#framefailure) \| `Refusal` \| `undefined`
 
 ---
 

@@ -3659,6 +3659,7 @@ type OysterInvocationHost = BackgroundFrameState &
       ms: number;
     };
     failure: FrameFailureSlot;
+    refusal: FrameRefusalSlot;
     artifact: Backend;
     declaration: AppDeclaration | null;
     method?: Readonly<{

@@ -1,3 +1,4 @@
+import { WorkbenchHost } from "@fungi.computer/nacre/workbench-host";
 import { observeDesktopGill } from "./gill-observation.js";
 import { watchStorageKey } from "./storage-events.js";
 import {
@@ -33,7 +34,6 @@ import { windowShellReservedChordsForUserAgent } from "@fungi.computer/nacre/com
 import { keyWire } from "@fungi.computer/ear-tag/keys";
 import { oysterKeyVocabulary } from "../keys.js";
 import {
-  WorkbenchHost,
   appOpenRequestSchema,
   workbenchGillRequestSchema,
   type WorkbenchHostControls,
