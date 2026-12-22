@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.89.5
+
+### Patch Changes
+
+- Changes since 0.89.4:
+
+  - Updated starter Apps for the Inkcap release.
+
 ## 0.89.4
 
 ### Patch Changes
