@@ -411,6 +411,7 @@ export type OysterAgents = Readonly<{
    */
   setup(): Promise<
     Readonly<{
+      completion: "pending" | "unknown";
       models: "ready" | "missing";
       media: "ready" | "missing";
       defaultChoice: AgentModelChoice;
@@ -704,7 +705,12 @@ function ownerAgentRoutes<E extends Env>(
 function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
   return (
     routes<CapabilityEnv>()
-      .onError(doorFailureHandler)
+      .onError((cause, context) => {
+        const failure = AppFailureCodec.fromRpcError(cause);
+        return failure === null
+          ? doorFailureHandler(cause, context)
+          : AppFailureCodec.toResponse(failure);
+      })
       .include(ownerAgentRoutes<CapabilityEnv>(agents, "direct-or-app"))
       .get(
         "/agent-computers",
@@ -1309,8 +1315,9 @@ export function modelKeyRoutes(
       Response.json({ keys: await agents.modelKeys() }),
     )
     .get("/api/setup", owner("direct"), async () => {
-      const { models, media } = await agents.setup();
+      const { completion, models, media } = await agents.setup();
       return Response.json({
+        completion,
         models,
         media,
         // Git and the terminal are read from the Computer, which reports them.

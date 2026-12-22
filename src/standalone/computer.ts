@@ -1,3 +1,7 @@
+import {
+  AppFailureCodec,
+  homeInstructionsFailure,
+} from "@fungi.computer/agar/failure";
 import { oysterPrincipalId } from "../tenant.js";
 import { publicEgressEnabled } from "@fungi.computer/computer/egress";
 import {
@@ -15,6 +19,7 @@ import { PortAccessError } from "@fungi.computer/computer/port-access";
 import type { PortPreviewIssue } from "../port-preview-entry.js";
 import {
   ComputerFileTooLargeError,
+  ComputerFileWriteError,
   ComputerProcessNotFoundError,
   ComputerPortReservedError,
   maximumFileBytes,
@@ -81,6 +86,8 @@ import {
   ComputerDO as NativeComputerDO,
   ComputerOperationConflictError,
   ComputerBackendUnavailableError,
+  OnBoxVmTimeoutError,
+  OnBoxVmUnavailableError,
   type AttachedBackend,
   type ComputerEnv,
   type ComputerFilesRpc,
@@ -522,6 +529,27 @@ export function standaloneComputerSize(
 
 /** Set once the Workspace root's Home AGENTS.md has been copied under /workspace. */
 const homeInstructionsRootMarker = "home-instructions-root:v1";
+
+/** Preserve only native, known Home-file failures before RPC drops their type. */
+function homeFileFailure(
+  path: string,
+  operation: "read" | "save",
+  cause: unknown,
+): Error | undefined {
+  if (path !== agentWorkspacePath("AGENTS.md")) return undefined;
+  const failure = (reason: Parameters<typeof homeInstructionsFailure>[1]) =>
+    AppFailureCodec.toRpcError(homeInstructionsFailure(operation, reason));
+  if (cause instanceof ComputerBackendUnavailableError)
+    return failure("not_ready");
+  if (
+    cause instanceof OnBoxVmTimeoutError ||
+    (cause instanceof DOMException && cause.name === "TimeoutError")
+  )
+    return failure("timed_out");
+  if (cause instanceof OnBoxVmUnavailableError) return failure("unavailable");
+  if (cause instanceof ComputerFileWriteError) return failure(cause.reason);
+  return undefined;
+}
 
 /** Durable workspace and existing backings, with fleet checks at native acceptance. */
 export class ComputerDO
@@ -1556,7 +1584,7 @@ export class ComputerDO
       return new Uint8Array(await new Response(file.body).arrayBuffer());
     } catch (error) {
       if (missingFile.safeParse(error).success) return null;
-      throw error;
+      throw homeFileFailure(path, "read", error) ?? error;
     }
   }
 
@@ -1727,7 +1755,7 @@ export class ComputerDO
     } catch (error) {
       if (error instanceof ComputerFileConflict)
         return { kind: "conflict" as const };
-      throw error;
+      throw homeFileFailure(path, "save", error) ?? error;
     }
   }
 

@@ -6679,3 +6679,79 @@ for (const backing of ["platform-container", "on-box-vm"]) {
     assert.deepEqual(f.events, ["push", "pull"]);
   });
 }
+
+test("Home instructions name native Computer failures before the RPC boundary", async (t) => {
+  const {
+    ComputerBackendUnavailableError,
+    OnBoxVmTimeoutError,
+    OnBoxVmUnavailableError,
+  } = await import("@fungi.computer/computer");
+  const { ComputerFileWriteError } =
+    await import("@fungi.computer/computer-contract");
+  const { AppFailureCodec } = await import("@fungi.computer/agar/failure");
+  for (const [cause, match] of [
+    [
+      new ComputerBackendUnavailableError("no_backend"),
+      /Computer is not ready.*waking/,
+    ],
+    [
+      new OnBoxVmTimeoutError({ operation: "start", timeoutMs: 60_000 }),
+      /timed out/,
+    ],
+    [
+      new OnBoxVmUnavailableError("start", 503, "private fixture diagnostic"),
+      /Computer is unavailable/,
+    ],
+    [new ComputerFileWriteError("storage_full"), /storage is full/],
+    [new ComputerFileWriteError("read_only"), /read-only/],
+  ]) {
+    await t.test(cause.name, async () => {
+      class FailedHome extends ComputerDO {
+        async readFileAfterAcceptance() {
+          throw cause;
+        }
+        async replaceFileIfUnchangedAfterAcceptance() {
+          throw cause;
+        }
+      }
+      const database = new DatabaseSync(":memory:");
+      try {
+        const native = new FailedHome(
+          { id: { name: "home" }, storage: fromNodeSqlite(database) },
+          {},
+        );
+        const file = standaloneHomeInstructionsFile(native, "home", "owner");
+        for (const [operationName, operation] of [
+          ["read", () => file.read()],
+          ["save", () => file.replace("old", "new")],
+        ]) {
+          await assert.rejects(operation, (error) => {
+            // Workers RPC retains only the message; decode exactly that hop.
+            const wire = AppFailureCodec.fromRpcError(new Error(error.message));
+            assert.ok(wire, "known Home failure must survive message-only RPC");
+            const shown = AppFailureCodec.toAppError(wire);
+            assert.match(shown.message, match);
+            if (
+              operationName === "save" &&
+              (cause instanceof OnBoxVmTimeoutError ||
+                cause instanceof OnBoxVmUnavailableError)
+            )
+              assert.equal(
+                wire.retryable,
+                false,
+                "an unconfirmed save must not invite a blind retry",
+              );
+            console.log("Home Computer: " + shown.message);
+            return true;
+          });
+        }
+        await assert.rejects(
+          native.fileRead({}, "/workspace/another.txt"),
+          (error) => error === cause,
+        );
+      } finally {
+        database.close();
+      }
+    });
+  }
+});

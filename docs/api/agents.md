@@ -402,6 +402,7 @@ type OysterAgents = Readonly<{
      error: "not_found" | "not_granted";
   }>>;
   setup: Promise<Readonly<{
+     completion: "pending" | "unknown";
      models: "ready" | "missing";
      media: "ready" | "missing";
      defaultChoice: AgentModelChoice;

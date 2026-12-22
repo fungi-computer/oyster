@@ -179,6 +179,14 @@ test(
             try {
               const { page } = session;
               assert.equal(await page.locator("h1").innerText(), heading);
+              // Header and footer keep the page's width, whatever the body holds.
+              const bars = await page.evaluate(() => ({
+                page: Math.min(1240, document.documentElement.clientWidth),
+                widths: [
+                  ...document.querySelectorAll(".page-header, .page-footer"),
+                ].map((bar) => bar.getBoundingClientRect().width),
+              }));
+              assert.deepEqual(bars.widths, [bars.page, bars.page]);
               const pane = ["empty", "not-found", "desktop-missing"].includes(
                 state,
               );
@@ -245,6 +253,30 @@ test(
                   .first()
                   .isVisible(),
               );
+              if (state === "permissions") {
+                // The editor stands a page gap clear of its heading and exit,
+                // and the folded ids still open from the keyboard.
+                await page.locator("#oyster-consent form").waitFor();
+                const gaps = await page.evaluate(() => {
+                  const box = (selector) =>
+                    document.querySelector(selector).getBoundingClientRect();
+                  const form = box("#oyster-consent form");
+                  return [
+                    form.top - box(".copy h2").bottom,
+                    box("#oyster-consent a[href='/']").top - form.bottom,
+                  ];
+                });
+                assert.ok(
+                  gaps.every((gap) => gap >= 24),
+                  `gaps ${gaps.join(", ")}`,
+                );
+                await page.locator("details.detail > summary").focus();
+                await page.keyboard.press("Enter");
+                assert.ok(
+                  await page.locator("details.detail code").isVisible(),
+                );
+                await page.keyboard.press("Enter");
+              }
               if (pane) {
                 // No decorative art on a pane.
               } else if (state !== "signing-in")

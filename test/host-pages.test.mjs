@@ -329,6 +329,12 @@ test("permissions documents show identity and a safe exit before scripts load; J
     /To decline, return to Apps without saving or confirming a change/,
   );
   assert.ok(html.includes(before.artifactDigest));
+  // The card's steps name only what the page shows before Details opens.
+  assert.match(html, /Check the App’s name; id and Release are in Details\./);
+  // The permission comes first; ids and the Release hash wait under Details.
+  const details = html.indexOf("<summary>Details</summary>");
+  assert.ok(details > html.indexOf("Needs review"));
+  assert.ok(html.indexOf(before.artifactDigest) > details);
   assert.match(html, /login-fonts\.css/);
   assert.equal(
     html.includes('action="/api/installations/desktop/grants"'),

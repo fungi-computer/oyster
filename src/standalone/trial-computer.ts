@@ -4,19 +4,46 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Option, Schema } from "effect";
 
+const runtimeReason = Schema.Literals([
+  "node",
+  "sandbox-install",
+  "sandbox-platform",
+  "sandbox-folder",
+  "sandbox-start",
+  "attachment",
+  "runtime",
+]);
 const readRuntimeStatus = Schema.decodeUnknownOption(
   Schema.fromJsonString(
-    Schema.Struct({ kind: Schema.Literals(["online", "no_runtime"]) }),
+    Schema.Union([
+      Schema.Struct({ kind: Schema.Literal("online") }),
+      Schema.Struct({
+        kind: Schema.Literal("no_runtime"),
+        reason: runtimeReason,
+      }),
+    ]),
   ),
 );
+const runtimeMessages = {
+  node: "The Computer needs Node 22.13 or newer. Install Node from https://nodejs.org or set FUNGI_NODE to its path, then restart oyster try.",
+  "sandbox-install":
+    "The Computer sandbox is not installed correctly. Reinstall Oyster outside the project, then restart oyster try.",
+  "sandbox-platform":
+    "This platform cannot run the Computer sandbox. Use a supported Linux or macOS machine.",
+  "sandbox-folder":
+    "The Computer sandbox cannot use this project folder. Choose a writable project folder, then restart oyster try.",
+  "sandbox-start":
+    "The Computer sandbox was refused by this machine. Check local sandbox permissions, then restart oyster try.",
+  attachment:
+    "Oyster refused the Computer attachment. Check that the local Oyster server is still running, then restart oyster try.",
+  runtime:
+    "The Truffle local runtime could not start. Check its installation and local sandbox, then restart oyster try.",
+} satisfies Record<typeof runtimeReason.Type, string>;
 
 class TrialComputerUnavailable extends Error {
   readonly code = "no_runtime";
-  constructor(cause: unknown) {
-    super(
-      "The Truffle local runtime could not start. Check its installation and local sandbox, then restart oyster try.",
-      { cause },
-    );
+  constructor(cause: unknown, reason: typeof runtimeReason.Type = "runtime") {
+    super(runtimeMessages[reason], { cause });
     this.name = "TrialComputerUnavailable";
   }
 }
@@ -43,21 +70,29 @@ export async function startTrialComputer(input: {
   );
   const online = Promise.withResolvers<undefined>();
   const closed = Promise.withResolvers<undefined>();
-  const unavailable = (cause: unknown) => {
-    online.reject(new TrialComputerUnavailable(cause));
+  const unavailable = (cause: unknown, reason?: typeof runtimeReason.Type) => {
+    online.reject(new TrialComputerUnavailable(cause, reason));
   };
-  child.once("error", unavailable);
+  child.once("error", (cause) => {
+    unavailable(cause);
+  });
   child.once("close", (code, signal) => {
     unavailable({ exitCode: code, signal });
     closed.resolve(undefined);
   });
-  child.stdin.on("error", unavailable);
+  child.stdin.on("error", (cause) => {
+    unavailable(cause);
+  });
   const lines = createInterface({ input: child.stdout });
   lines.on("line", (line) => {
     const status = readRuntimeStatus(line);
-    if (Option.isSome(status) && status.value.kind === "online")
-      online.resolve(undefined);
-    else unavailable({ code: "invalid_runtime_status" });
+    if (Option.isNone(status)) unavailable({ code: "invalid_runtime_status" });
+    else if (status.value.kind === "online") online.resolve(undefined);
+    else
+      unavailable(
+        { code: "no_runtime", reason: status.value.reason },
+        status.value.reason,
+      );
   });
   const abort = () => {
     child.kill("SIGTERM");

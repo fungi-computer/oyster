@@ -198,3 +198,20 @@ it("aborts a deferred attachment when the real child exits before readiness", as
   expect(attachmentSignal?.aborted).toBe(true);
   expect(continued).toBe(false);
 });
+
+it.each([
+  ["node", /Computer needs Node/],
+  ["sandbox-install", /sandbox is not installed correctly/],
+  ["sandbox-platform", /platform cannot run/],
+  ["sandbox-folder", /cannot use this project folder/],
+  ["sandbox-start", /sandbox was refused/],
+  ["attachment", /refused the Computer attachment/],
+] as const)(
+  "names the actual Computer prerequisite: %s",
+  async (reason, message) => {
+    const input = await fixture(
+      `process.stderr.write('test-owner-key'); process.stdout.write(JSON.stringify({kind:'no_runtime',reason:'${reason}'}) + '\\n');`,
+    );
+    await expect(startTrialComputer(input)).rejects.toThrow(message);
+  },
+);

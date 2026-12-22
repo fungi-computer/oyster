@@ -1,3 +1,4 @@
+import { AppFailureCodec } from "@fungi.computer/agar/failure";
 import { oysterAppCapabilities } from "../dist/page/mount.js";
 import {
   agentExtensions,
@@ -22,6 +23,7 @@ const forwarded = [];
 let approvalWrites = 0;
 let renameWrites = 0;
 let instructionWrites = 0;
+let instructionFailure;
 // Installation ids the stand-in host knows as Agent extensions, and which of
 // them are attached to agent_1.
 const extensionNames = new Map([
@@ -95,6 +97,7 @@ const adapter = {
   },
   readInstructions: async (agentId, principal) => {
     assert.deepEqual(principal, owner);
+    if (instructionFailure !== undefined) throw instructionFailure;
     if (agentId !== noHome && !agents.some((item) => item.agentId === agentId))
       return { error: "not_found" };
     const content = instructionsOf.get(agentId) ?? null;
@@ -108,6 +111,7 @@ const adapter = {
   },
   setInstructions: async (agentId, edit, principal) => {
     assert.deepEqual(principal, owner);
+    if (instructionFailure !== undefined) throw instructionFailure;
     if (agentId !== noHome && !agents.some((item) => item.agentId === agentId))
       return { error: "not_found" };
     if (agentId === noHome) return { error: "no_home" };
@@ -1031,6 +1035,52 @@ try {
   await assert.rejects(
     files.set({ ...subject, expectedContent: "stale", content: "Lost" }),
     { code: "CONFLICT" },
+  );
+  for (const failure of [
+    {
+      reason: "computer_refused",
+      retryable: true,
+      detail:
+        "Your Agent's Computer is not ready. If it is waking, try again shortly; otherwise start or reconnect it in Computers.",
+    },
+    {
+      reason: "computer_refused",
+      retryable: true,
+      detail:
+        "Reading AGENTS.md from your Agent's Computer timed out. Try loading it again shortly.",
+    },
+    {
+      reason: "computer_refused",
+      retryable: true,
+      detail:
+        "Saving AGENTS.md to your Agent's Computer timed out. It may have saved; reload the file before trying again.",
+    },
+    { reason: "computer_storage_full", retryable: false },
+  ]) {
+    instructionFailure = AppFailureCodec.toRpcError(failure);
+    for (const operation of [
+      () => files.read(subject),
+      () =>
+        files.set({
+          ...subject,
+          expectedContent: "Page edit",
+          content: "Keep my edit",
+        }),
+    ]) {
+      await assert.rejects(operation, (error) => {
+        const expected = AppFailureCodec.toAppError(failure);
+        assert.equal(error.reason, expected.reason);
+        assert.equal(error.message, expected.message);
+        console.log("Home instructions: " + error.message);
+        return true;
+      });
+    }
+  }
+  instructionFailure = undefined;
+  assert.equal(
+    (await files.read(subject)).content,
+    "Page edit",
+    "a refused write never replaced the saved file",
   );
   pageSignal.abort();
   const count = pageFetch.mock.calls.length;

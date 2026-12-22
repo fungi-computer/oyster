@@ -15,6 +15,8 @@ body {
 }
 .page-header,
 .page-footer {
+  box-sizing: border-box;
+  width: 100%;
   max-width: 1240px;
   margin: auto;
   display: flex;
@@ -100,6 +102,9 @@ body {
   font-size: 14px;
   line-height: 1.6;
   color: var(--stipe-fg-muted);
+}
+.detail > summary {
+  cursor: pointer;
 }
 .page-footer {
   font-size: 12px;

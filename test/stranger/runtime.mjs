@@ -591,7 +591,7 @@ const computer = spawnSync("./node_modules/.bin/fungi-local-computer", [], {
 });
 assert.equal(computer.error, undefined);
 assert.equal(computer.status, 1);
-assert.equal(computer.stdout, '{"kind":"no_runtime"}\n');
+assert.equal(computer.stdout, '{"kind":"no_runtime","reason":"runtime"}\n');
 
 // Optional SDK peers remain separate from the dependencies fetched by the
 // bundled CLI.

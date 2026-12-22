@@ -95,7 +95,7 @@ export function SaveQuestion({
         <DialogDescription>
           The file goes to your browser's downloads.
         </DialogDescription>
-        <DialogFooter className="mt-md">
+        <DialogFooter>
           <Button
             ref={cancel}
             variant="ghost"

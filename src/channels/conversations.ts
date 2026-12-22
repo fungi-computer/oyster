@@ -1119,10 +1119,16 @@ export function createChannelConversations(
     );
   };
 
-  /** Whether this exact handoff (by its start time) is still open. */
-  const handoffOpen = (sessionId: string, version: number): boolean => {
-    const handoff = sessionConversation(sessionId)?.handoff;
-    return handoff?.state === "requested" && handoff.version === version;
+  /** The conversation while this exact handoff is still open. */
+  const openHandoff = (
+    sessionId: string,
+    version: number,
+  ): ChannelConversation | null => {
+    const conversation = sessionConversation(sessionId);
+    return conversation?.handoff.state === "requested" &&
+      conversation.handoff.version === version
+      ? conversation
+      : null;
   };
 
   /**
@@ -1329,7 +1335,7 @@ export function createChannelConversations(
     dueNotifications,
     nextNotification,
     scheduleNotification,
-    handoffOpen,
+    openHandoff,
     takeOver,
     handBack,
     dismiss,

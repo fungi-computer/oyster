@@ -119,7 +119,7 @@ const abilities = {
   ],
   permissions: [
     "You choose the access",
-    "Check the App and Release.",
+    "Check the App’s name; id and Release are in Details.",
     "Review each permission.",
     "Leave unchanged if unsure.",
   ],
@@ -280,18 +280,6 @@ function pageContent(options: HostPageOptions, url: (path: string) => string) {
     content.push(
       h("h2", null, `${quotedAppName(config.appName)} permissions`),
       h(
-        "p",
-        { className: "detail" },
-        "App: ",
-        config.appId,
-        h("br"),
-        "Installation: ",
-        config.installationId,
-        h("br"),
-        "Release: ",
-        h("code", null, config.artifactDigest),
-      ),
-      h(
         "div",
         { id: "oyster-consent" },
         h(
@@ -337,6 +325,23 @@ function pageContent(options: HostPageOptions, url: (path: string) => string) {
           "div",
           { className: "actions" },
           link("Back to Apps", url("/"), true),
+        ),
+      ),
+      h(
+        "details",
+        { className: "detail" },
+        h("summary", null, "Details"),
+        h(
+          "p",
+          null,
+          "App: ",
+          config.appId,
+          h("br"),
+          "Installation: ",
+          config.installationId,
+          h("br"),
+          "Release: ",
+          h("code", null, config.artifactDigest),
         ),
       ),
     );

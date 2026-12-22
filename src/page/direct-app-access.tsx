@@ -68,7 +68,7 @@ function AppAccessSheet({
         {request.refusal === undefined ? null : (
           <p role="alert">{request.refusal.message}</p>
         )}
-        <DialogFooter className="mt-md">
+        <DialogFooter>
           <Button
             variant="ghost"
             disabled={saving}
@@ -144,7 +144,7 @@ function AppPermissionsDialog({
             leave.current = state;
           }}
         />
-        <DialogFooter className="mt-md">
+        <DialogFooter>
           <DialogClose>Done</DialogClose>
         </DialogFooter>
       </DialogContent>

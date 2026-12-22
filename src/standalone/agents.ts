@@ -1,3 +1,4 @@
+import { AppFailureCodec } from "@fungi.computer/agar/failure";
 import { chooseAgentComputer } from "../agent-computers.js";
 import type { StandaloneRegistryRpc } from "./registry.js";
 import { standaloneComputerChoices } from "./permission-resources.js";
@@ -513,6 +514,8 @@ function observedModels(
           !signal.aborted &&
           message.stopReason === "error" &&
           retryableMessages.has(message),
+        // The person's own key: they may pay for another try.
+        retryAfterLimit: true,
         failureReason: (message) => safeFailures.get(message),
         stream: (selected, context, options) => {
           const upstream = { ...options, ...defaults };
@@ -2023,16 +2026,20 @@ export abstract class StandaloneAgentBase<
    * first; `actor` names who the Computer's grant records.
    */
   async readInstructions(actor: string): Promise<OysterAgentInstructions> {
-    return doorOperation("agents.agent.readInstructions", async () => {
-      const home = await this.homeComputer();
-      if (home === undefined) return noHomeInstructions;
-      const content = await standaloneHomeInstructionsFile(
-        this.env.COMPUTER.getByName(home.computerId),
-        home.computerId,
-        actor,
-      ).read();
-      return homeInstructions(home.name, content);
-    });
+    return doorOperation(
+      "agents.agent.readInstructions",
+      async () => {
+        const home = await this.homeComputer();
+        if (home === undefined) return noHomeInstructions;
+        const content = await standaloneHomeInstructionsFile(
+          this.env.COMPUTER.getByName(home.computerId),
+          home.computerId,
+          actor,
+        ).read();
+        return homeInstructions(home.name, content);
+      },
+      { preserve: (cause) => AppFailureCodec.fromRpcError(cause) !== null },
+    );
   }
   /**
    * Replace it only if it still holds what the owner read; null creates it only
@@ -2046,20 +2053,26 @@ export abstract class StandaloneAgentBase<
     | OysterAgentInstructions
     | Readonly<{ error: "conflict" | "too_large" | "no_home" }>
   > {
-    return doorOperation("agents.agent.replaceInstructions", async () => {
-      if (new TextEncoder().encode(content).byteLength > homeInstructionsLimit)
-        return { error: "too_large" };
-      const home = await this.homeComputer();
-      if (home === undefined) return { error: "no_home" };
-      const result = await standaloneHomeInstructionsFile(
-        this.env.COMPUTER.getByName(home.computerId),
-        home.computerId,
-        actor,
-      ).replace(expectedContent, content);
-      return result.kind === "conflict"
-        ? { error: "conflict" }
-        : homeInstructions(home.name, content);
-    });
+    return doorOperation(
+      "agents.agent.replaceInstructions",
+      async () => {
+        if (
+          new TextEncoder().encode(content).byteLength > homeInstructionsLimit
+        )
+          return { error: "too_large" };
+        const home = await this.homeComputer();
+        if (home === undefined) return { error: "no_home" };
+        const result = await standaloneHomeInstructionsFile(
+          this.env.COMPUTER.getByName(home.computerId),
+          home.computerId,
+          actor,
+        ).replace(expectedContent, content);
+        return result.kind === "conflict"
+          ? { error: "conflict" }
+          : homeInstructions(home.name, content);
+      },
+      { preserve: (cause) => AppFailureCodec.fromRpcError(cause) !== null },
+    );
   }
 
   /** Secret-free default of this Agent; stored separately from Session history. */
@@ -4053,6 +4066,16 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
       return offer;
     });
   }
+  /** Fresh projects owe setup; a populated pre-starter project keeps its desktop. */
+  setupCompletion(): "pending" | "unknown" {
+    return doorOperation("agents.directory.setupCompletion", () => {
+      const row = this.starterLedger.read();
+      if (row?.outcome === "team-not-empty") return "unknown";
+      if (row === undefined && this.directory.list(this.grant()).length > 0)
+        return "unknown";
+      return "pending";
+    });
+  }
   /** Where the starter stands, read from its ledger alone. */
   starterStatus(): StarterSeedStatus {
     return doorOperation("agents.directory.starterStatus", () =>
@@ -5046,6 +5069,7 @@ export function standaloneAgents(
       const keys = await withDoorFailures(() => directory().listModelKeys());
       const stored = keys.length > 0;
       return {
+        completion: await withDoorFailures(() => directory().setupCompletion()),
         defaultChoice: await resolveDefaultChoice({
           workersAi: account,
           gateway,

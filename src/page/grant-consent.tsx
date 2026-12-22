@@ -91,9 +91,17 @@ createRoot(root).render(
   framed ? (
     <main style={{ display: "flow-root" }}>{editor}</main>
   ) : (
-    <div style={{ maxWidth: "var(--container-2xl)", marginInline: "auto" }}>
+    <div
+      style={{
+        display: "grid",
+        gap: "1.5rem",
+        marginTop: "1.5rem",
+        maxWidth: "var(--container-2xl)",
+        marginInline: "auto",
+      }}
+    >
       {editor}
-      <Button asChild variant="outline">
+      <Button asChild variant="outline" style={{ justifySelf: "start" }}>
         <a href="/">Back to Apps</a>
       </Button>
     </div>
