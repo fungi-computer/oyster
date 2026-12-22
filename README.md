@@ -124,12 +124,13 @@ it is ready.
 
 Once the desktop is up, `try` keeps building the other starter Apps from their
 public sources in the background, two at a time, and prints a line for each:
-Grove, Prints, Inkcap, Trellis and Bonsai run fully on your computer. Truffle,
-installed with Oyster, attaches the trial’s `computer/` folder so Shed can run
-commands when the local sandbox is available. Running `try` again leaves
-installed Apps untouched. When an installed desktop update is ready, the running
-desktop offers **New version available · Reload**. It switches to that Release
-when you choose Reload.
+Grove, Prints, Inkcap, Trellis and Bonsai run their App interfaces and Workers
+on your computer. Agents need a configured model provider; image generation in
+Prints needs a deployed Oyster with Workers AI. Truffle, installed with Oyster,
+attaches the trial’s `computer/` folder so Shed can run commands when the local
+sandbox is available. Running `try` again leaves installed Apps untouched. When
+an installed desktop update is ready, the running desktop offers **New version
+available · Reload**. It switches to that Release when you choose Reload.
 
 The owner key is readable through `my-oyster/.oyster-owner` and never printed.
 Private trial files live under `~/.config/fungi/oyster-trials/`; the project

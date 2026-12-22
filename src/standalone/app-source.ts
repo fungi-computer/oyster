@@ -2,9 +2,9 @@ import { owner, routes as routeTable, type Routes } from "../authorization.js";
 import { bodyLimit } from "hono/body-limit";
 import * as Schema from "effect/Schema";
 import { AppInstanceError } from "../index.js";
+import { projectAppCatalog } from "@fungi.computer/nacre/app-directory";
 import {
   catalogFrameMethods,
-  oysterAppCatalog,
   appForkInputSchema,
   appForkResultSchema,
 } from "../catalog-frame.js";
@@ -40,7 +40,8 @@ export async function dispatchAppSourceBinding(
   args: readonly unknown[],
 ): Promise<OysterBindingResult> {
   const registry = env.REGISTRY.getByName(scope.durableName("registry"));
-  if (method === "catalog") return oysterAppCatalog(await registry.directory());
+  if (method === "catalog")
+    return projectAppCatalog(await registry.directory());
   if (method !== "fork") throw new AppInstanceError("revoked");
   if (
     frame.facts.subject.kind !== "call" ||

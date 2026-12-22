@@ -200,7 +200,8 @@ import {
 } from "@fungi.computer/agar/storage";
 import type { AppStorageAdmission } from "./app-storage.js";
 import { storageFrameMethods } from "./storage-frame.js";
-import { catalogFrameMethods, oysterAppCatalog } from "./catalog-frame.js";
+import { projectAppCatalog } from "@fungi.computer/nacre/app-directory";
+import { catalogFrameMethods } from "./catalog-frame.js";
 import {
   appStorageKeyNameSchema,
   appStorageWriteSchema,
@@ -1135,7 +1136,7 @@ export const oysterBindings: OysterBindingTable<OysterWorkerEnv> = {
         ).kind !== "admitted"
       )
         throw new AppInstanceError("binding_not_granted");
-      const catalog = oysterAppCatalog(await registryOf(context).directory());
+      const catalog = projectAppCatalog(await registryOf(context).directory());
       frame.signal.throwIfAborted();
       return catalog;
     },

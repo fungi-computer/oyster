@@ -1,5 +1,39 @@
 # @fungi.computer/oyster
 
+## 0.89.8
+
+### Patch Changes
+
+- Changes since 0.89.7:
+
+  - fix(oyster): offer widgets with their choices
+  - fix(oyster): leave the shell out of the app catalog
+  - fix(docs): correct launch availability claims
+  - fix(approvals): distinguish interruption from denial in discord
+  - fix(hub): retain vm recovery across admission retries
+  - fix(approvals): preserve interrupted approval outcomes
+  - fix(computer): require confirmed restart to discard startup writes
+  - fix(computer): record safe stops and retain sdk failure causes
+  - fix(computer): honor the reviewed crash recovery lifecycle
+  - fix(computer): restore wake after an exited runtime
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.48.1
+  - @fungi.computer/approvals@0.6.10
+  - @fungi.computer/computer@0.26.1
+  - @fungi.computer/nacre@0.18.12
+  - @fungi.computer/braid@0.9.17
+  - @fungi.computer/darkroom@0.14.33
+  - @fungi.computer/parakeet@0.25.17
+  - @fungi.computer/session-wire@0.0.78
+  - @fungi.computer/shiitake@0.27.9
+  - @fungi.computer/workflows-wire@0.7.114
+  - @fungi.computer/shiitake-extensions@0.17.85
+  - @fungi.computer/zookeeper@0.1.82
+
 ## 0.89.7
 
 ### Patch Changes

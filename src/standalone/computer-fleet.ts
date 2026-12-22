@@ -1,9 +1,13 @@
+import { computerRestartConfirmationText } from "@fungi.computer/agar/computer-contracts";
 import { endTime, startTime } from "hono/timing";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
   computerCreateRequestSchema,
+  computerStateForReader,
+  computerStateSchema,
+  computerStateReadQuery,
   computerPageSchema,
   localBackendAttachSchema,
   localBackendDetachRequestSchema,
@@ -304,8 +308,7 @@ export function standaloneComputerFleetRoutes(
           return context.json(
             {
               error: "confirmation_required",
-              message:
-                "Restart saves this Computer's files before stopping it and is refused if saving fails. Confirm that you want to restart it.",
+              message: `${computerRestartConfirmationText} Confirm Restart to continue.`,
             },
             409,
           );
@@ -339,13 +342,23 @@ export function standaloneComputerFleetRoutes(
   routes.get(
     "/api/computers/:computerId/state",
     owner,
-    async (context, { principal }) =>
-      fleetResponse(
-        await registryFor().computerFleet(principal.actor.memberId, {
+    async (context, { principal }) => {
+      const query = computerStateReadQuery.parse(context.req.query());
+      const result = await registryFor().computerFleet(
+        principal.actor.memberId,
+        {
           operation: "state",
           computerId: context.req.param("computerId"),
-        }),
-      ),
+        },
+      );
+      if (result === null || "error" in result) return fleetResponse(result);
+      return Response.json(
+        computerStateForReader(
+          computerStateSchema.parse(result),
+          query.reason === "true",
+        ),
+      );
+    },
   );
   routes.post(
     "/api/computers/:computerId/stop",

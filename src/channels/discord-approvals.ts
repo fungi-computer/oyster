@@ -315,7 +315,9 @@ export function discordApprovalOutcome(record: ApprovalRecord) {
       : record.state === "applied"
         ? "The approved operation completed. Open Fungi for details."
         : record.state === "denied"
-          ? "The request was denied. Nothing was run."
+          ? record.reason === "declined"
+            ? "The request was denied. Nothing was run."
+            : "The request was approved, but could not run. Nothing was run. Open Fungi for details."
           : "The request expired. Nothing was run.";
   return {
     content,

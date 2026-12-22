@@ -54,7 +54,10 @@ import {
   localBackendAttachSchema,
   localBackendDetachSchema,
 } from "@fungi.computer/computer/fleet/wire";
-import { computerStateSchema } from "@fungi.computer/computer/fleet/wire";
+import {
+  computerStateSchema,
+  computerStateForReader,
+} from "@fungi.computer/computer/fleet/wire";
 import { teamComputerDirectorySchema } from "@fungi.computer/nacre/workbench";
 import type { InvocationContext } from "@fungi.computer/mycelium";
 import type { ComputerControlPort } from "./computer-control-port.js";
@@ -215,10 +218,7 @@ export function computerControlSpecs(port: ComputerControlPort) {
         context: InvocationContext,
       ): Promise<z.output<typeof computerStateSchema>> => {
         const state = await port.state(input.computerId, context);
-        if (!("reason" in state) || input.reason === true) return state;
-        return state.state === "sleeping"
-          ? { state: "sleeping" }
-          : { state: "start_failed" };
+        return computerStateForReader(state, input.reason === true);
       },
     },
     start: {
@@ -233,10 +233,7 @@ export function computerControlSpecs(port: ComputerControlPort) {
         context: InvocationContext,
       ): Promise<z.output<typeof computerStateSchema>> => {
         const state = await port.start(input.computerId, context);
-        if (!("reason" in state) || input.reason === true) return state;
-        return state.state === "sleeping"
-          ? { state: "sleeping" }
-          : { state: "start_failed" };
+        return computerStateForReader(state, input.reason === true);
       },
     },
     create: {

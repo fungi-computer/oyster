@@ -477,3 +477,80 @@ test("the App instrument follows the first hosted backend rather than a fallback
     { kind: "on-box-vm", hourlyCoefficient: 0 },
   ]);
 });
+
+test("invalid detail query is a 400 at the owner's Oyster HTTP boundary", async () => {
+  const { routes } = await trial();
+  for (const reason of ["", "false", "yes"]) {
+    const response = await routes.fetch(
+      new globalThis.Request(
+        "https://trial.test/api/computers/workspace/state?reason=" + reason,
+      ),
+    );
+    assert.equal(response.status, 400);
+  }
+});
+
+test("owner Restart requires explicit confirmation with the startup-file loss warning", async (t) => {
+  const { registry, routes } = await trial();
+  const calls = t.mock.method(registry, "computerFleet", async () => ({
+    state: "running",
+  }));
+  for (const confirmation of [{}, { confirmUnsavedFileLoss: false }]) {
+    const response = await routes.fetch(
+      new globalThis.Request(
+        "https://trial.test/api/computers/workspace/start",
+        {
+          method: "POST",
+          headers: {
+            Origin: "https://trial.test",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            operation: "restart",
+            runtimeId: "confirmed-generation",
+            ...confirmation,
+          }),
+        },
+      ),
+    );
+    assert.equal(response.status, 409);
+    assert.equal(calls.mock.callCount(), 0);
+    assert.match(
+      (await response.json()).message,
+      /files written while it was starting will be lost/i,
+    );
+  }
+  const confirmed = await routes.fetch(
+    new globalThis.Request("https://trial.test/api/computers/workspace/start", {
+      method: "POST",
+      headers: {
+        Origin: "https://trial.test",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        operation: "restart",
+        runtimeId: "confirmed-generation",
+        confirmUnsavedFileLoss: true,
+      }),
+    }),
+  );
+  assert.equal(confirmed.status, 200);
+  assert.equal(calls.mock.callCount(), 1);
+  assert.deepEqual(calls.mock.calls[0].arguments[1], {
+    operation: "restart",
+    computerId: "workspace",
+    runtimeId: "confirmed-generation",
+    confirmUnsavedFileLoss: true,
+  });
+});
+
+test("the real Oyster state route matches a detail query and serves a runtime state", async () => {
+  const { routes } = await trial();
+  const response = await routes.fetch(
+    new globalThis.Request(
+      "https://trial.test/api/computers/workspace/state?reason=true",
+    ),
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { state: "running" });
+});

@@ -23,6 +23,7 @@ import {
   type ArtifactStore,
 } from "../src/release.js";
 import type { OysterRootDataOptions } from "../src/root-data.js";
+import { projectAppCatalog } from "@fungi.computer/nacre/app-directory";
 
 const release = Schema.decodeUnknownSync(releaseSchema)({
   appId: "app_notes",
@@ -663,4 +664,47 @@ await it("projects the same declared call list for standalone consent", async ()
   } finally {
     database.close();
   }
+});
+
+void it("never lists a shell App in APPS.catalog", async () => {
+  const { root } = await fixture();
+  const directory = await root.directory();
+  const [notes] = directory.apps;
+  assert.ok(notes);
+  const listed = (roles: string[]) =>
+    projectAppCatalog({ ...directory, apps: [{ ...notes, roles }] });
+  assert.partialDeepStrictEqual(listed([]), {
+    apps: [{ surfaceId: notes.surfaceId }],
+  });
+  assert.partialDeepStrictEqual(listed(["shell"]), { apps: [] });
+});
+
+void it("offers a widget with its choices in APPS.catalog", async () => {
+  const gill = {
+    view: "rows",
+    id: "open-changes",
+    title: "Open Changes",
+    source: "changes.list",
+    limit: 20,
+    desktop: { sizes: ["M"] },
+    params: [
+      {
+        key: "repo",
+        label: "Repository",
+        kind: "repository",
+        required: true,
+        options: "repos.options",
+      },
+    ],
+  } as const;
+  const { root } = await fixture(
+    true,
+    Schema.decodeUnknownSync(appDeclarationSchema)({
+      ...declaration,
+      gills: [gill],
+    }),
+  );
+  assert.partialDeepStrictEqual(projectAppCatalog(await root.directory()), {
+    apps: [{ gills: [{ id: "open-changes", params: gill.params }] }],
+  });
 });

@@ -339,15 +339,20 @@ test("a cold native Registry withdraws an approved call instead of dispatching i
   assert.equal(ledger.get(record.recordId).state, "approved");
   registry = new OysterRegistry(context, env);
   await registry.alarm();
-  assert.equal(ledger.get(record.recordId).state, "expired");
-  assert.equal(ledger.get(record.recordId).reason, "expired");
+  assert.equal(ledger.get(record.recordId).state, "denied");
+  assert.equal(ledger.get(record.recordId).reason, "not-executed");
+  assert.equal(
+    ledger.get(record.recordId).refusalDetail,
+    "The server restarted before the waiting action could run.",
+  );
   assert.equal(dispatches, 0);
   await registry.alarm();
   assert.equal(dispatches, 0);
   await staging.reconcile();
   assert.deepEqual(await running, {
     kind: "refused",
-    reason: "approval_expired",
+    reason: "not-executed",
+    refusalDetail: "The server restarted before the waiting action could run.",
   });
 });
 
@@ -442,7 +447,8 @@ test("a retried Oyster request after a member approval never claims or answers i
   assert.equal(ledger.get(record.recordId).state, "approved");
   await home.cancel(call);
   assert.deepEqual(await running, { kind: "refused", reason: "cancelled" });
-  assert.equal(ledger.get(record.recordId).state, "expired");
+  assert.equal(ledger.get(record.recordId).state, "denied");
+  assert.equal(ledger.get(record.recordId).reason, "not-executed");
 });
 
 test("a cold native Registry recovers every orphan claim beyond one batch without dispatch", async (t) => {
