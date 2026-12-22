@@ -1,5 +1,18 @@
 # @fungi.computer/oyster
 
+## 0.89.3
+
+### Patch Changes
+
+- Changes since 0.89.2:
+
+  - Updated starter Apps for the Bonsai release.
+  - Updated starter Apps for the Caps release.
+
+- Updated dependencies
+  - @fungi.computer/caps@0.27.2
+  - @fungi.computer/parakeet@0.25.15
+
 ## 0.89.2
 
 ### Patch Changes
