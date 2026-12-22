@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.89.4
+
+### Patch Changes
+
+- Changes since 0.89.3:
+
+  - fix(tooling): report every workbench proof failure and clear harness faults
+
 ## 0.89.3
 
 ### Patch Changes

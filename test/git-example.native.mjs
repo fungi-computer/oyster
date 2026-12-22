@@ -152,6 +152,9 @@ const wrangler = spawn(
     "127.0.0.1",
     "--port",
     String(port),
+    // Concurrent proofs race for wrangler's default inspector port.
+    "--inspector-port",
+    "0",
     "--persist-to",
     `${work}/state`,
     "--var",

@@ -147,6 +147,13 @@ async function shellResult(code, { host, configurationStatus } = {}) {
   }
 }
 
+/** `describeAppError` words only a thrown Error, never a plain object, so the
+ * page reports that it caught one and the test rebuilds it on this side. */
+function asThrown({ isError, ...fields }) {
+  assert.equal(isError, true, "the shell's refusal is a thrown Error");
+  return Object.assign(new Error(fields.message), fields);
+}
+
 const childMountRefusal = (releaseId = "rel_desktop") => `
   try {
     await workbench.mount(root, {
@@ -155,7 +162,7 @@ const childMountRefusal = (releaseId = "rel_desktop") => `
     }, {}, new AbortController().signal);
     throw new Error("Expected child preparation to refuse");
   } catch (cause) {
-    return { name: cause.name, message: cause.message, code: cause.code, retryable: cause.retryable };
+    return { isError: cause instanceof Error, name: cause.name, message: cause.message, code: cause.code, retryable: cause.retryable };
   }
 `;
 
@@ -192,7 +199,7 @@ for (const { status, description } of [
         failure.message,
         `The App configuration request failed (HTTP ${status}).`,
       );
-      assert.deepEqual(describeAppError(failure), description);
+      assert.deepEqual(describeAppError(asThrown(failure)), description);
     },
   );
 }
@@ -206,7 +213,7 @@ for (const status of [401, 403]) {
         configurationStatus: status,
       });
       assert.equal(failure.code, "CAPABILITY_DENIED");
-      assert.deepEqual(describeAppError(failure), {
+      assert.deepEqual(describeAppError(asThrown(failure)), {
         title: "Access needed",
         message: "This App needs permission to do that.",
         retryable: false,
@@ -222,7 +229,7 @@ test(
   async () => {
     const failure = await shellResult(childMountRefusal("rel_old"));
     assert.equal(failure.code, "SELECTION_CHANGED");
-    assert.deepEqual(describeAppError(failure), {
+    assert.deepEqual(describeAppError(asThrown(failure)), {
       title: "Selection changed",
       message:
         "The selection changed during this request. Reopen the App to continue.",
@@ -248,7 +255,7 @@ test(
         await workbench.watchGillChanges(request, async () => {});
         throw new Error("Expected the observation limit to refuse");
       } catch (cause) {
-        failure = { name: cause.name, message: cause.message, code: cause.code, retryable: cause.retryable };
+        failure = { isError: cause instanceof Error, name: cause.name, message: cause.message, code: cause.code, retryable: cause.retryable };
       }
       await watches.pop().close();
       watches.push(await workbench.watchGillChanges(request, async () => {}));
@@ -283,7 +290,7 @@ test(
     );
     assert.equal(result.accepted, 24);
     assert.equal(result.failure.code, "DESKTOP_OBSERVATION_LIMIT_REACHED");
-    assert.deepEqual(describeAppError(result.failure), {
+    assert.deepEqual(describeAppError(asThrown(result.failure)), {
       title: "Desktop observation limit reached",
       message:
         "This desktop already has 24 active observations. Close one before adding another.",

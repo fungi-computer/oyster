@@ -1844,33 +1844,63 @@ try {
     await expectUi(run, "publication enabled Run").toHaveCount(1);
   };
   // Trellis publishes navigation into its host header; content stays framed.
-  // Trellis's sections (Workflows, Runs, Templates, Schedules) and a
-  // workflow's tools (Canvas, Runs, Triggers) are tabs inside its frame.
-  const sections = workflowsFrame.getByRole("tablist", {
-    name: "Trellis sections",
-  });
+  // Its root views (Workflows, Runs) are host header views. A workflow opens
+  // on its canvas: Start owns the triggers, and Runs is a workflow command.
+  const views = workflowsPane.locator(".caps-window-views");
   const chooseScope = async (name) => {
-    // Inside a workflow the sections give way to its tools; the host's
-    // ordinary Back action returns to the section the workflow opened from.
-    for (let attempt = 0; !(await sections.isVisible()) && attempt < 3;) {
-      attempt += 1;
+    // A deeper place has no views, and a phone's crumbs do not always reach
+    // the root: go Back until the root's views return.
+    const crumbs = workflowsPane.locator("[data-caps-window-crumb]");
+    const place = async () =>
+      (await views.isVisible())
+        ? "root"
+        : (await crumbs.allInnerTexts()).join("/");
+    await expectUi(views.or(crumbs).first()).toBeVisible();
+    while (!(await views.isVisible())) {
+      const from = await place();
       await workflowsPane
         .getByRole("button", { name: "Back in Trellis", exact: true })
         .click();
+      await expectUi.poll(place).not.toBe(from);
     }
-    await sections.getByRole("tab", { name, exact: true }).click();
+    // The header swaps tabs for a menu once it has measured itself, so click
+    // whichever is there and then see which it was.
+    const tab = views.getByRole("tab", { name, exact: true });
+    await tab.or(views.getByRole("button", { name: /^View: /u })).click();
+    const option = uiPage.getByRole("menuitemradio", { name, exact: true });
+    await expectUi(
+      views.getByRole("tab", { name, exact: true, selected: true }).or(option),
+    ).toBeVisible();
+    if (await option.isVisible()) await option.click();
   };
-  const chooseTool = async (name) => {
-    await workflowsFrame
-      .getByRole("tablist", { name: "Workflow tools" })
-      .getByRole("tab", { name, exact: true })
+  // On a phone a workflow's own commands sit on its canvas, not in the header.
+  const openRuns = () =>
+    workflowsFrame
+      .locator(".wf-editor-host:not([hidden])")
+      .getByRole("button", { name: "Runs", exact: true })
       .click();
+  const openStart = async () => {
+    const editor = workflowsFrame.locator(".wf-editor-host:not([hidden])");
+    await editor
+      .getByRole("button", { name: "Fit to screen", exact: true })
+      .click();
+    await editor.locator('.react-flow__node[data-id="$input"]').click();
   };
   const chooseWorkflow = async (workflowId) => {
     await chooseScope("Workflows");
     await workflowsFrame
       .locator(`[data-workflow-id="${workflowId}"] button.wf-home-name`)
       .click();
+  };
+  const expectPublishedV1 = async () => {
+    await paneCommand("Version history…");
+    const history = workflowsFrame.getByRole("dialog", {
+      name: "Version history",
+      exact: true,
+    });
+    await expectUi(history.getByRole("button", { name: /^v1 / })).toBeVisible();
+    await history.press("Escape");
+    await expectUi(history).toHaveCount(0);
   };
   try {
     await step("shell-open-trellis", async () => {
@@ -1926,27 +1956,18 @@ try {
       await expectUi(scope).toHaveCount(0);
       await chooseScope("Runs");
       await expectUi(workflowsFrame.locator("main.wf-runs")).toBeVisible();
-      await expectUi(scope).toHaveText("All runs");
+      // A root view is named by the header views, not by a path crumb.
+      await expectUi(scope).toHaveCount(0);
       await expectUi(
         workflowsFrame.locator("main.wf-runs [data-run-id]").first(),
       ).toBeVisible();
     });
     await step("ui-template-publish-change-checks-event-run", async () => {
-      // Templates -> Bonsai checks -> Use template -> Publish version 1.
-      await chooseScope("Templates");
-      // A structural filter on the card's own heading, not a loose text match:
-      // "Bonsai checks" also appears in the template's own description text,
-      // and a bare hasText match can resolve to more than one element (or
-      // flip between zero and one) while the template list is still settling.
-      const bonsaiCard = workflowsFrame.locator(".caps-card").filter({
-        has: workflowsFrame.getByRole("heading", {
-          name: "Bonsai checks",
-          exact: true,
-        }),
-      });
-      await expectUi(bonsaiCard).toBeVisible();
-      await bonsaiCard
-        .getByRole("button", { name: "Use template", exact: true })
+      // New workflow -> Bonsai checks -> Use template -> Publish version 1.
+      await paneCommand("New workflow");
+      // The template's card is the button that uses it, named by its title.
+      await workflowsFrame
+        .getByRole("button", { name: "Bonsai checks", exact: true })
         .click();
       try {
         await expectUi(publishOffered()).toBeVisible({
@@ -1968,12 +1989,9 @@ try {
         throw cause;
       }
       await publishAndAwaitRun();
-      await workflowsPane.locator('[data-caps-window-crumb="version"]').click();
-      const publishedVersion = uiPage.getByRole("menuitem", { name: /^v1 / });
-      await expectUi(publishedVersion).toBeVisible();
-      await publishedVersion.press("Escape");
+      await expectPublishedV1();
       // Triggers: report to the real chat, then arm on the Change event.
-      await chooseTool("Triggers");
+      await openStart();
       await expectUi(
         workflowsFrame.locator('[data-trigger-id="opened"]'),
       ).toBeVisible({ timeout: loadScaledMs(15_000) });
@@ -2091,15 +2109,14 @@ try {
       await followUpReaches(eventRun.runId);
       // Select this workflow's Runs through the host's Scope and Tool.
       await chooseWorkflow(templateWorkflowId);
-      await chooseTool("Runs");
+      await openRuns();
       const eventRow = workflowsFrame
         .locator(`[data-run-id="${eventRun.runId}"]`)
         .first();
-      await expectUi(eventRow.getByRole("button")).toHaveAttribute(
-        "title",
-        /^Event · /u,
-        { timeout: loadScaledMs(15_000) },
-      );
+      // The runs table names what started each run in its last column.
+      await expectUi(eventRow.locator("td").last()).toHaveText("Event", {
+        timeout: loadScaledMs(15_000),
+      });
       await eventRow.getByRole("button").click();
       await expectUi(
         workflowsFrame.locator(`.wf-run-view[data-run-id="${eventRun.runId}"]`),
@@ -2109,15 +2126,14 @@ try {
       assert.ok(scheduleRun, "the scheduled delivery step produced a real run");
       // Independent of whichever scope the preceding event journey reached.
       await chooseWorkflow("ui-schedule-report");
-      await chooseTool("Runs");
+      await openRuns();
       const scheduleRow = workflowsFrame
         .locator(`[data-run-id="${scheduleRun.runId}"]`)
         .first();
-      await expectUi(scheduleRow.getByRole("button")).toHaveAttribute(
-        "title",
-        /^Schedule · /u,
-        { timeout: loadScaledMs(15_000) },
-      );
+      // The runs table names what started each run in its last column.
+      await expectUi(scheduleRow.locator("td").last()).toHaveText("Schedule", {
+        timeout: loadScaledMs(15_000),
+      });
       await scheduleRow.getByRole("button").click();
       await expectUi(
         workflowsFrame.locator(
@@ -2128,7 +2144,6 @@ try {
     await step("ui-fork-publish-manual-run-delivery", async () => {
       // Fork as draft from the host menu, then run with Agent delivery.
       await chooseWorkflow("ui-report");
-      await chooseTool("Canvas");
       await paneCommand("Fork");
       await expectUi(
         workflowsFrame.getByText("Fork a published workflow"),
@@ -2144,10 +2159,7 @@ try {
         timeout: loadScaledMs(15_000),
       });
       await publishAndAwaitRun();
-      await workflowsPane.locator('[data-caps-window-crumb="version"]').click();
-      const publishedVersion = uiPage.getByRole("menuitem", { name: /^v1 / });
-      await expectUi(publishedVersion).toBeVisible();
-      await publishedVersion.press("Escape");
+      await expectPublishedV1();
       await workflowsPane
         .getByRole("button", { name: "Run", exact: true })
         .click();
@@ -2159,14 +2171,11 @@ try {
       await workflowsFrame
         .getByRole("button", { name: "Run v1", exact: true })
         .click();
-      // Running v1 selects the workflow's Runs tab and the real run in it.
-      await expectUi(
-        workflowsFrame
-          .getByRole("tablist", { name: "Workflow tools" })
-          .getByRole("tab", { name: "Runs", exact: true }),
-      ).toHaveAttribute("aria-selected", "true", {
+      // Running v1 opens the workflow's Runs with the real run selected.
+      await expectUi(workflowsFrame.locator("main.wf-runs")).toBeVisible({
         timeout: loadScaledMs(15_000),
       });
+      await expectUi(workflowsFrame.locator(".wf-run-view")).toBeVisible();
       const manualRunId = await workflowsFrame
         .locator(".wf-run-view")
         .getAttribute("data-run-id");
@@ -2218,7 +2227,7 @@ try {
       `Standalone Workflow steps failed: ${stepFailures.map(({ name }) => name).join(", ")}`,
     );
   log(
-    `Browser UI proof on ${runtime}: Templates -> Publish, real Bonsai Change arm/fire, Runs badges + Started by, Fork-as-draft + Run, Agent delivery follow-ups for manual/schedule/event all confirmed`,
+    `Browser UI proof on ${runtime}: New workflow -> Publish, real Bonsai Change arm/fire, Runs badges + Started by, Fork-as-draft + Run, Agent delivery follow-ups for manual/schedule/event all confirmed`,
   );
   log(
     `PASS standalone ${runtime}: real publish/run/review approve+reject/Pending/replay/cancel, Code, scheduled alarm firing with drift/re-arm/disarm, Bonsai push event trigger, Workflow Git pass for a branch-scoped Save step, and installation isolation`,
