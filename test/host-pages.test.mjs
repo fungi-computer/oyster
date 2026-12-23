@@ -9,6 +9,7 @@ import { skippedAppsFixture } from "./skipped-apps.fixture.mjs";
 import { homePageFixture } from "./home-page.fixture.mjs";
 import { routes } from "../dist/authorization.js";
 import { computerSlots } from "../dist/computer.js";
+import { wasmAssetHost } from "./asset-app-host.fixture.mjs";
 
 const key = "oooooooooooooooooooooooooooooooo";
 const documentHeaders = { Accept: "text/html" };
@@ -102,6 +103,22 @@ test("a browser gets the accessible wrong-key form; machine login keeps its orig
   assert.match(
     overHttps.headers.get("Set-Cookie"),
     /HttpOnly; Secure; SameSite=Strict/,
+  );
+});
+
+test("every host page stands alone from the tabs its Apps open; App documents and data are left alone", async () => {
+  const app = await wasmAssetHost("");
+  const policy = async (path, headers = documentHeaders) => {
+    const response = await app.request(path, { headers });
+    assert.equal(response.status, 200, path);
+    return response.headers.get("Cross-Origin-Opener-Policy");
+  };
+  for (const path of ["/apps/wasm-probe/", "/login"])
+    assert.equal(await policy(path), "same-origin", path);
+  assert.equal(await policy("/ui/wasm-probe/rel_wasmprobe/"), null);
+  assert.equal(
+    await policy("/apps/wasm-probe/", { Accept: "application/json" }),
+    null,
   );
 });
 

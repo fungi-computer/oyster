@@ -1,4 +1,5 @@
 import { ComputerWriteFileHandle } from "../dist/computer.js";
+import { ComputerFleetHandle } from "../dist/computer-handles.js";
 import { ComputerReadFileHost } from "@fungi.computer/agar/host";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -547,6 +548,23 @@ test("a terminal rechecks host access before resize and refuses revoked access",
   );
   assert.equal(fixture.sockets[0].closed, true);
   assert.deepEqual(fixture.sockets[0].sent, []);
+});
+
+test("a host that does not bill answers no credit need over RPC", async (context) => {
+  const channel = new globalThis.MessageChannel();
+  newMessagePortRpcSession(
+    channel.port1,
+    new ComputerFleetHandle(() => {
+      throw new Error("Credit is not asked of the host's routes");
+    }, undefined),
+  );
+  const client = newMessagePortRpcSession(channel.port2);
+  context.after(() => {
+    client[Symbol.dispose]();
+    channel.port1.close();
+    channel.port2.close();
+  });
+  assert.equal(await client.creditNeeded(), null);
 });
 
 test("Agar terminal streams preserve PTY bytes, metadata, input, resize and disposal", async (context) => {

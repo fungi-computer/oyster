@@ -1,3 +1,4 @@
+import type { Json } from "@fungi.computer/session-wire/extensions";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { expect, it } from "vitest";
@@ -131,3 +132,89 @@ it("never offers standalone self tools in a channel Session or without a Session
     await lease.release();
   }
 });
+
+const nonmemberWork: readonly Json[] = [
+  { workOrigin: { kind: "unknown" } },
+  {
+    workOrigin: {
+      kind: "outside",
+      sources: [
+        {
+          sessionId: "outside-session",
+          bindingId: "outside-binding",
+          provider: "discord",
+        },
+      ],
+    },
+  },
+];
+
+it.each(nonmemberWork)(
+  "does not offer standalone self tools for nonmember work: %j",
+  async (meta) => {
+    const source = createSelfSource({
+      agentId: "self",
+      directory: () => {
+        throw new Error("Nonmember work reached the directory");
+      },
+      isChannelSession: () => false,
+    });
+    const lease = await source.acquire({
+      session: { sessionId: "ordinary-session", meta },
+      signal: new AbortController().signal,
+      invalidate: () => undefined,
+    });
+    try {
+      expect(lease.snapshot.modules).toEqual([]);
+    } finally {
+      await lease.release();
+    }
+  },
+);
+
+it.each(nonmemberWork)(
+  "refuses held standalone identity operations after nonmember work joins: %j",
+  async (meta) => {
+    let currentMeta: Json | undefined;
+    const source = createSelfSource({
+      agentId: "self",
+      directory: () => {
+        throw new Error("Nonmember work reached the directory");
+      },
+      isChannelSession: () => false,
+    });
+    const lease = await source.acquire({
+      session: {
+        sessionId: "ordinary-session",
+        get meta() {
+          return currentMeta;
+        },
+      },
+      signal: new AbortController().signal,
+      invalidate: () => undefined,
+    });
+    try {
+      const module = lease.snapshot.modules[0];
+      if (module === undefined) throw new Error("Member self module is absent");
+      currentMeta = meta;
+      const context = {
+        executionId: "held-self",
+        deadlineAt: null,
+        signal: new AbortController().signal,
+      };
+      await expect(
+        invokeModuleOperation(module, "rename", { name: "Renamed" }, context),
+      ).resolves.toEqual({ error: "not_granted" });
+      await expect(
+        invokeModuleOperation(
+          module,
+          "setAvatar",
+          { avatar: seededAvatar("fixture") },
+          context,
+        ),
+      ).resolves.toEqual({ error: "not_granted" });
+    } finally {
+      await lease.release();
+    }
+  },
+);

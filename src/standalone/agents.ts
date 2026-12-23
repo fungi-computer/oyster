@@ -1,3 +1,4 @@
+import { createMemberUiConnection } from "../member-ui.js";
 import { aiGatewayHeaders } from "@fungi.computer/veil/ai-gateway-privacy";
 import { AppFailureCodec } from "@fungi.computer/agar/failure";
 import { chooseAgentComputer } from "../agent-computers.js";
@@ -65,7 +66,10 @@ import {
 } from "@fungi.computer/shiitake/delegation";
 import type { createConversationAgents } from "@fungi.computer/shiitake-extensions/roster/conversation-agents";
 import type { PostEnvelope } from "@fungi.computer/carrier/post";
-import { FungiMessageMetaSchema } from "@fungi.computer/agar/agents";
+import {
+  FungiMessageMetaSchema,
+  mergeWorkMetadata,
+} from "@fungi.computer/agar/agents";
 import { agentMail } from "./agent-mail.js";
 import {
   createChannelConversations,
@@ -1509,9 +1513,12 @@ export abstract class StandaloneAgentBase<
 
   private async ui(): Promise<UiConnection> {
     const { Knapsack } = await import("@fungi.computer/knapsack");
-    return (this.uiOwner ??= Knapsack.ui({
+    return (this.uiOwner ??= createMemberUiConnection({
       id: "oyster-ui",
+      create: Knapsack.ui,
       hasSession: (sessionId) => this.agentEngine().hasStoredSession(sessionId),
+      isChannelSession: (sessionId) =>
+        this.channelConversations().sessionConversation(sessionId) !== null,
     }));
   }
 
@@ -1816,6 +1823,8 @@ export abstract class StandaloneAgentBase<
           ? null
           : { scopeId: pin.directoryName, agentId };
       },
+      workMeta: async (sessionId, commandId) =>
+        (await this.shiitake()).readWorkMeta(sessionId, commandId),
       replySettlement: async (mail) => {
         const pin = await this.policyDirectory();
         if (pin === null || mail.reply === undefined)
@@ -2564,7 +2573,7 @@ export abstract class StandaloneAgentBase<
         );
       },
       model: this.modelSource(),
-      meta: { schema: FungiMessageMetaSchema },
+      meta: { schema: FungiMessageMetaSchema, mergeWork: mergeWorkMetadata },
       ...this.mail().host,
       instructions: this.channelInstructions({
         load: () => this.agentInstructions(),

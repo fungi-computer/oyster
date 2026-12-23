@@ -675,3 +675,21 @@ assert.equal(original.headers.get("Content-Range"), "bytes 1-5/10");
 assert.equal(original.headers.get("Content-Security-Policy"), "sandbox");
 assert.equal(original.headers.get("X-Content-Type-Options"), "nosniff");
 assert.equal(await original.text(), "hello");
+
+const { createMemberUiConnection } =
+  await import("@fungi.computer/oyster/member-ui");
+const { Knapsack } = await import("@fungi.computer/knapsack");
+const memberUi = createMemberUiConnection({
+  id: "consumer-member-ui",
+  create: Knapsack.ui,
+  hasSession: () => Promise.resolve(true),
+  isChannelSession: () => true,
+});
+try {
+  const outside = await memberUi.fetch(
+    new Request("https://owner/browser/sessions/outside/browser/events"),
+  );
+  assert.equal(outside.status, 404);
+} finally {
+  await memberUi.close();
+}

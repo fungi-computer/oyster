@@ -1,3 +1,4 @@
+import { channelIds } from "../../src/channels/ids.js";
 import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { authorMeta } from "@fungi.computer/agar/agents";
 import {
@@ -391,12 +392,24 @@ it("an authenticated Oyster member follow-up releases a live question; host foll
     await channel.prompt(sessionId, {
       requestId: "channel-reply",
       text: "Channel report",
-      meta: authorMeta({
-        kind: "channel",
-        channel: "visitor",
-        id: "channel-member",
-        name: "Visitor",
-      }),
+      meta: {
+        ...authorMeta({
+          kind: "channel",
+          channel: "visitor",
+          id: "channel-member",
+          name: "Visitor",
+        }),
+        workOrigin: {
+          kind: "outside",
+          sources: [
+            {
+              sessionId,
+              bindingId: channelIds.binding.generate(),
+              provider: "web",
+            },
+          ],
+        },
+      },
     });
     await new Promise((resolve) => setTimeout(resolve, 1_100));
     expect(await questionStatus()).toBe("live");

@@ -653,7 +653,7 @@ this window.
 
 #### Implements
 
-- [`HandleOf`](#handleof)\<_typeof_ `computerFleetCreate`\>
+- `Required`\<[`HandleOf`](#handleof)\<_typeof_ `computerFleetCreate`\>\>
 
 #### Constructors
 
@@ -711,7 +711,30 @@ List the sizes this host offers for new Computers.
 ###### Implementation of
 
 ```ts
-HandleOf.offers;
+Required.offers;
+```
+
+##### creditNeeded()
+
+```ts
+creditNeeded(): Promise<
+  | {
+  message: string;
+  billingUrl: string;
+}
+| null>;
+```
+
+Why the Team cannot pay for a Computer. This host does not bill.
+
+###### Returns
+
+`Promise`\< \| \{ `message`: `string`; `billingUrl`: `string`; \} \| `null`\>
+
+###### Implementation of
+
+```ts
+Required.creditNeeded;
 ```
 
 ##### create()
@@ -761,7 +784,7 @@ Create a Computer and notify the embedding shell after success.
 ###### Implementation of
 
 ```ts
-HandleOf.create;
+Required.create;
 ```
 
 ---

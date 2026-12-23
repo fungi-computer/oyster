@@ -118,6 +118,11 @@ get(input): Promise<
            | {
            kind: "channel";
            provider: string;
+           via?: readonly string[];
+         }
+           | {
+           kind: "unknown";
+           via?: readonly string[];
          };
         title: string;
         subject?: {
@@ -196,24 +201,26 @@ Read one record without accepting actor identity from the App.
 `principalId`: `string`; `agentId`: `string` \| `null`; `sessionId`: `string` \|
 `null`; `displayName`: `string`; \}; `module`: `string`; `operation`: `string`;
 `access`: `"write"` \| `"external"`; `description`: \{ `source?`: \| \{ `kind`:
-`"session"`; \} \| \{ `kind`: `"channel"`; `provider`: `string`; \}; `title`:
-`string`; `subject?`: \{ `origin`: `"host"` \| `"app"`; `displayName`: `string`;
-`operationLabel`: `string`; \}; `fields?`: readonly `object`[];
-`omittedFields?`: `number`; `summary?`: `string`; `inputBytes`: `number`;
-`inputSha256`: `string`; \}; `evidence?`: readonly `object`[]; `authorityFence`:
-`string`; `reversibility`: `"reversible"` \| `"irreversible-external"`; `state`:
-\| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \|
-`"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{
-`kind`: `"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \|
-`null`; `reason`: \| `"pending"` \| `"expired"` \| `"not-found"` \|
-`"not-eligible"` \| `"already-answered"` \| `"stale-revision"` \| `"declined"`
-\| `"fenced"` \| `"not-granted"` \| `"read-only"` \| `"not-executed"` \|
-`"in-flight"` \| `"outcome-unknown"` \| `"identity-conflict"` \| `null`;
-`withdrawalCause?`: `"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`;
-`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; `denialNote?`:
-`string`; `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
-`revision`: `number`; \}; `inputJson`: `string` \| `null`; `canAnswer`:
-`boolean`; `canSetAutoApprove`: `boolean`; \} \| `null`\>
+`"session"`; \} \| \{ `kind`: `"channel"`; `provider`: `string`; `via?`:
+readonly `string`[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly `string`[];
+\}; `title`: `string`; `subject?`: \{ `origin`: `"host"` \| `"app"`;
+`displayName`: `string`; `operationLabel`: `string`; \}; `fields?`: readonly
+`object`[]; `omittedFields?`: `number`; `summary?`: `string`; `inputBytes`:
+`number`; `inputSha256`: `string`; \}; `evidence?`: readonly `object`[];
+`authorityFence`: `string`; `reversibility`: `"reversible"` \|
+`"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \| `"expired"`
+\| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"`
+\| `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \}
+\| \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"`
+\| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
+`"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
+`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
+`"identity-conflict"` \| `null`; `withdrawalCause?`: `"restarted"` \|
+`"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
+`"channel_approval_limit"`; `denialNote?`: `string`; `requestedAt`: `number`;
+`expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
+`inputJson`: `string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`:
+`boolean`; \} \| `null`\>
 
 ###### Implementation of
 
@@ -266,6 +273,11 @@ answer(input): Promise<
               | {
               kind: "channel";
               provider: string;
+              via?: readonly ...[];
+            }
+              | {
+              kind: "unknown";
+              via?: readonly ...[];
             };
            title: string;
            subject?: {
@@ -355,7 +367,8 @@ Record one revision-pinned decision; native policy refusals remain data.
 `null`; `sessionId`: `string` \| `null`; `displayName`: `string`; \}; `module`:
 `string`; `operation`: `string`; `access`: `"write"` \| `"external"`;
 `description`: \{ `source?`: \| \{ `kind`: `"session"`; \} \| \{ `kind`:
-`"channel"`; `provider`: `string`; \}; `title`: `string`; `subject?`: \{
+`"channel"`; `provider`: `string`; `via?`: readonly ...[]; \} \| \{ `kind`:
+`"unknown"`; `via?`: readonly ...[]; \}; `title`: `string`; `subject?`: \{
 `origin`: `"host"` \| `"app"`; `displayName`: `string`; `operationLabel`:
 `string`; \}; `fields?`: readonly `object`[]; `omittedFields?`: `number`;
 `summary?`: `string`; `inputBytes`: `number`; `inputSha256`: `string`; \};

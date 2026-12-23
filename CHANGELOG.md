@@ -1,5 +1,59 @@
 # @fungi.computer/oyster
 
+## 0.91.1
+
+### Patch Changes
+
+- Changes since 0.91.0:
+
+  - fix(agents): preserve approval channel labels and origin proofs
+  - fix(oyster): stop a site opened from an app replacing the desktop
+  - fix(shed): read credit from released hosts, open billing through the host
+    and read it again
+  - fix(oyster): explain busy App checks in plain words
+  - fix(agent): keep pre-update work origins unknown
+  - fix(agent): preserve outside causes in replies and approval receipts
+  - fix(agent): retain host provenance across durable work
+  - fix(grove): keep outside sessions off member windows
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.4
+  - @fungi.computer/approvals@0.6.12
+  - @fungi.computer/caps@0.27.7
+  - @fungi.computer/carrier@0.5.1
+  - @fungi.computer/darkroom@0.15.1
+  - @fungi.computer/knapsack@0.6.4
+  - @fungi.computer/mycelium@0.6.35
+  - @fungi.computer/parakeet@0.26.1
+  - @fungi.computer/puffball@0.26.14
+  - @fungi.computer/session-wire@0.0.83
+  - @fungi.computer/shiitake-extensions@0.17.90
+  - @fungi.computer/shiitake@0.28.1
+  - @fungi.computer/sprite@0.2.6
+  - @fungi.computer/veil@0.14.17
+  - @fungi.computer/braid@0.9.22
+  - @fungi.computer/computer@0.26.6
+  - @fungi.computer/nacre@0.19.4
+  - @fungi.computer/workflows-wire@0.7.119
+  - @fungi.computer/seam@0.2.30
+  - @fungi.computer/computer-contract@0.6.69
+  - @fungi.computer/forage@0.8.29
+  - @fungi.computer/zookeeper@0.1.87
+  - @fungi.computer/sprite-zdog@0.3.6
+
 ## 0.91.0
 
 ### Minor Changes

@@ -148,6 +148,30 @@ describe("the Discord interactions door", () => {
     expect((await w.interact({ type: 4 })).status).toBe(400);
   });
 
+  it("does not attach a member browser to a Discord conversation Session", async () => {
+    const w = await world();
+    const response = await w.interact(
+      ask("1234567890123456799", "Is my fern fine?"),
+    );
+    expect(response.status).toBe(200);
+    await w.settle();
+    const agent = w.agentFor();
+    const [conversation] = await agent.bindingConversations(
+      w.binding.bindingId,
+    );
+    if (conversation === undefined) throw new Error("Discord Session missing");
+    const browser = await agent.fetch(
+      new Request(
+        `https://agent/browser/sessions/${encodeURIComponent(conversation.sessionId)}/browser/events`,
+      ),
+    );
+    try {
+      expect(browser.status).toBe(404);
+    } finally {
+      await browser.body?.cancel();
+    }
+  });
+
   it("defers /ask, runs the bound Agent and fills the original message", async () => {
     const w = await world();
     const response = await w.interact(

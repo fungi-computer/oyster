@@ -10,6 +10,7 @@ export const CHANNEL_APPROVAL_LIMIT_MESSAGE =
 
 const openRow = z.object({ count: z.number().int().nonnegative() });
 const bindingRow = z.object({ binding_id: z.string().min(1) });
+const recordRow = z.object({ record_id: z.string().min(1) });
 
 /** Host-local provenance beside the unchanged approvals ledger. */
 export class ApprovalChannelRecords {
@@ -23,6 +24,14 @@ export class ApprovalChannelRecords {
       .exec(`CREATE TABLE IF NOT EXISTS approval_channel_outcome_notices (
       record_id TEXT PRIMARY KEY REFERENCES approval_channel_records(record_id) ON DELETE CASCADE
     ) STRICT`);
+    // Quotas include every inherited source; notification routing remains singular.
+    storage.sql.exec(`CREATE TABLE IF NOT EXISTS approval_channel_quotas (
+      record_id TEXT NOT NULL,
+      binding_id TEXT NOT NULL,
+      PRIMARY KEY (record_id, binding_id)
+    ) STRICT`);
+    storage.sql.exec(`CREATE INDEX IF NOT EXISTS approval_channel_quotas_binding
+      ON approval_channel_quotas(binding_id, record_id)`);
   }
 
   /** Bind a parked record once; retries must never announce or rebind it. */
@@ -47,9 +56,11 @@ export class ApprovalChannelRecords {
   open(bindingId: string, now: number): number {
     const [row] = this.storage.sql
       .exec(
-        `SELECT COUNT(*) AS count FROM approval_channel_records c
-         JOIN approval_records r ON r.record_id=c.record_id
-         WHERE c.binding_id=?
+        `SELECT COUNT(*) AS count FROM approval_records r
+         WHERE r.record_id IN (
+           SELECT record_id FROM approval_channel_records WHERE binding_id=?
+           UNION SELECT record_id FROM approval_channel_quotas WHERE binding_id=?
+         )
            AND json_extract(r.record_json, '$.state') <> 'expired'
            AND (json_extract(r.record_json, '$.state') NOT IN ('requested','pending')
              OR json_extract(r.record_json, '$.expiresAt')>?)
@@ -57,6 +68,7 @@ export class ApprovalChannelRecords {
              json_extract(r.record_json, '$.state') IN ('requested','pending','approved','claimed')
              OR EXISTS (SELECT 1 FROM approval_deliveries d WHERE d.record_id=r.record_id AND d.state='owed')
            )`,
+        bindingId,
         bindingId,
         now,
       )
@@ -72,6 +84,40 @@ export class ApprovalChannelRecords {
           refusalCode: "channel_approval_limit",
           refusalDetail: CHANNEL_APPROVAL_LIMIT_MESSAGE,
         };
+  }
+
+  /** Reserve all causes atomically; an already-held slot survives an identical replay. */
+  reserve(
+    recordId: string,
+    bindingIds: readonly string[],
+    now: number,
+  ): ApprovalAdmissionRefusal | null {
+    return this.storage.transactionSync(() => {
+      const bindings = [...new Set(bindingIds)];
+      for (const bindingId of bindings) {
+        const held =
+          this.storage.sql
+            .exec(
+              `SELECT record_id FROM approval_channel_records WHERE record_id=? AND binding_id=?
+           UNION SELECT record_id FROM approval_channel_quotas WHERE record_id=? AND binding_id=? LIMIT 1`,
+              recordId,
+              bindingId,
+              recordId,
+              bindingId,
+            )
+            .toArray().length > 0;
+        if (held) continue;
+        const refusal = this.admission(bindingId, now);
+        if (refusal !== null) return refusal;
+      }
+      for (const bindingId of bindings)
+        this.storage.sql.exec(
+          "INSERT OR IGNORE INTO approval_channel_quotas(record_id,binding_id) VALUES (?,?)",
+          recordId,
+          bindingId,
+        );
+      return null;
+    });
   }
 
   /** Routing provenance, never answering authority. */
@@ -101,22 +147,33 @@ export class ApprovalChannelRecords {
 
   /** Native cancellation ends delivery silently; remove only its provenance, one bounded pass. */
   pruneCancelled(): number {
-    return this.storage.sql
-      .exec(
-        `DELETE FROM approval_channel_records WHERE record_id IN (
-        SELECT c.record_id FROM approval_channel_records c
-        JOIN approval_deliveries d ON d.record_id=c.record_id
-        WHERE d.state='cancelled' ORDER BY c.record_id LIMIT 100
-      ) RETURNING record_id`,
-      )
-      .toArray().length;
+    return this.storage.transactionSync(() => {
+      const records = this.storage.sql
+        .exec(
+          `SELECT record_id FROM approval_deliveries
+         WHERE state='cancelled' AND record_id IN (
+           SELECT record_id FROM approval_channel_records
+           UNION SELECT record_id FROM approval_channel_quotas
+         ) ORDER BY record_id LIMIT 100`,
+        )
+        .toArray()
+        .map((row) => recordRow.parse(row).record_id);
+      for (const recordId of records) this.finish(recordId);
+      return records.length;
+    });
   }
 
   /** Delivery is finished, so the provenance no longer has a consumer. */
   finish(recordId: string): void {
-    this.storage.sql.exec(
-      "DELETE FROM approval_channel_records WHERE record_id=?",
-      recordId,
-    );
+    this.storage.transactionSync(() => {
+      this.storage.sql.exec(
+        "DELETE FROM approval_channel_quotas WHERE record_id=?",
+        recordId,
+      );
+      this.storage.sql.exec(
+        "DELETE FROM approval_channel_records WHERE record_id=?",
+        recordId,
+      );
+    });
   }
 }

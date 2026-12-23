@@ -557,3 +557,15 @@ it("names every unproven UI check in plain words and never words one as a pass",
     "its screen did not open when Oyster checked it",
   );
 });
+
+it.each(["boot_browser_account_full", "boot_browser_capacity_full"] as const)(
+  "names busy App checks without a provider product: %s",
+  (code) => {
+    expect(new BootGateError(code).message).toBe(
+      "App checks are busy right now. Try publishing again in a minute.",
+    );
+    expect(uiCheckProblem({ kind: "not_checked", code })).toBe(
+      "Oyster has not checked that its screen opens: the browsers used to check Apps were busy; try publishing again in a minute",
+    );
+  },
+);

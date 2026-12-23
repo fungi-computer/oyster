@@ -24,6 +24,7 @@
     "src/approval-handles.ts",
     "src/agent-schedules.ts",
     "src/media.ts",
+    "src/member-ui.ts",
     "src/browser/index.ts",
     "src/browser/boot.ts",
     "src/browser/boot-once.ts",

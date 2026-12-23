@@ -35,6 +35,7 @@
 | [keys](keys.md)                                           | -           |
 | [mcp](mcp.md)                                             | -           |
 | [media](media.md)                                         | -           |
+| [member-ui](member-ui.md)                                 | -           |
 | [pack](pack.md)                                           | -           |
 | [page/mount](page/mount.md)                               | -           |
 | [page/save-question](page/save-question.md)               | -           |

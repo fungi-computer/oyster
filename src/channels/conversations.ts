@@ -4,6 +4,7 @@ import {
   FungiMessageMetaSchema,
   type FungiAuthor,
   type AuthorMeta,
+  type FungiWorkOrigin,
 } from "@fungi.computer/agar/agents";
 import { handoffSchema, type Handoff } from "@fungi.computer/agar/channels";
 import {
@@ -272,7 +273,8 @@ export type SessionDoor = Readonly<{
     input: Readonly<{
       requestId: string;
       text: string;
-      meta: AuthorMeta & Readonly<{ sourceRequestId?: string }>;
+      meta: AuthorMeta &
+        Readonly<{ sourceRequestId?: string; workOrigin: FungiWorkOrigin }>;
     }>,
   ) => Promise<Readonly<{ commandId: string }>>;
   /** Record one run-free operator or party line (Shiitake `operator`). */
@@ -289,7 +291,11 @@ export type SessionDoor = Readonly<{
           }>
         | Readonly<{
             author: "party";
-            meta: AuthorMeta & Readonly<{ sourceRequestId?: string }>;
+            meta: AuthorMeta &
+              Readonly<{
+                sourceRequestId?: string;
+                workOrigin: FungiWorkOrigin;
+              }>;
           }>
       ),
   ) => Promise<void>;
@@ -860,10 +866,24 @@ export function createChannelConversations(
       id: partyAuthorId(party),
       name: partyLabel(party).slice(0, 128),
     };
-    const meta =
-      event.sourceRequestId === undefined
-        ? authorMeta(author)
-        : { ...authorMeta(author), sourceRequestId: event.sourceRequestId };
+    const meta: AuthorMeta & {
+      workOrigin: FungiWorkOrigin;
+      sourceRequestId?: string;
+    } = {
+      ...authorMeta(author),
+      workOrigin: {
+        kind: "outside",
+        sources: [
+          {
+            sessionId,
+            bindingId: binding.bindingId,
+            provider: binding.selector.provider,
+          },
+        ],
+      },
+    };
+    if (event.sourceRequestId !== undefined)
+      meta.sourceRequestId = event.sourceRequestId;
     try {
       // A held conversation is a person's: the event is a run-free party line.
       if (sessionConversation(sessionId)?.handoff.state === "person") {

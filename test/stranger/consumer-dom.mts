@@ -291,3 +291,13 @@ export const changedDownload = new FileDownloadChangedError({
   byteOffset: 5,
   receivedBytes: 5,
 });
+
+import { createMemberUiConnection } from "@fungi.computer/oyster/member-ui";
+import { Knapsack } from "@fungi.computer/knapsack";
+
+export const memberUiConnection = createMemberUiConnection({
+  id: "consumer-member-ui",
+  create: Knapsack.ui,
+  hasSession: () => Promise.resolve(true),
+  isChannelSession: () => false,
+});

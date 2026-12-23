@@ -1067,6 +1067,15 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
   const noIndex: ResponseHeaders = () => ({
     "X-Robots-Tag": "noindex, nofollow",
   });
+  // An App's tab is an ordinary tab outside its sandbox. Without this a site
+  // the App opens reaches the page that mounts the App through `opener.top` and
+  // can replace it (Firefox allows that after one click). App documents are not
+  // the host's pages; their CSP sandbox governs them.
+  const standsAlone: ResponseHeaders = ({ headers }) =>
+    headers.get("Content-Type")?.startsWith("text/html") === true &&
+    !/(?:^|;)\s*sandbox\b/u.test(headers.get("Content-Security-Policy") ?? "")
+      ? { "Cross-Origin-Opener-Policy": "same-origin" }
+      : null;
   table.get(
     "/robots.txt",
     publicRoute("the crawl rule for a private instance"),
@@ -3409,7 +3418,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     serve: () => {
       const served = serveHost(table, authenticate, ports, {
         serverTiming: { totalDescription: "Oyster" },
-        headers: [noIndex],
+        headers: [noIndex, standsAlone],
       });
       return {
         ...served,

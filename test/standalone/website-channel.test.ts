@@ -69,6 +69,9 @@ class WebsiteFixtureAgent extends StandaloneAgentBase {
       signal: new AbortController().signal,
     });
   }
+  async memberSession() {
+    return (await this.shiitake()).createSession("ordinary-member-browser");
+  }
   close() {
     return this.closeShiitake();
   }
@@ -372,6 +375,51 @@ describe("the public website surface", () => {
 });
 
 describe("a website visitor's conversation", () => {
+  it("allows a member browser for an ordinary Session", async () => {
+    const f = fixture();
+    const agent = f.agentFor(f.binding);
+    const sessionId = await agent.memberSession();
+    const response = await agent.fetch(
+      new Request(
+        `https://agent/browser/sessions/${encodeURIComponent(sessionId)}/browser/events`,
+      ),
+    );
+    try {
+      expect(response.status).toBe(200);
+    } finally {
+      await response.body?.cancel();
+    }
+  });
+
+  it("does not attach a member browser to a website visitor Session", async () => {
+    const f = fixture();
+    const visitor = await f.mint(f.binding);
+    expect(
+      (
+        await f.post(f.binding, "/messages", visitor.accessToken, {
+          requestId: "visitor-browser-boundary",
+          text: "Do you sell ferns?",
+        })
+      ).status,
+    ).toBe(202);
+    await f.settle();
+    const agent = f.agentFor(f.binding);
+    const [conversation] = await agent.bindingConversations(
+      f.binding.bindingId,
+    );
+    if (conversation === undefined) throw new Error("Visitor Session missing");
+    const response = await agent.fetch(
+      new Request(
+        `https://agent/browser/sessions/${encodeURIComponent(conversation.sessionId)}/browser/events`,
+      ),
+    );
+    try {
+      expect(response.status).toBe(404);
+    } finally {
+      await response.body?.cancel();
+    }
+  });
+
   it("answers with the persona added, keeps visitors apart and reads back to the owner", async () => {
     const f = fixture();
     const first = await f.mint(f.binding);

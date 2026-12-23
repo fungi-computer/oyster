@@ -132,7 +132,8 @@ const oysterHost: RedactionLawHost = async (input) => {
     },
   });
 
-  const faux = fauxModel([]);
+  // Paced like a real reply, so a busy reader still sees it half done.
+  const faux = fauxModel([], { tokensPerSecond: 100 });
   faux.setResponses([...input.responses]);
   const agent = new VaultAgent(state, env);
   agent.options = {

@@ -35,6 +35,7 @@ import {
   computerCreateOutcomeSchema,
   computerSizeOfferSchema,
   type ComputerCreateInput,
+  type ComputerCreditNeed,
 } from "@fungi.computer/agar/computer-contracts";
 import { z } from "zod";
 import { parseJsonValue } from "@fungi.computer/whistle/wire";
@@ -250,7 +251,7 @@ export class ComputerInstrumentHandle
  */
 export class ComputerFleetHandle
   extends RpcTarget
-  implements HandleOf<typeof computerFleetCreate>
+  implements Required<HandleOf<typeof computerFleetCreate>>
 {
   readonly #call: ComputerJsonCaller;
   readonly #created: ((computerId: string) => Promise<void>) | undefined;
@@ -267,6 +268,11 @@ export class ComputerFleetHandle
   /** List the sizes this host offers for new Computers. */
   async offers() {
     return computerSizeOfferSchema.array().parse(await this.#call("offers"));
+  }
+
+  /** Why the Team cannot pay for a Computer. This host does not bill. */
+  creditNeeded(): Promise<ComputerCreditNeed | null> {
+    return Promise.resolve(null);
   }
 
   /** Create a Computer and notify the embedding shell after success. */

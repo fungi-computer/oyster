@@ -1,5 +1,8 @@
 import { Mycelium, type CapabilitySource } from "@fungi.computer/mycelium";
-import { agentNameSchema } from "@fungi.computer/agar/agents";
+import {
+  agentNameSchema,
+  messageWorkOrigin,
+} from "@fungi.computer/agar/agents";
 import { z } from "zod";
 import { agentAvatarSchema } from "../agent-avatars.js";
 import type { AgentEntry } from "./agents.js";
@@ -50,8 +53,11 @@ export function createSelfSource(
     id: "oyster-agent-self",
     acquire: ({ signal, session }) => {
       signal.throwIfAborted();
-      const present =
-        session !== undefined && !port.isChannelSession(session.sessionId);
+      const memberWork = () =>
+        session !== undefined &&
+        !port.isChannelSession(session.sessionId) &&
+        messageWorkOrigin(session.meta) === undefined;
+      const present = memberWork();
       return Promise.resolve({
         snapshot: {
           version: present ? "oyster-agent-self-v1" : "0",
@@ -78,6 +84,8 @@ export function createSelfSource(
                         refusal,
                       ]),
                       execute: async ({ name }) => {
+                        if (!memberWork())
+                          return { error: "not_granted" as const };
                         const result = await (
                           await port.directory()
                         ).rename(port.agentId, name, principal);
@@ -96,6 +104,8 @@ export function createSelfSource(
                         refusal,
                       ]),
                       execute: async ({ avatar }) => {
+                        if (!memberWork())
+                          return { error: "not_granted" as const };
                         const result = await (
                           await port.directory()
                         ).setAvatar(port.agentId, avatar, principal);

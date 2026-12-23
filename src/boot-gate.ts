@@ -159,9 +159,9 @@ const reasons = {
     "Host facet clone is unavailable; copy-seeded construction refused",
   boot_timeout: "Candidate boot exceeded the host time limit",
   boot_browser_account_full:
-    "The Browser Run account budget is full. Retry in 30 seconds; an active browser must finish first",
+    "App checks are busy right now. Try publishing again in a minute.",
   boot_browser_capacity_full:
-    "The App boot-check browser budget is full. Retry in 30 seconds; an active browser must finish first",
+    "App checks are busy right now. Try publishing again in a minute.",
   boot_cleanup_failed:
     "Host could not confirm candidate cleanup; activation refused",
 } satisfies Record<BootFailure, string>;
@@ -348,8 +348,10 @@ const notCheckedBecause = {
   boot_timeout: `the check did not finish within ${String(BOOT_DEADLINE_MS / 1000)} seconds`,
   boot_clone_unavailable: "the host could not copy the App's storage for it",
   boot_cleanup_failed: "the host could not confirm its browser closed",
-  boot_browser_account_full: "the Browser Run account was busy",
-  boot_browser_capacity_full: "every check browser was busy",
+  boot_browser_account_full:
+    "the browsers used to check Apps were busy; try publishing again in a minute",
+  boot_browser_capacity_full:
+    "the browsers used to check Apps were busy; try publishing again in a minute",
   boot_deferred: "the browser it needs was still being set up",
 } satisfies Record<
   Extract<UiBootCheckOutcome, { kind: "not_checked" }>["code"],
