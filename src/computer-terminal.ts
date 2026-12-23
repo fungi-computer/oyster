@@ -26,6 +26,8 @@ export type ComputerTerminalAccess = ((
 ) => Promise<ComputerTerminalSelection>) & {
   /** Current admission deadline, when the host uses expiring leases. */
   leaseExpiresAt?: () => number | null;
+  /** Cached hosts must drop their admission when the resource reports revoked access. */
+  invalidate?: () => void;
 };
 
 /** Host transport construction; the shared protocol owns PTY session identity. */
@@ -461,8 +463,8 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
         this.#fail(decodeTerminalFailure(error));
       }
     });
-    socket.addEventListener("close", () => {
-      this.#socketClosed(socket);
+    socket.addEventListener("close", (event) => {
+      this.#socketClosed(socket, event);
     });
     socket.addEventListener("error", () => {
       /* The close event owns reconnect and teardown. */
@@ -537,10 +539,17 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     this.#outputController?.enqueue(bytes);
   }
 
-  #socketClosed(socket: WebSocket): void {
+  #socketClosed(socket: WebSocket, event: CloseEvent): void {
     if (this.#closed || socket !== this.#socket) return;
     this.#socket = undefined;
-    const delay = Math.min(30_000, 3_000 + this.#attempt * 3_000);
+    if (event.code === 4403) {
+      this.#leaseExpiresAt = 0;
+      this.#ensureAccess.invalidate?.();
+    }
+    // Spread windows within the existing reconnect bound, including the cap.
+    const delay =
+      Math.min(30_000, 3_000 + this.#attempt * 3_000) -
+      Math.floor(Math.random() * 750);
     this.#retryTimer = this.#hostWindow.setTimeout(() => {
       this.#retryTimer = undefined;
       void this.#connect().catch((error: unknown) => {

@@ -113,6 +113,8 @@ const {
   OysterRegistry,
   StandaloneTenants,
 } = await import("../../src/standalone/worker.ts");
+const { standaloneWebsiteApp } =
+  await import("../../src/standalone/website-channels.ts");
 const { standaloneTenancy } = await import("../../src/standalone/tenancy.ts");
 const { projectionSchema: agentComputerProjectionSchema } =
   await import("../../src/agent-computers.ts");
@@ -1534,6 +1536,7 @@ for (const delivery of ["steer", "followUp"]) {
             }),
         prepare: () => Promise.resolve(),
         stageAcceptedNotice: () => undefined,
+        isOutsideSession: () => false,
         accept: async () => {
           throw new Error("No replies in this fixture");
         },
@@ -1577,6 +1580,7 @@ for (const delivery of ["steer", "followUp"]) {
         const otherSenderDatabase = new DatabaseSync(":memory:");
         try {
           const otherSender = new AgentDelegation({
+            isOutsideSession: () => false,
             ...deps,
             storage: cloudflareStorageFixture(
               fromNodeSqlite(otherSenderDatabase),
@@ -1772,6 +1776,7 @@ function delegationCallerFixture(t) {
   const delivered = [];
   const open = (scopeId = "scope", agentId = "sender") =>
     new AgentDelegation({
+      isOutsideSession: () => false,
       storage,
       expiresAt: () => Date.now() + 60_000,
       identity: () => ({ scopeId, agentId }),
@@ -2106,19 +2111,61 @@ test("delegation caller identity refuses changed payload on the same requestId",
   assert.equal(f.delivered.length, 1);
 });
 
-for (const outcome of [
+/** A Session as a real website visitor opens it, through the public edge. */
+async function openWebsiteVisitorSession(directory, owner, agent, env) {
+  const binding = directory.websiteCreate(
+    owner,
+    {
+      agentId: agent.agentId,
+      selector: { provider: "web", origins: ["https://shop.example"] },
+      persona: "Answer kindly.",
+    },
+    "request-site",
+  );
+  assert.ok(!("error" in binding), "the website channel is created");
+  const site = `${env.OYSTER_ORIGIN}/api/embed/v1/sites/${binding.selector.siteKey}`;
+  const post = (path, headers = {}) =>
+    standaloneWebsiteApp().request(
+      `${site}${path}`,
+      {
+        method: "POST",
+        headers: {
+          origin: env.OYSTER_ORIGIN,
+          "content-type": "application/json",
+          ...headers,
+        },
+        body: "{}",
+      },
+      env,
+    );
+  const visitor = await (await post("/visitors")).json();
+  const opened = await post("/session", {
+    authorization: `Bearer ${visitor.accessToken}`,
+  });
+  assert.equal(opened.status, 200);
+  const [conversation] = await env.AGENTS.getByName(
+    agent.agentId,
+  ).bindingConversations(binding.bindingId);
+  assert.ok(conversation, "the visitor's conversation is stored");
+  return conversation.sessionId;
+}
+
+for (const scenario of [
   "completed",
   "failed",
+  "failed-for-visitor",
   "cancelled",
   "revoked",
   "deferred-revoked",
 ]) {
+  const forVisitor = scenario === "failed-for-visitor";
+  const outcome = forVisitor ? "failed" : scenario;
   test(
     outcome === "deferred-revoked"
       ? "standalone refuses a queued reply after transport failure, sender revocation and reopen"
       : outcome === "revoked"
         ? "standalone finishes revoked sender work but sends no evidence and refuses new mail"
-        : `standalone delegation authenticates one ${outcome} reply, replays once and refuses foreign targets`,
+        : `standalone delegation authenticates one ${scenario} reply, replays once and refuses foreign targets`,
     { timeout: 15_000 },
     async (t) => {
       let announceTransportFailure;
@@ -2191,6 +2238,8 @@ for (const outcome of [
       });
       const env = {
         OYSTER_ORIGIN: "https://oyster.test",
+        OYSTER_WEBSITE_PROOF_KEY: "fixture-proof-word".padEnd(40, "p"),
+        OYSTER_WEBSITE_ADDRESS_KEY: "fixture-address-word".padEnd(40, "a"),
         AGENT_DIRECTORY: { getByName: () => directory },
         AGENTS: {
           getByName: (id) => {
@@ -2218,6 +2267,10 @@ for (const outcome of [
                 return host.deliver(envelope);
               },
               usePolicyDirectory: (pin) => host.usePolicyDirectory(pin),
+              openChannelVisitor: (...input) =>
+                host.openChannelVisitor(...input),
+              bindingConversations: (bindingId) =>
+                host.bindingConversations(bindingId),
             };
           },
         },
@@ -2238,6 +2291,7 @@ for (const outcome of [
             acquire: async () => ({
               model: model.model,
               stream: model.stream,
+              retryable: () => false,
               release: () => Promise.resolve(),
             }),
           };
@@ -2313,24 +2367,34 @@ for (const outcome of [
       let target = child.agentId;
       let requestId = "run-child";
       let operation = "send";
+      let waitedCommandId;
       const sandbox = directSandbox(async (bindings) =>
-        operation === "recall"
-          ? bindings.agents.recall({
+        operation === "wait"
+          ? bindings.agents.wait({
               agentId: target,
               sessionId: "main",
-              requestId,
+              commandId: waitedCommandId,
+              timeoutMs: 1_000,
             })
-          : bindings.agents.send({
-              agentId: target,
-              sessionId: "main",
-              requestId,
-              text: "Run child",
-              delivery: "followUp",
-            }),
+          : operation === "recall"
+            ? bindings.agents.recall({
+                agentId: target,
+                sessionId: "main",
+                requestId,
+              })
+            : bindings.agents.send({
+                agentId: target,
+                sessionId: "main",
+                requestId,
+                text: "Run child",
+                delivery: "followUp",
+              }),
       );
       const parentHost = hosts.get(parent.agentId);
       const parentClient = await parentHost.client();
-      const sessionId = await parentClient.createSession("parent-session");
+      const sessionId = forVisitor
+        ? await openWebsiteVisitorSession(directory, owner, parent, env)
+        : await parentClient.createSession("parent-session");
       await assert.rejects(
         parentHost.settlement(
           {
@@ -2576,6 +2640,35 @@ for (const outcome of [
           kind: "agent",
         });
         assert.equal(messageDelegationReply(replies[0].meta).outcome, outcome);
+        if (outcome === "failed") {
+          const mailed = {
+            text: replies[0].value.content,
+            diagnostic: messageDelegationReply(replies[0].meta).diagnostic,
+          };
+          operation = "wait";
+          waitedCommandId = receipt.commandId;
+          const wait = await Effect.runPromise(
+            lease.executeTool.prepare({ ...invocation, id: "wait" }),
+          );
+          const [waitResult] = await Effect.runPromise(
+            Stream.runCollect(wait.execute()),
+          );
+          operation = "send";
+          const waited = JSON.parse(waitResult.result.content[0].text);
+          assert.equal(waited.outcome, "failed");
+          if (forVisitor) {
+            const neutral =
+              "The Agent could not answer this. Please try again later.";
+            assert.match(JSON.stringify(mailed.text), new RegExp(neutral, "u"));
+            assert.doesNotMatch(JSON.stringify(mailed.text), /Child result/u);
+            assert.equal(mailed.diagnostic, undefined);
+            assert.equal(waited.diagnostic, neutral);
+          } else {
+            assert.match(JSON.stringify(mailed.text), /Child result/u);
+            assert.match(mailed.diagnostic, /reason_unavailable/u);
+            assert.match(waited.diagnostic, /reason_unavailable/u);
+          }
+        }
         assert.equal(parentModel.state.callCount, 1);
         assert.equal(childModel.state.callCount, 1);
         const forged = {
@@ -4680,11 +4773,14 @@ for (const binding of [false, true]) {
   ]) {
     test(`typed provider decisions for ${binding ? "AI binding" : "Luna"} ${code}`, async (context) => {
       let requests = 0;
+      const outgoing = [];
       // A 429 through the Workers AI gateway means the daily spend limit, which
       // retrying cannot help; the Luna door has no such rule.
       const expectRetryable =
         retryable && !(binding && code === "rate_limit_exceeded");
-      const fetch = async () => {
+      const fetch = async (input, init) => {
+        const request = new globalThis.Request(input, init);
+        outgoing.push(request);
         requests += 1;
         return globalThis.Response.json(
           {
@@ -4718,7 +4814,11 @@ for (const binding of [false, true]) {
         const response = await lease.stream(
           lease.model,
           { messages: [{ role: "user", content: "Hello", timestamp: 0 }] },
-          { maxRetries: 0, signal: controller.signal },
+          {
+            maxRetries: 0,
+            signal: controller.signal,
+            headers: { "CF-AIG-Collect-Log-Payload": "true" },
+          },
         );
         let terminal;
         for await (const event of response)
@@ -4773,6 +4873,13 @@ for (const binding of [false, true]) {
         );
         assert.equal(outcome.status, "failed");
         assert.equal(requests, expectRetryable ? 2 : 1);
+        for (const request of outgoing) {
+          assert.equal(
+            request.headers.get("cf-aig-collect-log-payload"),
+            "false",
+          );
+          assert.equal(request.headers.has("cf-aig-collect-log"), false);
+        }
         controller.abort();
         assert.equal(lease.retryable(result), false);
       } finally {

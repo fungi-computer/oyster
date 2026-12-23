@@ -1,5 +1,51 @@
 # @fungi.computer/oyster
 
+## 0.91.0
+
+### Minor Changes
+
+- Changes since 0.90.2:
+
+  - fix(oyster): name the shared browser limit without our provider
+  - fix(oyster): document terminal admission invalidation
+  - fix(oyster): refresh terminal admission after revocation
+  - feat(hub): share media and search admission before credit holds
+  - fix(session-wire): record whose words a failed reply holds
+  - fix(darkroom): name the media kind in gateway refusals
+  - fix: keep ai payloads out of gateway logs
+  - fix(media): explain missing gateway configuration truthfully
+  - fix(media): configure gateways in maintained callers
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.3
+  - @fungi.computer/caps@0.27.6
+  - @fungi.computer/carrier@0.5.0
+  - @fungi.computer/darkroom@0.15.0
+  - @fungi.computer/parakeet@0.26.0
+  - @fungi.computer/session-wire@0.0.82
+  - @fungi.computer/shiitake-extensions@0.17.89
+  - @fungi.computer/shiitake@0.28.0
+  - @fungi.computer/veil@0.14.16
+  - @fungi.computer/braid@0.9.21
+  - @fungi.computer/computer@0.26.5
+  - @fungi.computer/knapsack@0.6.3
+  - @fungi.computer/nacre@0.19.3
+  - @fungi.computer/workflows-wire@0.7.118
+  - @fungi.computer/seam@0.2.29
+  - @fungi.computer/mycelium@0.6.34
+  - @fungi.computer/zookeeper@0.1.86
+  - @fungi.computer/computer-contract@0.6.68
+
 ## 0.90.2
 
 ### Patch Changes

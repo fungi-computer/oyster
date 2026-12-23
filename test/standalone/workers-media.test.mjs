@@ -67,6 +67,7 @@ async function mediaFixture() {
   const adapters = workersMedia(
     {
       OYSTER_ORIGIN,
+      AI_GATEWAY_ID: "default",
       AI: {
         run: () => assert.fail("describing media must not call a provider"),
       },
@@ -183,6 +184,7 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
     const adapters = workersMedia(
       {
         OYSTER_ORIGIN,
+        AI_GATEWAY_ID: "default",
         AI: {
           run: async () => {
             dispatches += 1;
@@ -277,11 +279,16 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
     const { bucket, operations, runAlarms } = mediaStorage(
       t,
       config.r2_buckets.map(({ binding }) => binding),
-      createWorkersAiMediaProvider(ai),
+      createWorkersAiMediaProvider(ai, { gateway: { id: "default" } }),
     );
     const files = r2FileSource(bucket, "selected-computer/");
     const adapters = workersMedia(
-      { AI: ai, OYSTER_ORIGIN, MEDIA_OPERATION: operations },
+      {
+        AI: ai,
+        OYSTER_ORIGIN,
+        AI_GATEWAY_ID: "default",
+        MEDIA_OPERATION: operations,
+      },
       { computerId: "computer-media", files },
       "media-proof-tenant",
     );
@@ -343,6 +350,49 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
     });
     assert.equal(read.status, 200);
     assert.deepEqual(new Uint8Array(await read.arrayBuffer()), mp4);
+  });
+}
+
+for (const gateway of [undefined, " "]) {
+  test(`missing gateway names AI_GATEWAY_ID without calling a provider (${String(gateway)})`, async (t) => {
+    const { bucket, operations } = mediaStorage(t);
+    const bindings = {
+      OYSTER_ORIGIN,
+      AI: {
+        run: () => assert.fail("missing gateway must not call a provider"),
+      },
+      MEDIA_OPERATION: operations,
+    };
+    if (gateway !== undefined) bindings.AI_GATEWAY_ID = gateway;
+    const adapters = workersMedia(
+      bindings,
+      {
+        computerId: "computer-media",
+        files: r2FileSource(bucket, "selected-computer/"),
+      },
+      "media-proof-tenant",
+    );
+    const fixture = await capabilityFixture({
+      capabilities: ["media.generation"],
+      adapters,
+    });
+    const response = await fixture.app.request("/media/generate", {
+      method: "POST",
+      headers: {
+        "X-Oyster-Installation": "capability-fixture",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(generation),
+    });
+    assert.equal(response.status, 200);
+    const outcome = await response.json();
+    assert.equal(outcome.kind, "failed", JSON.stringify(outcome));
+    assert.equal(
+      outcome.failure.message,
+      "Images are not available right now. Set AI_GATEWAY_ID in your Oyster's configuration.",
+    );
+    assert.equal(outcome.failure.provider.reason, "gateway_not_configured");
+    assert.equal(outcome.failure.retryable, false);
   });
 }
 
@@ -410,6 +460,7 @@ test("media preserves safe provider facts without a private marker in its respon
   const adapters = workersMedia(
     {
       OYSTER_ORIGIN,
+      AI_GATEWAY_ID: "default",
       AI: {
         run: () => {
           dispatches++;
@@ -542,6 +593,7 @@ test("Prints references use the captured Computer through native MEDIA and saved
       input: () => assert.fail("a bounded reference needs no resize"),
     },
     OYSTER_ORIGIN,
+    AI_GATEWAY_ID: "default",
     AI: {
       run: async (_model, input) => {
         dispatches += 1;
@@ -770,6 +822,7 @@ async function dailyLimitFixture(t, limit) {
   const adapters = workersMedia(
     {
       OYSTER_ORIGIN,
+      AI_GATEWAY_ID: "default",
       AI: {
         run: async () => {
           dispatches += 1;

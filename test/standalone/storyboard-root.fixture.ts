@@ -153,7 +153,12 @@ export class StandaloneInstance extends GitWrappedInstance {
     ctx: ConstructorParameters<typeof GitWrappedInstance>[0],
     env: ConstructorParameters<typeof GitWrappedInstance>[1],
   ) {
-    super(ctx, { ...env, AI: controlledAi(), IMAGES: controlledImages() });
+    super(ctx, {
+      ...env,
+      AI_GATEWAY_ID: "fixture-gateway",
+      AI: controlledAi(),
+      IMAGES: controlledImages(),
+    });
   }
 }
 
@@ -162,6 +167,10 @@ export class MediaOperationDO extends DarkroomMediaOperationDO {
     ctx: ConstructorParameters<typeof DarkroomMediaOperationDO>[0],
     env: ConstructorParameters<typeof DarkroomMediaOperationDO>[1],
   ) {
-    super(ctx, { ...env, AI: controlledAi() });
+    super(ctx, {
+      ...env,
+      AI_GATEWAY_ID: "fixture-gateway",
+      AI: controlledAi(),
+    });
   }
 }

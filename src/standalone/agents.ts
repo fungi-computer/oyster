@@ -1,3 +1,4 @@
+import { aiGatewayHeaders } from "@fungi.computer/veil/ai-gateway-privacy";
 import { AppFailureCodec } from "@fungi.computer/agar/failure";
 import { chooseAgentComputer } from "../agent-computers.js";
 import type { StandaloneRegistryRpc } from "./registry.js";
@@ -710,6 +711,7 @@ async function workersAiModels(
     fetch,
     apiKey: CLOUDFLARE_GATEWAY_BINDING_AUTH_SENTINEL,
     headers: {
+      ...aiGatewayHeaders(),
       "cf-aig-authorization": `Bearer ${CLOUDFLARE_GATEWAY_BINDING_AUTH_SENTINEL}`,
       // The binding carries identity; a request auth header would be
       // taken as a provider key that overrides the gateway's own.
@@ -1653,6 +1655,8 @@ export abstract class StandaloneAgentBase<
     };
     return {
       list,
+      isOutsideSession: (sessionId) =>
+        this.channelConversations().sessionConversation(sessionId) !== null,
       create: async (input, signal) => {
         await list(signal);
         const { assertOrdinaryAgentCreation } =
@@ -1761,6 +1765,8 @@ export abstract class StandaloneAgentBase<
         };
       },
       deliver: (mail) => this.mail().deliver(mail),
+      isOutsideSession: (sessionId) =>
+        this.channelConversations().sessionConversation(sessionId) !== null,
       prepare: () => Promise.resolve(),
       stageAcceptedNotice: (mail, scopeId) => {
         mailRoom.stageAcceptedNotice(mail, scopeId);

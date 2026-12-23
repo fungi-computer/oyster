@@ -74,8 +74,8 @@ export type OysterMediaEnv = Readonly<{
   OYSTER_DAILY_MEDIA_LIMIT_USD?: string | undefined;
   /** Native image decoding and bounded reference fitting. */
   IMAGES?: MediaImagePort;
-  /** The AI Gateway third-party models (GPT Image 2, Seedance, Veo) route
-   * through. The background retry owner already reads this same binding
+  /** The AI Gateway all generation, including Flux, must route through.
+   * The background retry owner already reads this same binding
    * name for its own provider, so one var wires both doors. */
   AI_GATEWAY_ID?: string;
 }>;
@@ -403,6 +403,7 @@ function standaloneMediaService(
     operations: env.MEDIA_OPERATION,
     voices: openVoiceLibrary(voiceNamespace, env.MEDIA_OPERATION),
     provider,
+    gatewayUnavailableHelp: "Set AI_GATEWAY_ID in your Oyster's configuration.",
     destination: admittedDestination,
   };
   if (limit === undefined)

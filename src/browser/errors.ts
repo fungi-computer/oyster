@@ -74,15 +74,9 @@ export class CloudBrowserBudgetFull extends Data.TaggedError(
   readonly budget: "account" | "agent" | "boot";
   readonly retryAfterMs: number;
 }> {
-  /** Plain refusal naming the exhausted budget and the retry condition. */
+  /** Plain refusal and the retry time; `budget` keeps which limit for the host. */
   override get message(): string {
-    const name =
-      this.budget === "boot"
-        ? "App boot-check"
-        : this.budget === "agent"
-          ? "Agent browsing"
-          : "account";
-    return `The Browser Run ${name} budget is full. Retry in ${String(Math.ceil(this.retryAfterMs / 1000))} seconds; an active browser must finish first.`;
+    return `The shared browser limit is full. Try again in ${String(Math.ceil(this.retryAfterMs / 1000))} seconds.`;
   }
 }
 

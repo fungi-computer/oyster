@@ -7,9 +7,8 @@ import {
 import type { WebSearch } from "./search-contract.js";
 
 /**
- * `web.search` through Parallel's Search API (routed through the AI Gateway
- * when the host names one). Veil owns the key and the route: this module never
- * sees the credential. Without a Parallel key the operation says so and
+ * `web.search` through Parallel's Search API through the required AI Gateway. Veil owns the key and the route: this module never
+ * sees the credential. Without the key or gateway configuration the operation says so and
  * fetches nothing; it never invents results. Funding is the host's decision:
  * the Hub wraps this search in Team credits, a standalone Oyster's owner pays
  * Parallel directly.
@@ -19,13 +18,19 @@ import type { WebSearch } from "./search-contract.js";
 const maxChars = 12_000;
 
 export type WebSearchErrorCode =
-  "unavailable" | "insufficient_credits" | "denied" | "provider";
+  | "unavailable"
+  | "insufficient_credits"
+  | "denied"
+  | "provider"
+  | "rate_limited";
 
 /** A typed search failure whose message is safe to show the model. */
 export class WebSearchError extends Error {
   constructor(
     readonly code: WebSearchErrorCode,
     message: string,
+    /** Bounded host admission delay, when the supplier was not called. */
+    readonly retryAfterMs?: number,
   ) {
     super(`web.search ${code}: ${message}`);
     this.name = "WebSearchError";
@@ -151,8 +156,8 @@ export const unconfiguredWebSearch: WebSearch = {
 
 /**
  * Parallel Search for a host's Worker environment: unconfigured without
- * Veil's Parallel credential, otherwise Parallel through the AI Gateway when
- * the host names one, else directly.
+ * Veil's Parallel credential and complete gateway configuration. Configured
+ * searches always use the authenticated AI Gateway route.
  */
 export function parallelWebSearch(
   env: VeilBindings,

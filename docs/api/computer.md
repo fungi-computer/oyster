@@ -1232,9 +1232,10 @@ Host admission on connection and lease renewal; unleased input rechecks it.
 
 #### Type Declaration
 
-| Name                | Type                     | Description                                                     |
-| ------------------- | ------------------------ | --------------------------------------------------------------- |
-| `leaseExpiresAt()?` | () => `number` \| `null` | Current admission deadline, when the host uses expiring leases. |
+| Name                | Type                     | Description                                                                      |
+| ------------------- | ------------------------ | -------------------------------------------------------------------------------- |
+| `leaseExpiresAt()?` | () => `number` \| `null` | Current admission deadline, when the host uses expiring leases.                  |
+| `invalidate()?`     | () => `void`             | Cached hosts must drop their admission when the resource reports revoked access. |
 
 ---
 

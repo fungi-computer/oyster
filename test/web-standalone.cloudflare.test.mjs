@@ -105,6 +105,7 @@ describe("standalone web module", () => {
       calls.push({
         url: request.url,
         apiKey: request.headers.get("x-api-key"),
+        gatewayAuth: request.headers.get("cf-aig-authorization"),
       });
       return Promise.resolve(
         Response.json({
@@ -119,12 +120,24 @@ describe("standalone web module", () => {
       );
     });
     let output;
-    await withWeb({ PARALLEL_API_KEY: "parallel-secret-key" }, async (web) => {
-      output = await web.search({ objective: "fern care" });
-      return null;
-    });
+    await withWeb(
+      {
+        PARALLEL_API_KEY: "parallel-secret-key",
+        AI_GATEWAY_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+        AI_GATEWAY_ID: "oyster-fixture",
+        AI_GATEWAY_AUTH_TOKEN: "gateway-fixture-token",
+      },
+      async (web) => {
+        output = await web.search({ objective: "fern care" });
+        return null;
+      },
+    );
     expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe("https://api.parallel.ai/v1/search");
+    expect(calls[0].url).toBe(
+      "https://gateway.ai.cloudflare.com/v1/0123456789abcdef0123456789abcdef/oyster-fixture/parallel/v1/search",
+    );
+    expect(calls[0].gatewayAuth).toBe("Bearer gateway-fixture-token");
+    expect(JSON.stringify(output)).not.toContain("gateway-fixture-token");
     expect(calls[0].apiKey).toContain("parallel-secret-key");
     expect(JSON.stringify(output)).not.toContain("parallel-secret-key");
     expect(output.results[0]).toMatchObject({

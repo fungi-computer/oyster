@@ -530,7 +530,7 @@ Data.TaggedError("CloudBrowserBudgetFull").retryAfterMs;
 get message(): string;
 ```
 
-Plain refusal naming the exhausted budget and the retry condition.
+Plain refusal and the retry time; `budget` keeps which limit for the host.
 
 ###### Returns
 

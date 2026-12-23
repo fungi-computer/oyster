@@ -8,7 +8,8 @@ import { createWebSource, parallelWebSearch } from "../web/index.js";
  * A standalone Oyster's `web` module. Page reads go through Veil's
  * public-fetch door exactly as the Hub's do (one resolve, non-public addresses
  * refused, redirects rechecked). Search is Parallel through Veil's route when
- * the owner configured `PARALLEL_API_KEY`, else an explicit refusal. There is
+ * the owner configured `PARALLEL_API_KEY` and the authenticated AI Gateway,
+ * else an explicit refusal. There is
  * no credit ledger here: the owner's Parallel account pays directly.
  */
 export function standaloneWebSource(env: VeilBindings): CapabilitySource {
