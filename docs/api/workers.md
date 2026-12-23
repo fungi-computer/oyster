@@ -302,14 +302,14 @@ Read a bounded page for the current member of the pinned native home.
 
 ###### Parameters
 
-| Parameter       | Type                                                                                                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pin`           | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                               |
-| `actor`         | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                       |
-| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
-| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"outcome_unknown"`                                                           |
-| `input.cursor?` | `string`                                                                                                                                                                                    |
-| `input.limit?`  | `number`                                                                                                                                                                                    |
+| Parameter       | Type                                                                                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pin`           | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                |
+| `actor`         | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                        |
+| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
+| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                           |
+| `input.cursor?` | `string`                                                                                                                                                                                                     |
+| `input.limit?`  | `number`                                                                                                                                                                                                     |
 
 ###### Returns
 
@@ -366,6 +366,7 @@ approvalGet(
         | "approved"
         | "claimed"
         | "applied"
+        | "withdrawn"
         | "outcome_unknown";
      by:   | {
         kind: "human";
@@ -390,6 +391,7 @@ approvalGet(
         | "outcome-unknown"
         | "identity-conflict"
         | null;
+     withdrawalCause?: "restarted" | "call-ended";
      refusalDetail?: string;
      refusalCode?: "too_large" | "channel_approval_limit";
      denialNote?: string;
@@ -428,16 +430,17 @@ Read one member-scoped view; the native home resolves membership again.
 `inputSha256`: `string`; \}; `evidence?`: readonly `object`[]; `authorityFence`:
 `string`; `reversibility`: `"reversible"` \| `"irreversible-external"`; `state`:
 \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \|
-`"claimed"` \| `"applied"` \| `"outcome_unknown"`; `by`: \| \{ `kind`:
-`"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \| `null`;
-`reason`: \| `"pending"` \| `"expired"` \| `"not-found"` \| `"not-eligible"` \|
-`"already-answered"` \| `"stale-revision"` \| `"declined"` \| `"fenced"` \|
-`"not-granted"` \| `"read-only"` \| `"not-executed"` \| `"in-flight"` \|
-`"outcome-unknown"` \| `"identity-conflict"` \| `null`; `refusalDetail?`:
-`string`; `refusalCode?`: `"too_large"` \| `"channel_approval_limit"`;
-`denialNote?`: `string`; `requestedAt`: `number`; `expiresAt`: `number`;
-`updatedAt`: `number`; `revision`: `number`; \}; `inputJson`: `string` \|
-`null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \} \| `null`\>
+`"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{
+`kind`: `"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \|
+`null`; `reason`: \| `"pending"` \| `"expired"` \| `"not-found"` \|
+`"not-eligible"` \| `"already-answered"` \| `"stale-revision"` \| `"declined"`
+\| `"fenced"` \| `"not-granted"` \| `"read-only"` \| `"not-executed"` \|
+`"in-flight"` \| `"outcome-unknown"` \| `"identity-conflict"` \| `null`;
+`withdrawalCause?`: `"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`;
+`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; `denialNote?`:
+`string`; `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
+`revision`: `number`; \}; `inputJson`: `string` \| `null`; `canAnswer`:
+`boolean`; `canSetAutoApprove`: `boolean`; \} \| `null`\>
 
 ##### approvalAnswer()
 
@@ -511,6 +514,7 @@ approvalAnswer(
            | "approved"
            | "claimed"
            | "applied"
+           | "withdrawn"
            | "outcome_unknown";
         by:   | {
            kind: "human";
@@ -535,6 +539,7 @@ approvalAnswer(
            | "outcome-unknown"
            | "identity-conflict"
            | null;
+        withdrawalCause?: "restarted" | "call-ended";
         refusalDetail?: string;
         refusalCode?: "too_large" | "channel_approval_limit";
         denialNote?: string;
@@ -584,12 +589,13 @@ Persist an eligible answer and attempt its native decision work once.
 `evidence?`: readonly `object`[]; `authorityFence`: `string`; `reversibility`:
 `"reversible"` \| `"irreversible-external"`; `state`: \| `"denied"` \|
 `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
-`"applied"` \| `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`:
-`string`; \} \| \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \|
-`"expired"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
-`"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
-`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
-`"identity-conflict"` \| `null`; `refusalDetail?`: `string`; `refusalCode?`:
+`"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{ `kind`:
+`"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \| `null`;
+`reason`: \| `"pending"` \| `"expired"` \| `"not-found"` \| `"not-eligible"` \|
+`"already-answered"` \| `"stale-revision"` \| `"declined"` \| `"fenced"` \|
+`"not-granted"` \| `"read-only"` \| `"not-executed"` \| `"in-flight"` \|
+`"outcome-unknown"` \| `"identity-conflict"` \| `null`; `withdrawalCause?`:
+`"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`:
 `"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
 `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
 `revision`: `number`; \}; `inputJson`: `string` \| `null`; `canAnswer`:

@@ -339,7 +339,7 @@ test("a cold native Registry withdraws an approved call instead of dispatching i
   assert.equal(ledger.get(record.recordId).state, "approved");
   registry = new OysterRegistry(context, env);
   await registry.alarm();
-  assert.equal(ledger.get(record.recordId).state, "denied");
+  assert.equal(ledger.get(record.recordId).state, "withdrawn");
   assert.equal(ledger.get(record.recordId).reason, "not-executed");
   assert.equal(
     ledger.get(record.recordId).refusalDetail,
@@ -447,7 +447,7 @@ test("a retried Oyster request after a member approval never claims or answers i
   assert.equal(ledger.get(record.recordId).state, "approved");
   await home.cancel(call);
   assert.deepEqual(await running, { kind: "refused", reason: "cancelled" });
-  assert.equal(ledger.get(record.recordId).state, "denied");
+  assert.equal(ledger.get(record.recordId).state, "withdrawn");
   assert.equal(ledger.get(record.recordId).reason, "not-executed");
 });
 

@@ -1,3 +1,4 @@
+import { approvalWithdrawalText } from "@fungi.computer/approvals";
 import {
   admitDiscordApprovalClick,
   type DiscordApprovalLimiter,
@@ -8,6 +9,7 @@ import { discordBindingPlaceAllowed } from "./discord-binding.js";
 import { escapeMarkdown } from "@discordjs/formatters";
 import {
   ApprovalLedger,
+  approvalDisplayText,
   type ApprovalAnswerer,
   type ApprovalRecord,
   type ApprovalRefusal,
@@ -164,10 +166,7 @@ export async function answerDiscordApproval(
  */
 function publicText(text: string, limit: number): string {
   const escaped = escapeMarkdown(
-    Array.from(text)
-      .slice(0, limit)
-      .join("")
-      .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " "),
+    approvalDisplayText(Array.from(text).slice(0, limit).join("")),
     { heading: true, bulletedList: true, numberedList: true, maskedLink: true },
   );
   // Brackets, angle brackets and `#` open links, quotes, subtext, headings and
@@ -302,6 +301,7 @@ export function discordApprovalOutcome(record: ApprovalRecord) {
   if (
     record.state !== "applied" &&
     record.state !== "denied" &&
+    record.state !== "withdrawn" &&
     record.state !== "expired" &&
     record.state !== "outcome_unknown"
   )
@@ -310,15 +310,20 @@ export function discordApprovalOutcome(record: ApprovalRecord) {
   // in the room; a failure or an unknown result still is.
   if (record.state === "applied" && record.by?.kind === "policy") return null;
   const content =
-    record.state === "outcome_unknown" || record.reason === "outcome-unknown"
-      ? "Fungi could not confirm the operation's result. Check it in Fungi before retrying."
-      : record.state === "applied"
-        ? "The approved operation completed. Open Fungi for details."
-        : record.state === "denied"
-          ? record.reason === "declined"
-            ? "The request was denied. Nothing was run."
-            : "The request was approved, but could not run. Nothing was run. Open Fungi for details."
-          : "The request expired. Nothing was run.";
+    record.state === "withdrawn"
+      ? approvalWithdrawalText(record)
+      : record.state === "outcome_unknown" ||
+          record.reason === "outcome-unknown"
+        ? "Fungi could not confirm the operation's result. Check it in Fungi before retrying."
+        : record.state === "applied"
+          ? "The approved operation completed. Open Fungi for details."
+          : record.state === "denied"
+            ? record.reason === "declined"
+              ? "The request was denied. Nothing was run."
+              : record.by === null
+                ? "The request could not run. Nothing was run. Open Fungi for details."
+                : "The request was approved, but could not run. Nothing was run. Open Fungi for details."
+            : "The request expired. Nothing was run.";
   return {
     content,
     withReply: false,

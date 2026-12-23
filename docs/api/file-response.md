@@ -50,7 +50,71 @@ Error.constructor;
 readonly code: "file_changed" = "file_changed";
 ```
 
+---
+
+### FileDownloadMixedError
+
+The Computer stopped or started answering while a download read its next window.
+Saved and live bytes together are not one file's state.
+
+#### Extends
+
+- `Error`
+
+#### Constructors
+
+##### Constructor
+
+```ts
+new FileDownloadMixedError(cause): FileDownloadMixedError;
+```
+
+###### Parameters
+
+| Parameter | Type                                        |
+| --------- | ------------------------------------------- |
+| `cause`   | `Readonly`\<\{ `byteOffset`: `number`; \}\> |
+
+###### Returns
+
+[`FileDownloadMixedError`](#filedownloadmixederror)
+
+###### Overrides
+
+```ts
+Error.constructor;
+```
+
+#### Properties
+
+##### code
+
+```ts
+readonly code: "file_mixed" = "file_mixed";
+```
+
 ## Functions
+
+### markSavedCopy()
+
+```ts
+function markSavedCopy(response): void;
+```
+
+Mark a response whose Computer could not be asked: its bytes are the last saved
+copy. Never cached, so a later answer does not inherit the mark.
+
+#### Parameters
+
+| Parameter  | Type       |
+| ---------- | ---------- |
+| `response` | `Response` |
+
+#### Returns
+
+`void`
+
+---
 
 ### originalFileResponse()
 
@@ -62,10 +126,10 @@ Original-byte HTTP policy shared by Oyster and Hub, including byte windows.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                   |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `body`    | `ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\>                                                                                  |
-| `file`    | `Readonly`\<\{ `contentType`: `string`; `length`: `number`; `range?`: `Readonly`\<\{ `offset`: `number`; `total`: `number`; \}\>; \}\> |
+| Parameter | Type                                                                                                                                                            |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `body`    | `ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\>                                                                                                           |
+| `file`    | `Readonly`\<\{ `contentType`: `string`; `length`: `number`; `range?`: `Readonly`\<\{ `offset`: `number`; `total`: `number`; \}\>; `savedCopy?`: `boolean`; \}\> |
 
 #### Returns
 

@@ -1,5 +1,57 @@
 # @fungi.computer/oyster
 
+## 0.90.2
+
+### Patch Changes
+
+- Changes since 0.90.1:
+
+  - fix(darkroom): publish current terminal failure documentation
+  - fix(oyster): never mix saved and live bytes in one download
+  - fix(oyster): fail a download when the Computer stops answering midway
+  - fix(shed): keep shell recovery on its original session
+  - fix(agar): carry the saved-copy fact to pages and Agent read tools
+  - fix(puffball): erase shared files and pending forks
+  - fix(approvals): distinguish lifecycle withdrawal from denial
+  - fix(shed): bound shell readiness and refresh the first Computer
+  - fix(hub): bind native proof inspectors atomically
+  - fix(hub): carry computer runtime facts into apps
+  - fix(grove): show a plain setup ending and full goal details
+  - fix(approvals): dedupe discord outcome notices durably
+  - fix(oyster): describe unanswered requests interrupted by restart
+  - fix(approvals): show hidden characters in approval data
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.2
+  - @fungi.computer/approvals@0.6.11
+  - @fungi.computer/caps@0.27.5
+  - @fungi.computer/computer@0.26.4
+  - @fungi.computer/darkroom@0.14.36
+  - @fungi.computer/knapsack@0.6.2
+  - @fungi.computer/mycelium@0.6.33
+  - @fungi.computer/parakeet@0.25.20
+  - @fungi.computer/puffball@0.26.13
+  - @fungi.computer/shiitake-extensions@0.17.88
+  - @fungi.computer/shiitake@0.27.12
+  - @fungi.computer/braid@0.9.20
+  - @fungi.computer/nacre@0.19.2
+  - @fungi.computer/session-wire@0.0.81
+  - @fungi.computer/workflows-wire@0.7.117
+  - @fungi.computer/computer-contract@0.6.67
+  - @fungi.computer/veil@0.14.15
+  - @fungi.computer/forage@0.8.28
+  - @fungi.computer/zookeeper@0.1.85
+
 ## 0.90.1
 
 ### Patch Changes

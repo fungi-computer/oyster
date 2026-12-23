@@ -43,6 +43,8 @@ const worker = spawn(
   `${root}node_modules/.bin/wrangler`,
   [
     "dev",
+    "--inspector-port",
+    "0",
     "--config",
     config,
     "--local",

@@ -64,6 +64,8 @@ const child = spawn(
   `${root}node_modules/.bin/wrangler`,
   [
     "dev",
+    "--inspector-port",
+    "0",
     "--config",
     join(work, "wrangler.json"),
     "--local",

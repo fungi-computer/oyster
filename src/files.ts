@@ -8,7 +8,7 @@ import { computerSlots } from "./computer.js";
  * the same `FileSource`.
  */
 import mime from "mime";
-import { originalFileResponse } from "./file-response.js";
+import { markSavedCopy, originalFileResponse } from "./file-response.js";
 import rangeParser from "range-parser";
 import { z } from "zod";
 import { bodyAtMost } from "./body-limit.js";
@@ -81,6 +81,8 @@ export type FileSource = Readonly<{
     body: ReadableStream<Uint8Array>;
     total: number;
     length: number;
+    /** The Computer could not be asked: these bytes are its last saved copy. */
+    savedCopy?: boolean;
   }> | null>;
   /** Create or replace a file. */
   write(path: string, content: Uint8Array): Promise<void>;
@@ -138,10 +140,6 @@ const mkdirSchema = Schema.Struct({ path: Schema.String });
 const missingPath = z.object({ code: z.literal("ENOENT") });
 /** A name that holds a folder, refused by the Computer's own write. */
 const nameTaken = z.object({ name: z.literal("ComputerFileExistsError") });
-// Workers RPC preserves the error name, not the Computer's custom prototype.
-const fileReadTooLarge = z.object({
-  name: z.literal("ComputerFileTooLargeError"),
-});
 
 function refusal(status: number, error: string): Response {
   return Response.json(
@@ -230,23 +228,24 @@ function createFileRoutes(
   table.get("/content", computer(), async (context) => {
     const path = pathOf(context.req.query("path"));
     if (path === null) return refusal(400, "Invalid path");
+    const seen = { savedCopy: false };
     const read = async (limit: number): Promise<Response> => {
-      let bytes: Uint8Array | null;
-      try {
-        bytes = await source.read(path);
-      } catch (cause) {
-        if (fileReadTooLarge.safeParse(cause).success)
-          return refusal(413, "too_large");
-        throw cause;
+      const file = await source.readStream(path);
+      if (file === null) return refusal(404, "No such file");
+      if (file.total > limit) {
+        await file.body.cancel();
+        return refusal(413, "too_large");
       }
-      if (bytes === null) return refusal(404, "No such file");
-      if (bytes.byteLength > limit) return refusal(413, "too_large");
-      return new Response(bytes, {
-        headers: { "Content-Length": String(bytes.byteLength) },
+      seen.savedCopy = file.savedCopy === true;
+      return new Response(file.body, {
+        headers: { "Content-Length": String(file.length) },
       });
     };
     const response = await preview(context.req.raw, read);
-    if (response !== undefined) return response;
+    if (response !== undefined) {
+      if (seen.savedCopy) markSavedCopy(response);
+      return response;
+    }
     const range = context.req.header("Range");
     let byteOffset = 0;
     let byteLength: number | undefined;
@@ -281,6 +280,7 @@ function createFileRoutes(
     const original = originalFileResponse(file.body, {
       length: file.length,
       contentType: mime.getType(path) ?? "application/octet-stream",
+      savedCopy: file.savedCopy,
       ...(range !== undefined && {
         range: { offset: byteOffset, total: file.total },
       }),

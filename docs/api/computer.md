@@ -1265,6 +1265,7 @@ Host transport construction; the shared protocol owns PTY session identity.
 type ComputerTerminalHostOptions = Readonly<{
   terminalUrl: string;
   computerId: string | null;
+  sessionScope?: AbortSignal;
   hostWindow: Readonly<{
     setTimeout: (callback, delayMs) => number;
     clearTimeout: (timer) => void;
@@ -1292,16 +1293,17 @@ Terminal operations and lifetime for one admitted App window.
 ##### open()
 
 ```ts
-open(size): Promise<AppComputerTerminal>;
+open(size, session?): Promise<AppComputerTerminal>;
 ```
 
 Open an admitted PTY and retain its session across transport reconnects.
 
 ###### Parameters
 
-| Parameter | Type                   |
-| --------- | ---------------------- |
-| `size`    | `ComputerTerminalSize` |
+| Parameter  | Type                   |
+| ---------- | ---------------------- |
+| `size`     | `ComputerTerminalSize` |
+| `session?` | `string`               |
 
 ###### Returns
 

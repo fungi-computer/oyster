@@ -117,6 +117,8 @@ readonly reason:
   | "computer_storage_full"
   | "computer_machine_unreachable"
   | "computer_refused"
+  | "shell_silent"
+  | "terminal_connection_timeout"
   | "process_request_id_required"
   | "approval_required"
   | "binding_not_granted"

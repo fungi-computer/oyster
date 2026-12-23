@@ -147,6 +147,24 @@ try {
         new Promise((wake) => globalThis.setTimeout(() => wake(null), 5000)),
       ]);
     });
+  // What a person would see when an App does not open.
+  const desktopState = () =>
+    page.evaluate(() => {
+      const { document } = globalThis;
+      const search = document.querySelector('input[aria-label="Search Apps"]');
+      return {
+        windows: [...document.querySelectorAll("[data-window-id]")].map(
+          (item) => item.getAttribute("data-window-id"),
+        ),
+        focus: document.activeElement?.outerHTML.slice(0, 160),
+        search: search === null ? null : search.value,
+        launcher: document.querySelector('[aria-label="Speed dial"]')
+          ?.textContent,
+        notices: [
+          ...document.querySelectorAll('[role="alert"],[role="status"]'),
+        ].map((item) => item.textContent),
+      };
+    });
   await page.waitForTimeout(4000);
   await snapshot("desktop only");
   // The premise: this host speaks HTTP/1.1, where six connections are all a page gets.
@@ -184,7 +202,13 @@ try {
     await page
       .locator("[data-window-id]")
       .nth(windows)
-      .waitFor({ timeout: 30_000 });
+      .waitFor({ timeout: 30_000 })
+      .catch(async (cause) => {
+        throw new Error(
+          `${name} opened no window: ${JSON.stringify(await desktopState())}`,
+          { cause },
+        );
+      });
     await page.waitForTimeout(2500);
     windows = await snapshot(`after ${name}`);
     // A plain request must still be answered while the streams are open, and

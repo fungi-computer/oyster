@@ -60,6 +60,8 @@ try {
       join(root, "node_modules/.bin/wrangler"),
       [
         "dev",
+        "--inspector-port",
+        "0",
         "--config",
         join(work, "wrangler-onbox.json"),
         "--ip",

@@ -5672,6 +5672,60 @@ test("original downloads preserve the extent-change cause and log it once", asyn
   ]);
 });
 
+for (const [change, first] of [
+  ["stops", false],
+  ["starts", true],
+])
+  test(`an original download fails when the Computer ${change} answering between windows`, async (t) => {
+    const { FileDownloadMixedError } =
+      await import("../../src/file-response.ts");
+    const { computer, authority } = seededHomeComputer(t);
+    const text = "a".repeat(3 * 128 * 1024);
+    await computer.seedWorkspace({ "/workspace/video.mp4": text });
+    const readWindow = computer.readFileAfterAcceptance.bind(computer);
+    const answers = [];
+    t.mock.method(computer, "readFileAfterAcceptance", async (...args) => ({
+      ...(await readWindow(...args)),
+      savedCopy: answers.shift(),
+    }));
+    const logged = [];
+    t.mock.method(globalThis.console, "error", (...args) => logged.push(args));
+    answers.push(first, first, !first);
+    const file = await computer.fileStream(authority, "/workspace/video.mp4");
+    assert.equal(file.savedCopy, first);
+    let received = 0;
+    await assert.rejects(
+      async () => {
+        const reader = file.body.getReader();
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) return;
+          received += chunk.value.byteLength;
+        }
+      },
+      (error) => {
+        assert.ok(error instanceof FileDownloadMixedError);
+        assert.match(
+          error.message,
+          /Your Computer stopped or started answering/,
+        );
+        return true;
+      },
+    );
+    assert.equal(received, 2 * 128 * 1024, "the other kind was not handed out");
+    assert.deepEqual(logged, [
+      [
+        "file_download_failed",
+        { code: "file_mixed", cause: { byteOffset: 2 * 128 * 1024 } },
+      ],
+    ]);
+    // One kind from the first window to the last is a whole file.
+    answers.push(first, first, first);
+    const whole = await computer.fileStream(authority, "/workspace/video.mp4");
+    assert.equal(whole.savedCopy, first);
+    assert.equal(await new globalThis.Response(whole.body).text(), text);
+  });
+
 test("original downloads recheck expired authority at the next native window", async (t) => {
   const { computer, authority } = seededHomeComputer(t);
   await computer.seedWorkspace({

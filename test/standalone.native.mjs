@@ -107,6 +107,8 @@ const wrangler = spawn(
   `${root}node_modules/.bin/wrangler`,
   [
     "dev",
+    "--inspector-port",
+    "0",
     `${root}test/guest-worker.fixture.ts`,
     "--config",
     `${root}test/scoped-mcp.wrangler.jsonc`,

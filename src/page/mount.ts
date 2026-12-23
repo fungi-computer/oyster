@@ -777,6 +777,7 @@ export async function oysterAppCapabilities(
           ),
           hostWindow: window,
           mountSignal: options.signal,
+          sessionScope: options.signal,
           ensureAccess: Object.assign(
             async (signal: AbortSignal) => {
               const response = await fetch(

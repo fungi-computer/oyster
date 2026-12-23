@@ -25,6 +25,8 @@ const worker = spawn(
   fileURLToPath(new URL("../node_modules/.bin/wrangler", import.meta.url)),
   [
     "dev",
+    "--inspector-port",
+    "0",
     "--config",
     `${directory}loader-cache.config.jsonc`,
     "--local",

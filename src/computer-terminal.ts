@@ -38,6 +38,8 @@ export type ComputerTerminalConnect = (
 export type ComputerTerminalHostOptions = Readonly<{
   terminalUrl: string;
   computerId: string | null;
+  /** Trusted App-window lifetime, retained across host reconfiguration. */
+  sessionScope?: AbortSignal | undefined;
   hostWindow: Readonly<{
     /** Schedule a reconnect or admission lease check. */
     setTimeout: (callback: () => void, delayMs: number) => number;
@@ -121,14 +123,40 @@ const terminalSizeSchema = Schema.Struct({
   ),
 });
 const decodeTerminalSize = Schema.decodeUnknownSync(terminalSizeSchema);
+// An App chooses its pane key, never a guest session ID from another window.
+const decodeTerminalKey = Schema.decodeUnknownSync(
+  Schema.NonEmptyString.pipe(
+    Schema.check(Schema.isMaxLength(64)),
+    Schema.check(Schema.isPattern(/^[A-Za-z0-9._-]+$/u)),
+  ),
+);
 const decodeTerminalInput = Schema.decodeUnknownSync(
   Schema.instanceOf(Uint8Array),
 );
 
+// Match the Computer's terminal readiness probe: after the upgrade, the
+// already-running guest gets no longer to identify its shell than to answer it.
+const terminalReadyTimeoutMs = 10_000;
+// Booting and restoring Computers are refused before terminal dispatch. This
+// larger limit bounds admission and a handshake that never opens, independently
+// of the guest's ready-message deadline after the upgrade.
+const terminalConnectionTimeoutMs = 90_000;
+
+const terminalScopes = new WeakMap<
+  AbortSignal,
+  {
+    namespace: string;
+    panes: Map<string, ComputerTerminalSession>;
+  }
+>();
+
 /** Terminal operations and lifetime for one admitted App window. */
 export type ComputerTerminalHost = {
   /** Open an admitted PTY and retain its session across transport reconnects. */
-  open(size: ComputerTerminalSize): Promise<AppComputerTerminal>;
+  open(
+    size: ComputerTerminalSize,
+    session?: string,
+  ): Promise<AppComputerTerminal>;
   /** Close every terminal when the App window's host lifetime ends. */
   [Symbol.dispose](): void;
 };
@@ -138,6 +166,9 @@ class ComputerTerminalHostImplementation
   implements z.output<typeof computerTerminal.schema>
 {
   readonly #sessions = new Set<ComputerTerminalSession>();
+  readonly #panes: Map<string, ComputerTerminalSession>;
+  readonly #unreadySessions: string[] = [];
+  readonly #namespace: string;
   readonly #terminalUrl: string;
   readonly #computerId: string | null;
   readonly #connectSocket: ComputerTerminalConnect;
@@ -151,6 +182,17 @@ class ComputerTerminalHostImplementation
 
   constructor(options: ComputerTerminalHostOptions) {
     super();
+    const scope =
+      options.sessionScope ??
+      options.mountSignal ??
+      new AbortController().signal;
+    let state = terminalScopes.get(scope);
+    if (state === undefined) {
+      state = { namespace: nanoid(LONG), panes: new Map() };
+      terminalScopes.set(scope, state);
+    }
+    this.#namespace = state.namespace;
+    this.#panes = state.panes;
     this.#terminalUrl = options.terminalUrl;
     this.#computerId = options.computerId;
     this.#connectSocket = options.connect;
@@ -162,9 +204,23 @@ class ComputerTerminalHostImplementation
   }
 
   /** Open an admitted PTY and retain its session across transport reconnects. */
-  async open(size: ComputerTerminalSize): Promise<AppComputerTerminal> {
+  async open(
+    size: ComputerTerminalSize,
+    key?: string,
+  ): Promise<AppComputerTerminal> {
     if (this.#disposed) throw new Error("App Computer terminal is closed");
+    const nextSize = decodeTerminalSize(size);
+    const pane = key === undefined ? undefined : decodeTerminalKey(key);
+    if (pane !== undefined) this.#panes.get(pane)?.[Symbol.dispose]();
     const session = new ComputerTerminalSession({
+      sessionId:
+        pane === undefined
+          ? (this.#unreadySessions.shift() ?? nanoid(LONG))
+          : `${this.#namespace}.${pane}`,
+      retainUnready:
+        pane === undefined
+          ? (sessionId) => this.#unreadySessions.push(sessionId)
+          : undefined,
       terminalUrl: this.#terminalUrl,
       computerId: this.#computerId,
       connect: this.#connectSocket,
@@ -173,11 +229,14 @@ class ComputerTerminalHostImplementation
       mountSignal: this.#mountSignal,
       release: (terminal) => {
         this.#sessions.delete(terminal);
+        if (pane !== undefined && this.#panes.get(pane) === terminal)
+          this.#panes.delete(pane);
       },
     });
     this.#sessions.add(session);
+    if (pane !== undefined) this.#panes.set(pane, session);
     try {
-      await session.start(decodeTerminalSize(size));
+      await session.start(nextSize);
       return session;
     } catch (error) {
       session[Symbol.dispose]();
@@ -192,6 +251,7 @@ class ComputerTerminalHostImplementation
     this.#mountSignal?.removeEventListener("abort", this.#abort);
     for (const session of this.#sessions) session[Symbol.dispose]();
     this.#sessions.clear();
+    this.#unreadySessions.length = 0;
   }
 }
 
@@ -206,6 +266,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     this[Symbol.dispose]();
   };
   readonly #release: (terminal: ComputerTerminalSession) => void;
+  readonly #retainUnready: ((sessionId: string) => void) | undefined;
   readonly #hostWindow: ComputerTerminalHostOptions["hostWindow"];
   readonly #computerId: string | null;
   readonly #connectSocket: ComputerTerminalConnect;
@@ -216,18 +277,17 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   #outputController: ReadableStreamDefaultController<Uint8Array> | undefined;
   #inputController: WritableStreamDefaultController | undefined;
   #terminalUrl: string;
-  #sessionId = nanoid(LONG);
+  #sessionId: string;
   #size: ComputerTerminalSize = { cols: 80, rows: 24 };
   #socket: WebSocket | undefined;
   #connectPromise: Promise<void> | undefined;
   #accessPromise: Promise<ComputerTerminalSelection> | undefined;
   #retryTimer: number | undefined;
   #leaseTimer: number | undefined;
+  #informationTimer: number | undefined;
   // A refused peer session must never extend this session's admitted lease.
   #leaseExpiresAt: number | null | undefined;
   #attempt = 0;
-  #sawOutput = false;
-  #deadShell = false;
   #closed = false;
   #failure: Error | undefined;
   #outputDone = false;
@@ -240,9 +300,13 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   constructor(
     options: ComputerTerminalHostOptions & {
       release: (terminal: ComputerTerminalSession) => void;
+      sessionId: string;
+      retainUnready: ((sessionId: string) => void) | undefined;
     },
   ) {
     super();
+    this.#sessionId = options.sessionId;
+    this.#retainUnready = options.retainUnready;
     this.#terminalUrl = options.terminalUrl;
     this.#computerId = options.computerId;
     this.#connectSocket = options.connect;
@@ -283,6 +347,16 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     this.#informationWait ??= new Promise((resolve, reject) => {
       this.#resolveInformation = resolve;
       this.#rejectInformation = reject;
+      this.#informationTimer = this.#hostWindow.setTimeout(() => {
+        this.#shutdown(
+          new AppError("The shell didn't answer.", {
+            code: "TIMEOUT",
+            reason: "shell_silent",
+            retryable: true,
+            detail: "The shell didn't answer.",
+          }),
+        );
+      }, terminalReadyTimeoutMs);
     });
     return this.#informationWait;
   }
@@ -332,9 +406,35 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   #connect(): Promise<void> {
     if (this.#closed) return Promise.reject(this.#failure ?? terminalClosed());
     if (this.#connectPromise !== undefined) return this.#connectPromise;
-    const connecting = this.#openSocket().finally(() => {
-      if (this.#connectPromise === connecting) this.#connectPromise = undefined;
+    let onAbort: () => void = () => undefined;
+    const aborted = new Promise<void>((_resolve, reject) => {
+      onAbort = () => {
+        reject(this.#failure ?? terminalClosed());
+      };
+      this.#controller.signal.addEventListener("abort", onAbort, {
+        once: true,
+      });
     });
+    const timer = this.#hostWindow.setTimeout(() => {
+      this.#shutdown(
+        new AppError(
+          "The terminal connection didn't answer within 90 seconds.",
+          {
+            code: "TIMEOUT",
+            reason: "terminal_connection_timeout",
+            retryable: true,
+          },
+        ),
+      );
+    }, terminalConnectionTimeoutMs);
+    const connecting = Promise.race([this.#openSocket(), aborted]).finally(
+      () => {
+        this.#hostWindow.clearTimeout(timer);
+        this.#controller.signal.removeEventListener("abort", onAbort);
+        if (this.#connectPromise === connecting)
+          this.#connectPromise = undefined;
+      },
+    );
     this.#connectPromise = connecting;
     return connecting;
   }
@@ -344,8 +444,6 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     const terminalUrl = configuration.terminalUrl ?? this.#terminalUrl;
     this.#terminalUrl = terminalUrl;
     this.#attempt += 1;
-    this.#sawOutput = false;
-    this.#deadShell = false;
     const socket = this.#connectSocket(terminalUrl, {
       session: this.#sessionId,
       ...this.#size,
@@ -383,10 +481,11 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
         // socket before it opens and the browser says nothing more: the
         // Computer did not answer, and asking again later is right.
         reject(
-          new AppError("Computer terminal connection closed", {
-            code: "HOST_FAILURE",
-            retryable: true,
-          }),
+          this.#failure ??
+            new AppError("Computer terminal connection closed", {
+              code: "HOST_FAILURE",
+              retryable: true,
+            }),
         );
       };
       socket.addEventListener("open", onOpen, { once: true });
@@ -398,6 +497,9 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     if (Schema.is(terminalControlEventSchema)(frame)) {
       switch (frame.type) {
         case "ready":
+          if (this.#informationTimer !== undefined)
+            this.#hostWindow.clearTimeout(this.#informationTimer);
+          this.#informationTimer = undefined;
           this.#information = frame.information;
           this.#resolveInformation?.(frame.information);
           this.#resolveInformation = undefined;
@@ -420,7 +522,9 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
           return;
         }
         case "exit":
-          this.#deadShell = true;
+          // Named panes can reopen the same ID: the guest has already removed
+          // the exited PTY. Anonymous handles retain their fresh-ID behaviour.
+          if (this.#retainUnready !== undefined) this.#sessionId = nanoid(LONG);
           return;
       }
     }
@@ -430,14 +534,12 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
       bytes = new Uint8Array(await frame.arrayBuffer());
     else bytes = frame;
     if (this.#closed) return;
-    this.#sawOutput = true;
     this.#outputController?.enqueue(bytes);
   }
 
   #socketClosed(socket: WebSocket): void {
     if (this.#closed || socket !== this.#socket) return;
     this.#socket = undefined;
-    if (this.#deadShell || !this.#sawOutput) this.#sessionId = nanoid(LONG);
     const delay = Math.min(30_000, 3_000 + this.#attempt * 3_000);
     this.#retryTimer = this.#hostWindow.setTimeout(() => {
       this.#retryTimer = undefined;
@@ -537,6 +639,14 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   #shutdown(error?: Error): void {
     if (this.#closed) return;
     this.#closed = true;
+    // Unnamed callers cannot identify a pane, but an unacknowledged shell is
+    // still theirs to retry. Named panes derive their own stable session ID.
+    if (
+      error instanceof AppError &&
+      error.retryable &&
+      this.#information === undefined
+    )
+      this.#retainUnready?.(this.#sessionId);
     this.#failure = error;
     this.#rejectInformation?.(error ?? terminalClosed());
     this.#rejectInformation = undefined;
@@ -551,6 +661,8 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     }
     this.#controller.abort();
     this.#mountSignal?.removeEventListener("abort", this.#abort);
+    if (this.#informationTimer !== undefined)
+      this.#hostWindow.clearTimeout(this.#informationTimer);
     if (this.#retryTimer !== undefined)
       this.#hostWindow.clearTimeout(this.#retryTimer);
     if (this.#leaseTimer !== undefined)

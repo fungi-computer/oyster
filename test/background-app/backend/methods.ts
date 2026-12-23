@@ -82,6 +82,7 @@ export const appBackend = defineAppBackend<BackgroundContext>({
             beforeRefusal,
             decision,
             catalogCount: catalog.apps.length,
+            catalogApps: catalog.apps.map(({ appId }) => appId),
             actor: caller.actor,
             role: caller.role,
             foregroundLaneAbsent: caller.backgroundLane === undefined,

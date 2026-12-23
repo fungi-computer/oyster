@@ -67,25 +67,59 @@ assert.deepEqual(
 );
 
 assert.equal(computerSlots.terminal.id, "computer.terminal");
+const terminalClocks = new Map();
+const queuedTerminalClocks = [];
+let terminalClockId = 0;
+let terminalPermissionChecks = 0;
 const terminalHost = new ComputerTerminalHost({
   terminalUrl: "https://oyster.invalid/terminal",
   computerId: "workspace",
   hostWindow: {
-    setTimeout: () =>
-      assert.fail("a refused terminal must not schedule a retry"),
-    clearTimeout: () => assert.fail("a refused terminal has no retry timer"),
+    setTimeout: (callback, delayMs) => {
+      // Admission has a deadline; a refused request has no reconnect timer.
+      assert.equal(
+        delayMs,
+        90_000,
+        "a refused terminal must not schedule a retry",
+      );
+      const id = ++terminalClockId;
+      terminalClocks.set(id, callback);
+      queuedTerminalClocks.push(callback);
+      return id;
+    },
+    clearTimeout: (id) => {
+      assert.ok(
+        terminalClocks.delete(id),
+        "the refused terminal must cancel its connection deadline",
+      );
+    },
   },
   ensureAccess: async () => {
+    terminalPermissionChecks += 1;
     throw new Error("permission refused");
   },
   connect: () => assert.fail("a refused terminal must not connect"),
   mountSignal: undefined,
 });
-await assert.rejects(
-  terminalHost.open({ cols: 80, rows: 24 }),
-  /permission refused/u,
-);
-terminalHost[Symbol.dispose]();
+try {
+  await assert.rejects(
+    terminalHost.open({ cols: 80, rows: 24 }),
+    /permission refused/u,
+  );
+  assert.equal(terminalPermissionChecks, 1);
+  assert.equal(terminalClocks.size, 0, "a refusal must leave no pending clock");
+  // Even a deadline already queued before cancellation cannot reopen admission.
+  for (const callback of queuedTerminalClocks) callback();
+  await Promise.resolve();
+  assert.equal(
+    terminalPermissionChecks,
+    1,
+    "a refused terminal must not ask for permission again",
+  );
+  assert.equal(terminalClocks.size, 0, "a refusal must leave no pending clock");
+} finally {
+  terminalHost[Symbol.dispose]();
+}
 
 assert.deepEqual(
   Schema.decodeUnknownSync(capabilityDescriptorSchema)({

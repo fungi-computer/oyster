@@ -958,6 +958,21 @@ it("exposes fork lineage only after the server workflow completes in its own hom
       .toArray()[0];
     const forkId = parseAppId(row?.appId);
     expect(readAppSourceForkParent(owner.sql, teamId, forkId)).toBeNull();
+    owner.sql.exec(
+      "INSERT INTO app_source_fork_requests(home_key,request_id,input,receipt) VALUES(?,?,?,?)",
+      "team_other",
+      "foreign-fork",
+      JSON.stringify({ ...input, requestId: "foreign-fork" }),
+      JSON.stringify({
+        state: "pending",
+        appId: "app_foreign",
+        repository: "app_foreign",
+        release: released(platformAppId),
+      }),
+    );
+    expect(requests.inventory()).toEqual([
+      { appId: forkId, repository: forkId },
+    ]);
     available = true;
     expect(await requests.fork(input)).toMatchObject({
       kind: "forked",
@@ -966,6 +981,9 @@ it("exposes fork lineage only after the server workflow completes in its own hom
     expect(readAppSourceForkParent(owner.sql, teamId, forkId)).toBe(
       platformAppId,
     );
+    expect(requests.inventory()).toEqual([
+      { appId: forkId, repository: forkId },
+    ]);
     expect(readAppSourceForkParent(owner.sql, "team_other", forkId)).toBeNull();
     expect(
       readAppSourceForkParent(owner.sql, teamId, parseAppId("app_unknown")),

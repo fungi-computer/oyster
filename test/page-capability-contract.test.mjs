@@ -13,13 +13,16 @@ import {
 } from "../src/testing/page-capability-contract.ts";
 import { oysterAppCapabilities } from "../dist/page/mount.js";
 
-async function harness(context, law, drift = false) {
-  const preview = createFilePreview(() => async () => ({
+const previewService = () =>
+  createFilePreview(() => async () => ({
     bytes: new globalThis.TextEncoder().encode("preview"),
     format: "webp",
     width: 512,
     height: 512,
   }));
+
+async function harness(context, law, drift = false) {
+  const preview = previewService();
   const source = {
     read: async (path) =>
       path === "/large.png"
@@ -196,4 +199,49 @@ test("Oyster honors the shared backend, methods and storage contract", async (co
     signal: fixture.mount.signal,
   });
   await assertAppPageContract(handles, fixture);
+});
+
+test("marks a file the Computer could not be asked about, original and preview alike", async () => {
+  let savedCopy = true;
+  const bytes = new Uint8Array([1, 2, 3]);
+  const unused = () => Promise.reject(new Error("Read-only fixture"));
+  const fixture = await capabilityFixture({
+    computerId: "workspace",
+    capabilities: [computerReadFile.id],
+    adapters: fileCapabilities(
+      {
+        read: async () => bytes,
+        readStream: async () => ({
+          body: new globalThis.Response(bytes).body,
+          total: bytes.length,
+          length: bytes.length,
+          savedCopy,
+        }),
+        list: async () => null,
+        write: unused,
+        delete: unused,
+        mkdir: unused,
+        replace: unused,
+      },
+      previewService(),
+    ),
+  });
+  const page = await fixture.app.request(
+    "https://oyster.test/apps/capability-fixture/",
+    { headers: { Accept: "application/json" } },
+  );
+  const { installationId } = await page.json();
+  const mark = async (query) => {
+    const response = await fixture.app.request(
+      `https://oyster.test/files/content?path=/photo.png${query}`,
+      { headers: { "X-Oyster-Installation": installationId } },
+    );
+    assert.equal(response.status, 200);
+    return response.headers.get("X-Fungi-Saved-Copy");
+  };
+  assert.equal(await mark(""), "1");
+  assert.equal(await mark("&width=512&format=webp"), "1");
+  savedCopy = false;
+  assert.equal(await mark(""), null);
+  assert.equal(await mark("&width=512&format=webp"), null);
 });

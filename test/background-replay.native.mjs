@@ -173,6 +173,8 @@ const wrangler = spawn(
   `${root}node_modules/.bin/wrangler`,
   [
     "dev",
+    "--inspector-port",
+    "0",
     "--config",
     config,
     "--local",
@@ -267,6 +269,8 @@ try {
   assert.equal(result.role, "owner");
   assert.equal(result.foregroundLaneAbsent, true);
   assert.equal(result.foregroundOriginAbsent, true);
+  // The count alone cannot say which App is extra when a shell leaks in.
+  assert.deepEqual(result.catalogApps, ["app_catalogpeer"]);
   assert.equal(result.catalogCount, 1);
   console.log(
     `R1 background host proof on ${runtime}: actual alarm + shared claimed-origin binding PASS`,

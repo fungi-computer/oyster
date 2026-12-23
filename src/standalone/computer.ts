@@ -163,7 +163,10 @@ import { AppInstanceError, selectionOf } from "../index.js";
 import { type FrameBindingMethods } from "../cloudflare.js";
 import type { InvocationFrame } from "../invocation.js";
 import { computerSlots } from "../computer.js";
-import { FileDownloadChangedError } from "../file-response.js";
+import {
+  FileDownloadChangedError,
+  FileDownloadMixedError,
+} from "../file-response.js";
 import type { CapabilityEnv, OysterCapability } from "../host.js";
 import {
   authorityOf,
@@ -921,24 +924,6 @@ export class ComputerDO
     }
   }
 
-  /** Runtime facts for the host's owner-admitted setup read. */
-  runtimeSetup() {
-    const backends = this.describeBackends();
-    if (
-      backends.some(
-        (backend) => backend.kind === "local" && backend.status === "online",
-      )
-    )
-      return { terminal: "exec-only" as const };
-    if (backends.some((backend) => backend.kind !== "local"))
-      return { terminal: "ready" as const };
-    return {
-      terminal: "missing" as const,
-      terminalReason:
-        "The local command runner is not connected. Restart oyster try in your terminal.",
-    };
-  }
-
   /** Observe an admitted fleet Computer without starting its backend. */
   async readHostedComputerState(authority: ComputerGrant) {
     this.#accept(authority, "start");
@@ -1619,6 +1604,7 @@ export class ComputerDO
       return {
         total: first.total,
         length,
+        savedCopy: first.savedCopy,
         body: new ReadableStream<Uint8Array>({
           pull: async (controller) => {
             if (offset >= byteOffset + length) {
@@ -1640,6 +1626,18 @@ export class ComputerDO
                   accept,
                 );
             initial = false;
+            // The first window's mark is already sent and holds for every byte.
+            if (file.savedCopy !== first.savedCopy) {
+              await file.body.cancel();
+              const error = new FileDownloadMixedError({
+                byteOffset: offset,
+              });
+              console.error("file_download_failed", {
+                code: error.code,
+                cause: error.cause,
+              });
+              throw error;
+            }
             if (file.total !== first.total || file.length === 0) {
               await file.body.cancel();
               const error = new FileDownloadChangedError({

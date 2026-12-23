@@ -41,7 +41,7 @@ and the interview; create it only in approved step 3.
 Before approved work, arm the existing Session goal so an accidental end of turn
 resumes this checklist without a nudge. Describe `goal`, read
 `env.goal.get_goal({})`, and, only when no goal is current, call
-`env.goal.create_goal({objective: "Finish setting up for you, including your first useful result, a name card and widget approvals."})`.
+`env.goal.create_goal({objective: "Finish setting up for you, including your first useful result, a name card and widget approvals.", label: "Setup"})`.
 Keep an existing goal; never replace or complete someone else's objective for
 setup. Record a setup goal you created in step 3's progress after approval.
 Until then, reuse it from this conversation; arming is complete after the goal

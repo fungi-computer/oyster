@@ -258,5 +258,21 @@ export function createAppSourceForkRequests(options: {
         .repository ?? null,
     repositories: (): string[] =>
       completed().map(({ record }) => record.repository),
+    /** Operator erasure inventory includes reserved copies, without their Release or actor. */
+    inventory: () =>
+      options.sql
+        .exec(
+          "SELECT input,receipt FROM app_source_fork_requests WHERE home_key=? ORDER BY rowid",
+          options.teamId,
+        )
+        .toArray()
+        .map((row) => {
+          Schema.decodeUnknownSync(inputCodec, closed)(row.input);
+          const record = Schema.decodeUnknownSync(
+            recordCodec,
+            closed,
+          )(row.receipt);
+          return { appId: record.appId, repository: record.repository };
+        }),
   };
 }

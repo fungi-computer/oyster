@@ -17,6 +17,10 @@ import {
 import { teamComputerSchema } from "@fungi.computer/nacre/workbench";
 
 let runs = 0;
+const guestReplySchema = z.union([
+  z.strictObject({ value: z.json() }),
+  z.strictObject({ failure: z.string() }),
+]);
 
 /** The owner selects the Computer before acquiring a fresh MCP catalog. */
 export async function connectGuest(host, computerId) {
@@ -48,9 +52,16 @@ export async function connectGuest(host, computerId) {
     { requestInit: { headers: auth } },
   );
   await client.connect(transport);
-  const execute = async (code) => {
+  // MCP answers a failed program with "MCP tool call failed" and no cause, so
+  // the program itself reports what the Computer's operation threw.
+  const execute = async (operation) => {
     const result = await client.callTool(
-      { name: "execute", arguments: { code } },
+      {
+        name: "execute",
+        arguments: {
+          code: `try { return { value: ${operation} }; } catch (cause) { return { failure: String(cause) }; }`,
+        },
+      },
       { timeout: 240_000 },
     );
     assert.notEqual(
@@ -61,7 +72,10 @@ export async function connectGuest(host, computerId) {
     const [part] = z
       .tuple([z.object({ type: z.literal("text"), text: z.string() })])
       .parse(result.content);
-    return JSON.parse(part.text);
+    const reply = guestReplySchema.parse(JSON.parse(part.text));
+    if ("failure" in reply)
+      assert.fail(redact(`${computerId} ${operation}: ${reply.failure}`));
+    return reply.value;
   };
   // A process uses the container backend, not the Worker's builtin shell.
   const guest = async (command) => {
@@ -71,7 +85,7 @@ export async function connectGuest(host, computerId) {
     log(`step: ${computerId} guest process ${redact(command)}`);
     const process = computerProcessSchema.parse(
       await execute(
-        `return await env.computers.workspace.start_process(${JSON.stringify({
+        `await env.computers.workspace.start_process(${JSON.stringify({
           command: `{ ${command}; } > ${out} 2>&1; echo "exit=$?" >> ${out}`,
           cwd: "/workspace",
         })})`,
@@ -80,9 +94,7 @@ export async function connectGuest(host, computerId) {
     for (;;) {
       assert.ok(Date.now() - started < 180_000, "Guest process did not exit");
       const listed = processListOutputSchema.parse(
-        await execute(
-          "return await env.computers.workspace.list_processes({})",
-        ),
+        await execute("await env.computers.workspace.list_processes({})"),
       );
       const current = listed.processes.find(({ id }) => id === process.id);
       if (current !== undefined && current.state !== "running") break;
@@ -94,7 +106,7 @@ export async function connectGuest(host, computerId) {
         .string()
         .parse(
           await execute(
-            `return (await env.computers.workspace.read(${JSON.stringify({ path: out })})).content`,
+            `(await env.computers.workspace.read(${JSON.stringify({ path: out })})).content`,
           ),
         );
       if (/exit=\d/u.test(text)) return { text, ms: Date.now() - started };

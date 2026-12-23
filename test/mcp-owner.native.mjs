@@ -77,6 +77,8 @@ async function start() {
     join(root, "node_modules/.bin/wrangler"),
     [
       "dev",
+      "--inspector-port",
+      "0",
       "--config",
       config,
       "--port",

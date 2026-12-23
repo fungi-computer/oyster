@@ -19,6 +19,10 @@ export class ApprovalChannelRecords {
       binding_id TEXT NOT NULL,
       created_at INTEGER NOT NULL CHECK(created_at >= 0)
     ) STRICT`);
+    storage.sql
+      .exec(`CREATE TABLE IF NOT EXISTS approval_channel_outcome_notices (
+      record_id TEXT PRIMARY KEY REFERENCES approval_channel_records(record_id) ON DELETE CASCADE
+    ) STRICT`);
   }
 
   /** Bind a parked record once; retries must never announce or rebind it. */
@@ -79,6 +83,20 @@ export class ApprovalChannelRecords {
       )
       .toArray();
     return row === undefined ? null : bindingRow.parse(row).binding_id;
+  }
+
+  /** Claim one best-effort public notice before I/O, independently of Agent retries. */
+  claimOutcomeNotice(recordId: string): boolean {
+    return (
+      this.storage.sql
+        .exec(
+          `INSERT INTO approval_channel_outcome_notices(record_id)
+       SELECT record_id FROM approval_channel_records WHERE record_id=?
+       ON CONFLICT(record_id) DO NOTHING RETURNING record_id`,
+          recordId,
+        )
+        .toArray().length === 1
+    );
   }
 
   /** Native cancellation ends delivery silently; remove only its provenance, one bounded pass. */

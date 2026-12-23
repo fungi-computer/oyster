@@ -152,6 +152,8 @@ const worker = spawn(
   `${root}node_modules/.bin/wrangler`,
   [
     "dev",
+    "--inspector-port",
+    "0",
     `${root}test/standalone/workflows-root.fixture.ts`,
     "--config",
     `${work}/wrangler.json`,

@@ -171,6 +171,8 @@ async function start(home) {
     `${root}node_modules/.bin/wrangler`,
     [
       "dev",
+      "--inspector-port",
+      "0",
       "--config",
       configuration,
       "--local",

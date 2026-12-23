@@ -1,3 +1,5 @@
+import { computerSavedCopyHeader } from "@fungi.computer/agar/computer-contracts";
+
 /** An opened file changed extent while a download was reading its next window. */
 export class FileDownloadChangedError extends Error {
   readonly code = "file_changed";
@@ -14,6 +16,30 @@ export class FileDownloadChangedError extends Error {
   }
 }
 
+/**
+ * The Computer stopped or started answering while a download read its next
+ * window. Saved and live bytes together are not one file's state.
+ */
+export class FileDownloadMixedError extends Error {
+  readonly code = "file_mixed";
+  constructor(cause: Readonly<{ byteOffset: number }>) {
+    super(
+      "Your Computer stopped or started answering during the download. Try downloading it again.",
+      { cause },
+    );
+    this.name = "FileDownloadMixedError";
+  }
+}
+
+/**
+ * Mark a response whose Computer could not be asked: its bytes are the last
+ * saved copy. Never cached, so a later answer does not inherit the mark.
+ */
+export function markSavedCopy(response: Response): void {
+  response.headers.set(computerSavedCopyHeader, "1");
+  response.headers.set("Cache-Control", "private, no-store");
+}
+
 /** Original-byte HTTP policy shared by Oyster and Hub, including byte windows. */
 export function originalFileResponse(
   body: ReadableStream<Uint8Array>,
@@ -21,9 +47,11 @@ export function originalFileResponse(
     contentType: string;
     length: number;
     range?: Readonly<{ offset: number; total: number }>;
+    /** The Computer could not be asked: these bytes are its last saved copy. */
+    savedCopy?: boolean;
   }>,
 ): Response {
-  return new Response(body, {
+  const response = new Response(body, {
     status: file.range === undefined ? 200 : 206,
     headers: {
       "Cache-Control": "private, no-store",
@@ -36,4 +64,6 @@ export function originalFileResponse(
       }),
     },
   });
+  if (file.savedCopy === true) markSavedCopy(response);
+  return response;
 }

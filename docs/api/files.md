@@ -97,6 +97,7 @@ type FileSource = Readonly<{
     body: ReadableStream<Uint8Array>;
     total: number;
     length: number;
+    savedCopy?: boolean;
   }> | null>;
   write: Promise<void>;
   create: Promise<"created" | "exists">;

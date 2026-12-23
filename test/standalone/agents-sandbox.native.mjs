@@ -120,6 +120,8 @@ await test("standalone Agent executes the installed Notes App", async () => {
       `${root}node_modules/.bin/wrangler`,
       [
         "dev",
+        "--inspector-port",
+        "0",
         "--config",
         `${work}/wrangler.json`,
         "--local",

@@ -77,12 +77,12 @@ List one bounded page for the current host-bound member.
 
 ###### Parameters
 
-| Parameter       | Type                                                                                                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
-| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"outcome_unknown"`                                                           |
-| `input.cursor?` | `string`                                                                                                                                                                                    |
-| `input.limit?`  | `number`                                                                                                                                                                                    |
+| Parameter       | Type                                                                                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
+| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                           |
+| `input.cursor?` | `string`                                                                                                                                                                                                     |
+| `input.limit?`  | `number`                                                                                                                                                                                                     |
 
 ###### Returns
 
@@ -141,6 +141,7 @@ get(input): Promise<
         | "approved"
         | "claimed"
         | "applied"
+        | "withdrawn"
         | "outcome_unknown";
      by:   | {
         kind: "human";
@@ -165,6 +166,7 @@ get(input): Promise<
         | "outcome-unknown"
         | "identity-conflict"
         | null;
+     withdrawalCause?: "restarted" | "call-ended";
      refusalDetail?: string;
      refusalCode?: "too_large" | "channel_approval_limit";
      denialNote?: string;
@@ -201,16 +203,17 @@ Read one record without accepting actor identity from the App.
 `inputSha256`: `string`; \}; `evidence?`: readonly `object`[]; `authorityFence`:
 `string`; `reversibility`: `"reversible"` \| `"irreversible-external"`; `state`:
 \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \|
-`"claimed"` \| `"applied"` \| `"outcome_unknown"`; `by`: \| \{ `kind`:
-`"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \| `null`;
-`reason`: \| `"pending"` \| `"expired"` \| `"not-found"` \| `"not-eligible"` \|
-`"already-answered"` \| `"stale-revision"` \| `"declined"` \| `"fenced"` \|
-`"not-granted"` \| `"read-only"` \| `"not-executed"` \| `"in-flight"` \|
-`"outcome-unknown"` \| `"identity-conflict"` \| `null`; `refusalDetail?`:
-`string`; `refusalCode?`: `"too_large"` \| `"channel_approval_limit"`;
-`denialNote?`: `string`; `requestedAt`: `number`; `expiresAt`: `number`;
-`updatedAt`: `number`; `revision`: `number`; \}; `inputJson`: `string` \|
-`null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \} \| `null`\>
+`"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{
+`kind`: `"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \|
+`null`; `reason`: \| `"pending"` \| `"expired"` \| `"not-found"` \|
+`"not-eligible"` \| `"already-answered"` \| `"stale-revision"` \| `"declined"`
+\| `"fenced"` \| `"not-granted"` \| `"read-only"` \| `"not-executed"` \|
+`"in-flight"` \| `"outcome-unknown"` \| `"identity-conflict"` \| `null`;
+`withdrawalCause?`: `"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`;
+`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; `denialNote?`:
+`string`; `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
+`revision`: `number`; \}; `inputJson`: `string` \| `null`; `canAnswer`:
+`boolean`; `canSetAutoApprove`: `boolean`; \} \| `null`\>
 
 ###### Implementation of
 
@@ -286,6 +289,7 @@ answer(input): Promise<
            | "approved"
            | "claimed"
            | "applied"
+           | "withdrawn"
            | "outcome_unknown";
         by:   | {
            kind: "human";
@@ -310,6 +314,7 @@ answer(input): Promise<
            | "outcome-unknown"
            | "identity-conflict"
            | null;
+        withdrawalCause?: "restarted" | "call-ended";
         refusalDetail?: string;
         refusalCode?: "too_large" | "channel_approval_limit";
         denialNote?: string;
@@ -357,12 +362,13 @@ Record one revision-pinned decision; native policy refusals remain data.
 `evidence?`: readonly `object`[]; `authorityFence`: `string`; `reversibility`:
 `"reversible"` \| `"irreversible-external"`; `state`: \| `"denied"` \|
 `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
-`"applied"` \| `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`:
-`string`; \} \| \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \|
-`"expired"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
-`"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
-`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
-`"identity-conflict"` \| `null`; `refusalDetail?`: `string`; `refusalCode?`:
+`"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{ `kind`:
+`"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \| `null`;
+`reason`: \| `"pending"` \| `"expired"` \| `"not-found"` \| `"not-eligible"` \|
+`"already-answered"` \| `"stale-revision"` \| `"declined"` \| `"fenced"` \|
+`"not-granted"` \| `"read-only"` \| `"not-executed"` \| `"in-flight"` \|
+`"outcome-unknown"` \| `"identity-conflict"` \| `null`; `withdrawalCause?`:
+`"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`:
 `"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
 `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
 `revision`: `number`; \}; `inputJson`: `string` \| `null`; `canAnswer`:
