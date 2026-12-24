@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { registerHooks } from "node:module";
+import process from "node:process";
+import { PassThrough } from "node:stream";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { Cli } from "@fungi.computer/lantern";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 
 const hooks = registerHooks({
@@ -29,6 +33,8 @@ const { standaloneComputerFleetRoutes } =
 const { serveHost } = await import("../../src/authorization.ts");
 const { standaloneAgentComputerRoutes } =
   await import("../../src/standalone/agent-computers.ts");
+const { stopComputers } =
+  await import("../../src/standalone/stop-computers-cli.ts");
 hooks.deregister();
 
 // A local trial runs its folder as the Computer "workspace". The fleet never
@@ -65,7 +71,7 @@ function state(database) {
   };
 }
 
-async function trial(backend, attachedBackends) {
+async function trial(backend, attachedBackends, computers) {
   const tenants = new StandaloneTenants(state(new DatabaseSync(":memory:")));
   const registryDatabase = new DatabaseSync(":memory:");
   const env = {
@@ -77,9 +83,11 @@ async function trial(backend, attachedBackends) {
     OYSTER_OWNER_NAME: "owner",
     TENANTS: { getByName: () => tenants },
     COMPUTER: {
-      getByName: () => ({
+      getByName: (id) => ({
         initializeFleetBackings: () => Promise.resolve(),
-        readHostedComputerState: () => Promise.resolve({ state: "running" }),
+        stopHostedComputer: () => Promise.resolve(computers.stop(id)),
+        readHostedComputerState: () =>
+          Promise.resolve({ state: computers?.states.get(id) ?? "running" }),
         readBackends: () =>
           Promise.resolve(
             attachedBackends ?? [
@@ -553,4 +561,77 @@ test("the real Oyster state route matches a detail query and serves a runtime st
   );
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { state: "running" });
+});
+
+/** Serve the real owner routes and run `oyster stop-computers` against them. */
+async function stopEverything(routes) {
+  const server = createServer(async (request, response) => {
+    const answer = await routes.fetch(
+      new globalThis.Request(`https://trial.test${request.url}`, {
+        method: request.method,
+      }),
+    );
+    response.writeHead(answer.status, { "Content-Type": "application/json" });
+    response.end(await answer.text());
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const saved = { ...process.env };
+  process.env.OYSTER_URL = `http://127.0.0.1:${server.address().port}`;
+  process.env.OYSTER_OWNER_KEY = "fixture";
+  const output = new PassThrough();
+  let text = "";
+  output.on("data", (chunk) => {
+    text += chunk;
+  });
+  try {
+    await stopComputers(
+      [],
+      new Cli({ brand: "fungi", output, interactive: false }),
+    );
+    return { text };
+  } catch (cause) {
+    return { text, failure: cause.message };
+  } finally {
+    process.env = saved;
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  }
+}
+
+test("stop-computers saves and stops the configured Computer and every created one that runs", async () => {
+  const states = new Map();
+  const stopped = [];
+  const { fleet, routes } = await trial(undefined, undefined, {
+    states,
+    stop: (id) => {
+      stopped.push(id);
+      states.set(id, "sleeping");
+      return { state: "sleeping" };
+    },
+  });
+  const [running, asleep] = await Promise.all(
+    ["running", "asleep"].map((name) =>
+      fleet({ operation: "create", request: { name, requestId: name } }),
+    ),
+  );
+  states.set(asleep.computerId, "sleeping");
+  const first = await stopEverything(routes);
+  assert.equal(first.failure, undefined);
+  assert.deepEqual(stopped.sort(), ["workspace", running.computerId].sort());
+  assert.match(
+    first.text,
+    /Saved and stopped 2 Computers\. You can deploy now/u,
+  );
+  assert.match((await stopEverything(routes)).text, /No Computer is running/u);
+  assert.equal(stopped.length, 2);
+});
+
+test("stop-computers fails while a Computer still holds unsaved work, and says which", async () => {
+  const { routes } = await trial(undefined, undefined, {
+    states: new Map(),
+    stop: () => ({ error: "save_failed", message: "Its disk is full" }),
+  });
+  const { failure, text } = await stopEverything(routes);
+  assert.match(failure, /don't deploy yet\. workspace: Its disk is full/u);
+  assert.doesNotMatch(text, /You can deploy/u);
 });

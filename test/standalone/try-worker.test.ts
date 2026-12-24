@@ -1,10 +1,12 @@
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
 import {
   createTrialOwner,
   prepareTrialPrivateState,
+  trialRuntimeDirectory,
+  trialWorkerConfigurationFile,
 } from "../../src/standalone/try-custody.js";
 import {
   startTrialWorker,
@@ -76,8 +78,9 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
     // from Botanical's checkout instead makes its private Git initialization
     // inherit the repository's hook guard, which correctly refuses it.
     process.chdir(directory);
+    await mkdir(trialRuntimeDirectory(directory), { recursive: true });
     await writeFile(
-      join(directory, "wrangler.jsonc"),
+      trialWorkerConfigurationFile(directory),
       JSON.stringify({
         name: "trial-worker-fixture",
         main: "worker.js",
@@ -151,7 +154,7 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
     await rm(directory, trialDirectoryRemoval);
     vi.unstubAllEnvs();
   }
-}, 30_000);
+});
 
 it("names a taken port, or a Worker that cannot load, instead of waiting forever", async () => {
   const directory = await mkdtemp(join(tmpdir(), "oyster-trial-refused-"));
@@ -159,8 +162,9 @@ it("names a taken port, or a Worker that cannot load, instead of waiting forever
   vi.stubEnv("HOME", join(directory, "home"));
   try {
     process.chdir(directory);
+    await mkdir(trialRuntimeDirectory(directory), { recursive: true });
     await writeFile(
-      join(directory, "wrangler.jsonc"),
+      trialWorkerConfigurationFile(directory),
       JSON.stringify({
         name: "trial-refused-fixture",
         main: "worker.js",
@@ -200,4 +204,4 @@ it("names a taken port, or a Worker that cannot load, instead of waiting forever
     await rm(directory, trialDirectoryRemoval);
     vi.unstubAllEnvs();
   }
-}, 30_000);
+});

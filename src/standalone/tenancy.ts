@@ -50,7 +50,8 @@ export type StandaloneSeedRefusal = Readonly<{
   code: "seed_configuration_changed";
   seededOrigin: string;
   configuredOrigin: string;
-  recovery: "fresh_worker_name_or_reset_worker_data";
+  /** The stored data is untouched; putting this setting back opens it again. */
+  recovery: "restore_origin" | "restore_owner_name";
 }>;
 
 export class StandaloneSeedConfigurationChanged extends Error {
@@ -91,7 +92,10 @@ export class StandaloneTenants extends TenancyRegistryDO {
             code: "seed_configuration_changed",
             seededOrigin: marker.origin,
             configuredOrigin: scope.origin,
-            recovery: "fresh_worker_name_or_reset_worker_data",
+            recovery:
+              marker.origin === scope.origin
+                ? "restore_owner_name"
+                : "restore_origin",
           };
         }
       }

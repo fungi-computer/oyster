@@ -17,8 +17,20 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 
-const ownerFile = ".oyster-owner";
+/** Holds the owner key; a folder with it is an Oyster made by `oyster try`. */
+export const trialOwnerFile = ".oyster-owner";
 const privateBase = () => join(homedir(), ".config", "fungi", "oyster-trials");
+
+/** What `oyster try` runs with: its Worker configuration and runtime links. */
+export const trialRuntimeDirectory = (directory: string) =>
+  join(directory, ".oyster", "runtime");
+
+export const trialWorkerConfigurationFile = (directory: string) =>
+  join(trialRuntimeDirectory(directory), "wrangler.jsonc");
+
+/** The Oyster's saved data; kept where trials have always kept it. */
+export const trialStateDirectory = (directory: string) =>
+  join(directory, ".wrangler", "state");
 
 async function newStore() {
   const base = privateBase();
@@ -45,9 +57,9 @@ export async function createTrialOwner(
 ): Promise<void> {
   const store = await newStore();
   try {
-    const target = join(store, ownerFile);
+    const target = join(store, trialOwnerFile);
     await writeFile(target, key + "\n", { mode: 0o600, flag: "wx" });
-    await symlink(target, join(directory, ownerFile), "file");
+    await symlink(target, join(directory, trialOwnerFile), "file");
   } catch (cause) {
     await rm(store, { recursive: true, force: true });
     throw cause;
@@ -55,7 +67,7 @@ export async function createTrialOwner(
 }
 
 async function ownerStore(directory: string): Promise<string> {
-  const source = join(directory, ownerFile);
+  const source = join(directory, trialOwnerFile);
   const entry = lstatSync(source);
   if (entry.isSymbolicLink()) {
     const target = await realpath(source);
@@ -66,7 +78,7 @@ async function ownerStore(directory: string): Promise<string> {
   }
   if (!entry.isFile()) throw new Error("Trial owner key must be a file");
   const store = await newStore();
-  const target = join(store, ownerFile);
+  const target = join(store, trialOwnerFile);
   // Copy before the atomic link replacement: interruption leaves the original
   // owner key intact, including when the project and HOME use different disks.
   await copyFile(source, target, constants.COPYFILE_EXCL);

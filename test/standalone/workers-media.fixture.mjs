@@ -30,6 +30,9 @@ export function mediaStorage(t, bucketBindings = ["APP_ARTIFACTS"], provider) {
       objects.set(key, { bytes: Uint8Array.from(bytes), options });
       return object(key);
     },
+    delete: async (key) => {
+      objects.delete(key);
+    },
     list: async ({ prefix }) => ({
       objects: [...objects.keys()]
         .filter((key) => key.startsWith(prefix))
@@ -46,6 +49,7 @@ export function mediaStorage(t, bucketBindings = ["APP_ARTIFACTS"], provider) {
       if (!owners.has(name)) {
         const database = new DatabaseSync(":memory:");
         t.after(() => database.close());
+        let marker = null;
         const owner = new MediaOperationOwner(
           {
             id: { name },
@@ -68,9 +72,20 @@ export function mediaStorage(t, bucketBindings = ["APP_ARTIFACTS"], provider) {
                   throw cause;
                 }
               },
-              isErased: async () => false,
+              isErased: async () => marker !== null,
+              readErasureMarker: async () => marker,
+              markErased: async (facts) => {
+                marker = facts;
+              },
+              listKeys: async () =>
+                marker === null ? [] : ["botanical:erased"],
+              deleteKeys: async () => undefined,
               setAlarm: async (timestamp) => {
                 alarms.set(name, timestamp);
+              },
+              getAlarm: async () => alarms.get(name) ?? null,
+              deleteAlarm: async () => {
+                alarms.delete(name);
               },
             },
           },

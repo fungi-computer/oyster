@@ -92,7 +92,8 @@ export function trialProjectManifest(
     name: "my-oyster",
     private: true,
     type: "module",
-    scripts: { start: "npx @fungi.computer/oyster try" },
+    // The folder keeps the version it was made with; `latest` runs the current one.
+    scripts: { start: "npx @fungi.computer/oyster@latest try" },
     dependencies: {
       "@fungi.computer/oyster": own.version,
       react: own.peerDependencies.react,

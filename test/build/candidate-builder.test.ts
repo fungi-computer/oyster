@@ -376,7 +376,7 @@ it("finishes both CLI jobs when the second must wait for upload capacity", async
       "/artifact",
       "/status",
     ]);
-}, 20000);
+});
 
 it.each([
   { retry: "1000", reason: "upload capacity", count: 1 },
@@ -559,7 +559,7 @@ it("refuses a request whose build policy is not this builder's", async () => {
       buildPolicy: "package-json-fungi-build-v2",
     })),
   ).toMatchObject({ exitCode: 1, built: false });
-}, 60_000);
+});
 
 it("keeps every build subprocess stream off the builder's result stdout", () => {
   const written: string[] = [];

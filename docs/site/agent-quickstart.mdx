@@ -56,8 +56,9 @@ report the last phase; do not silently leave a stalled process running.
 
 If it fails:
 
-- **Port in use:** leave that listener alone. Follow the suggested command with
-  another port, such as `--port 8788`, and use the address Oyster prints.
+- **Port in use:** leave that listener alone. For a new Oyster, choose another
+  port, such as `--port 8788`, and use the address Oyster prints. An Oyster that
+  already has data keeps its port; never run `reset` to change it.
 - **Directory already has files:** choose a new directory with
   `npx --yes @fungi.computer/oyster try another-oyster --no-open`. Do not delete
   someone else's project.

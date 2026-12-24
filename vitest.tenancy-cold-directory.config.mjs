@@ -1,3 +1,4 @@
+import { hangLimits } from "../../tooling/repository/scripts/test-limits.mjs";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
@@ -26,5 +27,8 @@ export default defineConfig({
       },
     }),
   ],
-  test: { include: ["test/tenancy/cold-directory.cloudflare.test.mjs"] },
+  test: {
+    ...hangLimits,
+    include: ["test/tenancy/cold-directory.cloudflare.test.mjs"],
+  },
 });

@@ -24,7 +24,7 @@ export async function holdPort() {
   };
 }
 
-async function freePort() {
+export async function freePort() {
   await using held = await holdPort();
   return held.port;
 }

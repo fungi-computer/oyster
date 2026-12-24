@@ -44,11 +44,12 @@ export { default } from "@fungi.computer/oyster/standalone";
 
 ## Common tasks
 
-### Keep a trial running on another port
+### Run a trial on another port
 
-Use `npx @fungi.computer/oyster try --port 8788`. Add `--no-open` if you want to
-open the browser yourself. [Local trial details](#local-trial-details) explain
-where your files and logs live.
+Use `npx @fungi.computer/oyster try <new folder> --port 8788`. An Oyster keeps
+the port it was made on. Add `--no-open` if you want to open the browser
+yourself. [Local trial details](#local-trial-details) explain where your files
+and logs live.
 
 ### Put it on your Cloudflare account
 
@@ -110,8 +111,10 @@ No Cloudflare account, Docker or payment. You need Node 24.2 or newer and Git.
 npx @fungi.computer/oyster try
 ```
 
-The project links to the runtime fetched by `npx`. If you clear the package
-cache, run the command again to reconnect it to the fresh packages.
+Update it later with `npx @fungi.computer/oyster@latest try my-oyster`. `try`
+writes the project's own files once, when it makes the folder, and never changes
+them again; what it runs with lives in `.oyster/runtime`. If you clear the
+package cache, run `npm install` in the project before you deploy from it.
 
 That creates `./my-oyster`, starts Oyster at `http://127.0.0.1:8787`, builds the
 Tourtois desktop from its public source, installs a one-page Hello App and opens
@@ -136,8 +139,11 @@ The owner key is readable through `my-oyster/.oyster-owner` and never printed.
 Private trial files live under `~/.config/fungi/oyster-trials/`; the project
 keeps links to them so every trial’s Computer stays outside that storage. Press
 Ctrl-C to stop, and run the same command again in `my-oyster` to restart.
-`--port <number>` picks another port, `--no-open` keeps the browser closed, and
-`--verbose` streams the server logs that otherwise go to `my-oyster/.oyster/`.
+`--port <number>` picks the port for a new Oyster; one with saved data stays on
+its own. No option of `try` deletes data:
+`npx @fungi.computer/oyster reset my-oyster` does, after it lists what goes and
+you confirm. `--no-open` keeps the browser closed, and `--verbose` streams the
+server logs that otherwise go to `my-oyster/.oyster/`.
 
 `try` makes a project with `package.json`, the package's example `worker.ts` and
 `wrangler.jsonc`. It reuses Oyster, Wrangler and the build tool already fetched
@@ -223,8 +229,11 @@ Your workers.dev subdomain is on the Workers & Pages overview in the Cloudflare
 dashboard. `OYSTER_CREDENTIAL_KEY` seals the model API keys you add in Settings
 and the webhook, subscription and Discord reply secrets Oyster stores; without
 it those features refuse as unavailable. Keep a copy, because losing it makes
-those secrets unreadable. Set `OYSTER_ORIGIN` in `wrangler.jsonc` if you deploy
-again later, since every deploy replaces the Worker's variables.
+those secrets unreadable. Set `OYSTER_ORIGIN` in `wrangler.jsonc` before you
+deploy again, since every deploy replaces the Worker's variables. Choose the
+address you want to keep: an Oyster cannot move to another one yet. Before you
+deploy a new version, run `npx @fungi.computer/oyster stop-computers`; a deploy
+ends running Computers and loses what they have not saved.
 
 The first `install-apps` takes about 15 to 20 minutes, mostly building the seven
 Apps on your Computer, two at a time. It prints a line per step and a timing

@@ -96,9 +96,10 @@ peers together from that release's command. Keeping pins from a different
 release can produce npm `ERESOLVE` conflicts.
 
 `wrangler.jsonc` names the Worker `oyster`, its Release bucket `oyster-releases`
-and its Artifacts namespace `oyster`. If you rename the Worker, update
-`OYSTER_ORIGIN` to its URL at the same time. Without the `BROWSER` binding, a
-Release's UI is reported `not_checked` with
+and its Artifacts namespace `oyster`. Choose the Worker's name and
+`OYSTER_ORIGIN` before the first deploy: a renamed Worker is a new, empty
+Oyster, and an existing one cannot move to another address yet. Without the
+`BROWSER` binding, a Release's UI is reported `not_checked` with
 `code: "boot_browser_binding_missing"` and the install still proceeds.
 
 `install-apps` accepts `--ref` for a branch or tag of the App repositories,
@@ -140,8 +141,11 @@ Oyster's version is not Fungi's. Find the Oyster and Computer versions for your
 Fungi release on the
 [package versions page](https://docs.fungi.computer/reference/packages/), and
 follow [Upgrade Oyster](https://docs.fungi.computer/guides/run-your-own-oyster/)
-with the package manager and store that installed the project. Redeploy with the
-same `npx wrangler deploy` command, then run
+with the package manager and store that installed the project. There is no way
+back to the older version, so make the copy that guide describes first. Compare
+your `wrangler.jsonc` with the shipped one, keep `OYSTER_ORIGIN` as it is, and
+run `npx @fungi.computer/oyster stop-computers && npx wrangler deploy`: a deploy
+ends running Computers and loses what they have not saved. Then run
 `npx @fungi.computer/oyster install-apps`. If pnpm stops with
 `ERR_PNPM_UNEXPECTED_STORE`, rerun with `--store-dir` set to the store the error
 names.
@@ -749,12 +753,15 @@ payload (`cut -d. -f2`, then base64url). Cloudflare documents `sub` as unique to
 an email address per account, and it changes if the Access user is deleted and
 re-added, so rebind it then.
 
-**Set `OYSTER_ORIGIN` to the Access-protected hostname**, and set
-`workers_dev: false` and `preview_urls: false` in Wrangler so the Worker has no
-unprotected `workers.dev` address. The host refuses to start with Access
-configured and `OYSTER_ORIGIN` on `*.workers.dev`. Because a stale Durable
-Object binding could outlive a removed subject during a rollout, each isolate
-also admits only the `OYSTER_ACCESS_OWNER_SUBJECT` it is configured with.
+**Set `OYSTER_ORIGIN` to the Access-protected hostname before the first
+deploy.** An Oyster that already has data cannot move to another address yet:
+after a change every page answers `409`, and setting the old address back
+repairs it. Also set `workers_dev: false` and `preview_urls: false` in Wrangler
+so the Worker has no unprotected `workers.dev` address. The host refuses to
+start with Access configured and `OYSTER_ORIGIN` on `*.workers.dev`. Because a
+stale Durable Object binding could outlive a removed subject during a rollout,
+each isolate also admits only the `OYSTER_ACCESS_OWNER_SUBJECT` it is configured
+with.
 
 **Use a hostname-based Access application.** Worker-level Access rejects
 WebSocket upgrades, which Shed and Computer terminals use. Protect the Worker's

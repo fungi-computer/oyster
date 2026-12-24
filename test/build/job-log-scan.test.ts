@@ -232,7 +232,6 @@ it.each(
     const { retained, oneShot } = await scanThrough(text, every(text, size));
     expect(retained).toBe(oneShot());
   },
-  20_000,
 );
 
 it("matches one-shot redaction when an event splits the BEGIN line", async () => {

@@ -29,6 +29,7 @@ import { readTurnstileConfiguration } from "../turnstile.js";
 import { tenantScope, defaultTenant, type TenantPrincipal } from "../tenant.js";
 import { agentDirectoryForScope } from "./agent-directory.js";
 import type { StandaloneAgentsEnv } from "./agents.js";
+import { cloudflareAccountReady } from "./cloudflare-account.js";
 import { standaloneVisitorEdge } from "./visitor-edge.js";
 
 /** A public site: its binding and the chrome a visitor sees. */
@@ -104,6 +105,8 @@ export type StandaloneWebsiteEnv = Pick<
   "AGENTS" | "AGENT_DIRECTORY" | "OYSTER_ORIGIN" | "OYSTER_WEBSITE_PROOF_KEY"
 > &
   Readonly<{
+    /** Only whether Workers AI is bound; the website never calls it. */
+    AI?: unknown;
     /** Host secret (at least 32 bytes) salting the visitor address hash. */
     OYSTER_WEBSITE_ADDRESS_KEY?: string;
     TURNSTILE?: string;
@@ -127,6 +130,51 @@ function hostKey(value: string | undefined): string {
   const parsed = hostKeySchema.safeParse(value);
   if (!parsed.success) throw new WebsiteConfigurationError();
   return parsed.data;
+}
+
+/** Settings this Oyster still lacks, by name; their values never leave the host. */
+export type MissingWebsiteSettings = Readonly<{
+  /** How this Oyster runs, which decides where its owner adds a setting. */
+  host: "trial" | "cloudflare" | "server";
+  /** Without these no website can chat. */
+  chat: readonly string[];
+  /** Without these a website that requires a security check cannot chat. */
+  check: readonly string[];
+}>;
+
+/** The same readers the public edge refuses with, asked before a visitor does. */
+export function missingWebsiteSettings(
+  env: Omit<StandaloneWebsiteEnv, "AGENTS" | "AGENT_DIRECTORY">,
+): MissingWebsiteSettings {
+  // `oyster try` alone serves plain http on this machine. Workers AI is bound
+  // by every Cloudflare config and by none for a person's own server.
+  const { protocol } = new URL(env.OYSTER_ORIGIN);
+  const host =
+    protocol === "http:"
+      ? "trial"
+      : cloudflareAccountReady(env)
+        ? "cloudflare"
+        : "server";
+  const lacksKey = (value: string | undefined) =>
+    !hostKeySchema.safeParse(value).success;
+  return {
+    host,
+    chat: [
+      ...(lacksKey(env.OYSTER_WEBSITE_PROOF_KEY)
+        ? ["OYSTER_WEBSITE_PROOF_KEY"]
+        : []),
+      ...(lacksKey(env.OYSTER_WEBSITE_ADDRESS_KEY)
+        ? ["OYSTER_WEBSITE_ADDRESS_KEY"]
+        : []),
+    ],
+    check:
+      readTurnstileConfiguration(env, env.OYSTER_ORIGIN).kind ===
+      "misconfigured"
+        ? (["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"] as const).filter(
+            (name) => !env[name]?.trim(),
+          )
+        : [],
+  };
 }
 
 /** Rate-limit key: the client address hashed under a daily-rotating salt. */
@@ -210,8 +258,13 @@ export function standaloneWebsiteApp() {
     assetPath: (kind) =>
       kind === "widget" ? "/embed/widget.js" : "/styles.css",
     onError: (error, context) => {
-      if (error instanceof WebsiteConfigurationError)
+      if (error instanceof WebsiteConfigurationError) {
+        console.error(
+          "website chat is closed; missing host settings:",
+          missingWebsiteSettings(resolve(context)).chat.join(", "),
+        );
         return context.json({ error: "website_unavailable" }, 503);
+      }
       console.error(error);
       return context.json({ error: "internal" }, 500);
     },
@@ -243,6 +296,7 @@ export type StandaloneWebsiteControl = Readonly<{
   read: (principal: TenantPrincipal) => Promise<
     Readonly<{
       embedOrigin: string;
+      missing: MissingWebsiteSettings;
       agents: readonly Readonly<{ agentId: string; name: string }>[];
       websites: readonly WebsiteBinding[];
     }>
@@ -275,9 +329,9 @@ export type StandaloneWebsiteControl = Readonly<{
 }>;
 
 /** What the owner's website controls need from their host. */
-export type StandaloneWebsiteControlEnv = Pick<
-  StandaloneAgentsEnv,
-  "AGENTS" | "OYSTER_ORIGIN"
+export type StandaloneWebsiteControlEnv = Omit<
+  StandaloneWebsiteEnv,
+  "AGENT_DIRECTORY"
 >;
 
 /** The owner's website controls over the directory and each website's Agent. */
@@ -299,6 +353,7 @@ export function standaloneWebsiteControl(
       const listed = await directoryOf().websiteList(principal);
       return {
         embedOrigin: env.OYSTER_ORIGIN,
+        missing: missingWebsiteSettings(env),
         agents: (await directoryOf().list()).map(({ agentId, name }) => ({
           agentId,
           name,

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { requiresHumanApproval } from "@fungi.computer/puffball";
@@ -55,27 +54,26 @@ test("with Full access on, an Oyster method requiring computer.create still asks
   const publishCall = home.submit(
     call("publishWorkflow", ["workflow.publish"]),
   );
-  await delay(150);
-  const records = database
-    .prepare(
-      "SELECT json_extract(record_json, '$.operation') AS operation, json_extract(record_json, '$.state') AS state, json_extract(record_json, '$.by.kind') AS by FROM approval_records ORDER BY operation",
-    )
-    .all()
-    .map((row) => ({ ...row }));
-  // The protected method was staged for a person and never decided by policy;
-  // it is waiting (or has since timed out unanswered), never approved or run.
-  const byOperation = new Map(records.map((row) => [row.operation, row]));
-  for (const operation of ["createComputer", "publishWorkflow"]) {
-    const row = byOperation.get(operation);
-    assert.equal(row?.by, null, operation);
-    assert.ok(["pending", "expired"].includes(row?.state), operation);
-  }
+  const byOperation = () =>
+    new Map(
+      database
+        .prepare(
+          "SELECT json_extract(record_json, '$.operation') AS operation, json_extract(record_json, '$.state') AS state, json_extract(record_json, '$.by.kind') AS by FROM approval_records",
+        )
+        .all()
+        .map((row) => [row.operation, row]),
+    );
   // Everyday work is approved by policy and goes on to dispatch.
-  for (const operation of ["plainWrite", "generateMedia", "runWorkflow"]) {
-    const row = byOperation.get(operation);
-    assert.equal(row?.by, "policy", operation);
-    assert.notEqual(row?.state, "pending", operation);
-  }
+  await t.waitFor(
+    () => {
+      for (const operation of ["plainWrite", "generateMedia", "runWorkflow"]) {
+        const row = byOperation().get(operation);
+        assert.equal(row?.by, "policy", operation);
+        assert.notEqual(row?.state, "pending", operation);
+      }
+    },
+    { timeout: 10_000 },
+  );
   controller.abort();
   await Promise.allSettled([
     askedCall,
@@ -84,4 +82,11 @@ test("with Full access on, an Oyster method requiring computer.create still asks
     workflowCall,
     publishCall,
   ]);
+  // Once every call has ended, the protected methods were staged for a person
+  // and timed out unanswered: policy never approved or ran them.
+  for (const operation of ["createComputer", "publishWorkflow"]) {
+    const row = byOperation().get(operation);
+    assert.equal(row?.by, null, operation);
+    assert.equal(row?.state, "expired", operation);
+  }
 });

@@ -144,7 +144,7 @@ beforeAll(async () => {
     output: stageBuildOutput(built).manifest,
     provenance: prepared.provenance,
   };
-}, 60_000);
+});
 
 afterAll(async () => {
   await rm(work, { recursive: true, force: true });
@@ -1032,7 +1032,7 @@ it("builds a registered source's exact commit on the Computer into a verified Re
       scope: "read",
     }),
   ).toBeNull();
-}, 60_000);
+});
 
 it("captures a registered fork for its read-only clone and never installs a manual candidate", async () => {
   const fork = {
@@ -1143,7 +1143,7 @@ it("records the built Release in the artifact store as an installable, verified 
   if (done.release === null) throw new Error("The build recorded no Release");
   const verified = await verifyRelease(store, done.release);
   expect(verified.ui?.kind).toBe("assets");
-}, 60_000);
+});
 
 /** Run one build that submits the shared manifest and settles on its artifact report. */
 async function buildWith(
@@ -1479,7 +1479,7 @@ it("keeps a recorded Release root out of reach of a later job's object uploads",
   if (rebuilt.release === null)
     throw new Error("The rebuild recorded no Release");
   expect((await verifyRelease(store, rebuilt.release)).ui?.kind).toBe("assets");
-}, 60_000);
+});
 
 it("fails a build whose Computer exits without a Release", async () => {
   const { builds } = fixture(() => Promise.resolve(1));
@@ -2080,7 +2080,7 @@ it("builds a template's recorded seed revision, cloning only that template while
   expect(builds.admitTemplateClone(computerObjectId, "template-fixture")).toBe(
     false,
   );
-}, 60_000);
+});
 
 it("refuses a template build at a revision that is not a seed of its pinned recipe", async () => {
   const unseeded = templateFixture(() => Promise.resolve(0));

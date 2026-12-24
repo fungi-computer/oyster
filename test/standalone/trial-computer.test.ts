@@ -156,7 +156,7 @@ it("refuses malformed runtime status instead of reporting readiness", async () =
 it("starts the runtime installed in the trial project without a global command", async () => {
   const input = await fixture();
   vi.stubEnv("FUNGI_LOCAL_COMPUTER", undefined);
-  const binaries = join(input.directory, "node_modules", ".bin");
+  const binaries = join(input.directory, ".oyster/runtime/node_modules/.bin");
   await mkdir(binaries, { recursive: true });
   await writeFile(
     join(binaries, "fungi-local-computer"),

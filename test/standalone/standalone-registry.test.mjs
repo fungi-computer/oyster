@@ -1890,7 +1890,6 @@ for (const expected of ["installed", "needs_consent"]) {
     "only an explicit Workflow operation selects a published build as " +
       expected +
       " without self RPC",
-    { timeout: 5_000 },
     async (t) => {
       const { OysterRegistry: RootRegistry, OysterInstallationExecutor } =
         await import("../../src/standalone/worker.ts");

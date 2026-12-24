@@ -1,3 +1,4 @@
+import { hangLimits } from "../../tooling/repository/scripts/test-limits.mjs";
 import { defineConfig } from "vitest/config";
 import { URL } from "node:url";
 
@@ -11,6 +12,7 @@ export default defineConfig({
     },
   },
   test: {
+    ...hangLimits,
     include: [
       "test/page/*.test.ts",
       "test/storage-claim.test.mjs",

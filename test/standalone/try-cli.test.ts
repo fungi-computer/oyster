@@ -20,7 +20,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath, URL } from "node:url";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import type { Buffer } from "node:buffer";
 import { encode as encodeBase64Url } from "effect/encoding/Base64Url";
@@ -38,12 +39,19 @@ import {
   type TryEffects,
 } from "../../src/standalone/try-cli.js";
 import {
+  trialRuntimeDirectory,
+  trialStateDirectory,
+  trialWorkerConfigurationFile,
+} from "../../src/standalone/try-custody.js";
+import { resetLocalOyster } from "../../src/standalone/trial-reset.js";
+import {
   readTrialOwnManifest,
   trialProjectManifest,
   resolveTrialPackageDirectories,
 } from "../../src/standalone/trial-dependencies.js";
 import { CleanupError } from "../../src/build/process-group.js";
 import { InstallationObservationError } from "../../src/installation-client.js";
+import { freePort, holdPort } from "./free-port.js";
 import { startSignInLink } from "../../src/standalone/sign-in-link.js";
 
 let root: string;
@@ -454,7 +462,7 @@ describe("oyster try", () => {
     const directory = join(root, "rebound");
     await runTry([directory, "--no-open"], effects().fake, plain().ui);
     const owner = await readFile(join(directory, ".oyster-owner"), "utf8");
-    const link = join(directory, "node_modules/pnpm");
+    const link = join(trialRuntimeDirectory(directory), "node_modules/pnpm");
     await rm(link, { recursive: true, force: true });
     await mkdir(link);
     await writeFile(join(link, "stale"), "old copy");
@@ -555,47 +563,42 @@ describe("oyster try", () => {
     expect(second.stop).toHaveBeenCalledTimes(1);
   });
 
-  it("upgrades an older trial before starting while preserving owner and app source", async () => {
-    const directory = join(root, "upgrade");
+  it("changes no file of a project someone deploys from, and still starts its local Oyster", async () => {
+    const directory = join(root, "deployed");
     await runTry([directory, "--no-open"], effects().fake, plain().ui);
+    const owned = {
+      "package.json": '{"dependencies":{"@fungi.computer/oyster":"0.91.1"}}',
+      "package-lock.json": '{"lockfileVersion":3}',
+      "worker.ts": "// my Worker",
+      "wrangler.jsonc": '{"vars":{"OYSTER_ORIGIN":"https://mine.example"}}',
+      "node_modules/@fungi.computer/oyster/package.json":
+        '{"version":"0.91.1"}',
+      "hello-app/user.ts": "// my edits",
+    };
+    await rm(join(directory, "node_modules"), { recursive: true });
+    for (const [name, content] of Object.entries(owned)) {
+      mkdirSync(dirname(join(directory, name)), { recursive: true });
+      writeFileSync(join(directory, name), content);
+    }
+    const ignored = await readFile(join(directory, ".gitignore"), "utf8");
     const key = await readFile(join(directory, ".oyster-owner"), "utf8");
-    const manifest = await readFile(join(directory, "package.json"), "utf8");
-    const worker = await readFile(join(directory, "worker.ts"), "utf8");
-    const config = await readFile(join(directory, "wrangler.jsonc"), "utf8");
-    writeFileSync(
-      join(directory, "package.json"),
-      '{"dependencies":{"@fungi.computer/oyster":"0.17.0"}}',
-    );
-    writeFileSync(join(directory, "worker.ts"), "// older generated worker");
-    writeFileSync(join(directory, "wrangler.jsonc"), "{}");
-    mkdirSync(join(directory, "hello-app"));
-    writeFileSync(join(directory, "hello-app", "user.ts"), "// my edits");
-    let desktopMigrated = false;
+    const entries = (await readdir(directory)).sort();
+
     const next = effects({
-      installDesktop: vi.fn(() => {
-        desktopMigrated = true;
-        return Promise.resolve("ready" as const);
-      }),
-      startComputer: vi.fn(
-        async (input: Parameters<TryEffects["startComputer"]>[0]) => {
-          await input.beforeAttach?.(input.signal);
-          // Attaching initializes MCP, whose catalog reads installed App roots.
-          if (!desktopMigrated)
-            return Promise.reject(
-              new Error("Retired desktop blocks MCP initialization"),
-            );
-          return Promise.resolve({ stop: () => Promise.resolve() });
-        },
-      ),
       startServer: vi.fn(async () => {
-        expect(await readFile(join(directory, "package.json"), "utf8")).toBe(
-          manifest,
+        const runtime = trialRuntimeDirectory(directory);
+        const shipped = new URL(
+          "../../examples/standalone/wrangler.jsonc",
+          import.meta.url,
         );
-        expect(await readFile(join(directory, "worker.ts"), "utf8")).toBe(
-          worker,
-        );
-        expect(await readFile(join(directory, "wrangler.jsonc"), "utf8")).toBe(
-          config,
+        // The local Oyster runs this version's configuration and packages.
+        expect(
+          await readFile(trialWorkerConfigurationFile(directory), "utf8"),
+        ).toBe(await readFile(shipped, "utf8"));
+        expect(
+          await realpath(join(runtime, "node_modules/@fungi.computer/oyster")),
+        ).toBe(
+          (await resolveTrialPackageDirectories())["@fungi.computer/oyster"],
         );
         return {
           stop: () => Promise.resolve(),
@@ -603,36 +606,159 @@ describe("oyster try", () => {
         };
       }),
     });
-    const output = plain();
-    await runTry([directory, "--no-open"], next.fake, output.ui);
-    expect(output.text()).not.toContain("The Computer runtime is unavailable");
-    expect(next.fake.startComputer).toHaveBeenCalledOnce();
+    await runTry([directory, "--no-open"], next.fake, plain().ui);
 
+    expect(next.fake.startServer).toHaveBeenCalledOnce();
+    for (const [name, content] of Object.entries(owned))
+      expect(await readFile(join(directory, name), "utf8"), name).toBe(content);
+    expect(await readFile(join(directory, ".gitignore"), "utf8")).toBe(ignored);
     expect(await readFile(join(directory, ".oyster-owner"), "utf8")).toBe(key);
-    expect(
-      await readFile(join(directory, "hello-app", "user.ts"), "utf8"),
-    ).toBe("// my edits");
-    const unchanged = effects();
-    await runTry([directory, "--no-open"], unchanged.fake, plain().ui);
+    expect((await readdir(directory)).sort()).toEqual(entries);
   });
 
-  it("resets local data seeded for another origin and says so plainly", async () => {
-    const directory = join(root, "older");
+  it("refuses an older Oyster than the one that last saved data here", async () => {
+    const directory = join(root, "newer");
     await runTry([directory, "--no-open"], effects().fake, plain().ui);
-    // Data an older `try` seeded for https://oyster.test has no origin marker.
-    await rm(join(directory, ".oyster", "origin"));
-    mkdirSync(join(directory, ".wrangler", "state"), { recursive: true });
-    const output = plain();
-    await runTry([directory, "--no-open"], effects().fake, output.ui);
-    expect(output.text()).toContain(
-      "local data was made for https://oyster.test, so it was reset for http://127.0.0.1:8787",
-    );
-    expect(existsSync(join(directory, ".wrangler", "state"))).toBe(false);
-    const quiet = plain();
-    mkdirSync(join(directory, ".wrangler", "state"), { recursive: true });
-    await runTry([directory, "--no-open"], effects().fake, quiet.ui);
-    expect(quiet.text()).not.toContain("was reset");
-    expect(existsSync(join(directory, ".wrangler", "state"))).toBe(true);
+    writeFileSync(join(directory, ".oyster", "version"), "999.0.0\n");
+    const older = effects();
+    await expect(
+      runTry([directory, "--no-open"], older.fake, plain().ui),
+    ).rejects.toThrow(/Oyster 999\.0\.0 last ran .*oyster@latest try/u);
+    expect(older.fake.startServer).not.toHaveBeenCalled();
+  });
+
+  describe("saved data", () => {
+    /** A project with a stored database, as a run on `port` leaves it. */
+    async function withData(name: string, port: number) {
+      const directory = join(root, name);
+      await runTry(
+        [directory, "--no-open", "--port", String(port)],
+        effects().fake,
+        plain().ui,
+      );
+      const database = join(
+        trialStateDirectory(directory),
+        "v3/do/chats.sqlite",
+      );
+      mkdirSync(dirname(database), { recursive: true });
+      using store = new DatabaseSync(database);
+      store.exec("CREATE TABLE chats (text TEXT)");
+      store.prepare("INSERT INTO chats VALUES (?)").run("my old chat");
+      return {
+        directory,
+        chats: () => {
+          using saved = new DatabaseSync(database, { readOnly: true });
+          return saved.prepare("SELECT text FROM chats").all();
+        },
+        database,
+      };
+    }
+    const kept = [{ text: "my old chat" }];
+
+    it.each([
+      ["another port", ["--port", "8801"]],
+      ["another port and package", ["--port", "8801", "--package", "0.91.1"]],
+      ["another port, verbose", ["--port", "8801", "--verbose"]],
+      ["the default port, named", ["--port", "8787"]],
+    ])("keeps every chat when asked for %s", async (_name, flags) => {
+      const project = await withData("moved", 8800);
+      const next = effects();
+      const refused = runTry(
+        [project.directory, "--no-open", ...flags],
+        next.fake,
+        plain().ui,
+      );
+      await expect(refused).rejects.toThrow(
+        /belongs to port 8800.*Nothing was changed or deleted\..*--port 8800/u,
+      );
+      expect(next.fake.startServer).not.toHaveBeenCalled();
+      expect(project.chats()).toEqual(kept);
+      const again = effects();
+      await runTry(
+        [project.directory, "--no-open", "--port", "8800"],
+        again.fake,
+        plain().ui,
+      );
+      expect(again.fake.startServer).toHaveBeenCalledOnce();
+      expect(project.chats()).toEqual(kept);
+    });
+
+    it("starts on the port the data was made on when none is named", async () => {
+      const project = await withData("remembered", 8800);
+      const next = effects();
+      await runTry([project.directory, "--no-open"], next.fake, plain().ui);
+      expect(next.fake.startServer).toHaveBeenCalledWith(
+        expect.objectContaining({ port: 8800 }),
+      );
+      expect(project.chats()).toEqual(kept);
+    });
+
+    it("never sends an Oyster with data to another port when its own is taken", async () => {
+      const project = await withData("taken", 8800);
+      const busy = effects({ portFree: () => Promise.resolve(false) });
+      const failure = await runTry(
+        [project.directory, "--no-open"],
+        busy.fake,
+        plain().ui,
+      ).catch((cause: unknown) => cause);
+      expect(String(failure)).toContain("already running in another terminal");
+      expect(String(failure)).toContain(
+        `try '${project.directory}' --port 8800 --no-open`,
+      );
+      expect(String(failure)).toContain("try <folder> --port 8801");
+      expect(project.chats()).toEqual(kept);
+    });
+
+    it("keeps data that has no recorded address", async () => {
+      const project = await withData("unmarked", 8800);
+      await rm(join(project.directory, ".oyster", "origin"));
+      await expect(
+        runTry([project.directory, "--no-open"], effects().fake, plain().ui),
+      ).rejects.toThrow(/Nothing was changed or deleted/u);
+      expect(project.chats()).toEqual(kept);
+    });
+
+    it("deletes only on reset, after naming what goes and being told yes", async () => {
+      const port = await freePort();
+      const project = await withData("reset", port);
+      const asked = plain();
+      await resetLocalOyster([project.directory], asked.ui);
+      expect(asked.text()).toContain("every chat and Agent");
+      expect(asked.text()).toContain("installed Apps with their data");
+      expect(asked.text()).toContain("Nothing was deleted.");
+      expect(project.chats()).toEqual(kept);
+
+      const key = await readFile(
+        join(project.directory, ".oyster-owner"),
+        "utf8",
+      );
+      const confirmed = plain();
+      await resetLocalOyster([project.directory, "--yes"], confirmed.ui);
+      expect(confirmed.text()).toMatch(/every chat and Agent[\s\S]*Deleted\./u);
+      expect(existsSync(project.database)).toBe(false);
+      expect(
+        await readFile(join(project.directory, ".oyster-owner"), "utf8"),
+      ).toBe(key);
+      const elsewhere = effects();
+      await runTry(
+        [project.directory, "--no-open", "--port", "8801"],
+        elsewhere.fake,
+        plain().ui,
+      );
+      expect(elsewhere.fake.startServer).toHaveBeenCalledOnce();
+    });
+
+    it("does not reset an Oyster whose port is in use, or a folder that is not one", async () => {
+      await using held = await holdPort();
+      const project = await withData("running", held.port);
+      await expect(
+        resetLocalOyster([project.directory, "--yes"], plain().ui),
+      ).rejects.toThrow(/may still be running.*Nothing was deleted/u);
+      expect(project.chats()).toEqual(kept);
+      await expect(
+        resetLocalOyster([join(root, "nothing"), "--yes"], plain().ui),
+      ).rejects.toThrow(/is not an Oyster/u);
+    });
   });
 
   it("restarts from inside the directory without naming it", async () => {
@@ -1266,7 +1392,7 @@ describe("oyster try", () => {
       code: "build_failed",
       message: "build exploded",
     });
-  }, 15_000);
+  });
   it("says what to do when no model is connected, and stays quiet when one is", async () => {
     const missing = plain();
     await runTry(
@@ -1337,7 +1463,9 @@ describe("oyster try", () => {
       );
     for (const name of Object.keys(metadata.bin))
       expect(
-        statSync(join(directory, "node_modules/.bin", name)).isFile(),
+        statSync(
+          join(trialRuntimeDirectory(directory), "node_modules/.bin", name),
+        ).isFile(),
       ).toBe(true);
   });
 });
@@ -1940,8 +2068,9 @@ describe("trial model-key custody", () => {
 
   function project() {
     writeFileSync(join(root, "package.json"), '{"type":"module"}\n');
+    mkdirSync(trialRuntimeDirectory(root), { recursive: true });
     writeFileSync(
-      join(root, "wrangler.jsonc"),
+      trialWorkerConfigurationFile(root),
       '{"name":"custody-proof","compatibility_date":"2026-09-04","vars":{"PUBLIC":"public value"}}\n',
     );
     writeFileSync(join(root, ".oyster-owner"), "fixture-owner");
@@ -1949,7 +2078,7 @@ describe("trial model-key custody", () => {
 
   function bindings() {
     const config = native.unstable_readConfig({
-      config: join(root, "wrangler.jsonc"),
+      config: trialWorkerConfigurationFile(root),
     });
     return native.unstable_getVarsForDev(
       config.userConfigPath,

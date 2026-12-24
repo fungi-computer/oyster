@@ -297,16 +297,34 @@ export async function runInstallAppsCli(
   const [command, ...rest] = args;
   if (command === "--help" || command === "-h") {
     const { tryUsage } = await import("./try-cli.js");
+    const { resetUsage } = await import("./trial-reset.js");
+    const { stopComputersUsage } = await import("./stop-computers-cli.js");
     process.stdout.write(
-      tryUsage + "\n" + usage + "\n" + installReleaseUsage + "\n",
+      [
+        tryUsage,
+        resetUsage,
+        usage,
+        installReleaseUsage,
+        stopComputersUsage,
+        "",
+      ].join("\n"),
     );
   } else if (
     command !== "try" &&
+    command !== "reset" &&
+    command !== "stop-computers" &&
     command !== "install-apps" &&
     command !== "install"
   ) {
     process.stderr.write(`${usage}\n`);
     process.exitCode = 2;
+  } else if (command === "reset") {
+    const { resetLocalOyster } = await import("./trial-reset.js");
+    const ui = new Cli({ brand: "fungi" });
+    await resetLocalOyster(rest, ui).catch((cause: unknown) => {
+      reportTryFailure(cause, ui);
+      process.exitCode = 1;
+    });
   } else if (command === "try") {
     const { createTryCli, tryOyster } = await import("./try-cli.js");
     const ui = createTryCli(rest);
@@ -322,7 +340,13 @@ export async function runInstallAppsCli(
     });
   } else
     await (
-      command === "install" ? installReleaseCommand(rest) : installApps(rest)
+      command === "install"
+        ? installReleaseCommand(rest)
+        : command === "stop-computers"
+          ? import("./stop-computers-cli.js").then(({ stopComputers }) =>
+              stopComputers(rest),
+            )
+          : installApps(rest)
     ).catch((cause: unknown) => {
       new Cli({ brand: "fungi", output: process.stderr }).problem(
         cause instanceof Error ? cause.message : String(cause),

@@ -355,7 +355,10 @@ const standaloneWorkerErrorHandler: ErrorHandler = async (error, context) => {
     return context.json(
       {
         ...refusal,
-        message: `Standalone seed/origin mismatch: existing data was seeded for ${refusal.seededOrigin}, but OYSTER_ORIGIN is ${refusal.configuredOrigin}. Deploy under a fresh Worker name or reset this Worker's data.`,
+        message:
+          refusal.recovery === "restore_origin"
+            ? `This Oyster's data belongs to ${refusal.seededOrigin}, but OYSTER_ORIGIN is ${refusal.configuredOrigin}. Nothing was changed or deleted. Set OYSTER_ORIGIN back to ${refusal.seededOrigin} and deploy again; everything is still there. An Oyster cannot move to another address yet.`
+            : "This Oyster's data belongs to another OYSTER_OWNER_NAME. Nothing was changed or deleted. Set OYSTER_OWNER_NAME back to the name you first deployed with and deploy again; everything is still there.",
       },
       409,
     );

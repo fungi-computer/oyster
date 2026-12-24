@@ -263,15 +263,18 @@ export function workersMedia(
     );
     return context.json({ costMilliunits: providerCostMilliunits });
   });
-  routes.post("/cancel-attempt", computer(), async (context) => {
+  routes.post("/cancel-attempt", computer(), async (context, { principal }) => {
     const reference = Schema.decodeUnknownOption(
       Schema.fromJsonString(mediaGenerationReferenceSchema),
       { onExcessProperty: "error" },
     )(await context.req.text());
     if (reference._tag === "None" || reference.value.computerId !== computerId)
       return context.json({ error: "Invalid workspace media reference" }, 400);
-    // The page aborts its active requests. Durable generation remains restorable.
-    return context.json(null);
+    // Share stop custody with Hub while keeping a dispatched result restorable.
+    return service(principal).request("http://media/stop", {
+      method: "POST",
+      headers: { "X-Request-Id": reference.value.requestId },
+    });
   });
   return [
     {

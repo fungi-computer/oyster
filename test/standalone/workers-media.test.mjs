@@ -553,8 +553,23 @@ test("media refuses paths outside the workspace and forged Computer authority be
   }
 });
 
-test("cancel acknowledges only an admitted workspace reference without dispatching or changing durable work", async () => {
-  const fixture = await mediaFixture();
+test("cancel acknowledges only an admitted workspace reference without dispatching or changing durable work", async (t) => {
+  // A stop now asks the operation itself, so this needs a real one.
+  const { bucket, operations } = mediaStorage(t);
+  const adapters = workersMedia(
+    {
+      OYSTER_ORIGIN,
+      AI_GATEWAY_ID: "default",
+      AI: { run: () => assert.fail("a cancel must not call a provider") },
+      MEDIA_OPERATION: operations,
+    },
+    { computerId: "computer-media", files: r2FileSource(bucket, "computer/") },
+    "media-proof-tenant",
+  );
+  const fixture = await capabilityFixture({
+    capabilities: ["media.generation"],
+    adapters,
+  });
   const cancel = (computerId) =>
     fixture.app.request("/media/cancel-attempt", {
       method: "POST",

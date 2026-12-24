@@ -2166,7 +2166,6 @@ for (const scenario of [
       : outcome === "revoked"
         ? "standalone finishes revoked sender work but sends no evidence and refuses new mail"
         : `standalone delegation authenticates one ${scenario} reply, replays once and refuses foreign targets`,
-    { timeout: 15_000 },
     async (t) => {
       let announceTransportFailure;
       const transportFailed = new Promise((resolve) => {

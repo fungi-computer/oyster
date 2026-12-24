@@ -50,16 +50,19 @@ beforeEach(async () => {
   directory = await mkdtemp(join(scratch, "oyster-server-failure-"));
   home = await mkdtemp(join(scratch, "oyster-server-home-"));
   vi.stubEnv("HOME", home);
-  await mkdir(join(directory, "node_modules/wrangler/bin"), {
+  await mkdir(join(directory, ".oyster/runtime/node_modules/wrangler/bin"), {
     recursive: true,
   });
   await mkdir(
-    join(directory, "node_modules/@fungi.computer/oyster/dist/standalone"),
+    join(
+      directory,
+      ".oyster/runtime/node_modules/@fungi.computer/oyster/dist/standalone",
+    ),
     { recursive: true },
   );
   await writeFile(join(directory, ".oyster-owner"), "test-owner");
   await writeFile(
-    join(directory, "wrangler.jsonc"),
+    join(directory, ".oyster/runtime/wrangler.jsonc"),
     JSON.stringify({
       name: "server-failure-proof",
       main: "worker.ts",
@@ -97,7 +100,7 @@ it.each([
       await writeFile(
         join(
           directory,
-          "node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
+          ".oyster/runtime/node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
         ),
         "process.stdin.resume(); setInterval(() => {}, 1000);",
       );
@@ -127,7 +130,7 @@ it.each(["signal", "exit", "spawn-error"] as const)(
     await writeFile(
       join(
         directory,
-        "node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
+        ".oyster/runtime/node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
       ),
       kind === "signal"
         ? selfSignalScript("SIGTERM")
@@ -155,7 +158,7 @@ it("preserves an early log-stream failure through cancellation and child cleanup
   await writeFile(
     join(
       directory,
-      "node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
+      ".oyster/runtime/node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
     ),
     'require("node:fs").writeFileSync("child.pid", String(process.pid)); setInterval(() => {}, 1000);',
   );
@@ -193,7 +196,7 @@ it("retains the startup diagnosis when signaling its own child group is refused"
   await writeFile(
     join(
       directory,
-      "node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
+      ".oyster/runtime/node_modules/@fungi.computer/oyster/dist/standalone/try-worker.js",
     ),
     'require("node:fs").writeFileSync("worker.pid", String(process.pid)); console.error("[ERROR] Tenant origin must be HTTPS"); setInterval(() => {}, 1000);',
   );

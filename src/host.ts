@@ -2885,7 +2885,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
             )
             .join("")
         : "";
-    const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeHtml(installation.installationId)} · ${escapeHtml(title)}</title>${tabIcon}<link rel="stylesheet" href="${(await assets()).fonts.path}">${shellPreloads}`;
+    const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,interactive-widget=resizes-content"><title>${escapeHtml(installation.installationId)} · ${escapeHtml(title)}</title>${tabIcon}<link rel="stylesheet" href="${(await assets()).fonts.path}">${shellPreloads}`;
     const tail = `<script type="application/json" id="oyster-config">${JSON.stringify(config).replaceAll("<", "\\u003c")}</script><script src="${(await assets()).bootGuard.path}" data-page="${(await assets()).page.path}"></script><script type="module" src="${(await assets()).page.path}"></script>`;
     // The home shell is trusted: the host's page script renders it in this
     // top-level document, and it mounts each App's sandboxed frame inside

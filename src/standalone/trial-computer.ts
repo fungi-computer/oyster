@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Option, Schema } from "effect";
+import { trialRuntimeDirectory } from "./try-custody.js";
 
 const runtimeReason = Schema.Literals([
   "node",
@@ -64,7 +65,12 @@ export async function startTrialComputer(input: {
   signal.throwIfAborted();
   const child = spawn(
     process.env.FUNGI_LOCAL_COMPUTER ??
-      join(input.directory, "node_modules", ".bin", "fungi-local-computer"),
+      join(
+        trialRuntimeDirectory(input.directory),
+        "node_modules",
+        ".bin",
+        "fungi-local-computer",
+      ),
     ["attach"],
     { stdio: ["pipe", "pipe", "ignore"] },
   );

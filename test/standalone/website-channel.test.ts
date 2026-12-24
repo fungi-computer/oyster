@@ -19,6 +19,7 @@ import {
 } from "../../src/standalone/agents.js";
 import {
   standaloneWebsiteApp,
+  missingWebsiteSettings,
   standaloneWebsiteRoutes,
   type StandaloneWebsiteControl,
   type StandaloneWebsiteEnv,
@@ -315,9 +316,15 @@ describe("the public website surface", () => {
       OYSTER_WEBSITE_PROOF_KEY: proofKey,
       OYSTER_WEBSITE_ADDRESS_KEY: "short",
     });
+    const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
     const response = await post(binding, "/visitors", null);
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "website_unavailable" });
+    expect(logged).toHaveBeenCalledWith(
+      "website chat is closed; missing host settings:",
+      "OYSTER_WEBSITE_ADDRESS_KEY",
+    );
+    logged.mockRestore();
     await expect(mint(binding)).rejects.toThrow();
     const noProof = fixture({
       OYSTER_WEBSITE_ADDRESS_KEY: addressKey,
@@ -522,11 +529,63 @@ describe("the Agent a website runs on", () => {
   });
 });
 
+describe("the settings a website still needs", () => {
+  const key = "k".repeat(32);
+  it("says how this Oyster runs, so the owner is sent to the right place", () => {
+    const hostOf = (
+      OYSTER_ORIGIN: string,
+      AI?: Readonly<Record<string, never>>,
+    ) => missingWebsiteSettings({ OYSTER_ORIGIN, AI }).host;
+    // `oyster try` binds Workers AI too, but has no account behind it.
+    expect(hostOf("http://127.0.0.1:8787", {})).toBe("trial");
+    expect(hostOf("https://oyster.example.workers.dev", {})).toBe("cloudflare");
+    expect(hostOf("https://oyster.example")).toBe("server");
+    expect(hostOf("https://localhost:9876")).toBe("server");
+  });
+
+  it("names exactly the settings the public edge would refuse on", () => {
+    expect(missingWebsiteSettings({ OYSTER_ORIGIN: origin })).toMatchObject({
+      chat: ["OYSTER_WEBSITE_PROOF_KEY", "OYSTER_WEBSITE_ADDRESS_KEY"],
+      check: ["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"],
+    });
+    expect(
+      missingWebsiteSettings({
+        OYSTER_ORIGIN: origin,
+        OYSTER_WEBSITE_PROOF_KEY: key,
+        OYSTER_WEBSITE_ADDRESS_KEY: "too short",
+        TURNSTILE: "off",
+      }),
+    ).toMatchObject({ chat: ["OYSTER_WEBSITE_ADDRESS_KEY"], check: [] });
+    expect(
+      missingWebsiteSettings({
+        OYSTER_ORIGIN: origin,
+        OYSTER_WEBSITE_PROOF_KEY: key,
+        OYSTER_WEBSITE_ADDRESS_KEY: key,
+        TURNSTILE_SITE_KEY: "site",
+        TURNSTILE_SECRET_KEY: "secret",
+      }),
+    ).toMatchObject({ chat: [], check: [] });
+    expect(
+      missingWebsiteSettings({
+        OYSTER_ORIGIN: origin,
+        OYSTER_WEBSITE_PROOF_KEY: key,
+        OYSTER_WEBSITE_ADDRESS_KEY: key,
+        TURNSTILE_SITE_KEY: "site",
+      }).check,
+    ).toEqual(["TURNSTILE_SECRET_KEY"]);
+  });
+});
+
 describe("the owner's website controls", () => {
   const control = (calls: string[]): StandaloneWebsiteControl => ({
     read: () => {
       calls.push("read");
-      return Promise.resolve({ embedOrigin: origin, agents: [], websites: [] });
+      return Promise.resolve({
+        embedOrigin: origin,
+        missing: { host: "cloudflare", chat: [], check: [] },
+        agents: [],
+        websites: [],
+      });
     },
     create: () => {
       calls.push("create");

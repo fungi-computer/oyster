@@ -1,3 +1,4 @@
+import { hangLimits } from "../../tooling/repository/scripts/test-limits.mjs";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
@@ -17,6 +18,7 @@ export default defineConfig({
     }),
   ],
   test: {
+    ...hangLimits,
     include: ["test/connections/oauth-redirect.workers.test.mjs"],
   },
 });

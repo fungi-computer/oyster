@@ -15,6 +15,10 @@ import { tmpdir } from "node:os";
 import { parse } from "jsonc-parser";
 import { expect, it, vi } from "vitest";
 import * as z from "zod";
+import {
+  trialRuntimeDirectory,
+  trialWorkerConfigurationFile,
+} from "../../src/standalone/try-custody.js";
 import { startTrialWorker } from "../../src/standalone/try-worker.js";
 import { holdPort, startOnFreePort } from "./free-port.js";
 
@@ -42,7 +46,11 @@ async function writeScaffoldConfiguration(directory: string) {
   config.name = "prebuilt-worker-proof";
   config.main = "scaffold-source-does-not-exist.ts";
   delete config.containers;
-  await writeFile(join(directory, "wrangler.jsonc"), JSON.stringify(config));
+  await mkdir(trialRuntimeDirectory(directory), { recursive: true });
+  await writeFile(
+    trialWorkerConfigurationFile(directory),
+    JSON.stringify(config),
+  );
 }
 
 it("runs the built Worker with bundling disabled and no scaffold source", async () => {
@@ -62,6 +70,7 @@ it("runs the built Worker with bundling disabled and no scaffold source", async 
     expect(sourceMap.sources.length).toBeGreaterThan(0);
     expect(sourceMap.mappings.length).toBeGreaterThan(0);
     expect(sourceMap.sourcesContent).toBeUndefined();
+    expect(sourceMap.sourceRoot).toBeUndefined();
     await writeScaffoldConfiguration(directory);
     vi.stubEnv("HOME", join(directory, "home"));
     process.chdir(directory);
@@ -83,7 +92,7 @@ it("runs the built Worker with bundling disabled and no scaffold source", async 
     vi.unstubAllEnvs();
     await rm(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("names a missing or unreadable shipped bundle without printing startup credentials", async () => {
   const directory = await mkdtemp(join(tmpdir(), "oyster-prebuilt-missing-"));
@@ -97,7 +106,11 @@ it("names a missing or unreadable shipped bundle without printing startup creden
       "dir",
     );
     const child = join(childDirectory, "try-worker.js");
-    await copyFile(join(oyster, "dist/standalone/try-worker.js"), child);
+    for (const file of ["try-worker.js", "try-custody.js"])
+      await copyFile(
+        join(oyster, "dist/standalone", file),
+        join(childDirectory, file),
+      );
     for (const code of ["worker_bundle_missing", "worker_bundle_unreadable"]) {
       if (code === "worker_bundle_unreadable")
         await writeFile(
@@ -121,7 +134,7 @@ it("names a missing or unreadable shipped bundle without printing startup creden
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("exits with the taken port named when another program holds it", async () => {
   const directory = await mkdtemp(join(tmpdir(), "oyster-prebuilt-port-"));
@@ -147,7 +160,7 @@ it("exits with the taken port named when another program holds it", async () => 
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("refuses an occupied custom output directory without deleting its files", async () => {
   const directory = await mkdtemp(join(tmpdir(), "oyster-prebuilt-output-"));

@@ -28,103 +28,96 @@ const { OysterRegistry, oysterWorkerHost } = await import("../dist/workers.js");
 hooks.deregister();
 
 for (const early of [false, true])
-  test(
-    `standalone host forwards cancellation ${early ? "before Registry submit registers" : "while Registry waits"}`,
-    { timeout: 5000 },
-    async (t) => {
-      const database = new DatabaseSync(":memory:");
-      t.after(() => database.close());
-      const key = "native-cancel-owner-secret-123456789";
-      let home;
-      const registration = Promise.withResolvers();
-      const cancellation = Promise.withResolvers();
-      const registry = {
-        get: () => null,
-        approvalSubmit: async (_pin, call) => {
-          if (early) await registration.promise;
-          return home.submit(call);
-        },
-        approvalCancel: async (_pin, call) => {
-          await home.cancel(call);
-          cancellation.resolve();
-        },
-      };
-      const native = oysterWorkerHost(
-        {
-          OYSTER_OWNER_KEY: key,
-          OYSTER_ORIGIN: "https://oyster.test",
-          RELEASES: {},
-          REGISTRY: { getByName: () => registry },
-        },
-        ownerKeyAuth(key, "owner", memoryOwnerSessions()),
-      );
+  test(`standalone host forwards cancellation ${early ? "before Registry submit registers" : "while Registry waits"}`, async (t) => {
+    const database = new DatabaseSync(":memory:");
+    t.after(() => database.close());
+    const key = "native-cancel-owner-secret-123456789";
+    let home;
+    const registration = Promise.withResolvers();
+    const cancellation = Promise.withResolvers();
+    const registry = {
+      get: () => null,
+      approvalSubmit: async (_pin, call) => {
+        if (early) await registration.promise;
+        return home.submit(call);
+      },
+      approvalCancel: async (_pin, call) => {
+        await home.cancel(call);
+        cancellation.resolve();
+      },
+    };
+    const native = oysterWorkerHost(
+      {
+        OYSTER_OWNER_KEY: key,
+        OYSTER_ORIGIN: "https://oyster.test",
+        RELEASES: {},
+        REGISTRY: { getByName: () => registry },
+      },
+      ownerKeyAuth(key, "owner", memoryOwnerSessions()),
+    );
+    home = new OysterApprovalHome({
+      owner: fromNodeSqlite(database),
+      scope: tenantScope(defaultTenant, "https://oyster.test"),
+      current: async () => native,
+      commit: (write) => write(),
+    });
+    // The target need not be present: cancellation must never try to dispatch it.
+    home.ledger.setAutoApprove(
+      {
+        scope: { agentId: null },
+        family: { module: null, access: "write" },
+        enabled: false,
+      },
+      {
+        kind: "human",
+        memberId: "owner",
+        role: "owner",
+        actingForAgent: false,
+        mayUseOperation: true,
+      },
+    );
+    const controller = new globalThis.AbortController();
+    const call = {
+      actor: { kind: "member", memberId: "owner" },
+      installationId: "notes",
+      sessionId: null,
+      operation: "saveNote",
+      access: "write",
+      authorityFence: "generation-1",
+      requireHumanApproval: false,
+      idempotencyKey: "cancel-invocation",
+      input: {},
+      deadlineAt: Date.now() + 60_000,
+    };
+    const running = native.approvals.submit(call, controller.signal);
+    t.after(() => controller.abort());
+    const record = early ? undefined : await pendingRecord(home);
+    controller.abort();
+    if (early) {
+      await cancellation.promise;
+      // A new owner still sees terminal cancellation before the delayed RPC.
       home = new OysterApprovalHome({
         owner: fromNodeSqlite(database),
         scope: tenantScope(defaultTenant, "https://oyster.test"),
         current: async () => native,
         commit: (write) => write(),
       });
-      // The target need not be present: cancellation must never try to dispatch it.
-      home.ledger.setAutoApprove(
-        {
-          scope: { agentId: null },
-          family: { module: null, access: "write" },
-          enabled: false,
-        },
-        {
-          kind: "human",
-          memberId: "owner",
-          role: "owner",
-          actingForAgent: false,
-          mayUseOperation: true,
-        },
+      registration.resolve();
+    }
+    assert.deepEqual(await running, { kind: "refused", reason: "cancelled" });
+    if (record !== undefined)
+      assert.equal(home.ledger.get(record.recordId).state, "expired");
+    else
+      assert.equal(
+        (await home.capability({ kind: "member", memberId: "owner" }).list({}))
+          .items.length,
+        0,
       );
-      const controller = new globalThis.AbortController();
-      const call = {
-        actor: { kind: "member", memberId: "owner" },
-        installationId: "notes",
-        sessionId: null,
-        operation: "saveNote",
-        access: "write",
-        authorityFence: "generation-1",
-        requireHumanApproval: false,
-        idempotencyKey: "cancel-invocation",
-        input: {},
-        deadlineAt: Date.now() + 60_000,
-      };
-      const running = native.approvals.submit(call, controller.signal);
-      t.after(() => controller.abort());
-      const record = early ? undefined : await pendingRecord(home);
-      controller.abort();
-      if (early) {
-        await cancellation.promise;
-        // A new owner still sees terminal cancellation before the delayed RPC.
-        home = new OysterApprovalHome({
-          owner: fromNodeSqlite(database),
-          scope: tenantScope(defaultTenant, "https://oyster.test"),
-          current: async () => native,
-          commit: (write) => write(),
-        });
-        registration.resolve();
-      }
-      assert.deepEqual(await running, { kind: "refused", reason: "cancelled" });
-      if (record !== undefined)
-        assert.equal(home.ledger.get(record.recordId).state, "expired");
-      else
-        assert.equal(
-          (
-            await home
-              .capability({ kind: "member", memberId: "owner" })
-              .list({})
-          ).items.length,
-          0,
-        );
-      assert.deepEqual(await native.approvals.submit(call, controller.signal), {
-        kind: "refused",
-        reason: "cancelled",
-      });
-    },
-  );
+    assert.deepEqual(await native.approvals.submit(call, controller.signal), {
+      kind: "refused",
+      reason: "cancelled",
+    });
+  });
 
 test("native Oyster HTTP controls persist owner policy through the real registry and recheck the owner", async (t) => {
   const database = new DatabaseSync(":memory:");

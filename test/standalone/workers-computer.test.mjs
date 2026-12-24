@@ -6103,55 +6103,47 @@ async function failedColdLaunch(t) {
   return { ctx, grant, failure, files, events, pending };
 }
 
-test(
-  "a failed cold launch, ordinary retry and Stop preserve startup writes without destruction",
-  { timeout: 5_000 },
-  async (t) => {
-    const f = await failedColdLaunch(t);
-    const rebuilt = new ComputerDO({ ...f.ctx }, {});
-    const retry = await rebuilt.startHostedComputer(f.grant);
-    assert.equal(retry.error, "computer_unresponsive");
-    assert.equal(retry.runtimeId, f.failure.runtimeId);
-    assert.equal(f.files.get("/workspace/boot-draft"), "unsaved startup edit");
-    await assert.rejects(
-      rebuilt.getWorkspaceContainer().restart({}, false, f.failure.runtimeId),
-      {
-        code: "computer_unresponsive",
-        runtimeId: f.failure.runtimeId,
-      },
-    );
-    assert.equal(f.files.get("/workspace/boot-draft"), "unsaved startup edit");
-    const stopped = await rebuilt.stopHostedComputer(f.grant);
-    assert.equal(f.files.get("/workspace/boot-draft"), "unsaved startup edit");
-    assert.equal(stopped.error, "computer_unresponsive");
-    assert.equal(f.ctx.container.running, true);
-    await Promise.all(f.pending);
-    assert.equal(f.events.filter((event) => event === "start").length, 1);
-    assert.equal(f.events.filter((event) => event === "destroy").length, 0);
-  },
-);
+test("a failed cold launch, ordinary retry and Stop preserve startup writes without destruction", async (t) => {
+  const f = await failedColdLaunch(t);
+  const rebuilt = new ComputerDO({ ...f.ctx }, {});
+  const retry = await rebuilt.startHostedComputer(f.grant);
+  assert.equal(retry.error, "computer_unresponsive");
+  assert.equal(retry.runtimeId, f.failure.runtimeId);
+  assert.equal(f.files.get("/workspace/boot-draft"), "unsaved startup edit");
+  await assert.rejects(
+    rebuilt.getWorkspaceContainer().restart({}, false, f.failure.runtimeId),
+    {
+      code: "computer_unresponsive",
+      runtimeId: f.failure.runtimeId,
+    },
+  );
+  assert.equal(f.files.get("/workspace/boot-draft"), "unsaved startup edit");
+  const stopped = await rebuilt.stopHostedComputer(f.grant);
+  assert.equal(f.files.get("/workspace/boot-draft"), "unsaved startup edit");
+  assert.equal(stopped.error, "computer_unresponsive");
+  assert.equal(f.ctx.container.running, true);
+  await Promise.all(f.pending);
+  assert.equal(f.events.filter((event) => event === "start").length, 1);
+  assert.equal(f.events.filter((event) => event === "destroy").length, 0);
+});
 
-test(
-  "the admitted owner Restart discards a never-healthy generation's startup writes",
-  { timeout: 5_000 },
-  async (t) => {
-    const f = await failedColdLaunch(t);
-    const rebuilt = new ComputerDO({ ...f.ctx }, {});
-    // The HTTP boundary separately proves unconfirmed requests never enter here.
-    const replacement = await rebuilt.restartHostedComputer(
-      f.grant,
-      f.failure.runtimeId,
-    );
-    // This fixture's replacement daemon also refuses connections; it must retain
-    // that named failure rather than pretend the replacement became ready.
-    assert.equal(replacement.error, "computer_unresponsive");
-    assert.notEqual(replacement.runtimeId, f.failure.runtimeId);
-    assert.equal(f.files.has("/workspace/boot-draft"), false);
-    await Promise.all(f.pending);
-    assert.equal(f.events.filter((event) => event === "start").length, 2);
-    assert.equal(f.events.filter((event) => event === "destroy").length, 1);
-  },
-);
+test("the admitted owner Restart discards a never-healthy generation's startup writes", async (t) => {
+  const f = await failedColdLaunch(t);
+  const rebuilt = new ComputerDO({ ...f.ctx }, {});
+  // The HTTP boundary separately proves unconfirmed requests never enter here.
+  const replacement = await rebuilt.restartHostedComputer(
+    f.grant,
+    f.failure.runtimeId,
+  );
+  // This fixture's replacement daemon also refuses connections; it must retain
+  // that named failure rather than pretend the replacement became ready.
+  assert.equal(replacement.error, "computer_unresponsive");
+  assert.notEqual(replacement.runtimeId, f.failure.runtimeId);
+  assert.equal(f.files.has("/workspace/boot-draft"), false);
+  await Promise.all(f.pending);
+  assert.equal(f.events.filter((event) => event === "start").length, 2);
+  assert.equal(f.events.filter((event) => event === "destroy").length, 1);
+});
 
 test("a VM owner restarts only the observed generation after reconstruction", async (t) => {
   const database = new DatabaseSync(":memory:");

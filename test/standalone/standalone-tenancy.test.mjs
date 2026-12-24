@@ -178,6 +178,41 @@ test("another loopback name on the same port redirects to the canonical origin; 
   }
 });
 
+/** The one thing that repairs a changed address, and never deleting data. */
+const originMessage = (configured) =>
+  `This Oyster's data belongs to ${input.origin}, but OYSTER_ORIGIN is ${configured}. Nothing was changed or deleted. Set OYSTER_ORIGIN back to ${input.origin} and deploy again; everything is still there. An Oyster cannot move to another address yet.`;
+
+test("putting the old address or owner name back opens the same Oyster again", async () => {
+  const probe = fixture();
+  try {
+    const first = await probe.owner.seed(input);
+    for (const changed of [
+      { ...input, origin: "https://moved.test" },
+      { ...input, owner: { ...input.owner, subject: "renamed" } },
+    ]) {
+      assert.equal((await probe.owner.seed(changed)).kind, "refused");
+      assert.deepEqual(await probe.owner.seed(input), first);
+    }
+    const renamed = await standaloneWorker.default.fetch(
+      new globalThis.Request(`${input.origin}/`),
+      {
+        OYSTER_ORIGIN: input.origin,
+        OYSTER_OWNER_NAME: "renamed",
+        OYSTER_OWNER_KEY: "standalone-renamed-owner-key-24-characters",
+        TENANTS: { getByName: () => probe.owner },
+      },
+      {},
+    );
+    assert.equal(renamed.status, 409);
+    const { message, recovery } = await renamed.json();
+    assert.equal(recovery, "restore_owner_name");
+    assert.match(message, /Set OYSTER_OWNER_NAME back/u);
+    assert.doesNotMatch(message, /reset|delete this/u);
+  } finally {
+    probe.close();
+  }
+});
+
 test("a changed seed returns a typed refusal with the existing-data recovery", async () => {
   const probe = fixture();
   await probe.owner.seed(input);
@@ -192,7 +227,7 @@ test("a changed seed returns a typed refusal with the existing-data recovery", a
       code: "seed_configuration_changed",
       seededOrigin: input.origin,
       configuredOrigin: configured.origin,
-      recovery: "fresh_worker_name_or_reset_worker_data",
+      recovery: "restore_origin",
     });
 
     const changedEnv = {
@@ -213,8 +248,8 @@ test("a changed seed returns a typed refusal with the existing-data recovery", a
       code: "seed_configuration_changed",
       seededOrigin: input.origin,
       configuredOrigin: configured.origin,
-      recovery: "fresh_worker_name_or_reset_worker_data",
-      message: `Standalone seed/origin mismatch: existing data was seeded for ${input.origin}, but OYSTER_ORIGIN is ${configured.origin}. Deploy under a fresh Worker name or reset this Worker's data.`,
+      recovery: "restore_origin",
+      message: originMessage(configured.origin),
     });
   } finally {
     probe.close();
@@ -255,8 +290,8 @@ test("concurrent seed refusals give each real Worker request a readable response
       code: "seed_configuration_changed",
       seededOrigin: input.origin,
       configuredOrigin: origin,
-      recovery: "fresh_worker_name_or_reset_worker_data",
-      message: `Standalone seed/origin mismatch: existing data was seeded for ${input.origin}, but OYSTER_ORIGIN is ${origin}. Deploy under a fresh Worker name or reset this Worker's data.`,
+      recovery: "restore_origin",
+      message: originMessage(origin),
     });
   } finally {
     probe.close();
@@ -287,8 +322,8 @@ test("mesh connect preserves the typed seed refusal as readable recovery JSON", 
       code: "seed_configuration_changed",
       seededOrigin: input.origin,
       configuredOrigin: origin,
-      recovery: "fresh_worker_name_or_reset_worker_data",
-      message: `Standalone seed/origin mismatch: existing data was seeded for ${input.origin}, but OYSTER_ORIGIN is ${origin}. Deploy under a fresh Worker name or reset this Worker's data.`,
+      recovery: "restore_origin",
+      message: originMessage(origin),
     });
   } finally {
     probe.close();
@@ -532,7 +567,7 @@ test("concurrent and cold seed reuse preserves the registry-owned membership rev
         code: "seed_configuration_changed",
         seededOrigin: input.origin,
         configuredOrigin: input.origin,
-        recovery: "fresh_worker_name_or_reset_worker_data",
+        recovery: "restore_owner_name",
       },
     );
     assert.deepEqual(
@@ -542,7 +577,7 @@ test("concurrent and cold seed reuse preserves the registry-owned membership rev
         code: "seed_configuration_changed",
         seededOrigin: input.origin,
         configuredOrigin: "https://different.test",
-        recovery: "fresh_worker_name_or_reset_worker_data",
+        recovery: "restore_origin",
       },
     );
     assert.deepEqual(await cold.membershipOf(first.id, input.owner), original);

@@ -65,4 +65,7 @@ const sourceMap = z
   })
   .parse(JSON.parse(await readFile(mapPath, "utf8")));
 delete sourceMap.sourcesContent;
+// Wrangler sets sourceRoot to the build machine's absolute output directory.
+// Sources are already relative to the map, which moves with the Worker.
+if (sourceMap.sourceRoot === outdir) delete sourceMap.sourceRoot;
 await writeFile(mapPath, JSON.stringify(sourceMap));

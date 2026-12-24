@@ -91,12 +91,7 @@ const nodeCjsExternal = [
 ];
 // These packages omit their upstream license texts from the npm archives.
 // Retain their original packages when no verified source supplement is owned.
-const noticeExternal = [
-  "@nangohq/node",
-  "@cfworker/json-schema",
-  "clean-git-ref",
-  "diff3",
-];
+const noticeExternal = ["@cfworker/json-schema", "clean-git-ref", "diff3"];
 // These published declarations contain intentional optional type probes that
 // TypeScript understands but declaration bundlers cannot resolve as modules.
 const declarationExternal = ["@anthropic-ai/sdk", "openai"];
@@ -752,7 +747,7 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
     // Audit executable module URLs before dependency pruning. No generic URL
     // rewriting: Node CLI and Computer bundles intentionally keep their layouts.
     const oysterUrlOwners = new Set([
-      "dist/standalone/try-cli.js",
+      "dist/standalone/trial-project.js",
       "dist/standalone/local-desktop.js",
       "dist/standalone/try-worker.js",
       "dist/standalone/trial-dependencies.js",

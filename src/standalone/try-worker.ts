@@ -1,10 +1,13 @@
 // Private child of `oyster try`: credentials arrive over stdin, never argv.
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
-import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { unstable_DevEnv, type unstable_startWorker } from "wrangler";
 import * as z from "zod";
+import {
+  trialStateDirectory,
+  trialWorkerConfigurationFile,
+} from "./try-custody.js";
 import type { CredentialKeyring } from "@fungi.computer/veil/credential-store";
 
 const inputSchema = z.strictObject({
@@ -70,7 +73,7 @@ export function trialWorkerConfiguration(input: {
     Object.entries(keys).filter(([id]) => id !== activeKeyId),
   );
   return {
-    config: join(input.directory, "wrangler.jsonc"),
+    config: trialWorkerConfigurationFile(input.directory),
     entrypoint: prebuiltWorker,
     build: { bundle: false, minify: false },
     sendMetrics: false,
@@ -91,6 +94,7 @@ export function trialWorkerConfiguration(input: {
     },
     dev: {
       remote: false,
+      persist: trialStateDirectory(input.directory),
       server: { hostname: "127.0.0.1", port: input.port },
       inspector: false,
       enableContainers: false,
