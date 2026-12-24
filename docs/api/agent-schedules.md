@@ -120,19 +120,19 @@ const agentSchedulePageSchema: Schema.Struct<{
      agentId: Schema.String;
      kind: Schema.Literal<"loop">;
      schedule: Schema.Struct<{
-        sessionId: Schema.String;
-        loopId: Schema.String;
-        origin: Schema.Literals<...>;
         expiresAt: Schema.NullOr<...>;
+        reason: Schema.NullOr<...>;
+        sessionId: Schema.String;
         prompt: Schema.String;
-        mode: Schema.Literals<...>;
         cron: Schema.NullOr<...>;
         state: Schema.Literals<...>;
-        commandId: Schema.String;
-        reason: Schema.NullOr<...>;
-        nextDueAt: Schema.NullOr<...>;
         lastError: Schema.NullOr<...>;
+        nextDueAt: Schema.NullOr<...>;
+        origin: Schema.Literals<...>;
+        commandId: Schema.String;
+        mode: Schema.Literals<...>;
         consecutiveFailures: Schema.Int;
+        loopId: Schema.String;
      }>;
   }>]>>;
   next: Schema.NullOr<Schema.Struct<{

@@ -1,5 +1,58 @@
 # @fungi.computer/oyster
 
+## 0.93.0
+
+### Minor Changes
+
+- Changes since 0.92.0:
+
+  - fix(oyster): document the loop row as the schedules door sends it
+  - fix(oyster): start the packed worker on celld again
+  - perf(oyster): load browser and web tools on first use
+  - fix(models): list claude opus 5.6 and sonnet 5.6
+  - fix(oyster): name the owner on their own replies to a visitor
+  - fix(oyster): show the owner that taking over worked
+  - fix(create-fungi-app): say why a command failed and what to do next
+  - fix(oyster): build npm apps with oyster's own npm and name the real reason
+  - feat(oyster): let the owner answer website visitors from Grove
+  - fix(loop): keep loops running until they are stopped
+  - fix(oyster): say that an App's Workflows use other Apps without asking
+  - fix(oyster): never follow a redirect when delivering a webhook
+  - fix(keys): let only its owner or a Team admin end a Team key
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.49.6
+  - @fungi.computer/approvals@0.6.14
+  - @fungi.computer/darkroom@0.15.3
+  - @fungi.computer/ear-tag@0.3.5
+  - @fungi.computer/knapsack@0.6.6
+  - @fungi.computer/mycelium@0.6.37
+  - @fungi.computer/parakeet@0.27.0
+  - @fungi.computer/session-wire@0.0.85
+  - @fungi.computer/shiitake-extensions@0.17.92
+  - @fungi.computer/shiitake@0.29.0
+  - @fungi.computer/sprite-zdog@0.3.7
+  - @fungi.computer/braid@0.9.24
+  - @fungi.computer/computer@0.26.8
+  - @fungi.computer/nacre@0.19.6
+  - @fungi.computer/workflows-wire@0.7.121
+  - @fungi.computer/computer-contract@0.6.71
+  - @fungi.computer/veil@0.15.1
+  - @fungi.computer/zookeeper@0.1.89
+  - @fungi.computer/caps@0.27.8
+
 ## 0.92.0
 
 ### Minor Changes

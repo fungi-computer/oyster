@@ -1,17 +1,13 @@
 import type { CapabilitySource } from "@fungi.computer/mycelium";
 import { match } from "path-to-regexp";
-import {
-  bindingSessions,
-  browserCapabilitySource,
-  createBrowser,
-  liveView,
-  liveViewPaths,
-  type Browser,
-  type BrowserBinding,
-  type BrowserMeter,
-  type SaveBrowserFile,
+import type {
+  Browser,
+  BrowserBinding,
+  BrowserMeter,
+  SaveBrowserFile,
 } from "../browser/index.js";
 import { causeClass } from "../cause-class.js";
+import { loadLazily } from "../lazy-import.js";
 
 /**
  * A standalone Oyster's `BrowserHost`: its own Workers BROWSER binding, no
@@ -30,10 +26,19 @@ const ownerFundedMeter: BrowserMeter = {
   release: () => Promise.resolve(),
 };
 
+/** The browser loads with its first tool catalog or live view, not at start. */
+const loadBrowser = () =>
+  loadLazily(() => import("../browser/index.js"), "Oyster's cloud browser");
+
+type BrowserModule = Awaited<ReturnType<typeof loadBrowser>>;
+
 /** One Browser per binding per isolate, so a lease survives between calls. */
 const browsers = new WeakMap<BrowserBinding, Browser>();
 
-function standaloneBrowser(binding: BrowserBinding): Browser {
+function standaloneBrowser(
+  { bindingSessions, createBrowser }: BrowserModule,
+  binding: BrowserBinding,
+): Browser {
   let browser = browsers.get(binding);
   if (browser === undefined) {
     browser = createBrowser(
@@ -88,24 +93,32 @@ export function standaloneBrowserSource(
           release: () => Promise.resolve(),
         }),
     };
-  const browser = standaloneBrowser(binding);
-  return browserCapabilitySource({
-    identity,
-    browser: {
-      call: (owner, op, signal) => browser.call(owner, op, signal),
-      handoff: (owner, leaseId) => {
-        browser.handoff(owner, leaseId);
-        return Promise.resolve();
-      },
+  return {
+    id: "cloud-browser",
+    acquire: async (context) => {
+      const loaded = await loadBrowser();
+      const browser = standaloneBrowser(loaded, binding);
+      return loaded
+        .browserCapabilitySource({
+          identity,
+          browser: {
+            call: (owner, op, signal) => browser.call(owner, op, signal),
+            handoff: (owner, leaseId) => {
+              browser.handoff(owner, leaseId);
+              return Promise.resolve();
+            },
+          },
+          quickReads: false,
+          saveFile,
+          handoff: {
+            channel: null,
+            viewPath: (owner, leaseId) =>
+              loaded.liveViewPaths(viewBase(owner.agentId, leaseId)).view,
+          },
+        })
+        .acquire(context);
     },
-    quickReads: false,
-    saveFile,
-    handoff: {
-      channel: null,
-      viewPath: (owner, leaseId) =>
-        liveViewPaths(viewBase(owner.agentId, leaseId)).view,
-    },
-  });
+  };
 }
 
 /**
@@ -121,13 +134,14 @@ export function standaloneBrowserLiveView(
   const route = match<{ leaseId: string; part: string }>(
     "/cloud-browser/:leaseId/:part",
   );
-  const handlers = (leaseId: string) => {
+  const handlers = async (leaseId: string) => {
     if (binding === undefined) return null;
+    const loaded = await loadBrowser();
     const { teamId, agentId } = identity();
-    const browser = standaloneBrowser(binding);
-    return liveView(
+    const browser = standaloneBrowser(loaded, binding);
+    return loaded.liveView(
       (action, signal) => browser.member(teamId, leaseId, action, signal),
-      liveViewPaths(viewBase(agentId, leaseId)),
+      loaded.liveViewPaths(viewBase(agentId, leaseId)),
       (event, cause) => {
         console.warn("Oyster browser", {
           kind: event,
@@ -137,18 +151,17 @@ export function standaloneBrowserLiveView(
     );
   };
   const none = () => Response.json({ error: "no_browser" }, { status: 404 });
-  return (request) => {
+  return async (request) => {
     const found = route(new URL(request.url).pathname);
-    if (found === false) return Promise.resolve(none());
+    if (found === false) return none();
     const { leaseId, part } = found.params;
-    const view = handlers(leaseId);
-    if (view === null) return Promise.resolve(none());
-    if (part === "view" && request.method === "GET")
-      return Promise.resolve(view.page());
+    const view = await handlers(leaseId);
+    if (view === null) return none();
+    if (part === "view" && request.method === "GET") return view.page();
     if (part === "frame" && request.method === "GET")
       return view.frame(request.signal);
     if (part === "input" && request.method === "POST")
       return view.input(request, request.signal);
-    return Promise.resolve(none());
+    return none();
   };
 }

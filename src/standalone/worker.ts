@@ -69,6 +69,8 @@ import { serveDoors } from "../authorization.js";
 import { standaloneWorkerRoutes } from "./worker-routes.js";
 import { doorFailureHandler } from "../door-errors.js";
 import { standaloneOwnerRoutes } from "./owner-routes.js";
+import { agentDirectoryForScope } from "./agent-directory.js";
+import { standaloneWebsiteCapabilities } from "./website-takeover.js";
 import { standaloneDiscordApp } from "./discord-channels.js";
 import {
   standaloneWebsiteApp,
@@ -197,6 +199,12 @@ const standaloneRoot = (
     capabilities: (env, workspace, scope) => [
       ...standaloneComputerCapabilities(env, workspace, scope),
       ...workersMedia(env, workspace, scope.tenantId),
+      // A website is served from the default tenant's directory, which owns it.
+      ...(scope.tenantId === defaultTenant
+        ? standaloneWebsiteCapabilities(env, () =>
+            agentDirectoryForScope(env, scope),
+          )
+        : []),
     ],
     // A presented bearer names the library that issued it; only that
     // library's run owner admits it, for one installation repository and scope.

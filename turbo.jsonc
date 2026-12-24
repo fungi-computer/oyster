@@ -7,6 +7,13 @@
     "pack": {
       "outputs": [".botanical/tarball/**", ".botanical/package/package.json"],
     },
+    // The packed proof also starts Oyster on the pinned celld.
+    "stranger": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/tooling/celld-platform/runtime/**",
+      ],
+    },
     "build:workbench": {
       "dependsOn": ["build"],
       "cache": false,

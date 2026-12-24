@@ -1198,6 +1198,9 @@ try {
         scheduleId: armed.scheduleId,
         installationId: "trellis",
         workflowId: "scheduled",
+        // The version it starts, and the Apps it was switched on with.
+        commit: scheduleTarget.commit,
+        bindings: scheduleTarget.bindings,
         triggerId: "clock",
         cron: { expression: "*/5 * * * *", timeZone: "UTC" },
         nextDueAt: 0,

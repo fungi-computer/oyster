@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { findPackageJSON } from "node:module";
 import { readFile } from "node:fs/promises";
-import { URL } from "node:url";
+import process from "node:process";
+import { pathToFileURL, URL } from "node:url";
 const { Request } = globalThis;
 import assert from "node:assert/strict";
 import { valid, satisfies } from "semver";
@@ -692,4 +693,17 @@ try {
   assert.equal(outside.status, 404);
 } finally {
   await memberUi.close();
+}
+
+// celld is a Linux host. The proof itself stays in the repository, beside the
+// pinned celld; `pnpm run stranger` names the package that owns both.
+if (process.platform === "linux") {
+  assert.ok(process.env.npm_package_json, "run this through `pnpm stranger`");
+  const { proveCelldStart } = await import(
+    new URL(
+      "./test/stranger/celld-runtime.mjs",
+      pathToFileURL(process.env.npm_package_json),
+    ).href
+  );
+  await proveCelldStart(import.meta.dirname);
 }

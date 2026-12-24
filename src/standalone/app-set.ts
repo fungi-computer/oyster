@@ -20,7 +20,7 @@ import {
   publishSource,
   type PackOptions,
 } from "../pack.js";
-import { appBuildRecipe, readBuildManifest } from "../build/workspace-build.js";
+import { appBuildRecipe, readBuildManifest } from "../build/build-manifest.js";
 import { parseSourceRevision } from "@fungi.computer/puffball";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
 import {

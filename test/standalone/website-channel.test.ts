@@ -11,6 +11,16 @@ import { z } from "zod";
 
 import { ownerOrKeyAuth } from "../../src/auth.js";
 import { serveHost } from "../../src/authorization.js";
+import type { AppCapabilityId } from "@fungi.computer/puffball/app";
+import {
+  appWebsiteConversationSchema,
+  appWebsiteReplyResponseSchema,
+  appWebsiteConversationPageSchema,
+  appWebsitePageSchema,
+} from "@fungi.computer/agar/channels";
+import { capabilityFixture } from "../../src/testing/capabilities.js";
+import type { TenantPrincipal } from "../../src/tenant.js";
+import { standaloneWebsiteCapabilities } from "../../src/standalone/website-takeover.js";
 import { channelIds } from "../../src/channels/ids.js";
 import type { WebsiteBinding } from "../../src/channels/web-binding.js";
 import {
@@ -526,6 +536,193 @@ describe("the Agent a website runs on", () => {
     if ("error" in paused) throw new Error(paused.error);
     expect(await denied("visitor-session")).not.toContain(false);
     expect(await denied("owner-session")).not.toContain(true);
+  });
+});
+
+describe("the owner answering a visitor from an App", () => {
+  const both = ["channels.read", "channels.personal.manage"] as const;
+  /** The App gate, the shipped routes and the visitor's real Agent, as one host. */
+  async function takeover(
+    options: Readonly<{
+      as?: TenantPrincipal;
+      capabilities?: readonly AppCapabilityId[];
+      admitted?: boolean;
+    }> = {},
+  ) {
+    const f = fixture();
+    const visitor = await f.mint(f.binding);
+    const say = async (requestId: string, text: string) => {
+      const sent = await f.post(f.binding, "/messages", visitor.accessToken, {
+        requestId,
+        text,
+      });
+      expect(sent.status).toBe(202);
+      await f.settle();
+    };
+    const visitorSees = async () =>
+      (await f.post(f.binding, "/session", visitor.accessToken)).text();
+    const appFor = async (
+      as: TenantPrincipal,
+      capabilities: readonly AppCapabilityId[] = both,
+      admitted = true,
+    ) => {
+      const host = await capabilityFixture({
+        capabilities,
+        admitted,
+        adapters: standaloneWebsiteCapabilities(f.env, () => ({
+          websiteList: (principal) =>
+            Promise.resolve(f.directory.websiteList(principal)),
+        })),
+        authenticate: () =>
+          Promise.resolve({ kind: "admitted", principal: as }),
+      });
+      return (
+        path: string,
+        body?: Readonly<Record<string, string | number | boolean>>,
+      ) => {
+        const headers = {
+          "X-Oyster-Installation": "capability-fixture",
+          "content-type": "application/json",
+        };
+        return Promise.resolve(
+          host.app.request(
+            `${origin}/channels/websites${path}`,
+            body === undefined
+              ? { headers }
+              : { method: "POST", headers, body: JSON.stringify(body) },
+          ),
+        );
+      };
+    };
+    const conversations = `/${f.binding.bindingId}/conversations`;
+    await say("ask-1", "Do you sell ferns?");
+    const [conversation] = await f
+      .agentFor(f.binding)
+      .bindingConversations(f.binding.bindingId);
+    if (conversation === undefined) throw new Error("No visitor conversation");
+    return {
+      ...f,
+      say,
+      visitorSees,
+      appFor,
+      app: await appFor(
+        options.as ?? owner,
+        options.capabilities,
+        options.admitted,
+      ),
+      conversations,
+      at: `${conversations}/${conversation.sessionId}`,
+      state: async () => {
+        const [current] = await f
+          .agentFor(f.binding)
+          .bindingConversations(f.binding.bindingId);
+        return current?.handoff;
+      },
+    };
+  }
+  const change = (expectedVersion: number) => ({
+    expectedVersion,
+    confirm: false,
+  });
+
+  it("takes over, answers, keeps the Agent silent, then hands back", async () => {
+    const t = await takeover();
+    // The stand-in model says the same thing each turn, so count its answers.
+    const agentAnswers = async () =>
+      (await t.visitorSees()).split("The fern is fine").length - 1;
+    expect(await agentAnswers()).toBe(1);
+    const listed = appWebsitePageSchema.parse(await (await t.app("")).json());
+    expect(listed.websites).toEqual([
+      {
+        bindingId: t.binding.bindingId,
+        agentId: t.chosen.agentId,
+        origins: ["https://shop.example"],
+        lifecycle: "active",
+      },
+    ]);
+    const page = appWebsiteConversationPageSchema.parse(
+      await (await t.app(t.conversations)).json(),
+    );
+    expect(page.conversations).toMatchObject([
+      { held: false, heldByYou: false, holdVersion: 0 },
+    ]);
+
+    const held = await t.app(`${t.at}/hold`, change(0));
+    expect(held.status).toBe(200);
+    expect(
+      // Strict, as the App parses what this method returns.
+      appWebsiteConversationSchema.parse(await held.json()),
+    ).toMatchObject({ heldByYou: true, heldByName: "Owner", holdVersion: 1 });
+
+    await t.say("ask-2", "Is anyone there?");
+    expect(await agentAnswers()).toBe(1);
+
+    const reply = { requestId: "answer-1", text: "Yes, this is the owner." };
+    const sent = await t.app(`${t.at}/replies`, reply);
+    expect(sent.status).toBe(202);
+    appWebsiteReplyResponseSchema.parse(await sent.json());
+    // The same request again is the same reply, not a second one.
+    expect((await t.app(`${t.at}/replies`, reply)).status).toBe(202);
+    const seen = await t.visitorSees();
+    expect(seen.split("Yes, this is the owner.")).toHaveLength(2);
+    expect(await agentAnswers()).toBe(1);
+
+    const released = await t.app(`${t.at}/release`, change(1));
+    expect(released.status).toBe(200);
+    expect(
+      appWebsiteConversationSchema.parse(await released.json()),
+    ).toMatchObject({ held: false, holdVersion: 2 });
+    expect(await t.state()).toMatchObject({ state: "agent" });
+    expect((await t.app(`${t.at}/replies`, reply)).status).toBe(409);
+    await t.say("ask-3", "And ivy?");
+    expect(await agentAnswers()).toBe(2);
+  });
+
+  it("refuses a stale takeover, an unknown conversation and a malformed action", async () => {
+    const t = await takeover();
+    expect((await t.app(`${t.at}/hold`, change(7))).status).toBe(409);
+    expect(
+      (await t.app(`${t.conversations}/another/hold`, change(0))).status,
+    ).toBe(404);
+    expect((await t.app(`/chb_other/conversations`)).status).toBe(404);
+    expect((await t.app(`${t.at}/hold`, {})).status).toBe(400);
+    expect(await t.state()).toEqual({ state: "agent", version: 0 });
+  });
+
+  it("lets nobody but the owner read, take over, answer, dismiss or hand back", async () => {
+    const t = await takeover();
+    expect((await t.app(`${t.at}/hold`, change(0))).status).toBe(200);
+    const others: readonly TenantPrincipal[] = [
+      stranger,
+      { ...stranger, role: "admin" },
+      { actor: { kind: "agent", agentId: t.chosen.agentId } },
+    ];
+    for (const other of others) {
+      const app = await t.appFor(other);
+      const answers = [
+        await app(""),
+        await app(t.conversations),
+        await app(`${t.at}/hold`, { expectedVersion: 1, confirm: true }),
+        await app(`${t.at}/replies`, { requestId: "x", text: "Not me" }),
+        await app(`${t.at}/dismiss`, { expectedVersion: 1 }),
+        await app(`${t.at}/release`, { expectedVersion: 1, confirm: true }),
+      ];
+      expect(answers.map(({ status }) => status)).toEqual(Array(6).fill(403));
+    }
+    expect(await t.state()).toMatchObject({ state: "person", version: 1 });
+    expect(await t.visitorSees()).not.toContain("Not me");
+  });
+
+  it("gives an App only what the owner approved for it", async () => {
+    const reader = await takeover({ capabilities: ["channels.read"] });
+    expect((await reader.app(reader.conversations)).status).toBe(200);
+    expect((await reader.app(`${reader.at}/hold`, change(0))).status).toBe(403);
+    const unapproved = await takeover({ admitted: false });
+    expect((await unapproved.app("")).status).toBe(403);
+    expect(
+      (await unapproved.app(`${unapproved.at}/hold`, change(0))).status,
+    ).toBe(403);
+    expect(await unapproved.state()).toEqual({ state: "agent", version: 0 });
   });
 });
 

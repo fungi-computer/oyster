@@ -12,7 +12,7 @@ import {
 import {
   appBuildRecipe,
   readBuildManifest,
-} from "../../src/build/workspace-build.js";
+} from "../../src/build/build-manifest.js";
 import { normalizeAppPublisherRecipe } from "@fungi.computer/oyster/build-contract";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";

@@ -274,31 +274,33 @@ function verifiedBootUi(
   };
 }
 
-export const bootCheckResultSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("passed") }),
-  z.strictObject({
-    kind: z.literal("not_checked"),
-    code: z.enum([
-      "boot_runner_unavailable",
-      "boot_browser_binding_missing",
-      "boot_timeout",
-      "boot_clone_unavailable",
-      "boot_cleanup_failed",
-      "boot_browser_account_full",
-      "boot_browser_capacity_full",
-    ]),
-  }),
-  z
-    .strictObject({
-      kind: z.literal("refused"),
-      code: bootFailureSchema,
-      diagnostics: bootMountDiagnosticsSchema.optional(),
-    })
-    .refine(
-      (result) =>
-        result.diagnostics === undefined || result.code === "ui_mount_failed",
-    ),
-]);
+export const bootCheckResultSchema = z.lazy(() =>
+  z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("passed") }),
+    z.strictObject({
+      kind: z.literal("not_checked"),
+      code: z.enum([
+        "boot_runner_unavailable",
+        "boot_browser_binding_missing",
+        "boot_timeout",
+        "boot_clone_unavailable",
+        "boot_cleanup_failed",
+        "boot_browser_account_full",
+        "boot_browser_capacity_full",
+      ]),
+    }),
+    z
+      .strictObject({
+        kind: z.literal("refused"),
+        code: bootFailureSchema,
+        diagnostics: bootMountDiagnosticsSchema.optional(),
+      })
+      .refine(
+        (result) =>
+          result.diagnostics === undefined || result.code === "ui_mount_failed",
+      ),
+  ]),
+);
 export type BootCheckResult = z.output<typeof bootCheckResultSchema>;
 
 /** A UI check recorded on an installation operation, never installation authority. */

@@ -1,3 +1,7 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { inspect } from "node:util";
 import { selfSignalScript } from "../../../../tooling/proof-runner/process-group.mjs";
 import * as Effect from "effect/Effect";
 import { runHtmlCommand } from "../../src/build/local-build.js";
@@ -52,4 +56,35 @@ it("keeps the final command explanation and drops earlier warnings", async () =>
   expect(diagnostic).toBe(
     "HTML command exited 2: Could not compile main.ts Missing import",
   );
+});
+
+it("names the bundler's reason and place, not its closing stack", async () => {
+  const { build } = await import("vite");
+  const root = await mkdtemp(join(tmpdir(), "oyster-bundler-reason-"));
+  try {
+    await writeFile(
+      join(root, "index.html"),
+      '<script type="module" src="./App.ts"></script>',
+    );
+    await writeFile(join(root, "App.ts"), "export {};\nconst broken = ;\n");
+    const failure: unknown = await build({
+      root,
+      configFile: false,
+      logLevel: "silent",
+      build: { write: false },
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    // Node prints an uncaught error with its stack and fields, as here.
+    const printed = `${inspect(failure)}\n\nNode.js v24.24.0\n`;
+    const diagnostic = await failedCommandDiagnostic(
+      `process.stderr.write(${JSON.stringify(printed)}); process.exitCode = 1`,
+    );
+    expect(diagnostic).toMatch(
+      /^HTML command exited 1: Unexpected token \(.*App\.ts:2:16\)$/u,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

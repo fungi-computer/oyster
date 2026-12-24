@@ -76,6 +76,7 @@ import {
   type ChannelPrecheckDenial,
   type ChannelConversation,
   type ChannelConversations,
+  type ChannelHandoffResult,
 } from "../channels/conversations.js";
 import { upgradeStoredAuthors } from "../channels/stored-authors.js";
 import {
@@ -136,6 +137,12 @@ import {
   createComputerSkillSource,
 } from "./computer-skill-source.js";
 import { channelSessionDoor } from "./channel-session-door.js";
+import {
+  createChannelOperator,
+  type AddressedConversation,
+  type ChannelOperatorPerson,
+  type ChannelReplyResult,
+} from "../channels/operator.js";
 import { createAuthenticatedVisitorChannel } from "../channels/visitor-channel.js";
 import { verifyVisitor, type ProvenVisitor } from "./visitor-proof.js";
 import { createVisitorStreamSlots } from "../channels/visitor-stream-slots.js";
@@ -1247,6 +1254,50 @@ export abstract class StandaloneAgentBase<
         return line === null ? [] : [line];
       }),
     };
+  }
+  private channelOperator() {
+    return createChannelOperator({
+      conversations: () => this.channelConversations(),
+      sessionDoor: () => this.channelSessionDoor(),
+      cancelRunningTurn: async (sessionId) => {
+        const session = (await this.shiitake()).session(sessionId);
+        const { queue } = (await session.read()).activity;
+        if (queue.state === "running")
+          await session.cancel({ commandId: queue.commandId });
+      },
+    });
+  }
+  /** Take over, hand back or dismiss for the owner; the host admits the owner first. */
+  async changeConversation(
+    person: ChannelOperatorPerson,
+    change: AddressedConversation &
+      Readonly<{
+        kind: "hold" | "release" | "dismiss";
+        expectedVersion: number;
+        confirm: boolean;
+      }>,
+  ): Promise<ChannelHandoffResult> {
+    if ((await this.loadChannelBinding(change.bindingId)) === null)
+      return { kind: "not_found" };
+    const operator = this.channelOperator();
+    switch (change.kind) {
+      case "hold":
+        return operator.hold(person, change);
+      case "release":
+        return operator.release(person.id, change);
+      case "dismiss":
+        return operator.dismiss(change);
+    }
+  }
+  /** Say one thing to the visitor as the owner, without starting the Agent. */
+  async replyToConversation(
+    person: ChannelOperatorPerson,
+    reply: AddressedConversation &
+      Readonly<{ requestId: string; text: string }>,
+  ): Promise<ChannelReplyResult> {
+    return (await this.loadChannelBinding(reply.bindingId)) === null
+      ? { kind: "not_found" }
+      : this.channelOperator().reply(person, reply);
   }
   private channelBinding(bindingId: string): ConversationBinding | null {
     return this.websiteBindings.get(bindingId) ?? null;

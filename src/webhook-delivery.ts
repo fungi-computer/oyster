@@ -20,6 +20,8 @@ export async function attemptWebhook(
         target.previousSecret,
       ),
       body: delivery.body,
+      // A signed delivery goes to the address its owner typed and no further.
+      redirect: "manual",
       signal: AbortSignal.timeout(10_000),
     });
     await response.body?.cancel();

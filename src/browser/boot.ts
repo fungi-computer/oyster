@@ -24,13 +24,7 @@ import type { BrowserSessions } from "./sessions.js";
  * accepted only for a loopback origin.
  */
 
-/**
- * The version of this check's judgement. A recorded result is reused only
- * for the same version; changing what counts as mounted, or what is
- * recordable as a verdict, bumps it. v2: a host or transport failure (the
- * parent page not loading, a dropped browser) is never a verdict.
- */
-export const BOOT_CHECK_VERSION = "boot-page-v2";
+export { BOOT_CHECK_VERSION } from "./boot-version.js";
 
 /** One boot check: the host's capability-route origin, the candidate and its token. */
 export type BootPageTarget = Readonly<{

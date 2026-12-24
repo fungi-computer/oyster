@@ -10,6 +10,9 @@
   // function and class the bundle declares. Startup pays for both.
   "minify": true,
   "keep_names": false,
+  // `debug` reads this to choose its browser build. Its Node build asks for a
+  // terminal at startup, which celld refuses.
+  "define": { "process.type": "\"renderer\"" },
   "upload_source_maps": true,
   "workers_dev": true,
   "preview_urls": false,

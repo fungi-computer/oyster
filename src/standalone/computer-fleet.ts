@@ -39,52 +39,61 @@ const restartRequest = z.strictObject({
   runtimeId: z.string().min(1).max(128),
   confirmUnsavedFileLoss: z.boolean().default(false),
 });
-export const standaloneFleetRequestSchema = z.discriminatedUnion("operation", [
-  z.strictObject({
-    operation: z.literal("create"),
-    request: computerCreateRequestSchema.pick({
-      name: true,
-      size: true,
-      requestId: true,
+export const standaloneFleetRequestSchema = z.lazy(() =>
+  z.discriminatedUnion("operation", [
+    z.strictObject({
+      operation: z.literal("create"),
+      request: computerCreateRequestSchema.pick({
+        name: true,
+        size: true,
+        requestId: true,
+      }),
     }),
-  }),
-  z.strictObject({
-    operation: z.enum(["list", "choices"]),
-    page: computerPageSchema,
-  }),
-  z.strictObject({
-    operation: z.enum(["read", "resolve", "state", "start", "stop", "select"]),
-    computerId: fleetComputerId,
-  }),
-  restartRequest.extend({
-    computerId: fleetComputerId,
-    confirmUnsavedFileLoss: z.literal(true),
-  }),
-  z.strictObject({
-    operation: z.literal("backends"),
-    computerId: fleetComputerId,
-  }),
-  z.strictObject({
-    operation: z.literal("attach-local"),
-    request: localBackendAttachSchema,
-  }),
-  z.strictObject({
-    operation: z.literal("detach-local"),
-    request: z.union([
-      localBackendDetachSchema,
-      localBackendDetachRequestSchema,
-    ]),
-  }),
-  z.strictObject({
-    operation: z.enum(["read-internet-access", "read-keep-awake"]),
-    computerId: fleetComputerId,
-  }),
-  z.strictObject({
-    operation: z.enum(["set-internet-access", "set-keep-awake"]),
-    computerId: fleetComputerId,
-    enabled: z.boolean(),
-  }),
-]);
+    z.strictObject({
+      operation: z.enum(["list", "choices"]),
+      page: computerPageSchema,
+    }),
+    z.strictObject({
+      operation: z.enum([
+        "read",
+        "resolve",
+        "state",
+        "start",
+        "stop",
+        "select",
+      ]),
+      computerId: fleetComputerId,
+    }),
+    restartRequest.extend({
+      computerId: fleetComputerId,
+      confirmUnsavedFileLoss: z.literal(true),
+    }),
+    z.strictObject({
+      operation: z.literal("backends"),
+      computerId: fleetComputerId,
+    }),
+    z.strictObject({
+      operation: z.literal("attach-local"),
+      request: localBackendAttachSchema,
+    }),
+    z.strictObject({
+      operation: z.literal("detach-local"),
+      request: z.union([
+        localBackendDetachSchema,
+        localBackendDetachRequestSchema,
+      ]),
+    }),
+    z.strictObject({
+      operation: z.enum(["read-internet-access", "read-keep-awake"]),
+      computerId: fleetComputerId,
+    }),
+    z.strictObject({
+      operation: z.enum(["set-internet-access", "set-keep-awake"]),
+      computerId: fleetComputerId,
+      enabled: z.boolean(),
+    }),
+  ]),
+);
 
 export type StandaloneFleetRequest = z.input<
   typeof standaloneFleetRequestSchema

@@ -60,7 +60,7 @@ import {
   uiBootCheckOutcomeSchema,
   type UiBootCheckOutcome,
 } from "./boot-gate.js";
-import { BOOT_CHECK_VERSION, checkBootPage } from "./browser/boot.js";
+import { BOOT_CHECK_VERSION } from "./browser/boot-version.js";
 import { bindingSessions, type BrowserBinding } from "./browser/sessions.js";
 import { registryInstallations } from "./internal/registry-installations.js";
 import { createInstallationStore } from "./installation-store.js";
@@ -2491,7 +2491,15 @@ function oysterBootUi(
     const outcome = await reportBootPage({
       origin: scope.origin,
       check:
-        sessions === null ? null : (target) => checkBootPage(sessions, target),
+        sessions === null
+          ? null
+          : async (target) => {
+              const { checkBootPage } = await loadLazily(
+                () => import("./browser/boot.js"),
+                "Oyster's boot check",
+              );
+              return checkBootPage(sessions, target);
+            },
       readUi: () => readBootUi(artifacts, release),
       bucket: env.RELEASES,
       capabilities,

@@ -622,7 +622,8 @@ export class OysterKeys extends DurableObject<OysterKeysEnv> {
       // The DO trusts only its Worker caller, which checks the owner on
       // every path (gitAdminRoutes, ownerOrKeyAuth) before it ever calls
       // here, so every actor this store admits is already the owner.
-      authorizeIssuer: () => Promise.resolve({ kind: "unrestricted" }),
+      authorizeIssuer: () =>
+        Promise.resolve({ kind: "unrestricted", revokesOthers: true }),
     });
   }
 

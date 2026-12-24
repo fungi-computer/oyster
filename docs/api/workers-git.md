@@ -128,29 +128,7 @@ Revoke a key by id; idempotent on repeat.
 ##### list()
 
 ```ts
-list(owner): Promise<KeyOutcome<readonly Readonly<{
-  keyId: string;
-  owner: string;
-  name: string;
-  scope:   | Readonly<{
-     grants: readonly Readonly<{
-        capability: ...;
-        targets: ...;
-     }>[];
-   }>
-     | null;
-  grantVersion: number;
-  expiresAt: number | null;
-  revokedAt: number | null;
-  rateLimit:   | Readonly<{
-     limit: number;
-     windowSeconds: number;
-   }>
-     | null;
-  lastUsedAt: number | null;
-  createdAt: number;
-  updatedAt: number;
-}>[]>>;
+list(owner): Promise<KeyOutcome<readonly ListedKey<OysterKeyCapability>[]>>;
 ```
 
 Every key this tenant has issued, newest first.
@@ -163,13 +141,8 @@ Every key this tenant has issued, newest first.
 
 ###### Returns
 
-`Promise`\<`KeyOutcome`\<readonly `Readonly`\<\{ `keyId`: `string`; `owner`:
-`string`; `name`: `string`; `scope`: \| `Readonly`\<\{ `grants`: readonly
-`Readonly`\<\{ `capability`: ...; `targets`: ...; \}\>[]; \}\> \| `null`;
-`grantVersion`: `number`; `expiresAt`: `number` \| `null`; `revokedAt`: `number`
-\| `null`; `rateLimit`: \| `Readonly`\<\{ `limit`: `number`; `windowSeconds`:
-`number`; \}\> \| `null`; `lastUsedAt`: `number` \| `null`; `createdAt`:
-`number`; `updatedAt`: `number`; \}\>[]\>\>
+`Promise`\<`KeyOutcome`\<readonly
+`ListedKey`\<[`OysterKeyCapability`](keys.md#oysterkeycapability)\>[]\>\>
 
 ##### verify()
 

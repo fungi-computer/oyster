@@ -24,15 +24,17 @@ export {
 export { readBundledHtml } from "./build/bundled-html.js";
 export { bundledHtmlRecipe, boundedBundlePolicy } from "./build/html-recipe.js";
 export {
-  resolveWorkspaceBuild,
   readBuildManifest,
   appBuildRecipe,
   type BuildManifest,
-  WorkspaceBuildError,
   workspaceBuildPolicySchema,
+  type WorkspaceBuildPolicy,
+} from "./build/build-manifest.js";
+export {
+  resolveWorkspaceBuild,
+  WorkspaceBuildError,
   workspaceProjectsArguments,
   type WorkspaceBuild,
-  type WorkspaceBuildPolicy,
 } from "./build/workspace-build.js";
 export {
   workspaceBuildStepSchema,

@@ -274,7 +274,7 @@ export const permissionCatalog = {
   "workflow.run": entry(
     "workflows",
     "Run Workflows",
-    "start Workflows.",
+    "start Workflows that use your other Apps as you, without asking each time.",
     "run",
     "install",
   ),

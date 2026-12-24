@@ -177,7 +177,9 @@ for (const proof of ["admission", "rollback", "expiry"]) {
       const reopened = await json(
         "/admission-state?record=" + admitted.record.recordId,
       );
-      assert.equal(reopened.record.state, "expired");
+      // A restart ends the waiting call; the record says so instead of expiring.
+      assert.equal(reopened.record.state, "withdrawn");
+      assert.equal(reopened.record.withdrawalCause, "restarted");
       await writeFile(
         join(work, "result.json"),
         JSON.stringify({ first, second, reopened }, null, 2),

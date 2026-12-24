@@ -18,7 +18,7 @@ import * as z from "zod";
 import { installRelease, packRelease } from "../pack.js";
 import type { UiBootCheckOutcome } from "../boot-gate.js";
 import { reportUiCheck } from "../installation-client.js";
-import { appBuildRecipe, readBuildManifest } from "../build/workspace-build.js";
+import { appBuildRecipe, readBuildManifest } from "../build/build-manifest.js";
 import { installationSchema } from "../apps/installation.js";
 import { oysterAppUpdatesSchema } from "../apps/permissions.js";
 import { isWaitingForOwner } from "../instance-refusal.js";

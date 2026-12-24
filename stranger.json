@@ -64,6 +64,8 @@
     "package/dist/channels/discord-replies.js",
     "package/dist/channels/ids.d.ts",
     "package/dist/channels/ids.js",
+    "package/dist/channels/operator.d.ts",
+    "package/dist/channels/operator.js",
     "package/dist/channels/run-decision.d.ts",
     "package/dist/channels/run-decision.js",
     "package/dist/channels/visitor-channel.d.ts",

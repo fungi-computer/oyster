@@ -39,6 +39,11 @@ const deferred = [
   [/\/dist\/host-page\.js$/, "the first host page or page-asset request"],
   [/\/react-dom\/server\.browser\.js$/, "the first host page render"],
   [/\/animejs\//, "the first host page render"],
+  [
+    /\/dist\/browser\/(?:index|boot|capability-source|page|operations)\.js$/,
+    "the first Agent tool catalog, live view or App boot check",
+  ],
+  [/\/dist\/web\/index\.js$/, "the first Agent tool catalog acquisition"],
   // esbuild bundles an App's imports; only a build request needs it.
   [/\/esbuild\/lib\/main\.js$/, "the first App build"],
   [

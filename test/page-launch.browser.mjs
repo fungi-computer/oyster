@@ -486,7 +486,11 @@ test("an App asking for access on its own page gets only what the owner saves", 
       // a click already under way cannot land on Approve.
       await ask.click();
       await dialog.getByText("Approve wasm-probe's permissions?").waitFor();
-      await dialog.getByText("start Workflows.").waitFor();
+      await dialog
+        .getByText(
+          "start Workflows that use your other Apps as you, without asking each time.",
+        )
+        .waitFor();
       assert.ok(
         await dialog
           .getByRole("button", { name: "Approve", exact: true })

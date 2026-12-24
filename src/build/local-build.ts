@@ -25,9 +25,8 @@ import {
   assetPathSchema,
   type AssetBuildPolicy,
 } from "@fungi.computer/puffball/assets";
+import { appBuildRecipe, readBuildManifest } from "./build-manifest.js";
 import {
-  appBuildRecipe,
-  readBuildManifest,
   resolveWorkspaceBuild,
   workspaceProjectsArguments,
   type WorkspaceBuild,
@@ -48,6 +47,8 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { stripVTControlCharacters } from "node:util";
 import { tmpdir } from "node:os";
 import {
   basename,
@@ -910,27 +911,62 @@ export function createFirstPartyAppSourceDistribution(options: {
   });
 }
 
+/** A build command that failed; `code` is npm's own error code, when npm did. */
+class BuildCommandError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
 // Keep the exception above Node's stack and version footer. For plain
 // compiler output, include preceding context only if the last line still fits.
-function htmlCommandFailure(code: number, stderr: string): string {
+function htmlCommandFailure(code: number, stderr: string): BuildCommandError {
   const status = `HTML command exited ${String(code)}`;
-  const lines = stderr
+  const lines = stripVTControlCharacters(stderr)
     .split("\n")
     .map((line) => line.trim())
-    .filter(Boolean);
+    .filter(
+      (line) =>
+        line !== "" &&
+        line !== "npm error" &&
+        // The log it names is deleted with the build's private home.
+        !line.startsWith("npm error A complete log of this run"),
+    );
   const error = lines.findLast((line) =>
     /^\w*Error(?: \[[^\]]+\])?:/iu.test(line),
   );
-  if (error) return `${status}: ${error}`;
+  if (error) return new BuildCommandError(`${status}: ${error}`);
+  // npm names its reason first and ends with usage or a log path.
+  const npm = lines.findIndex((line) => line.startsWith("npm error code "));
+  if (npm !== -1)
+    return new BuildCommandError(
+      `${status}: ${lines.slice(npm, npm + 2).join("\n")}`,
+      lines[npm]?.slice("npm error code ".length),
+    );
+  // The bundler prints its reason, then "╭─[ file:line:column ]" above the code.
+  const bundler = lines.findIndex((line) =>
+    /^Build failed with \d+ errors?:$/u.test(line),
+  );
+  const reason = lines[bundler + 1];
+  if (bundler !== -1 && reason !== undefined) {
+    const place = /^╭─\[ (.+) \]$/u.exec(lines[bundler + 2] ?? "")?.[1];
+    const summary = reason.replace(/^\[[\w:-]+\] /u, "");
+    return new BuildCommandError(
+      `${status}: ${summary}${place === undefined ? "" : ` (${place})`}`,
+    );
+  }
   let tail: string = lines.pop() ?? "";
-  if (!tail) return status;
+  if (!tail) return new BuildCommandError(status);
   for (const line of lines.slice(-2).reverse()) {
     const context = `${line}\n${tail}`;
     if (status.length + 2 + context.length > BIRD_DOG_DIAGNOSTIC_MAX_LENGTH)
       break;
     tail = context;
   }
-  return `${status}: ${tail}`;
+  return new BuildCommandError(`${status}: ${tail}`);
 }
 
 export function runHtmlCommand(
@@ -970,8 +1006,7 @@ export function runHtmlCommand(
           if (code === 0) resolveResult(stdout);
           else if (signal !== null)
             reject(new Error(`HTML command was killed by ${signal}`));
-          else if (code !== null)
-            reject(new Error(htmlCommandFailure(code, stderr)));
+          else if (code !== null) reject(htmlCommandFailure(code, stderr));
           else reject(new Error("HTML command ended without an exit status"));
         });
       });
@@ -1344,6 +1379,39 @@ function readHtmlBuildOutput(
   });
 }
 
+/**
+ * The recipe's exact npm, whatever npm the person's Node brought: Oyster
+ * depends on it. The Computer's bundled builder has no node_modules and uses
+ * the npm of its own pinned image.
+ */
+async function recipeNpm(
+  version: string,
+): Promise<Readonly<{ command: string; args: readonly string[] }>> {
+  const path = { command: "npm", args: [] };
+  let manifest: string;
+  try {
+    const require = createRequire(import.meta.url);
+    manifest = require.resolve("npm/package.json");
+  } catch (cause) {
+    if (
+      cause instanceof Error &&
+      "code" in cause &&
+      cause.code === "MODULE_NOT_FOUND"
+    )
+      return path;
+    throw cause;
+  }
+  const installed = Schema.decodeUnknownSync(
+    Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
+  )(await readFile(manifest, "utf8"));
+  return installed.version === version
+    ? {
+        command: process.execPath,
+        args: [join(dirname(manifest), "bin/npm-cli.js")],
+      }
+    : path;
+}
+
 function rebuildNpmSnapshot(
   sourceSnapshotPath: string,
   recipe: PinnedRecipe,
@@ -1363,29 +1431,40 @@ function rebuildNpmSnapshot(
         await writeFile(globalConfig, "", { flag: "wx" });
       }),
     );
-    const foundNpm = (yield* runHtmlCommand(
-      ["--version"],
-      sourceSnapshotPath,
-      env,
-      "npm",
-      options.onOutput,
-    )).trim();
     const requiredNpm = recipe.toolchain.npm;
     if (requiredNpm === undefined)
       return yield* Effect.fail(
         new Error("The App recipe is missing its npm version."),
       );
+    const npm = yield* Effect.tryPromise({
+      try: () => recipeNpm(requiredNpm),
+      catch: (error) => error,
+    });
+    const foundNpm = (yield* runHtmlCommand(
+      [...npm.args, "--version"],
+      sourceSnapshotPath,
+      env,
+      npm.command,
+      options.onOutput,
+    )).trim();
     if (foundNpm !== requiredNpm)
       return yield* Effect.fail(
         new Error(
-          `This App builds with npm ${requiredNpm}; this is npm ${foundNpm}. Run \`npm install -g npm@${requiredNpm}\`, then build again.`,
+          `This App builds with npm ${requiredNpm}, which Oyster brings along, but only npm ${foundNpm} was found. Run \`npm install\` in the App's directory, then build again.`,
         ),
       );
     yield* runHtmlCommand(
-      ["ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund"],
+      [
+        ...npm.args,
+        "ci",
+        "--include=dev",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+      ],
       sourceSnapshotPath,
       env,
-      "npm",
+      npm.command,
       options.onOutput,
     );
     const program = join(sourceSnapshotPath, ".publisher-build.mjs");

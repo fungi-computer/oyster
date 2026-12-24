@@ -20,8 +20,8 @@ import {
   parseSha256Digest,
   parseSourceRevision,
 } from "@fungi.computer/puffball";
+import { readBuildManifest } from "../src/build/build-manifest.js";
 import {
-  readBuildManifest,
   resolveWorkspaceBuild,
   workspaceProjectsArguments,
 } from "../src/build/workspace-build.js";

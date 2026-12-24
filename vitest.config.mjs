@@ -19,6 +19,7 @@ export default defineConfig({
       "test/apps-*.test.ts",
       "test/git-journal.test.ts",
       "test/git-webhook-signing.test.ts",
+      "test/webhook-delivery.test.ts",
       "test/event-recipients.test.ts",
       "test/build-jobs.test.ts",
       "test/template-repository.test.ts",

@@ -1,6 +1,10 @@
 // Real starter Apps, owner consent, repository save, Git commit and Issues.
 // OYSTER_TRY_PACKAGE may name a published version; otherwise pack this build
 // and every workspace package it depends on, so the trial runs this tree.
+import {
+  launchIsolatedChromium,
+  portsOf,
+} from "../../../../tooling/proof-runner/isolated-chromium.mjs";
 import { signalProcessGroup } from "../../../../tooling/proof-runner/process-group.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
@@ -88,7 +92,10 @@ try {
   );
   const link = /Open \(works once\):\s+(\S+)/u.exec(output)?.[1];
   assert.ok(link);
-  browser = await chromium.launch({ headless: true });
+  // The one-time sign-in link answers on a port of its own.
+  browser = await launchIsolatedChromium(chromium, [
+    ...new Set([port, ...portsOf(link)]),
+  ]);
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.on("response", (response) => {
     const path = new URL(response.url()).pathname;
@@ -129,6 +136,11 @@ try {
     });
     return frame;
   };
+  // A first launch opens Grove floating over the tiles, where it would cover
+  // Bonsai's dialog: put it away, as a person does.
+  await page
+    .getByRole("button", { name: "Minimize Grove", exact: true })
+    .click({ timeout: 60_000 });
   await open("Bonsai");
   // Bonsai's views and primary command sit in the window header, outside its
   // frame.

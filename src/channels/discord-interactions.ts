@@ -108,40 +108,42 @@ const placeFields = {
 };
 
 /** The interaction types we answer; any other type fails to decode. */
-export const interactionSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal(1),
-    id: discordSnowflakeSchema,
-    application_id: discordSnowflakeSchema,
-  }),
-  z.object({
-    ...placeFields,
-    type: z.literal(2),
-    data: z.object({
-      name: z.string(),
-      options: z.array(optionSchema).optional(),
+export const interactionSchema = z.lazy(() =>
+  z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal(1),
+      id: discordSnowflakeSchema,
+      application_id: discordSnowflakeSchema,
     }),
-  }),
-  z.object({
-    ...placeFields,
-    type: z.literal(3),
-    data: z.object({ custom_id: z.string() }),
-  }),
-  z.object({
-    ...placeFields,
-    type: z.literal(5),
-    data: z.object({
-      custom_id: z.string(),
-      components: z.array(
-        z.object({
-          components: z.array(
-            z.object({ custom_id: z.string(), value: z.string() }),
-          ),
-        }),
-      ),
+    z.object({
+      ...placeFields,
+      type: z.literal(2),
+      data: z.object({
+        name: z.string(),
+        options: z.array(optionSchema).optional(),
+      }),
     }),
-  }),
-]);
+    z.object({
+      ...placeFields,
+      type: z.literal(3),
+      data: z.object({ custom_id: z.string() }),
+    }),
+    z.object({
+      ...placeFields,
+      type: z.literal(5),
+      data: z.object({
+        custom_id: z.string(),
+        components: z.array(
+          z.object({
+            components: z.array(
+              z.object({ custom_id: z.string(), value: z.string() }),
+            ),
+          }),
+        ),
+      }),
+    }),
+  ]),
+);
 
 /** Why a request's signature was refused. */
 export type SignatureRefusal = "missing" | "malformed" | "stale" | "invalid";

@@ -55,7 +55,7 @@ import {
 } from "../app-builds.js";
 import { buildJobsFromOlderOyster } from "../older-oyster-store.js";
 import type { TeamAppCandidateManifest } from "../build-contract.js";
-import { readBuildManifest, appBuildRecipe } from "../build/workspace-build.js";
+import { readBuildManifest, appBuildRecipe } from "../build/build-manifest.js";
 import type { BuildGitEvent } from "../build-egress.js";
 import type { ContentObjectOwner } from "../build/content-objects.js";
 import { standaloneTenancy, type StandaloneTenancyEnv } from "./tenancy.js";

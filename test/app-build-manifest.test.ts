@@ -5,8 +5,8 @@ import { join } from "node:path";
 import {
   appBuildRecipe,
   readBuildManifest,
-  resolveWorkspaceBuild,
-} from "../src/build/workspace-build.js";
+} from "../src/build/build-manifest.js";
+import { resolveWorkspaceBuild } from "../src/build/workspace-build.js";
 
 // The producer is an App repository's package.json, not executable JS objects.
 // These recipe fields belong beside the page policy already consumed by the

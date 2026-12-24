@@ -81,6 +81,10 @@ import {
   agentSessionRead,
   agentSessionWrite,
 } from "@fungi.computer/agar/agents";
+import {
+  channelsPersonalManage,
+  channelsRead,
+} from "@fungi.computer/agar/channels";
 import { mediaGeneration } from "@fungi.computer/agar/media";
 import {
   MediaGeneration,
@@ -823,6 +827,8 @@ export async function oysterAppCapabilities(
         });
       },
     },
+    { contract: channelsRead },
+    { contract: channelsPersonalManage },
     {
       contract: approvals,
       createHandle: (_call, _transport, _read, request) =>

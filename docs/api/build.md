@@ -174,6 +174,28 @@ A build's output manifest and each distinct object it names.
 
 ---
 
+### WorkspaceBuildPolicy
+
+```ts
+type WorkspaceBuildPolicy = Schema.Schema.Type<
+  typeof workspaceBuildPolicySchema
+>;
+```
+
+The build policy one manifest declares.
+
+---
+
+### BuildManifest
+
+```ts
+type BuildManifest = ReturnType<typeof readBuildManifest>;
+```
+
+Manifest metadata with the App-owned build policy decoded.
+
+---
+
 ### WorkspaceBuildStep
 
 ```ts
@@ -618,28 +640,6 @@ Local Git, recipe and artifact directory configuration with a Release catalog.
 
 ---
 
-### WorkspaceBuildPolicy
-
-```ts
-type WorkspaceBuildPolicy = Schema.Schema.Type<
-  typeof workspaceBuildPolicySchema
->;
-```
-
-The build policy one manifest declares.
-
----
-
-### BuildManifest
-
-```ts
-type BuildManifest = ReturnType<typeof readBuildManifest>;
-```
-
-Manifest metadata with the App-owned build policy decoded.
-
----
-
 ### WorkspaceBuild
 
 ```ts
@@ -664,6 +664,56 @@ const dependencyBuildProgram: string = bundledDependencyBuildProgram;
 ```
 
 Captured-dependency build program with guarded filesystem access.
+
+---
+
+### workspaceBuildPolicySchema
+
+```ts
+const workspaceBuildPolicySchema: Struct<{
+  entry: optional<String>;
+  backend: optional<Union<readonly [Null, Struct<{
+     entry: optional<String>;
+     runtime: Struct<{
+        kind: Literals<readonly [..., ...]>;
+        stateSchema: Number;
+     }>;
+     compatibilityDate: String;
+     exportName: String;
+  }>]>>;
+  maxOutputBytes: optional<Number>;
+  react: optional<Boolean>;
+  shellEntry: optional<String>;
+  packageStylesheets: optional<$Array<String>>;
+  stylesheets: optional<$Array<String>>;
+  typescript: optional<$Array<String>>;
+  script: optional<NonEmptyString>;
+  stylesheet: optional<Struct<{
+     input: String;
+     output: String;
+  }>>;
+  kind: optional<Literals<readonly ["bundled-html", "source-html"]>>;
+  assets: optional<Struct<{
+     maxManifestBytes: Number;
+     maxObjects: Number;
+     maxObjectBytes: Number;
+     maxTotalBytes: Number;
+  }>>;
+  assetBase: optionalKey<String>;
+}>;
+```
+
+`package.json#fungi.build`. An App manifest (the manifest nearest the entry)
+declares its recipe beside the page policy: `react`, `shellEntry`, the workspace
+packages whose declared stylesheets compile first (`packageStylesheets`) and its
+own `stylesheets`, compiled in place, in order. A workspace package declares its
+build products: extra TypeScript configs compiled after its
+`tsconfig.build.json`, and its stylesheet input and output; or, instead of
+TypeScript configs, the one `package.json` script that builds it (`script`),
+which only an admitted Computer build runs. Every path is relative to the
+manifest that declares it. Dependency-only metadata needs no App recipe; App
+callers require one through appBuildRecipe. Unknown fields are refused, so a
+builder never silently ignores a policy it does not know.
 
 ---
 
@@ -845,56 +895,6 @@ ceilings cannot be raised by a publication request.
 
 ---
 
-### workspaceBuildPolicySchema
-
-```ts
-const workspaceBuildPolicySchema: Struct<{
-  kind: optional<Literals<readonly ["bundled-html", "source-html"]>>;
-  assets: optional<Struct<{
-     maxManifestBytes: Number;
-     maxObjects: Number;
-     maxObjectBytes: Number;
-     maxTotalBytes: Number;
-  }>>;
-  assetBase: optionalKey<String>;
-  entry: optional<String>;
-  backend: optional<Union<readonly [Null, Struct<{
-     entry: optional<String>;
-     runtime: Struct<{
-        kind: Literals<readonly [..., ...]>;
-        stateSchema: Number;
-     }>;
-     compatibilityDate: String;
-     exportName: String;
-  }>]>>;
-  maxOutputBytes: optional<Number>;
-  react: optional<Boolean>;
-  shellEntry: optional<String>;
-  packageStylesheets: optional<$Array<String>>;
-  stylesheets: optional<$Array<String>>;
-  typescript: optional<$Array<String>>;
-  script: optional<NonEmptyString>;
-  stylesheet: optional<Struct<{
-     input: String;
-     output: String;
-  }>>;
-}>;
-```
-
-`package.json#fungi.build`. An App manifest (the manifest nearest the entry)
-declares its recipe beside the page policy: `react`, `shellEntry`, the workspace
-packages whose declared stylesheets compile first (`packageStylesheets`) and its
-own `stylesheets`, compiled in place, in order. A workspace package declares its
-build products: extra TypeScript configs compiled after its
-`tsconfig.build.json`, and its stylesheet input and output; or, instead of
-TypeScript configs, the one `package.json` script that builds it (`script`),
-which only an admitted Computer build runs. Every path is relative to the
-manifest that declares it. Dependency-only metadata needs no App recipe; App
-callers require one through appBuildRecipe. Unknown fields are refused, so a
-builder never silently ignores a policy it does not know.
-
----
-
 ### workspaceProjectsArguments
 
 ```ts
@@ -956,6 +956,75 @@ names are already stored, and checked, by the caller.
 
 `Promise`\<`Readonly`\<\{ `artifactRef`: `ArtifactRef`; `artifactDigest`:
 `Sha256Digest`; \}\>\>
+
+---
+
+### readBuildManifest()
+
+```ts
+function readBuildManifest(packageJson): object;
+```
+
+Read package metadata once; only fungi.build rejects unknown fields.
+
+#### Parameters
+
+| Parameter     | Type     |
+| ------------- | -------- |
+| `packageJson` | `string` |
+
+#### Returns
+
+`object`
+
+| Name            | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name?`         | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `dependencies?` | `object`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `scripts?`      | `object`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `fungi`         | `object`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `fungi.appId?`  | `AppId`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `fungi.build`   | \| \{ `entry?`: `string`; `backend?`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes?`: `number`; `react?`: `boolean`; `shellEntry?`: `string`; `packageStylesheets?`: readonly `string`[]; `stylesheets?`: readonly `string`[]; `typescript?`: readonly `string`[]; `script?`: `string`; `stylesheet?`: \{ `input`: `string`; `output`: `string`; \}; `kind?`: `"bundled-html"` \| `"source-html"`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; \} \| `undefined` |
+
+---
+
+### appBuildRecipe()
+
+```ts
+function appBuildRecipe(manifest, directory): object;
+```
+
+Select an App recipe and root its paths in the captured source tree.
+
+#### Parameters
+
+| Parameter                | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest`               | \{ `name?`: `string`; `dependencies?`: \{ \[`key`: `string`\]: `string`; \}; `scripts?`: \{ \[`key`: `string`\]: `string`; \}; `fungi`: \{ `appId?`: `AppId`; `build`: \| \{ `entry?`: `string`; `backend?`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes?`: `number`; `react?`: `boolean`; `shellEntry?`: `string`; `packageStylesheets?`: readonly `string`[]; `stylesheets?`: readonly `string`[]; `typescript?`: readonly `string`[]; `script?`: `string`; `stylesheet?`: \{ `input`: `string`; `output`: `string`; \}; `kind?`: `"bundled-html"` \| `"source-html"`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; \} \| `undefined`; \}; \} |
+| `manifest.name?`         | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `manifest.dependencies?` | \{ \[`key`: `string`\]: `string`; \}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `manifest.scripts?`      | \{ \[`key`: `string`\]: `string`; \}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `manifest.fungi`         | \{ `appId?`: `AppId`; `build`: \| \{ `entry?`: `string`; `backend?`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes?`: `number`; `react?`: `boolean`; `shellEntry?`: `string`; `packageStylesheets?`: readonly `string`[]; `stylesheets?`: readonly `string`[]; `typescript?`: readonly `string`[]; `script?`: `string`; `stylesheet?`: \{ `input`: `string`; `output`: `string`; \}; `kind?`: `"bundled-html"` \| `"source-html"`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; \} \| `undefined`; \}                                                                                                                                             |
+| `manifest.fungi.appId?`  | `AppId`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `manifest.fungi.build`   | \| \{ `entry?`: `string`; `backend?`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes?`: `number`; `react?`: `boolean`; `shellEntry?`: `string`; `packageStylesheets?`: readonly `string`[]; `stylesheets?`: readonly `string`[]; `typescript?`: readonly `string`[]; `script?`: `string`; `stylesheet?`: \{ `input`: `string`; `output`: `string`; \}; `kind?`: `"bundled-html"` \| `"source-html"`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; \} \| `undefined`                                                                                                                                                                                |
+| `directory`              | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+#### Returns
+
+`object`
+
+| Name                      | Type                                                                                                                                                                              | Default value         |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `kind?`                   | `"bundled-html"` \| `"source-html"`                                                                                                                                               | -                     |
+| `entry`                   | `string`                                                                                                                                                                          | `relativeEntrySchema` |
+| `assets?`                 | `object`                                                                                                                                                                          | -                     |
+| `assets.maxManifestBytes` | `number`                                                                                                                                                                          | -                     |
+| `assets.maxObjects`       | `number`                                                                                                                                                                          | -                     |
+| `assets.maxObjectBytes`   | `number`                                                                                                                                                                          | -                     |
+| `assets.maxTotalBytes`    | `number`                                                                                                                                                                          | -                     |
+| `assetBase?`              | `string`                                                                                                                                                                          | -                     |
+| `backend`                 | \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null` | -                     |
+| `maxOutputBytes`          | `number`                                                                                                                                                                          | -                     |
 
 ---
 
@@ -1832,75 +1901,6 @@ snapshot.
 #### Returns
 
 `string`[]
-
----
-
-### readBuildManifest()
-
-```ts
-function readBuildManifest(packageJson): object;
-```
-
-Read package metadata once; only fungi.build rejects unknown fields.
-
-#### Parameters
-
-| Parameter     | Type     |
-| ------------- | -------- |
-| `packageJson` | `string` |
-
-#### Returns
-
-`object`
-
-| Name            | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name?`         | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `dependencies?` | `object`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `scripts?`      | `object`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `fungi`         | `object`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `fungi.appId?`  | `AppId`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `fungi.build`   | \| \{ `kind?`: `"bundled-html"` \| `"source-html"`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; `entry?`: `string`; `backend?`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes?`: `number`; `react?`: `boolean`; `shellEntry?`: `string`; `packageStylesheets?`: readonly `string`[]; `stylesheets?`: readonly `string`[]; `typescript?`: readonly `string`[]; `script?`: `string`; `stylesheet?`: \{ `input`: `string`; `output`: `string`; \}; \} \| `undefined` |
-
----
-
-### appBuildRecipe()
-
-```ts
-function appBuildRecipe(manifest, directory): object;
-```
-
-Select an App recipe and root its paths in the captured source tree.
-
-#### Parameters
-
-| Parameter                | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `manifest`               | \{ `name?`: `string`; `dependencies?`: \{ \[`key`: `string`\]: `string`; \}; `scripts?`: \{ \[`key`: `string`\]: `string`; \}; `fungi`: \{ `appId?`: `AppId`; `build`: \| \{ `kind?`: `"bundled-html"` \| `"source-html"`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; `entry?`: `string`; `backend?`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes?`: `number`; `react?`: `boolean`; `shellEntry?`: `string`; `packageStylesheets?`: readonly `string`[]; `stylesheets?`: readonly `string`[]; `typescript?`: readonly `string`[]; `script?`: `string`; `stylesheet?`: \{ `input`: `string`; `output`: `string`; \}; \} \| `undefined`; \}; \} |
-| `manifest.name?`         | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `manifest.dependencies?` | \{ \[`key`: `string`\]: `string`; \}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `manifest.scripts?`      | \{ \[`key`: `string`\]: `string`; \}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `manifest.fungi`         | \{ `appId?`: `AppId`; `build`: \| \{ `kind?`: `"bundled-html"` \| `"source-html"`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; `entry?`: `string`; `backend?`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes?`: `number`; `react?`: `boolean`; `shellEntry?`: `string`; `packageStylesheets?`: readonly `string`[]; `stylesheets?`: readonly `string`[]; `typescript?`: readonly `string`[]; `script?`: `string`; `stylesheet?`: \{ `input`: `string`; `output`: `string`; \}; \} \| `undefined`; \}                                                                                                                                             |
-| `manifest.fungi.appId?`  | `AppId`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `manifest.fungi.build`   | \| \{ `kind?`: `"bundled-html"` \| `"source-html"`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; `entry?`: `string`; `backend?`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes?`: `number`; `react?`: `boolean`; `shellEntry?`: `string`; `packageStylesheets?`: readonly `string`[]; `stylesheets?`: readonly `string`[]; `typescript?`: readonly `string`[]; `script?`: `string`; `stylesheet?`: \{ `input`: `string`; `output`: `string`; \}; \} \| `undefined`                                                                                                                                                                                |
-| `directory`              | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-
-#### Returns
-
-`object`
-
-| Name                      | Type                                                                                                                                                                              | Default value         |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `kind?`                   | `"bundled-html"` \| `"source-html"`                                                                                                                                               | -                     |
-| `entry`                   | `string`                                                                                                                                                                          | `relativeEntrySchema` |
-| `assets?`                 | `object`                                                                                                                                                                          | -                     |
-| `assets.maxManifestBytes` | `number`                                                                                                                                                                          | -                     |
-| `assets.maxObjects`       | `number`                                                                                                                                                                          | -                     |
-| `assets.maxObjectBytes`   | `number`                                                                                                                                                                          | -                     |
-| `assets.maxTotalBytes`    | `number`                                                                                                                                                                          | -                     |
-| `assetBase?`              | `string`                                                                                                                                                                          | -                     |
-| `backend`                 | \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null` | -                     |
-| `maxOutputBytes`          | `number`                                                                                                                                                                          | -                     |
 
 ---
 

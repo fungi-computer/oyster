@@ -6,7 +6,7 @@ import {
 import { workersAiToolModelIds } from "./agent-model-sources.js";
 
 /**
- * Pi 1.10.0's Model/getModels contract has no tool-calling flag (reasoning and
+ * Pi 1.11.0's Model/getModels contract has no tool-calling flag (reasoning and
  * supportsStrictMode are not capability flags). Until it does, keep this small
  * Agent shortlist beside the existing catalog, never copy names or prices.
  * Workers AI's shortlist is verified against the provider and pinned catalog.

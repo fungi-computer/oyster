@@ -123,7 +123,7 @@ it("offers the full catalog with tool models first and newest releases first wit
   expect(models.slice(0, 3).map(({ id }) => id)).toEqual([
     "@cf/zai-org/glm-5.3",
     "@cf/openai/gpt-oss-120b",
-    "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+    "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
   ]);
   const selected = await selectAgentModel({
     keySource: "byok",
