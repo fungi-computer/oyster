@@ -616,6 +616,10 @@ it.each([
       expect(document.body.textContent).toContain(
         "“Grove” can now review approvals, manage personal channels, and read channels.",
       );
+      // What it includes beyond channels themselves is said where it is allowed.
+      expect(container.textContent).toContain(
+        "manage personal channels and answer website visitors in your name.",
+      );
     } else {
       expect(document.body.textContent).not.toContain("can now");
       const expected =

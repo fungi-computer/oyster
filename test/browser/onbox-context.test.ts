@@ -29,6 +29,7 @@ describe("Chromium context selection", () => {
         return Promise.resolve({});
       },
       on: () => () => undefined,
+      onClose: () => undefined,
       waitForEvent: () => Promise.resolve({}),
       close: () => undefined,
     };

@@ -174,10 +174,12 @@ The host supplies both deadlines; the frame cannot outlive either.
 ### APP\_INVOCATION\_CEILING\_MS
 
 ```ts
-const APP_INVOCATION_CEILING_MS: 60000 = 60_000;
+const APP_INVOCATION_CEILING_MS: 115000 = 115_000;
 ```
 
-One App invocation may hold authority for at most the Hub grant's lifetime.
+One App invocation may hold authority for at most the Hub grant's lifetime. Its
+answer must leave before the proxy in front of a host gives up on a silent
+request (Cloudflare: 125 s), and it leaves room for a 90 s command.
 
 ---
 

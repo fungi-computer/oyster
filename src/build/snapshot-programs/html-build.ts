@@ -6,7 +6,7 @@ import manifest from "../../../package.json" with { type: "json" };
 //
 // argv: snapshot, maximum bytes, App directory, format, asset base, entry
 // directory, whether the React plugin is enabled, shell module entry ("" for
-// none).
+// none), whether startup code ships as one chunk.
 import { Buffer } from "node:buffer";
 import { writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -25,6 +25,7 @@ function programArguments() {
     entryDirectory,
     reactEnabled,
     shellEntry,
+    startupChunk,
   ] = process.argv.slice(2);
   if (
     snapshot === undefined ||
@@ -34,10 +35,11 @@ function programArguments() {
     assetBase === undefined ||
     entryDirectory === undefined ||
     reactEnabled === undefined ||
-    shellEntry === undefined
+    shellEntry === undefined ||
+    startupChunk === undefined
   )
     throw new Error(
-      "HTML build requires a snapshot, bound, App directory, format, asset base, entry directory, React flag and shell entry",
+      "HTML build requires a snapshot, bound, App directory, format, asset base, entry directory, React flag, shell entry and startup chunk flag",
     );
   return {
     snapshot,
@@ -48,6 +50,7 @@ function programArguments() {
     entryDirectory,
     reactEnabled,
     shellEntry,
+    startupChunk,
   };
 }
 const {
@@ -59,6 +62,7 @@ const {
   entryDirectory,
   reactEnabled,
   shellEntry,
+  startupChunk,
 } = programArguments();
 const reactPlugins =
   reactEnabled === "true"
@@ -90,6 +94,17 @@ const shellOutput =
             ? "shell.js"
             : "assets/[name]-[hash].js",
       };
+// A page with many lazy views otherwise fetches every module they share as a
+// separate file before its first paint. Only an App that asks for this gets
+// it: without the flag the output options, and so the files, stay the same.
+const chunkOutput =
+  splitAssets && startupChunk === "true"
+    ? {
+        codeSplitting: {
+          groups: [{ name: "startup", tags: ["$initial" as const] }],
+        },
+      }
+    : { inlineDynamicImports: !splitAssets };
 const singleFilePlugins = splitAssets
   ? []
   : [
@@ -138,7 +153,7 @@ const result = await build({
     emptyOutDir: false,
     rolldownOptions: {
       ...shellModule,
-      output: { inlineDynamicImports: !splitAssets, ...shellOutput },
+      output: { ...chunkOutput, ...shellOutput },
     },
   },
 });

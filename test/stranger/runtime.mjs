@@ -695,6 +695,14 @@ try {
   await memberUi.close();
 }
 
+// With the README's peers installed, no public entry misses a package.
+for (const entry of Object.keys(packageMetadata.exports))
+  await import(`@fungi.computer/oyster${entry.slice(1)}`).catch((cause) => {
+    // Worker entries load only in workerd, which supplies this scheme.
+    if (cause.code !== "ERR_UNSUPPORTED_ESM_URL_SCHEME")
+      throw new Error(`${entry} does not load`, { cause });
+  });
+
 // celld is a Linux host. The proof itself stays in the repository, beside the
 // pinned celld; `pnpm run stranger` names the package that owns both.
 if (process.platform === "linux") {

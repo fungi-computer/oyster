@@ -291,7 +291,10 @@ export function computerContractReply(url: URL, init: RequestInit): Response {
   if (path.endsWith("/create") || path === "/computers")
     return Response.json(
       path === "/computers"
-        ? { computer: { computerId: "new", name: "Proof", size: "default" } }
+        ? {
+            computer: { computerId: "new", name: "Proof", size: "default" },
+            internetAsAsked: true,
+          }
         : {
             kind: "created",
             computer: { computerId: "new", name: "Proof", size: "default" },

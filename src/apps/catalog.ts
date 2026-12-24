@@ -309,8 +309,17 @@ export const permissionCatalog = {
   "channels.personal.manage": entry(
     "channels",
     "Manage personal channels",
-    "manage personal channels.",
+    "manage personal channels and answer website visitors in your name.",
     "write",
+    "ask",
+  ),
+  // "ask": an install, a default App's first record and an App an Agent builds
+  // never approve it by themselves; an owner or admin turns it on.
+  "billing.read": entry(
+    "data",
+    "See billing",
+    "see this Team's credit, plan and transactions.",
+    "read",
     "ask",
   ),
 } satisfies Readonly<Record<AppCapabilityId, PermissionCatalogEntry>>;

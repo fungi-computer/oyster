@@ -1,4 +1,4 @@
-import { Hex } from "effect/encoding";
+import { Base64Url, Hex } from "effect/encoding";
 import * as Result from "effect/Result";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -24,7 +24,7 @@ export const REPLY_ID = "reply";
 /** The modal's single text input. */
 export const REPLY_TEXT_ID = "text";
 /** Discord rejects a message over 2,000 characters. */
-const DISCORD_MESSAGE_LIMIT = 2_000;
+export const DISCORD_MESSAGE_LIMIT = 2_000;
 /** The longest question or reply Discord lets a member type here. */
 export const DISCORD_ASK_LIMIT = 1_000;
 /** Discord API version the follow-up and registration calls pin. */
@@ -127,6 +127,8 @@ export const interactionSchema = z.lazy(() =>
       ...placeFields,
       type: z.literal(3),
       data: z.object({ custom_id: z.string() }),
+      /** The message the pressed button is on. */
+      message: z.object({ flags: z.number().int().nullish() }).optional(),
     }),
     z.object({
       ...placeFields,
@@ -266,73 +268,121 @@ export async function admitDiscordInteraction(
   return { kind: "admitted", interaction, userId, guildId, channelId };
 }
 
-/** A revision-pinned approval decision; identity always comes from the signature. */
-export type DiscordApprovalAction = Readonly<{
-  decision: "approve" | "deny";
-  recordId: string;
-  revision: number;
-}>;
+/**
+ * What one approval button asks for; identity always comes from the signature.
+ * Only a button on the private review can decide, and it carries the
+ * fingerprint of exactly what that review showed.
+ */
+export type DiscordApprovalAction =
+  | Readonly<{ kind: "review"; recordId: string }>
+  | Readonly<{
+      kind: "approve" | "deny";
+      recordId: string;
+      fingerprint: string;
+    }>;
 
-const approvalActionSchema = z.object({
-  decision: z.enum(["approve", "deny"]),
-  recordId: z.string().regex(/^[a-f0-9]{64}$/u),
-  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-});
+const digest = z.string().regex(/^[a-f0-9]{64}$/u);
+/** A 32-byte digest as 43 characters: two of them fit Discord's 100. */
+const packedDigest = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/u)
+  .transform((value, context) => {
+    const bytes = Base64Url.decode(value);
+    if (Result.isSuccess(bytes)) {
+      const hex = Hex.encode(bytes.success);
+      // Only the one canonical spelling names a digest.
+      if (packDigest(hex) === value) return hex;
+    }
+    context.addIssue({ code: "custom", message: "Not a digest" });
+    return z.NEVER;
+  });
+function packDigest(hex: string): string {
+  return Base64Url.encode(Result.getOrThrow(Hex.decode(digest.parse(hex))));
+}
 const approvalIdSchema = z
   .string()
   .max(100)
-  .regex(/^appr:[ad]:[a-f0-9]{64}:[1-9][0-9]*$/u)
-  .transform((value) => {
-    const [, decision, recordId, revision] = value.split(":");
-    return {
-      decision: decision === "a" ? "approve" : "deny",
-      recordId,
-      revision: Number(revision),
-    };
-  })
-  .pipe(approvalActionSchema);
+  .regex(/^apprv2:(?:r:[^:]+|[ad]:[^:]+:[^:]+)$/u)
+  .transform((value) => value.split(":").slice(1))
+  .pipe(
+    z.union([
+      z
+        .tuple([z.literal("r"), packedDigest])
+        .transform(([, recordId]) => ({ kind: "review" as const, recordId })),
+      z
+        .tuple([z.enum(["a", "d"]), packedDigest, packedDigest])
+        .transform(([kind, recordId, fingerprint]) => ({
+          kind: kind === "a" ? ("approve" as const) : ("deny" as const),
+          recordId,
+          fingerprint,
+        })),
+    ]),
+  );
 
 /** Discord custom ids contain routing data, never authority or user identity. */
 export const approvalCustomId = {
   format(action: DiscordApprovalAction): string {
-    const { decision, recordId, revision } = approvalActionSchema.parse(action);
-    return `appr:${decision === "approve" ? "a" : "d"}:${recordId}:${String(revision)}`;
+    return action.kind === "review"
+      ? `apprv2:r:${packDigest(action.recordId)}`
+      : `apprv2:${action.kind === "approve" ? "a" : "d"}:${packDigest(action.recordId)}:${packDigest(action.fingerprint)}`;
   },
   parse(value: string): DiscordApprovalAction | null {
     const parsed = approvalIdSchema.safeParse(value);
     return parsed.success ? parsed.data : null;
   },
+  /** A button from before fingerprints: it does not say which request it was for. */
+  retired(value: string): boolean {
+    return /^appr:[ad]:/u.test(value);
+  },
 };
 
-/** The public approval card's two revision-pinned buttons. */
-export function approvalButtons(recordId: string, revision: number) {
+/** One row of Discord buttons; no button is ever drawn as the recommended one. */
+export type DiscordButtonRow = Readonly<{
+  type: 1;
+  components: readonly (
+    | Readonly<{ type: 2; style: 2; label: string; custom_id: string }>
+    | Readonly<{ type: 2; style: 5; label: string; url: string }>
+  )[];
+}>;
+
+/**
+ * Deny and Approve once, carrying the fingerprint of the request on this
+ * message, then the way to the rest: `Show all` on the public card, a link to
+ * Fungi on a private message that had to cut the request.
+ */
+export function approvalButtons(
+  recordId: string,
+  fingerprint: string,
+  rest: "show-all" | Readonly<{ url: string }> | null,
+): readonly DiscordButtonRow[] {
+  const button = (label: string, action: DiscordApprovalAction) =>
+    ({
+      type: 2,
+      style: 2,
+      label,
+      custom_id: approvalCustomId.format(action),
+    }) as const;
+  const decisions = [
+    button("Deny", { kind: "deny", recordId, fingerprint }),
+    button("Approve once", { kind: "approve", recordId, fingerprint }),
+  ];
+  if (rest === null) return [{ type: 1, components: decisions }];
   return [
     {
       type: 1,
       components: [
-        {
-          type: 2,
-          style: 3,
-          label: "Approve",
-          custom_id: approvalCustomId.format({
-            decision: "approve",
-            recordId,
-            revision,
-          }),
-        },
-        {
-          type: 2,
-          style: 4,
-          label: "Deny",
-          custom_id: approvalCustomId.format({
-            decision: "deny",
-            recordId,
-            revision,
-          }),
-        },
+        ...decisions,
+        rest === "show-all"
+          ? button("Show all", { kind: "review", recordId })
+          : {
+              type: 2,
+              style: 5,
+              label: "See everything in Fungi",
+              url: rest.url,
+            },
       ],
     },
-  ] as const;
+  ];
 }
 
 /** Replace a clicked card and remove its now-spent buttons. */
@@ -356,6 +406,13 @@ const EPHEMERAL = 64;
 export const pongResponse = { type: CALLBACK.pong } as const;
 /** Tell the member the Agent is working; the answer follows by webhook. */
 export const deferredResponse = { type: CALLBACK.deferred } as const;
+
+/** Whether a pressed button sits on a message only that member sees. */
+export function isPrivateMessage(
+  interaction: Extract<DiscordInteraction, { type: 3 }>,
+): boolean {
+  return ((interaction.message?.flags ?? 0) & EPHEMERAL) !== 0;
+}
 
 /** A one-off notice only the member sees, such as a refusal. */
 export function ephemeralResponse(content: string) {
@@ -531,7 +588,7 @@ export async function postChannelMessage(
     content: string;
     withReply: boolean;
     /** Explicit card components replace the ordinary Reply button. */
-    components?: ReturnType<typeof approvalButtons>;
+    components?: readonly DiscordButtonRow[];
     /** Discord deduplicates messages carrying this nonce. */
     nonce?: string;
     /** Mention this member, and only them. */

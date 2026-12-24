@@ -414,6 +414,7 @@ One SQLite owner for scoped App values; its views bind the admitted member.
 
 | Name                  | Type                                     | Description                                                                                      |
 | --------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `savedKeys()`         | (`reader`) => `string`[]                 | The keys an App has something saved under, for the Team or this member.                          |
 | `purgeInstallation()` | (`address`) => `void`                    | Remove an installation's values and write counters inside its delete transaction.                |
 | `purgeMember()`       | (`memberId`, `throughVersion`) => `void` | Remove a member's private values and counters through the revoked membership version.            |
 | `openInstallation()`  | (`authorize`) => `object`                | Bind a lifecycle view to fresh installation admission; only declared team layers are accessible. |

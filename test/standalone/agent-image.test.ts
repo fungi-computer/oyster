@@ -48,20 +48,25 @@ describe("image fitting and discovery", () => {
     }
   });
 
-  it("steps 512, 384, 256 and stops when the retained 100 KB budget is met", async () => {
+  it("steps down from 1024 px, stops when the budget is met and names the original size", async () => {
     const seen: number[] = [];
     const fit: ImageViewFitter = (_bytes, maxDimension) => {
       seen.push(maxDimension);
       return Promise.resolve({
-        bytes: new Uint8Array(maxDimension === 512 ? 200_000 : 50_000),
+        bytes: new Uint8Array(maxDimension === 1024 ? 300_000 : 200_000),
         format: "jpeg",
         width: maxDimension,
         height: maxDimension,
       });
     };
-    const result = await fitAgentImageForView(fit, new Uint8Array([1]));
-    expect(seen).toEqual([512, 384]);
-    expect(result.width).toBe(384);
+    // Only the header of this 2000 x 1000 PNG is read here.
+    const header = Uint8Array.from(png);
+    new DataView(header.buffer).setUint32(16, 2_000);
+    new DataView(header.buffer).setUint32(20, 1_000);
+    const result = await fitAgentImageForView(fit, header);
+    expect(seen).toEqual([1024, 768]);
+    expect(result.width).toBe(768);
+    expect(result.shrunk).toContain("the original is 2000 x 1000");
   });
 
   it("refuses an image still over budget at the 256 px floor", async () => {
@@ -78,7 +83,7 @@ describe("image fitting and discovery", () => {
     await expect(
       fitAgentImageForView(fit, new Uint8Array([1])),
     ).rejects.toBeInstanceOf(MediaSettingsError);
-    expect(seen).toEqual([512, 384, 256]);
+    expect(seen).toEqual([1024, 768, 512, 384, 256]);
   });
 });
 describe("the Mycelium-facing view adapter", () => {
@@ -275,8 +280,8 @@ it.each([true, false])(
               new Uint8Array(await new Response(input).arrayBuffer()),
             ).toEqual(png);
             expect(options).toEqual({
-              width: 512,
-              height: 512,
+              width: 1024,
+              height: 1024,
               fit: "scale-down",
             });
             expect(encoding).toEqual({ format: "image/jpeg", quality: 80 });

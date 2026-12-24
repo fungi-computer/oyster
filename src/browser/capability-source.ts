@@ -32,7 +32,7 @@ import {
 } from "./operations.js";
 import {
   CloudBrowserBudgetFull,
-  CloudBrowserCapacityExceeded,
+  browserCapacityWaitMessage,
   CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
   CloudBrowserLeasePaused,
@@ -104,7 +104,6 @@ function isCloudBrowserFailure(cause: unknown): cause is CloudBrowserFailure {
     cause instanceof CloudBrowserLeaseNotFound ||
     cause instanceof CloudBrowserLeasePaused ||
     cause instanceof CloudBrowserBudgetFull ||
-    cause instanceof CloudBrowserCapacityExceeded ||
     cause instanceof CloudBrowserCreditDenied ||
     cause instanceof CloudBrowserUnavailable
   );
@@ -116,7 +115,9 @@ function cloudBrowserFailureMessage(error: CloudBrowserFailure): string {
     case "CloudBrowserUrlDenied":
       return error.message;
     case "CloudBrowserUpstreamError":
-      return `the cloud browser could not complete ${error.op}`;
+      return error.op === "billing.renew"
+        ? "the browser was closed because billing for its time did not answer; call open to start a new one"
+        : `the cloud browser could not complete ${error.op}`;
     case "CloudBrowserTimeout":
       return `${error.op} did not answer in time`;
     case "CloudBrowserLeaseNotFound":
@@ -125,10 +126,10 @@ function cloudBrowserFailureMessage(error: CloudBrowserFailure): string {
       return "a person has this lease; ask them to press Done in the browser view, then try again";
     case "CloudBrowserBudgetFull":
       return error.message;
-    case "CloudBrowserCapacityExceeded":
-      return error.message;
     case "CloudBrowserCreditDenied":
-      return "this Team has no credit for cloud browser time";
+      return error.closed === true
+        ? "the browser was closed because this Team ran out of credit; add credit, then call open"
+        : "this Team has no credit for cloud browser time";
     case "CloudBrowserUnavailable":
       return error.reason === "paused"
         ? "the cloud browser is turned off for this deployment"
@@ -201,6 +202,7 @@ export type AgentBrowserDoor = Readonly<{
     owner: LeaseOwner,
     op: CloudBrowserOperation,
     signal: AbortSignal,
+    onCapacityWait?: () => void,
   ) => Promise<CloudBrowserOperationResult>;
   /** Pause the owner's lease for a Team member. */
   handoff: (owner: LeaseOwner, leaseId: string) => Promise<void>;
@@ -210,6 +212,7 @@ type SessionBrowser = Readonly<{
   call: (
     op: CloudBrowserOperation,
     signal: AbortSignal,
+    onCapacityWait?: () => void,
   ) => Promise<CloudBrowserOperationResult>;
   quickReads: boolean;
   saveFile: SaveBrowserFile | null;
@@ -376,10 +379,19 @@ function buildCloudBrowserModule(options: SessionBrowser) {
       description: CLOUD_BROWSER_DESCRIPTIONS.open,
       input: openInputSchema,
       output: openResultSchema,
-      execute: (input, context) =>
-        run("open", openResultSchema, () =>
-          options.call({ kind: "open", url: input.url }, context.signal),
-        ),
+      execute: (input, context) => {
+        let reported = false;
+        return run("open", openResultSchema, () =>
+          options.call({ kind: "open", url: input.url }, context.signal, () => {
+            if (reported) return;
+            reported = true;
+            context.output?.write(
+              "stdout",
+              new TextEncoder().encode(`${browserCapacityWaitMessage}\n`),
+            );
+          }),
+        );
+      },
     }),
     navigate: Mycelium.operation({
       replay: "unsafe",
@@ -528,8 +540,13 @@ export function browserCapabilitySource(
     quickReads: boolean;
     saveFile: SaveBrowserFile | null;
     handoff: BrowserHandoffPorts;
+    /** Operator-only cleanup diagnostic; never a model message or run failure. */
+    reportCaughtError: (cause: unknown) => void;
+    /** Retain bounded browser teardown after this run has settled. */
+    waitUntil: (task: Promise<void>) => void;
   }>,
 ): CapabilitySource {
+  const { reportCaughtError } = deps;
   return {
     id: "cloud-browser",
     acquire: ({ signal, session }) => {
@@ -546,12 +563,68 @@ export function browserCapabilitySource(
         agentId: identity.agentId,
         sessionId,
       };
+      const tracked = new Set<string>();
+      let released = false;
+      const close = async (leaseId: string) => {
+        try {
+          await deps.browser.call(
+            owner,
+            { kind: "close", leaseId },
+            AbortSignal.timeout(10_000),
+          );
+        } catch (cause) {
+          // A person's paused browser stays open. Reaping, an explicit close
+          // or the end of the Team's credit may already have handed teardown
+          // to the owner.
+          if (
+            !(cause instanceof CloudBrowserLeaseNotFound) &&
+            !(cause instanceof CloudBrowserCreditDenied) &&
+            !(cause instanceof CloudBrowserLeasePaused)
+          )
+            reportCaughtError(cause);
+        }
+      };
+      const cleanup = (leaseIds: readonly string[]) => {
+        const tasks = leaseIds
+          .filter((leaseId) => tracked.delete(leaseId))
+          .map(close);
+        if (tasks.length === 0) return;
+        const task = Promise.all(tasks).then(() => undefined);
+        try {
+          deps.waitUntil(task);
+        } catch (cause) {
+          reportCaughtError(cause);
+        }
+      };
       const registration = buildCloudBrowserModule({
-        call: (op, opSignal) => deps.browser.call(owner, op, opSignal),
+        call: async (op, opSignal, onCapacityWait) => {
+          // A new run owns cleanup of every lease it drives after Done too.
+          // A close that fails stays tracked, so run end tries it again.
+          if ("leaseId" in op) tracked.add(op.leaseId);
+          try {
+            const result = await deps.browser.call(
+              owner,
+              op,
+              opSignal,
+              onCapacityWait,
+            );
+            if (op.kind === "open") {
+              const { leaseId } = openResultSchema.parse(result);
+              tracked.add(leaseId);
+              if (released) cleanup([leaseId]);
+            }
+            if (op.kind === "close") tracked.delete(op.leaseId);
+            return result;
+          } finally {
+            if (released && "leaseId" in op && op.kind !== "close")
+              cleanup([op.leaseId]);
+          }
+        },
         quickReads: deps.quickReads,
         saveFile: deps.saveFile,
         handoff: async (leaseId, reason) => {
           await deps.browser.handoff(owner, leaseId);
+          tracked.delete(leaseId);
           if (deps.handoff.channel?.(sessionId, `cloud browser: ${reason}`))
             return { status: "handed_off" };
           return { paused: true, view: deps.handoff.viewPath(owner, leaseId) };
@@ -559,7 +632,15 @@ export function browserCapabilitySource(
       });
       return Promise.resolve({
         snapshot: { version: "cloud-browser-v1", modules: [registration] },
-        release: () => Promise.resolve(),
+        release: () => {
+          if (!released) {
+            released = true;
+            // Browser I/O belongs to the host background, not the Session's
+            // one-second finalizer grace. Errors are reported by close.
+            cleanup([...tracked]);
+          }
+          return Promise.resolve();
+        },
       });
     },
   };

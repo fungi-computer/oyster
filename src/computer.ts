@@ -128,4 +128,5 @@ export {
 export {
   appComputerPolicy,
   boundAppComputerBytes,
+  maximumUploadBytes,
 } from "./computer-transfer.js";

@@ -2,6 +2,7 @@ import { parse as parseContentType } from "content-type";
 import { z } from "zod";
 import type { BrowserMemberAction } from "./browser.js";
 import {
+  CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
   CloudBrowserUnavailable,
 } from "./errors.js";
@@ -58,7 +59,9 @@ const actionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("resume") }),
 ]);
 
-function failureStatus(cause: unknown): 404 | 502 | 503 {
+/** 402 tells the page why its browser is gone; the rest may still recover. */
+function failureStatus(cause: unknown): 402 | 404 | 502 | 503 {
+  if (cause instanceof CloudBrowserCreditDenied) return 402;
   if (cause instanceof CloudBrowserLeaseNotFound) return 404;
   if (cause instanceof CloudBrowserUnavailable) return 503;
   return 502;
@@ -206,12 +209,22 @@ function viewPage(paths: LiveViewPaths): string {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(action),
     });
+    if (response.status === 402) closedWithoutCredit();
     return response.ok;
+  }
+  function finish(message) {
+    finished = true;
+    dot.dataset.state = "idle";
+    document.querySelector("main").innerHTML = '<p id="done">' + message + "</p>";
+  }
+  function closedWithoutCredit() {
+    finish("This browser was closed because the Team ran out of credit. Add credit, then ask the Agent to open it again.");
   }
   async function refresh() {
     if (finished) return;
     const response = await fetch(paths.frame, { cache: "no-store" });
     dot.dataset.state = response.ok ? "live" : "idle";
+    if (response.status === 402) closedWithoutCredit();
     if (!response.ok) return;
     const previous = img.src;
     img.src = URL.createObjectURL(await response.blob());
@@ -234,9 +247,7 @@ function viewPage(paths: LiveViewPaths): string {
   });
   document.getElementById("done-button").addEventListener("click", async () => {
     if (!(await act({ kind: "resume" }))) return;
-    finished = true;
-    dot.dataset.state = "idle";
-    document.querySelector("main").innerHTML = '<p id="done">Done. The Agent can drive the browser again.</p>';
+    finish("Done. The Agent can drive the browser again.");
   });
   refresh();
   setInterval(refresh, 1000);

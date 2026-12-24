@@ -1,3 +1,4 @@
+import { hangLimitMs } from "../../../tooling/repository/scripts/test-limits.mjs";
 import { standaloneAppSet } from "../dist/starter-apps.js";
 import { memoryOwnerSessions } from "./memory-owner-sessions.mjs";
 import * as Effect from "effect/Effect";
@@ -681,7 +682,7 @@ for (const { acknowledgement, stopObservation } of [
       // Bound the harness, not the server's durable command lifetime.
       signal: globalThis.AbortSignal.any([
         controller.signal,
-        globalThis.AbortSignal.timeout(15_000),
+        globalThis.AbortSignal.timeout(hangLimitMs),
       ]),
       onAdmitted: (operation) => {
         admissions.push(operation);
@@ -732,7 +733,7 @@ for (const { acknowledgement, stopObservation } of [
       statusUrl.searchParams.set("requestId", acknowledged.requestId);
       const observed = await globalThis.fetch(statusUrl, {
         headers: { Authorization: `Bearer ${env.OYSTER_OWNER_KEY}` },
-        signal: globalThis.AbortSignal.timeout(15_000),
+        signal: globalThis.AbortSignal.timeout(hangLimitMs),
       });
       assert.equal(observed.status, 200);
       const terminal = installationOperationSchema.parse(await observed.json());

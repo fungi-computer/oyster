@@ -1,3 +1,4 @@
+import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -121,19 +122,21 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
       );
     });
     expect(
-      await (await fetch(url, { signal: AbortSignal.timeout(5000) })).json(),
+      await (
+        await fetch(url, { signal: AbortSignal.timeout(hangLimitMs) })
+      ).json(),
     ).toMatchObject({ admitted: false });
     expect(
       await (
         await fetch(url, {
           headers: { Authorization: "Bearer synthetic-owner" },
-          signal: AbortSignal.timeout(5000),
+          signal: AbortSignal.timeout(hangLimitMs),
         })
       ).json(),
     ).toEqual({ admitted: true, origin: url, backend: "local" });
     // Git storage runs in Wrangler's local simulator: a trial needs no Cloudflare account.
     const git = await fetch(`${url}/git`, {
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(hangLimitMs),
     });
     expect(git.status).toBe(200);
     expect(await git.json()).toEqual({
@@ -146,7 +149,7 @@ it("serves a loopback trial with secret custody and no debugger, then closes it"
     await worker.dispose();
     worker = undefined;
     await expect(
-      fetch(url, { signal: AbortSignal.timeout(5000) }),
+      fetch(url, { signal: AbortSignal.timeout(hangLimitMs) }),
     ).rejects.toThrow();
   } finally {
     await worker?.dispose();

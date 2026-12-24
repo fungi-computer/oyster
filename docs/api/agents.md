@@ -200,7 +200,7 @@ server uses OAuth.
 
 ```ts
 type ConnectionRefusal = Readonly<{
-  error: "not_found" | "duplicate_name" | "limit" | "invalid_endpoint";
+  error: "not_found" | "duplicate_name" | "invalid_endpoint";
 }>;
 ```
 
@@ -442,7 +442,7 @@ type OysterAgents = Readonly<{
   }>[]>;
   addConnection: Promise<
      | Readonly<{
-     error: "not_found" | "duplicate_name" | "limit" | "invalid_endpoint";
+     error: "not_found" | "duplicate_name" | "invalid_endpoint";
    }>
      | Readonly<{
      connectionId: string;
@@ -450,7 +450,7 @@ type OysterAgents = Readonly<{
   }>>;
   grantConnection: Promise<
      | Readonly<{
-     error: "not_found" | "duplicate_name" | "limit" | "invalid_endpoint";
+     error: "not_found" | "duplicate_name" | "invalid_endpoint";
    }>
      | Readonly<{
      ok: true;
@@ -460,7 +460,7 @@ type OysterAgents = Readonly<{
   connectionTools: Promise<
      | readonly string[]
      | Readonly<{
-     error: "not_found" | "duplicate_name" | "limit" | "invalid_endpoint";
+     error: "not_found" | "duplicate_name" | "invalid_endpoint";
   }>>;
   completeMcpConnection: Promise<
      | Readonly<{
@@ -775,16 +775,6 @@ type StarterOffer = "owed" | "unfunded" | "already-offered" | "team-not-empty";
 How an owner's read left the starter.
 
 ## Variables
-
-### maxAgentConnections
-
-```ts
-const maxAgentConnections: 16 = 16;
-```
-
-At most this many connections per Agent.
-
----
 
 ### connectionInputSchema
 

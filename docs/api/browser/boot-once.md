@@ -70,7 +70,8 @@ type BootRunClaims = Readonly<{
 The run slot for one key, in a store every isolate shares (the Hub's catalog
 D1). `acquire` is one atomic step: it hands the slot to exactly one asker unless
 a live claim exists, and a claim past its lease is free, so a crashed holder
-never blocks the Release.
+never blocks the Release. Asking again with the claim that holds the slot renews
+its lease.
 
 ---
 
@@ -87,6 +88,7 @@ type SingleFlightBootInput = BootRunKey &
     sleep: (ms) => Promise<void>;
     newClaimId: () => string;
     leaseMs: number;
+    renewMs: number;
     pollMs: number;
     coolMs: number;
     maxWaitMs: number;

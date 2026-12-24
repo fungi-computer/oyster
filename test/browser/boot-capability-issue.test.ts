@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   BOOT_CAPABILITY_HEADER,
-  issueBootCapability,
+  prepareBootCapability,
   type BootCapabilityGrant,
   type BootCapabilityStore,
 } from "../../src/boot-capability.js";
@@ -52,15 +52,17 @@ it("uses the boot header name redacted by the Worker tail runtime", () => {
   expect(BOOT_CAPABILITY_HEADER).toBe("x-oyster-boot-token");
 });
 
-describe("issueBootCapability", () => {
+describe("prepareBootCapability", () => {
   it("returns a fresh token and stores only its digest with a lease sized from the bucket", async () => {
     const { capabilities, grants } = recordingStore();
-    const issued = await issueBootCapability({
-      ui,
-      bucket: bucket(42),
-      capabilities,
-      now: () => 1_000,
-    });
+    const issued = await (
+      await prepareBootCapability({
+        ui,
+        bucket: bucket(42),
+        capabilities,
+        now: () => 1_000,
+      })
+    )();
     expect(issued.token).toMatch(/^[A-Za-z0-9_-]{43}$/u);
     expect(grants).toHaveLength(1);
     const [grant] = grants;
@@ -80,8 +82,8 @@ describe("issueBootCapability", () => {
   it("mints a different token every time", async () => {
     const { capabilities } = recordingStore();
     const input = { ui, bucket: bucket(1), capabilities, now: () => 1_000 };
-    const first = await issueBootCapability(input);
-    const second = await issueBootCapability(input);
+    const first = await (await prepareBootCapability(input))();
+    const second = await (await prepareBootCapability(input))();
     expect(first.token).not.toBe(second.token);
     expect(first.leaseId).not.toBe(second.leaseId);
   });
@@ -89,7 +91,7 @@ describe("issueBootCapability", () => {
   it("refuses an asset the bucket does not hold, before anything is stored", async () => {
     const { capabilities, grants } = recordingStore();
     await expect(
-      issueBootCapability({
+      prepareBootCapability({
         ui,
         bucket: bucket(null),
         capabilities,
@@ -102,7 +104,7 @@ describe("issueBootCapability", () => {
   it("refuses an asset larger than the asset policy allows", async () => {
     const { capabilities, grants } = recordingStore();
     await expect(
-      issueBootCapability({
+      prepareBootCapability({
         ui,
         bucket: bucket(Number.MAX_SAFE_INTEGER),
         capabilities,

@@ -542,7 +542,7 @@ type OysterHost = Readonly<{
   uiCache?: VerifiedObjectCache;
   installations: InstallationStore;
   instances: InstanceDirectory;
-  bootUi: (release) => Promise<UiBootCheckOutcome>;
+  bootUi: (release, openWithinMs?) => Promise<UiBootCheckOutcome>;
   trialLaunchId?: string;
   publicOrigin?: string;
   computerId?: string;
@@ -1618,6 +1618,7 @@ type InstallationOperations = Readonly<{
                  | ...
                  | ...
                  | ...
+                 | ...
                  | ...;
               capabilityApproved: true;
               operations: readonly ...[];
@@ -2201,7 +2202,8 @@ function verifyRelease(
            | "workflow.arm"
            | "world"
            | "channels.read"
-          | "channels.personal.manage")[];
+           | "channels.personal.manage"
+          | "billing.read")[];
         repositoryScopedKeys?: true;
         calls?: readonly Readonly<...>[];
         guidance?: string;
@@ -2276,7 +2278,8 @@ function verifyRelease(
            | "workflow.arm"
            | "world"
            | "channels.read"
-          | "channels.personal.manage")[];
+           | "channels.personal.manage"
+          | "billing.read")[];
         repositoryScopedKeys?: true;
         calls?: readonly Readonly<...>[];
         guidance?: string;
@@ -2344,7 +2347,8 @@ function verifyRelease(
            | "workflow.arm"
            | "world"
            | "channels.read"
-          | "channels.personal.manage")[];
+           | "channels.personal.manage"
+          | "billing.read")[];
         repositoryScopedKeys?: true;
         calls?: readonly Readonly<...>[];
         guidance?: string;
@@ -2440,7 +2444,8 @@ function verifyRelease(
         | "workflow.arm"
         | "world"
         | "channels.read"
-       | "channels.personal.manage")[];
+        | "channels.personal.manage"
+       | "billing.read")[];
      repositoryScopedKeys?: true;
      calls?: readonly Readonly<{
         appId: string;
@@ -2526,14 +2531,14 @@ standalone HTML.
 `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
 `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
 `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`:
-readonly `Readonly`\<...\>[]; `guidance?`: `string`; `handlers`: readonly
-`"file.open"`[]; `receives?`: readonly `"git.push"`[]; `icon?`: `string`;
-`roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \| `"media"` \|
-`"sessions"` \| `"terminal"`)[]; `storage?`: readonly `Readonly`\<...\>[];
-`commands?`: readonly `Readonly`\<...\>[]; `gills?`: readonly
-`AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...; `sync?`: ...;
-\}\>; \}\>; `format`: `"fungi-app-v1"`; `ui`: \{ `mediaType`:
+`"channels.personal.manage"` \| `"billing.read"`)[]; `repositoryScopedKeys?`:
+`true`; `calls?`: readonly `Readonly`\<...\>[]; `guidance?`: `string`;
+`handlers`: readonly `"file.open"`[]; `receives?`: readonly `"git.push"`[];
+`icon?`: `string`; `roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \|
+`"media"` \| `"sessions"` \| `"terminal"`)[]; `storage?`: readonly
+`Readonly`\<...\>[]; `commands?`: readonly `Readonly`\<...\>[]; `gills?`:
+readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...;
+`sync?`: ...; \}\>; \}\>; `format`: `"fungi-app-v1"`; `ui`: \{ `mediaType`:
 `"text/html; charset=utf-8"` \| `"application/vnd.fungi.app-assets+json"`;
 `artifactRef`: `ArtifactRef`; `digest`: `Sha256Digest`; `version`: `string`;
 `byteLength`: `number`; \}; `backend`: \{ `mediaType`:
@@ -2552,14 +2557,14 @@ readonly `Readonly`\<...\>[]; `guidance?`: `string`; `handlers`: readonly
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`:
-readonly `Readonly`\<...\>[]; `guidance?`: `string`; `handlers`: readonly
-`"file.open"`[]; `receives?`: readonly `"git.push"`[]; `icon?`: `string`;
-`roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \| `"media"` \|
-`"sessions"` \| `"terminal"`)[]; `storage?`: readonly `Readonly`\<...\>[];
-`commands?`: readonly `Readonly`\<...\>[]; `gills?`: readonly
-`AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...; `sync?`: ...;
-\}\>; \}\>; `format`: `"fungi-app-v1"`; `ui`: \{ `mediaType`:
+`"channels.personal.manage"` \| `"billing.read"`)[]; `repositoryScopedKeys?`:
+`true`; `calls?`: readonly `Readonly`\<...\>[]; `guidance?`: `string`;
+`handlers`: readonly `"file.open"`[]; `receives?`: readonly `"git.push"`[];
+`icon?`: `string`; `roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \|
+`"media"` \| `"sessions"` \| `"terminal"`)[]; `storage?`: readonly
+`Readonly`\<...\>[]; `commands?`: readonly `Readonly`\<...\>[]; `gills?`:
+readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...;
+`sync?`: ...; \}\>; \}\>; `format`: `"fungi-app-v1"`; `ui`: \{ `mediaType`:
 `"text/html; charset=utf-8"` \| `"application/vnd.fungi.app-assets+json"`;
 `artifactRef`: `ArtifactRef`; `digest`: `Sha256Digest`; `version`: `string`;
 `byteLength`: `number`; \}; \} \| \{ `declaration?`: `Readonly`\<\{ `api?`:
@@ -2575,14 +2580,14 @@ readonly `Readonly`\<...\>[]; `guidance?`: `string`; `handlers`: readonly
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`:
-readonly `Readonly`\<...\>[]; `guidance?`: `string`; `handlers`: readonly
-`"file.open"`[]; `receives?`: readonly `"git.push"`[]; `icon?`: `string`;
-`roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \| `"media"` \|
-`"sessions"` \| `"terminal"`)[]; `storage?`: readonly `Readonly`\<...\>[];
-`commands?`: readonly `Readonly`\<...\>[]; `gills?`: readonly
-`AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...; `sync?`: ...;
-\}\>; \}\>; `format`: `"fungi-app-v1"`; `backend`: \{ `mediaType`:
+`"channels.personal.manage"` \| `"billing.read"`)[]; `repositoryScopedKeys?`:
+`true`; `calls?`: readonly `Readonly`\<...\>[]; `guidance?`: `string`;
+`handlers`: readonly `"file.open"`[]; `receives?`: readonly `"git.push"`[];
+`icon?`: `string`; `roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \|
+`"media"` \| `"sessions"` \| `"terminal"`)[]; `storage?`: readonly
+`Readonly`\<...\>[]; `commands?`: readonly `Readonly`\<...\>[]; `gills?`:
+readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...;
+`sync?`: ...; \}\>; \}\>; `format`: `"fungi-app-v1"`; `backend`: \{ `mediaType`:
 `"application/vnd.fungi.app-backend+json"`; `artifactRef`: `ArtifactRef`;
 `digest`: `Sha256Digest`; `version`: `string`; `byteLength`: `number`; \}; \};
 `api`: \| `Readonly`\<\{ `methods`: `Readonly`\<`Record`\<`string`,
@@ -2606,22 +2611,22 @@ readonly ...; `pending?`: ... \| ...; `hidden?`: ... \| ...; `label?`: ... \|
 `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
 `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
 `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`:
-readonly `Readonly`\<\{ `appId`: `string`; `methods`: readonly ...[]; \}\>[];
-`guidance?`: `string`; `handlers`: readonly `"file.open"`[]; `receives?`:
-readonly `"git.push"`[]; `icon?`: `string`; `roles`: readonly (`"files"` \|
-`"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \| `"terminal"`)[];
-`storage?`: readonly `Readonly`\<\{ `key`: `string`; `scopes`: readonly ...[];
-`maxBytes`: `number`; \}\>[]; `commands?`: readonly `Readonly`\<\{ `id`:
-`string`; `title`: `string`; `category`: `string`; `description?`: ... \| ...;
-`sigil?`: ... \| ...; `projections?`: ... \| ...; \}\>[]; `gills?`: readonly
-`AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: readonly
-`Readonly`\<...\>[]; `sync?`: `Readonly`\<...\>; \}\>; \}\> \| `null`; `ui`: \|
-`Readonly`\<\{ `kind`: `"html"`; `artifactRef`: `ArtifactRef`; `digest`:
-`Sha256Digest`; \}\> \| `Readonly`\<\{ `kind`: `"assets"`; `build`: \{ `format`:
-`"fungi-assets-v1"`; `base`: `string`; `assets`: readonly `object`[]; \}; \}\>
-\| `null`; `backend`: \| `Readonly`\<\{ `artifactRef`: `ArtifactRef`; `digest`:
-`Sha256Digest`; \}\> \| `null`; \}\>\>
+`"channels.personal.manage"` \| `"billing.read"`)[]; `repositoryScopedKeys?`:
+`true`; `calls?`: readonly `Readonly`\<\{ `appId`: `string`; `methods`: readonly
+...[]; \}\>[]; `guidance?`: `string`; `handlers`: readonly `"file.open"`[];
+`receives?`: readonly `"git.push"`[]; `icon?`: `string`; `roles`: readonly
+(`"files"` \| `"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \|
+`"terminal"`)[]; `storage?`: readonly `Readonly`\<\{ `key`: `string`; `scopes`:
+readonly ...[]; `maxBytes`: `number`; \}\>[]; `commands?`: readonly
+`Readonly`\<\{ `id`: `string`; `title`: `string`; `category`: `string`;
+`description?`: ... \| ...; `sigil?`: ... \| ...; `projections?`: ... \| ...;
+\}\>[]; `gills?`: readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{
+`bindings`: readonly `Readonly`\<...\>[]; `sync?`: `Readonly`\<...\>; \}\>; \}\>
+\| `null`; `ui`: \| `Readonly`\<\{ `kind`: `"html"`; `artifactRef`:
+`ArtifactRef`; `digest`: `Sha256Digest`; \}\> \| `Readonly`\<\{ `kind`:
+`"assets"`; `build`: \{ `format`: `"fungi-assets-v1"`; `base`: `string`;
+`assets`: readonly `object`[]; \}; \}\> \| `null`; `backend`: \| `Readonly`\<\{
+`artifactRef`: `ArtifactRef`; `digest`: `Sha256Digest`; \}\> \| `null`; \}\>\>
 
 ---
 
@@ -2674,7 +2679,8 @@ function resolveBackend(store, release): Promise<
         | "workflow.arm"
         | "world"
         | "channels.read"
-       | "channels.personal.manage")[];
+        | "channels.personal.manage"
+       | "billing.read")[];
      repositoryScopedKeys?: true;
      calls?: readonly Readonly<{
         appId: ...;
@@ -2735,16 +2741,17 @@ root artifact, then the backend descriptor it names.
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`:
-readonly `Readonly`\<\{ `appId`: ...; `methods`: ...; \}\>[]; `guidance?`:
-`string`; `handlers`: readonly `"file.open"`[]; `receives?`: readonly
-`"git.push"`[]; `icon?`: `string`; `roles`: readonly (`"files"` \| `"shell"` \|
-`"inbox"` \| `"media"` \| `"sessions"` \| `"terminal"`)[]; `storage?`: readonly
-`Readonly`\<\{ `key`: ...; `scopes`: ...; `maxBytes`: ...; \}\>[]; `commands?`:
-readonly `Readonly`\<\{ `id`: ...; `title`: ...; `category`: ...;
-`description?`: ...; `sigil?`: ...; `projections?`: ...; \}\>[]; `gills?`:
-readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: readonly
-...[]; `sync?`: ... \| ...; \}\>; \}\> \| `null`; \}\> \| `null`\>
+`"channels.personal.manage"` \| `"billing.read"`)[]; `repositoryScopedKeys?`:
+`true`; `calls?`: readonly `Readonly`\<\{ `appId`: ...; `methods`: ...; \}\>[];
+`guidance?`: `string`; `handlers`: readonly `"file.open"`[]; `receives?`:
+readonly `"git.push"`[]; `icon?`: `string`; `roles`: readonly (`"files"` \|
+`"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \| `"terminal"`)[];
+`storage?`: readonly `Readonly`\<\{ `key`: ...; `scopes`: ...; `maxBytes`: ...;
+\}\>[]; `commands?`: readonly `Readonly`\<\{ `id`: ...; `title`: ...;
+`category`: ...; `description?`: ...; `sigil?`: ...; `projections?`: ...;
+\}\>[]; `gills?`: readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{
+`bindings`: readonly ...[]; `sync?`: ... \| ...; \}\>; \}\> \| `null`; \}\> \|
+`null`\>
 
 ## References
 

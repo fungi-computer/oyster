@@ -435,11 +435,14 @@ test("standalone App approvals finish in the original call without a message or 
         deadlineAt,
       },
     );
+  const shown = async (recordId) =>
+    (await controls.get({ recordId }))?.fingerprint ?? null;
   const answer = async (record, decision, denialNote) => {
     const input = {
       recordId: record.recordId,
       expectedRevision: record.revision,
       decision,
+      fingerprint: await shown(record.recordId),
     };
     if (denialNote !== undefined) input.denialNote = denialNote;
     const result = await controls.answer(input);
@@ -459,6 +462,7 @@ test("standalone App approvals finish in the original call without a message or 
 
   const cancelled = invoke();
   const cancellation = await pendingRecord(home);
+  const cancellationShown = await shown(cancellation.recordId);
   await home.cancel(submitted);
   assert.deepEqual(await cancelled, { kind: "refused", reason: "cancelled" });
   assert.deepEqual(
@@ -466,6 +470,7 @@ test("standalone App approvals finish in the original call without a message or 
       recordId: cancellation.recordId,
       expectedRevision: cancellation.revision,
       decision: "approve",
+      fingerprint: cancellationShown,
     }),
     { kind: "refused", reason: "expired" },
   );
@@ -474,6 +479,7 @@ test("standalone App approvals finish in the original call without a message or 
 
   const expires = invoke(Date.now() + 30_200);
   const expiring = await pendingRecord(home);
+  const expiringShown = await shown(expiring.recordId);
   assert.deepEqual(await expires, {
     kind: "refused",
     reason: "approval_expired",
@@ -483,6 +489,7 @@ test("standalone App approvals finish in the original call without a message or 
       recordId: expiring.recordId,
       expectedRevision: expiring.revision,
       decision: "approve",
+      fingerprint: expiringShown,
     }),
     { kind: "refused", reason: "expired" },
   );
@@ -491,11 +498,13 @@ test("standalone App approvals finish in the original call without a message or 
   const running = invoke();
   const record = await pendingRecord(home);
   assert.equal(writes, 0);
+  const ownerShown = await shown(record.recordId);
   assert.deepEqual(
     await home.capability({ kind: "member", memberId: "other-member" }).answer({
       recordId: record.recordId,
       expectedRevision: record.revision,
       decision: "approve",
+      fingerprint: ownerShown,
     }),
     { kind: "refused", reason: "not-eligible" },
   );

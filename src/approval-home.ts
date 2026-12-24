@@ -349,7 +349,10 @@ export class OysterApprovalHome {
       staged.record.state === "pending" &&
       notification !== undefined
     )
-      await notifyDiscordApproval(staged.record, notification, "request");
+      await notifyDiscordApproval(staged.record, notification, {
+        kind: "request",
+        fingerprint: await ledger.fingerprint(staged.record),
+      });
     try {
       if (ledger.get(recordId)?.state === "pending" && !cancelled())
         await new Promise<void>((resolve) => {
@@ -401,7 +404,9 @@ export class OysterApprovalHome {
       if (notification !== undefined) {
         const record = ledger.get(recordId);
         if (record !== null)
-          await notifyDiscordApproval(record, notification, "outcome");
+          await notifyDiscordApproval(record, notification, {
+            kind: "outcome",
+          });
         this.channels.finish(recordId);
       }
     }
@@ -452,6 +457,7 @@ export class OysterApprovalHome {
     return answerDiscordApproval(
       this.ledger,
       {
+        openUrl: discord.openUrl,
         owner: discord.owner,
         guildLimiter: discord.guildLimiter,
         binding: discord.binding,

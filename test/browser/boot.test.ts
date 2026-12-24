@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { checkBootPage, type BootPageTarget } from "../../src/browser/boot.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  checkBootPage,
+  type BootPageTarget,
+  type BootPageTicket,
+} from "../../src/browser/boot.js";
 import { CloudBrowserBudgetFull } from "../../src/browser/errors.js";
 import { bootPeer } from "./boot-peer.fixture.js";
 
@@ -10,13 +14,20 @@ const CANDIDATE = `${ORIGIN}/_boot/${RELEASE}/candidate/index.html`;
 const HEADER = "x-oyster-boot-token";
 const TOKEN = "capability-token-not-for-pages";
 
-function target(overrides: Partial<BootPageTarget> = {}): BootPageTarget {
+function target(
+  overrides: Partial<BootPageTarget & Pick<BootPageTicket, "deadlineAt">> = {},
+): BootPageTarget {
+  const { deadlineAt = Date.now() + 2_000, ...rest } = overrides;
   return {
     origin: ORIGIN,
     releaseId: RELEASE,
-    capability: { header: HEADER, token: TOKEN },
-    deadlineAt: Date.now() + 2_000,
-    ...overrides,
+    openWithinMs: 2_000,
+    begin: () =>
+      Promise.resolve({
+        capability: { header: HEADER, token: TOKEN },
+        deadlineAt,
+      }),
+    ...rest,
   };
 }
 
@@ -525,6 +536,110 @@ describe("the boot check confirms its own teardown", () => {
 });
 
 describe("the boot check bounds and gates every phase", () => {
+  it("starts its own time once the browser is open, however long that took", async () => {
+    // The first check on a machine downloads its browser; that is not the App.
+    const peer = bootPeer();
+    const opened = Promise.withResolvers<undefined>();
+    let begun = false;
+    const checking = checkBootPage(
+      {
+        ...peer.sessions,
+        create: async (options, signal) => {
+          await opened.promise;
+          return peer.sessions.create(options, signal);
+        },
+      },
+      target({
+        begin: () => {
+          begun = true;
+          return Promise.resolve({
+            capability: { header: HEADER, token: TOKEN },
+            deadlineAt: Date.now() + 1_000,
+          });
+        },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(begun).toBe(false);
+    opened.resolve(undefined);
+    await expect(checking).resolves.toEqual({ kind: "mounted" });
+    expect(peer.released).toEqual(["boot-provider-1"]);
+  });
+
+  it("gives up on a browser that does not open in its own time, and begins nothing", async () => {
+    const peer = bootPeer();
+    const stalled = {
+      ...peer.sessions,
+      create: (...[, signal]: Parameters<typeof peer.sessions.create>) =>
+        new Promise<string>((_, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(new Error("stopped waiting"));
+          });
+        }),
+    };
+    await expect(
+      checkBootPage(
+        stalled,
+        target({
+          openWithinMs: 50,
+          begin: () => Promise.reject(new Error("must not begin")),
+        }),
+      ),
+    ).resolves.toEqual({ kind: "refused", code: "boot_runner_unavailable" });
+  });
+
+  it("closes the browser it opened when the check cannot begin", async () => {
+    const peer = bootPeer();
+    await expect(
+      checkBootPage(
+        peer.sessions,
+        target({ begin: () => Promise.reject(new Error("no capability")) }),
+      ),
+    ).rejects.toThrow("no capability");
+    expect(peer.released).toEqual(["boot-provider-1"]);
+    expect(peer.sent).toEqual([]);
+  });
+
+  it("closes the browser with its full closing time when the check began too late", async () => {
+    const peer = bootPeer({ release: "closing", confirm: "confirmed" });
+    const closing: number[] = [];
+    const sessions = {
+      ...peer.sessions,
+      confirmClosed: (sessionId: string, deadlineAt: number) => {
+        closing.push(deadlineAt - Date.now());
+        return peer.sessions.confirmClosed(sessionId, deadlineAt);
+      },
+    };
+    await expect(
+      checkBootPage(sessions, target({ deadlineAt: Date.now() - 5_000 })),
+    ).resolves.toEqual({ kind: "refused", code: "boot_timeout" });
+    expect(peer.released).toEqual(["boot-provider-1"]);
+    expect(closing).toHaveLength(1);
+    expect(closing[0]).toBeGreaterThan(500);
+  });
+
+  it("closes the browser and gives up when the check never begins", async () => {
+    vi.useFakeTimers();
+    try {
+      const peer = bootPeer();
+      const checking = checkBootPage(
+        peer.sessions,
+        target({ begin: () => new Promise<BootPageTicket>(() => undefined) }),
+      );
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(peer.released).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(peer.released).toEqual(["boot-provider-1"]);
+      await expect(checking).resolves.toEqual({
+        kind: "refused",
+        code: "boot_timeout",
+      });
+      expect(peer.sent).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("bounds a stalled CDP connect by the boot deadline and still releases the created session", async () => {
     const peer = bootPeer({ stallConnect: true });
     await expect(

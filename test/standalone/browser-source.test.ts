@@ -10,6 +10,9 @@ const identity = () => ({
   teamId: "https://oyster.test",
   agentId: "agent-one",
 });
+const noCleanup = () => {
+  throw new Error("This fixture never opens a browser");
+};
 const refusingSave = () => Promise.reject(new Error("No save in this test"));
 const session = { sessionId: "session-one" };
 const acquisitionContext = () => ({
@@ -32,7 +35,12 @@ function recordingBinding() {
 
 describe("standalone browser capability source", () => {
   it("offers no modules when the host has no BROWSER binding", async () => {
-    const source = standaloneBrowserSource(undefined, identity, refusingSave);
+    const source = standaloneBrowserSource(
+      undefined,
+      identity,
+      refusingSave,
+      noCleanup,
+    );
     const acquired = await source.acquire({
       ...acquisitionContext(),
       session,
@@ -46,7 +54,12 @@ describe("standalone browser capability source", () => {
 
   it("offers the eight driven cloudBrowser operations plus screenshot and pdf saves on a binding", async () => {
     const { binding, calls } = recordingBinding();
-    const source = standaloneBrowserSource(binding, identity, refusingSave);
+    const source = standaloneBrowserSource(
+      binding,
+      identity,
+      refusingSave,
+      noCleanup,
+    );
     const acquired = await source.acquire({
       ...acquisitionContext(),
       session,
@@ -100,6 +113,7 @@ describe("standalone browser capability source", () => {
       binding,
       identity,
       refusingSave,
+      noCleanup,
     ).acquire(acquisitionContext());
     try {
       expect(acquired.snapshot.modules).toEqual([]);
@@ -120,6 +134,7 @@ describe("standalone browser capability source", () => {
         binding,
         identity,
         refusingSave,
+        noCleanup,
       ).acquire({
         ...acquisitionContext(),
         session,

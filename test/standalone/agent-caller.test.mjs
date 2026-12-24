@@ -1,3 +1,4 @@
+import { hangLimits } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import console from "node:console";
 import { memoryOwnerSessions } from "../memory-owner-sessions.mjs";
 import { seededAvatar } from "@fungi.computer/sprite/avatar";
@@ -2407,7 +2408,8 @@ for (const scenario of [
       );
       await ordinaryRosterLaw(parentClient, sessionId);
       const runtime = await Mycelium.make({
-        session: { sessionId },
+        // A run names the work it answers; without one nobody is a member.
+        session: { sessionId, commandId: "parent-work" },
         sources: await parentHost.sources(),
         sandbox,
       });
@@ -2706,7 +2708,7 @@ for (const scenario of [
               footer.agents[0].sessionId === "main"
             );
           },
-          { timeout: 3_000 },
+          { timeout: hangLimits.expect.poll.timeout },
         );
         await parentClient.close();
         const reopened = new Agent(states.get(parent.agentId), env);

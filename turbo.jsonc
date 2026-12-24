@@ -12,6 +12,8 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/tooling/celld-platform/runtime/**",
+        // The proof runs this page's own commands.
+        "$TURBO_ROOT$/apps/docs/src/content/docs/apps/my-first-app.mdx",
       ],
     },
     "build:workbench": {

@@ -262,7 +262,7 @@ with `clientId`, `clientSecret` and `scope`) and open the returned
 `{"access":"all"}` or `{"access":["tool_name"]}` grants access,
 `GET /api/connections/:connectionId/tools` lists tool names, and `DELETE` on
 either path revokes. Credentials stay sealed on the owner side; Agents never
-receive tokens. More than 16 connections per Agent, or a repeated name,
+receive tokens. An Agent may use any number of connections; a repeated name
 returns 409.
 
 **App permissions.** After selecting a new Release, open **App access** beside

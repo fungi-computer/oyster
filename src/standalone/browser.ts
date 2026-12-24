@@ -30,7 +30,8 @@ const ownerFundedMeter: BrowserMeter = {
 const loadBrowser = () =>
   loadLazily(() => import("../browser/index.js"), "Oyster's cloud browser");
 
-type BrowserModule = Awaited<ReturnType<typeof loadBrowser>>;
+/** What the lazily loaded browser module offers. */
+export type BrowserModule = Awaited<ReturnType<typeof loadBrowser>>;
 
 /** One Browser per binding per isolate, so a lease survives between calls. */
 const browsers = new WeakMap<BrowserBinding, Browser>();
@@ -56,9 +57,8 @@ function standaloneBrowser(
         },
       },
       {
-        maxConcurrentPerTeam: 2,
         maxLifetimeMs: 30 * 60_000,
-        idleTimeoutMs: 5 * 60_000,
+        idleTimeoutMs: 20 * 60_000,
       },
     );
     browsers.set(binding, browser);
@@ -83,6 +83,8 @@ export function standaloneBrowserSource(
   binding: BrowserBinding | undefined,
   identity: () => Readonly<{ teamId: string; agentId: string }>,
   saveFile: SaveBrowserFile,
+  waitUntil: (task: Promise<void>) => void,
+  load: () => Promise<BrowserModule> = loadBrowser,
 ): CapabilitySource {
   if (binding === undefined)
     return {
@@ -96,13 +98,21 @@ export function standaloneBrowserSource(
   return {
     id: "cloud-browser",
     acquire: async (context) => {
-      const loaded = await loadBrowser();
+      const loaded = await load();
       const browser = standaloneBrowser(loaded, binding);
       return loaded
         .browserCapabilitySource({
+          waitUntil,
+          reportCaughtError: (cause) => {
+            console.warn("Oyster browser", {
+              kind: "run_cleanup_failed",
+              cause: causeClass(cause),
+            });
+          },
           identity,
           browser: {
-            call: (owner, op, signal) => browser.call(owner, op, signal),
+            call: (owner, op, signal, onCapacityWait) =>
+              browser.call(owner, op, signal, onCapacityWait),
             handoff: (owner, leaseId) => {
               browser.handoff(owner, leaseId);
               return Promise.resolve();
@@ -121,6 +131,13 @@ export function standaloneBrowserSource(
   };
 }
 
+/** The live view's parts, each with the one method it answers. */
+const viewMethods = new Map([
+  ["view", "GET"],
+  ["frame", "GET"],
+  ["input", "POST"],
+]);
+
 /**
  * The Agent DO's side of the owner's live view. The browser singleton lives in
  * this isolate, so the Worker's owner-admitted `/agents/:agentId/cloud-browser`
@@ -130,13 +147,14 @@ export function standaloneBrowserSource(
 export function standaloneBrowserLiveView(
   binding: BrowserBinding | undefined,
   identity: () => Readonly<{ teamId: string; agentId: string }>,
+  load: () => Promise<BrowserModule> = loadBrowser,
 ): (request: Request) => Promise<Response> {
   const route = match<{ leaseId: string; part: string }>(
     "/cloud-browser/:leaseId/:part",
   );
   const handlers = async (leaseId: string) => {
     if (binding === undefined) return null;
-    const loaded = await loadBrowser();
+    const loaded = await load();
     const { teamId, agentId } = identity();
     const browser = standaloneBrowser(loaded, binding);
     return loaded.liveView(
@@ -155,13 +173,12 @@ export function standaloneBrowserLiveView(
     const found = route(new URL(request.url).pathname);
     if (found === false) return none();
     const { leaseId, part } = found.params;
+    // Answered before the browser loads: nothing here needs it.
+    if (viewMethods.get(part) !== request.method) return none();
     const view = await handlers(leaseId);
     if (view === null) return none();
-    if (part === "view" && request.method === "GET") return view.page();
-    if (part === "frame" && request.method === "GET")
-      return view.frame(request.signal);
-    if (part === "input" && request.method === "POST")
-      return view.input(request, request.signal);
-    return none();
+    if (part === "view") return view.page();
+    if (part === "frame") return view.frame(request.signal);
+    return view.input(request, request.signal);
   };
 }

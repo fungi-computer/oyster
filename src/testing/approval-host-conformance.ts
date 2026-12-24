@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import * as Schema from "effect/Schema";
 import { DatabaseSync } from "node:sqlite";
 import {
+  ApprovalAccessSchema,
   ApprovalLedger,
+  ApprovalRecordSchema,
   type Approvals,
   type ApprovalRecord,
 } from "@fungi.computer/approvals";
@@ -56,6 +58,11 @@ export async function createApprovalHostState(
       inputJson: "{}",
       expiresAt: 61_000,
       requireHumanApproval: true,
+      subject: {
+        origin: "app" as const,
+        displayName: "Notes",
+        operationLabel: "Save a note",
+      },
     };
     const staged = await ledger.request(request);
     const foreignLedger = new ApprovalLedger({
@@ -137,6 +144,42 @@ export async function runHostConformance<H extends Disposable>(
     host[Symbol.dispose]();
   }
 }
+const strictly = { onExcessProperty: "error" } as const;
+/** What a page of release 0.163 reads; it refuses a field it does not know. */
+const readsOlderView = Schema.decodeUnknownSync(
+  Schema.Struct({
+    record: ApprovalRecordSchema,
+    inputJson: Schema.NullOr(Schema.String),
+    canAnswer: Schema.Boolean,
+    canSetAutoApprove: Schema.Boolean,
+  }),
+  strictly,
+);
+const readsOlderFullAccess = Schema.decodeUnknownSync(
+  Schema.Struct({
+    agentId: Schema.String,
+    enabled: Schema.Boolean,
+    exceptions: Schema.Array(
+      Schema.Struct({
+        module: Schema.String,
+        access: ApprovalAccessSchema,
+        enabled: Schema.Boolean,
+        scope: Schema.Literals(["agent", "home"]),
+      }),
+    ),
+    canSet: Schema.Boolean,
+  }),
+  strictly,
+);
+/** What a person who read the current card would approve with. */
+async function shownFingerprint(
+  owner: Approvals,
+  recordId: string,
+): Promise<string> {
+  const view = await owner.get({ recordId, readsFingerprint: true });
+  assert.ok(view?.fingerprint);
+  return view.fingerprint;
+}
 /** Both real page factories run this exact suite against their actual HTTP routes and SQLite. */
 export const approvalHostConformance: readonly HostConformanceCase<ApprovalHostHarness>[] =
   [
@@ -175,6 +218,7 @@ export const approvalHostConformance: readonly HostConformanceCase<ApprovalHostH
           recordId: h.state.record.recordId,
           expectedRevision: h.state.record.revision,
           decision: "approve" as const,
+          fingerprint: await shownFingerprint(h.page, h.state.record.recordId),
         };
         const answers = await Promise.all([
           h.page.answer(input),
@@ -205,6 +249,10 @@ export const approvalHostConformance: readonly HostConformanceCase<ApprovalHostH
             recordId: record.recordId,
             expectedRevision: record.revision,
             decision: "approve",
+            fingerprint: await shownFingerprint(
+              h.state.foreign.owner,
+              record.recordId,
+            ),
           }),
           { kind: "refused", reason: "not-found" },
         );
@@ -230,6 +278,7 @@ export const approvalHostConformance: readonly HostConformanceCase<ApprovalHostH
             // A valid wire revision that does not match this pending record.
             expectedRevision: record.revision + 1,
             decision: "approve",
+            fingerprint: await shownFingerprint(h.page, record.recordId),
           }),
           { kind: "refused", reason: "stale-revision" },
         );
@@ -283,12 +332,76 @@ export const approvalHostConformance: readonly HostConformanceCase<ApprovalHostH
       },
     },
     {
+      name: "approvals Full access keeps the shape of a page from 0.163",
+      async run(h) {
+        const agentId = "agent";
+        await h.page.setAutoApprove({
+          scope: { agentId },
+          family: { module: "notes", access: "write" },
+          enabled: true,
+        });
+        const current = await h.page.getFullAccess({
+          agentId,
+          readsRuleDetails: true,
+        });
+        const [rule] = current.exceptions;
+        assert.equal(rule?.canAskFirst, true);
+        assert.equal(rule.name, "Notes");
+        assert.deepEqual(
+          readsOlderFullAccess(await h.page.getFullAccess({ agentId }))
+            .exceptions,
+          [{ module: "notes", access: "write", enabled: true, scope: "agent" }],
+        );
+        for (const enabled of [!current.enabled, current.enabled]) {
+          const changed = await h.page.setFullAccess({ agentId, enabled });
+          assert.equal(changed.kind, "updated");
+          assert.equal(readsOlderFullAccess(changed.state).enabled, enabled);
+        }
+      },
+    },
+    ...(["approve", "deny"] as const).map(
+      (decision): HostConformanceCase<ApprovalHostHarness> => ({
+        name: `approvals a page of 0.163 lists, reads and answers: ${decision}`,
+        async run(h) {
+          const { recordId, revision, description } = h.state.record;
+          const page = await h.page.list({ state: "pending", limit: 1 });
+          for (const view of [page.items[0], await h.page.get({ recordId })]) {
+            const read = readsOlderView(view);
+            assert.deepEqual(read.record.description, description);
+            assert.equal(read.canAnswer, true);
+          }
+          const input = { recordId, decision, expectedRevision: revision };
+          for (const answer of decision === "approve"
+            ? [
+                { ...input, expectedRevision: revision + 1 },
+                { ...input, fingerprint: null },
+                { ...input, fingerprint: "0".repeat(64) },
+              ]
+            : [{ ...input, expectedRevision: revision + 1 }])
+            assert.deepEqual(await h.page.answer(answer), {
+              kind: "refused",
+              reason: "stale-revision",
+            });
+          const answered = await h.page.answer(input);
+          assert.equal(answered.kind, "answered");
+          assert.equal(
+            readsOlderView(answered.view).record.state,
+            decision === "approve" ? "approved" : "denied",
+          );
+        },
+      }),
+    ),
+    {
       name: "approvals reject actor-bearing input before egress with a typed cause",
       async run(h) {
         const forged = {
           recordId: h.state.record.recordId,
           expectedRevision: h.state.record.revision,
           decision: "approve" as const,
+          fingerprint: await shownFingerprint(
+            h.state.owner,
+            h.state.record.recordId,
+          ),
           actor: "other-member",
         };
         await assert.rejects(h.page.answer(forged), (cause: unknown) => {
@@ -316,12 +429,17 @@ export const approvalHostConformance: readonly HostConformanceCase<ApprovalHostH
     {
       name: "approvals recheck revoked grants before changing a record",
       async run(h) {
+        const fingerprint = await shownFingerprint(
+          h.state.owner,
+          h.state.record.recordId,
+        );
         await h.revoke();
         await assert.rejects(
           h.page.answer({
             recordId: h.state.record.recordId,
             expectedRevision: h.state.record.revision,
             decision: "approve",
+            fingerprint,
           }),
           { code: "CAPABILITY_DENIED" },
         );
@@ -335,12 +453,17 @@ export const approvalHostConformance: readonly HostConformanceCase<ApprovalHostH
     {
       name: "approvals expired records remain unanswerable through both page hosts",
       async run(h) {
+        const fingerprint = await shownFingerprint(
+          h.page,
+          h.state.record.recordId,
+        );
         h.state.advance(60_000);
         assert.deepEqual(
           await h.page.answer({
             recordId: h.state.record.recordId,
             expectedRevision: h.state.record.revision,
             decision: "approve",
+            fingerprint,
           }),
           { kind: "refused", reason: "expired" },
         );

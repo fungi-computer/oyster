@@ -429,7 +429,15 @@ read(): Promise<{
      | null;
   rates: readonly object[];
   runtime:   | {
-     state: "starting" | "running";
+     state: "running";
+     unsavedFiles?: {
+        paths: readonly string[];
+        total: number;
+        failed?: number;
+     };
+   }
+     | {
+     state: "starting";
    }
      | {
      state: "sleeping";
@@ -460,11 +468,13 @@ Read the selected Computer instrument snapshot.
 `Promise`\<\{ `computerId`: `string`; `name`: `string`; `size`: \| \{ `id`:
 `"default"` \| `"small"` \| `"standard-4"` \| `"large"`; `vcpus`: `number`;
 `memoryGib`: `number`; \} \| `null`; `rates`: readonly `object`[]; `runtime`: \|
-\{ `state`: `"starting"` \| `"running"`; \} \| \{ `state`: `"sleeping"`;
-`reason?`: `string`; \} \| \{ `state`: `"start_failed"`; `reason?`: `string`; \}
-\| \{ `state`: `"queued"`; `position`: `number`; \}; `backends`: readonly
-`object`[]; `internet`: \| \{ `enabled`: `boolean`; `effective`: `boolean`;
-`blockedBy`: `"team"` \| `"global"` \| `null`; \} \| `null`; \}\>
+\{ `state`: `"running"`; `unsavedFiles?`: \{ `paths`: readonly `string`[];
+`total`: `number`; `failed?`: `number`; \}; \} \| \{ `state`: `"starting"`; \}
+\| \{ `state`: `"sleeping"`; `reason?`: `string`; \} \| \{ `state`:
+`"start_failed"`; `reason?`: `string`; \} \| \{ `state`: `"queued"`; `position`:
+`number`; \}; `backends`: readonly `object`[]; `internet`: \| \{ `enabled`:
+`boolean`; `effective`: `boolean`; `blockedBy`: `"team"` \| `"global"` \|
+`null`; \} \| `null`; \}\>
 
 ###### Implementation of
 
@@ -519,7 +529,15 @@ HandleOf.usage;
 ```ts
 start(): Promise<
   | {
-  state: "starting" | "running";
+  state: "running";
+  unsavedFiles?: {
+     paths: readonly string[];
+     total: number;
+     failed?: number;
+  };
+}
+  | {
+  state: "starting";
 }
   | {
   state: "sleeping";
@@ -539,9 +557,11 @@ Start the selected Computer operation under its admitted authority.
 
 ###### Returns
 
-`Promise`\< \| \{ `state`: `"starting"` \| `"running"`; \} \| \{ `state`:
-`"sleeping"`; `reason?`: `string`; \} \| \{ `state`: `"start_failed"`;
-`reason?`: `string`; \} \| \{ `state`: `"queued"`; `position`: `number`; \}\>
+`Promise`\< \| \{ `state`: `"running"`; `unsavedFiles?`: \{ `paths`: readonly
+`string`[]; `total`: `number`; `failed?`: `number`; \}; \} \| \{ `state`:
+`"starting"`; \} \| \{ `state`: `"sleeping"`; `reason?`: `string`; \} \| \{
+`state`: `"start_failed"`; `reason?`: `string`; \} \| \{ `state`: `"queued"`;
+`position`: `number`; \}\>
 
 ###### Implementation of
 
@@ -554,7 +574,15 @@ HandleOf.start;
 ```ts
 stop(): Promise<
   | {
-  state: "starting" | "running";
+  state: "running";
+  unsavedFiles?: {
+     paths: readonly string[];
+     total: number;
+     failed?: number;
+  };
+}
+  | {
+  state: "starting";
 }
   | {
   state: "sleeping";
@@ -574,9 +602,11 @@ Stop the selected Computer runtime.
 
 ###### Returns
 
-`Promise`\< \| \{ `state`: `"starting"` \| `"running"`; \} \| \{ `state`:
-`"sleeping"`; `reason?`: `string`; \} \| \{ `state`: `"start_failed"`;
-`reason?`: `string`; \} \| \{ `state`: `"queued"`; `position`: `number`; \}\>
+`Promise`\< \| \{ `state`: `"running"`; `unsavedFiles?`: \{ `paths`: readonly
+`string`[]; `total`: `number`; `failed?`: `number`; \}; \} \| \{ `state`:
+`"starting"`; \} \| \{ `state`: `"sleeping"`; `reason?`: `string`; \} \| \{
+`state`: `"start_failed"`; `reason?`: `string`; \} \| \{ `state`: `"queued"`;
+`position`: `number`; \}\>
 
 ###### Implementation of
 
@@ -1384,6 +1414,16 @@ Parent targets separately cap simultaneously opened writes.
 
 ---
 
+### maximumUploadBytes
+
+```ts
+const maximumUploadBytes: number;
+```
+
+The most one HTTP upload can carry: Cloudflare refuses a larger request body.
+
+---
+
 ### computerSlots
 
 ```ts
@@ -1538,18 +1578,20 @@ Computer routes supplied by the host; execution stays in the Computer runtime.
 function boundAppComputerBytes(
   source,
   signal?,
+  maximumBytes?,
 ): ReadableStream<Uint8Array<ArrayBufferLike>>;
 ```
 
-Count native chunks; stream failure propagates before Workspace clean-EOF
-commit.
+Count native chunks up to `maximumBytes`; stream failure propagates before
+Workspace clean-EOF commit.
 
 #### Parameters
 
-| Parameter | Type                          |
-| --------- | ----------------------------- |
-| `source`  | `ReadableStream`\<`unknown`\> |
-| `signal?` | `AbortSignal`                 |
+| Parameter       | Type                          | Default value                        |
+| --------------- | ----------------------------- | ------------------------------------ |
+| `source`        | `ReadableStream`\<`unknown`\> | `undefined`                          |
+| `signal?`       | `AbortSignal`                 | `undefined`                          |
+| `maximumBytes?` | `number`                      | `appComputerPolicy.maximumFileBytes` |
 
 #### Returns
 

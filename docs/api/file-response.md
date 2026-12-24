@@ -134,3 +134,31 @@ Original-byte HTTP policy shared by Oyster and Hub, including byte windows.
 #### Returns
 
 `Response`
+
+---
+
+### singleByteRange()
+
+```ts
+function singleByteRange(
+  header,
+  total,
+): Readonly<{
+  offset: number;
+  length: number;
+}> | null;
+```
+
+The one byte window a Range header asks for, or null when it names none that a
+file of `total` bytes has: malformed, past the end, or several at once.
+
+#### Parameters
+
+| Parameter | Type     |
+| --------- | -------- |
+| `header`  | `string` |
+| `total`   | `number` |
+
+#### Returns
+
+\| `Readonly`\<\{ `offset`: `number`; `length`: `number`; \}\> \| `null`

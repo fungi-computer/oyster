@@ -34,10 +34,25 @@ import type { StandaloneRegistry } from "./registry.js";
 const fleetComputerId = z.string().min(1).max(256);
 /** A restart request is one small JSON object; nothing larger is read. */
 const restartRequestBytes = 1024;
+const runtimeIdSchema = z.string().min(1).max(128);
+/** The `confirmation` of an `unsaved_files` refusal. */
+const losingFilesSchema = z.string().min(1).max(128);
+/** Stop that runtime and give up the files its refusal named. */
+const stopAgreement = z.strictObject({
+  runtimeId: runtimeIdSchema,
+  losingFiles: losingFilesSchema,
+  /** After a `repeated` refusal: and anything else that cannot be saved. */
+  losingOthers: z.literal(true).optional(),
+});
 const restartRequest = z.strictObject({
   operation: z.literal("restart"),
-  runtimeId: z.string().min(1).max(128),
+  runtimeId: runtimeIdSchema,
   confirmUnsavedFileLoss: z.boolean().default(false),
+  /** Give up changes since the last save, after a Restart that could not save. */
+  withoutSaving: z.literal(true).optional(),
+  /** Give up the files an `unsaved_files` refusal named, by its confirmation. */
+  losingFiles: losingFilesSchema.optional(),
+  losingOthers: z.literal(true).optional(),
 });
 export const standaloneFleetRequestSchema = z.lazy(() =>
   z.discriminatedUnion("operation", [
@@ -54,15 +69,13 @@ export const standaloneFleetRequestSchema = z.lazy(() =>
       page: computerPageSchema,
     }),
     z.strictObject({
-      operation: z.enum([
-        "read",
-        "resolve",
-        "state",
-        "start",
-        "stop",
-        "select",
-      ]),
+      operation: z.enum(["read", "resolve", "state", "start", "select"]),
       computerId: fleetComputerId,
+    }),
+    z.strictObject({
+      operation: z.literal("stop"),
+      computerId: fleetComputerId,
+      agreed: stopAgreement.optional(),
     }),
     restartRequest.extend({
       computerId: fleetComputerId,
@@ -116,8 +129,11 @@ export function fleetStatus(
       case "computer_unresponsive":
       case "save_failed":
       case "no_runtime":
+      case "no_backend":
       case "partial_init":
         return 503;
+      case "unsaved_files":
+        return 409;
       case "unavailable":
         // The Computer has no such switch: a conflict with its kind, not a fault.
         return 409;
@@ -323,9 +339,8 @@ export function standaloneComputerFleetRoutes(
           );
         return fleetResponse(
           await registryFor().computerFleet(principal.actor.memberId, {
-            operation: "restart",
             computerId: context.req.param("computerId"),
-            runtimeId: confirmation.runtimeId,
+            ...confirmation,
             confirmUnsavedFileLoss: true,
           }),
         );
@@ -372,13 +387,27 @@ export function standaloneComputerFleetRoutes(
   routes.post(
     "/api/computers/:computerId/stop",
     owner,
-    async (context, { principal }) =>
-      fleetResponse(
+    async (context, { principal }) => {
+      // The answer to a Stop refused for files it would lose; half of one is none.
+      const { losingOthers, ...answer } = context.req.query();
+      const agreed = stopAgreement.safeParse(
+        losingOthers === "true" ? { ...answer, losingOthers: true } : answer,
+      ).data;
+      if (
+        agreed !== undefined &&
+        !sameOriginChange(context.req.raw, publicOrigin, {
+          requireOrigin: true,
+        })
+      )
+        return context.json({ error: "cross_origin" }, 403);
+      return fleetResponse(
         await registryFor().computerFleet(principal.actor.memberId, {
           operation: "stop",
           computerId: context.req.param("computerId"),
+          agreed,
         }),
-      ),
+      );
+    },
   );
   // One owner switch per durable Computer setting, read and written alike.
   for (const [path, read, write] of [

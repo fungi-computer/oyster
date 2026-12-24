@@ -1,7 +1,8 @@
 /**
  * The owner answers website visitors from an App such as Grove. Two App
  * permissions open these routes, as on Hub: reading the conversations, and
- * taking one over. Every call must also come from the owner.
+ * taking one over. Every call must also come from the owner, using such an
+ * App: a call without one names no permission and is refused.
  */
 import type { Context } from "hono";
 import { z } from "zod";

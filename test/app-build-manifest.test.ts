@@ -163,6 +163,8 @@ it("the workspace resolver consumes App recipe metadata beside its page policy",
     });
     expect(build.directory).toBe("apps/hello");
     expect(build.react).toBe(true);
+    // Undeclared, so the builder's output options stay what they were.
+    expect(build).not.toHaveProperty("startupChunk");
     expect(build.steps).toEqual([
       {
         kind: "tailwind",

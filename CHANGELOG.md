@@ -1,5 +1,109 @@
 # @fungi.computer/oyster
 
+## 0.94.0
+
+### Minor Changes
+
+- Changes since 0.93.0:
+
+  - fix(sdk): drop the time a paid Computer would have ended
+  - perf(oyster): ask nothing from a hidden desktop and look for a new version
+    once a minute
+  - fix(oyster): name the inbox watch's types for its callers
+  - fix(apps): run the App window checks and list their tests
+  - fix(oyster): follow the inbox as the App that shows it
+  - fix(oyster): clear Working in the desktop inbox soon after a chat stops
+  - fix(oyster): export the type of the lazily loaded browser
+  - fix(oyster): keep the browser loader's own type out of its exports
+  - fix(oyster): always close the check's browser and never blame a late App
+  - fix(oyster): pack your own App with only the packages npm installs
+  - fix(caps): render a status dot on a server without React's warning
+  - fix(oyster): answer an unknown browser address before loading the browser
+  - fix(oyster): say at start when a host has no machine for its computers
+  - fix(oyster): start the screen check when its browser is open
+  - fix(chat): save text that was cut inside an emoji
+  - fix(approvals): let pages from 0.163 read, approve and deny
+  - fix(session-wire): carry 1.7 MB of text and pictures in one message
+  - fix(computer): shrink a large picture for the agent instead of refusing it
+  - feat(approvals): say the size of a request too long to show
+  - perf(tourtois): draw a never-saved desktop without waiting for its backend
+  - fix(oyster): say that managing channels includes answering visitors for you
+  - fix(approvals): keep an agent's words and an answer's outcome exact
+  - fix(hub): keep loops and one-time tasks through a suspension
+  - fix(oyster): wait for every late boot claim renewal
+  - fix(oyster): build source-html apps again
+  - fix(marketplace): ask stripe about an open checkout before selling an app
+    again
+  - fix(computer): stop restarting a Computer after 23 hours
+  - feat(zookeeper): warn us long before an agent store is full
+  - fix(oyster): say in plain words what a discord approval does
+  - fix(files): stream uploads and Site files, and keep a paid Site open
+  - fix(browser): keep a browser open while its Team has credit
+  - fix(hub): take over a shared boot check when its Hub is gone
+  - fix(agar): leave billing off until an owner or admin turns it on
+  - fix(approvals): approve and deny from the closed card and in Discord
+  - feat(agar): let an app ask to read the team's billing
+  - perf(prints): ship startup code as one file in releases
+  - feat(questions): a question can no longer approve an App write
+  - feat(approvals): bind every answer to what the person was shown
+  - fix(agents): keep private guidance with originating work
+  - fix(hub): end a shared print with its file and spend invites at sign-up
+  - fix(computer): end an old question about lost files once all is saved
+  - fix(computer): ask before every file an owner's stop would lose
+  - fix(computer): never report a failed save as saved
+  - fix(computers): show files that cannot be saved while they still exist
+  - fix(oyster): offer a restart without saving only after a refused restart
+  - fix(computer): cancel timed-out workspace synchronization
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.50.0
+  - @fungi.computer/approvals@0.7.0
+  - @fungi.computer/braid@0.9.25
+  - @fungi.computer/caps@0.27.9
+  - @fungi.computer/computer-contract@0.7.0
+  - @fungi.computer/computer@0.27.0
+  - @fungi.computer/cordyceps@0.5.6
+  - @fungi.computer/darkroom@0.15.4
+  - @fungi.computer/forage@0.9.0
+  - @fungi.computer/knapsack@0.6.7
+  - @fungi.computer/mycelium@0.6.38
+  - @fungi.computer/nacre@0.20.0
+  - @fungi.computer/parakeet@0.28.0
+  - @fungi.computer/puffball@0.27.0
+  - @fungi.computer/session-wire@0.0.86
+  - @fungi.computer/shiitake-extensions@0.18.0
+  - @fungi.computer/shiitake@0.30.0
+  - @fungi.computer/veil@0.15.2
+  - @fungi.computer/watchdog@0.4.5
+  - @fungi.computer/whistle@0.7.0
+  - @fungi.computer/zookeeper@0.2.0
+  - @fungi.computer/workflows-wire@0.7.122
+  - @fungi.computer/bird-dog@0.3.29
+  - @fungi.computer/carrier@0.5.3
+  - @fungi.computer/seam@0.2.32
+
 ## 0.93.0
 
 ### Minor Changes

@@ -1,3 +1,4 @@
+import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import {
   captureSignalForSpy,
   selfSignalScript,
@@ -109,7 +110,7 @@ it.each([
         key: "test-owner",
         port: address.port,
         verbose: false,
-        signal: AbortSignal.timeout(5_000),
+        signal: AbortSignal.timeout(hangLimitMs),
       });
       try {
         await expect(started).rejects.toThrow(/another program.*port.*--port/i);

@@ -30,7 +30,7 @@ import * as Effect from "effect/Effect";
 
 import { agentStoreKeeping } from "../../src/standalone/agent-store.js";
 import { agentArchive } from "../../src/standalone/agent-archive.js";
-import { reconcileArchiveSchedules } from "../../src/standalone/agent-archive-schedules.js";
+import { reconcileHeldSchedules } from "../../src/standalone/held-schedules-reconcile.js";
 import { StandaloneAgentBase } from "../../src/standalone/agents.js";
 import {
   agentDurableObjectState,
@@ -465,7 +465,7 @@ it("pauses only active Almanac and Loop timers and restores only archive-paused 
     await kept.settle();
     const archive = agentArchive(kept.state.storage.sql);
     archive.transition(true);
-    await reconcileArchiveSchedules(agent, archive, true);
+    await reconcileHeldSchedules(agent, archive, true);
     expect(archive.suspended()).toEqual([
       { kind: "almanac", id: "active-schedule" },
       { kind: "loop", id: sessionId },
@@ -486,7 +486,7 @@ it("pauses only active Almanac and Loop timers and restores only archive-paused 
     };
     expect((await readLoop()).state).toBe("paused");
     archive.transition(false);
-    await reconcileArchiveSchedules(agent, archive, false);
+    await reconcileHeldSchedules(agent, archive, false);
     expect(archive.suspended()).toEqual([]);
     expect((await readSchedule("active-schedule"))?.state).toBe("active");
     expect((await readSchedule("human-paused"))?.state).toBe("paused");

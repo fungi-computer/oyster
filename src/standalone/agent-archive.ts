@@ -1,14 +1,11 @@
 import { z } from "zod";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
+import { heldSchedules } from "./held-schedules.js";
 
 const stateRow = z.strictObject({
   archived: z.union([z.literal(0), z.literal(1)]),
   revision: z.number().int().nonnegative(),
   pending: z.union([z.literal(0), z.literal(1)]),
-});
-const suspendedRow = z.strictObject({
-  kind: z.enum(["almanac", "loop"]),
-  id: z.string(),
 });
 
 /** The Agent DO's one archive authority and durable repair cursor.
@@ -24,11 +21,7 @@ export function agentArchive(sql: WatchdogSqliteOwner["sql"]) {
   sql.exec(
     "INSERT OR IGNORE INTO oyster_agent_archive(singleton,archived,revision,pending) VALUES(1,0,0,0)",
   );
-  sql.exec(`CREATE TABLE IF NOT EXISTS oyster_agent_archive_suspended (
-    kind TEXT NOT NULL CHECK(kind IN ('almanac','loop')),
-    id TEXT NOT NULL,
-    PRIMARY KEY(kind,id)
-  ) STRICT`);
+  const schedules = heldSchedules(sql, "oyster_agent_archive_suspended");
 
   const read = () => {
     const raw = sql
@@ -64,28 +57,6 @@ export function agentArchive(sql: WatchdogSqliteOwner["sql"]) {
         revision,
       );
     },
-    /** Only schedules this archive paused are eligible for auto-resume. */
-    suspend(kind: "almanac" | "loop", id: string) {
-      sql.exec(
-        "INSERT OR IGNORE INTO oyster_agent_archive_suspended(kind,id) VALUES(?,?)",
-        kind,
-        id,
-      );
-    },
-    suspended(): readonly z.infer<typeof suspendedRow>[] {
-      return sql
-        .exec(
-          "SELECT kind,id FROM oyster_agent_archive_suspended ORDER BY kind,id LIMIT 64",
-        )
-        .toArray()
-        .map((raw) => suspendedRow.parse(raw));
-    },
-    resumed(kind: "almanac" | "loop", id: string) {
-      sql.exec(
-        "DELETE FROM oyster_agent_archive_suspended WHERE kind=? AND id=?",
-        kind,
-        id,
-      );
-    },
+    ...schedules,
   };
 }

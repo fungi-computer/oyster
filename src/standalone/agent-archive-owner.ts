@@ -7,7 +7,9 @@ import {
 } from "@fungi.computer/shiitake/agent-control-refusals";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { agentArchive } from "./agent-archive.js";
-import { reconcileArchiveSchedules } from "./agent-archive-schedules.js";
+import { reconcileHeldSchedules } from "./held-schedules-reconcile.js";
+export { heldSchedules } from "./held-schedules.js";
+export { reconcileHeldSchedules };
 export { agentArchiveProjection } from "../agent-archive-projection.js";
 
 export type AgentArchiveTransitionResult =
@@ -70,7 +72,7 @@ export function agentArchiveOwner(
       if (agentId === undefined)
         throw new Error("Agent archive scope is unavailable");
       if (deps.scheduledExtensions)
-        await reconcileArchiveSchedules(
+        await reconcileHeldSchedules(
           await deps.agent(),
           archive,
           state.archived,

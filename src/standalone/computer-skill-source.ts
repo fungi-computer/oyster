@@ -13,6 +13,7 @@ import {
 } from "@fungi.computer/shiitake-extensions/skills/discovery";
 import type {
   SkillCatalog,
+  SkillCatalogRequest,
   SkillSource,
 } from "@fungi.computer/shiitake-extensions/skills/source";
 import { defineIdFamily } from "@fungi.computer/cairn/id";
@@ -213,12 +214,23 @@ export function createComputerSkillSource(
      * skill of the same name wins and discovery records the collision.
      */
     platform: readonly PlatformSkillName[];
+    /** Resolve this accepted work's current host-owned guidance audience. */
+    memberGuidance: (sessionId: string, commandId: string) => Promise<boolean>;
   }>,
 ): SkillSource {
   type Found =
     | Readonly<{ kind: "computer"; computer: SkillComputer; location: string }>
     | Readonly<{ kind: "platform"; folder: PlatformSkillName }>;
-  const scan = async (sessionId: string, signal: AbortSignal) => {
+  const setupAllowed = async (request: SkillCatalogRequest): Promise<boolean> =>
+    request.requester?.kind === "person" ||
+    (request.requester?.kind === "work" &&
+      request.requester.commandId !== null &&
+      (await options.memberGuidance(
+        request.sessionId,
+        request.requester.commandId,
+      )));
+  const scan = async (request: SkillCatalogRequest) => {
+    const { sessionId, signal } = request;
     const computers = await options.computers(sessionId);
     const several = computers.length > 1;
     const state = newSkillAdmission();
@@ -270,7 +282,11 @@ export function createComputerSkillSource(
         }
       }
     }
+    const setup =
+      !options.platform.includes("setup-fungi") ||
+      (await setupAllowed(request));
     for (const name of options.platform) {
+      if (name === "setup-fungi" && !setup) continue;
       const path = `${name}/SKILL.md`;
       const skillPath = `${builtInDirectory(name)}/SKILL.md`;
       try {
@@ -306,21 +322,25 @@ export function createComputerSkillSource(
     return { catalog: skillCatalogOf(state), homes } as const;
   };
   return {
-    catalog: async ({ sessionId, signal }): Promise<SkillCatalog> =>
-      (await scan(sessionId, signal)).catalog,
-    read: async ({ sessionId, name, file, signal }) => {
+    catalog: async (request): Promise<SkillCatalog> =>
+      (await scan(request)).catalog,
+    read: async (request) => {
+      const { name, file, signal } = request;
       nameLength.parse(name);
-      const { catalog, homes } = await scan(sessionId, signal);
+      const { catalog, homes } = await scan(request);
       const home = homes.get(name);
       const found = catalog.skills.find((skill) => skill.name === name);
       if (home === undefined || found === undefined)
         throw new Error(`Unknown or hidden skill: ${name}`);
-      if (home.kind === "platform")
+      if (home.kind === "platform") {
+        if (home.folder === "setup-fungi" && !(await setupAllowed(request)))
+          throw new Error(`Unknown or hidden skill: ${name}`);
         return readPlatform(
           name,
           home.folder,
           file === undefined ? undefined : skillFileSchema.parse(file),
         );
+      }
       const baseDirectory = directoryOf(home.location);
       const selected =
         file === undefined ? "SKILL.md" : skillFileSchema.parse(file);

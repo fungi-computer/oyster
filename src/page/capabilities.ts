@@ -15,6 +15,7 @@ import { parseJsonValue } from "@fungi.computer/whistle/wire";
 import type { CapabilityDescriptor } from "../capability-descriptor.js";
 import { computerTargetUrl } from "../computer-target.js";
 import { muxUrlAllowed, type MuxWatch } from "../stream-mux-wire.js";
+import { InboxChanges, inboxEventsPath } from "./inbox-changes.js";
 import { pageProtocol, sharesEventStreams, streamMux } from "./stream-mux.js";
 
 const queryInput = Schema.Record(
@@ -150,6 +151,21 @@ function holdDirectStream(response: Response): Response {
   return new Response(body, response);
 }
 
+/**
+ * The desktop's inbox news. Its own stream rides the shared connection where
+ * the browser counts connections; an App's inbox stream is used when there is one.
+ */
+export const inboxChanges = new InboxChanges((installation, signal) =>
+  sharedStreamsOnThisPage()
+    ? streamMux.open({ url: inboxEventsPath, installation }, signal)
+    : fetch(inboxEventsPath, {
+        headers: { "X-Oyster-Installation": installation },
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+      }),
+);
+
 function descriptorTransport(
   url: string,
   base: RequestInit,
@@ -184,16 +200,19 @@ function descriptorTransport(
         init.method === "GET" &&
         (headers.get("accept") ?? "").includes("text/event-stream")
       ) {
-        if (
+        const shared =
           directStreams.size >= directStreamBudget &&
           muxUrlAllowed(path) &&
-          sharedStreamsOnThisPage()
-        )
-          return streamMux.open(
-            muxWatchOf(path, headers),
-            init.signal ?? new AbortController().signal,
-          );
-        return holdDirectStream(await fetchResponse(path, native));
+          sharedStreamsOnThisPage();
+        const stream = shared
+          ? await streamMux.open(
+              muxWatchOf(path, headers),
+              init.signal ?? new AbortController().signal,
+            )
+          : holdDirectStream(await fetchResponse(path, native));
+        return target.pathname === inboxEventsPath
+          ? inboxChanges.lend(stream)
+          : stream;
       }
       return fetchResponse(path, native);
     },

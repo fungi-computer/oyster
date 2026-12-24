@@ -80,6 +80,16 @@ one's slot, which ends that stream.
 
 ---
 
+### FileContent
+
+```ts
+type FileContent = Uint8Array | ReadableStream<Uint8Array>;
+```
+
+A file's bytes, whole or as a byte stream that is never held at once.
+
+---
+
 ### FileSource
 
 ```ts

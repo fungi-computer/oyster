@@ -185,6 +185,12 @@ export class BootGateError extends Error {
 
 /** A finite host policy, not a candidate-configurable health check. */
 export const BOOT_DEADLINE_MS = 10_000;
+/**
+ * How long a trial's background check waits for its browser. The first one on
+ * a machine downloads it, which says nothing about the App. Shorter than the
+ * check's claim, so a live check is never taken over.
+ */
+export const FIRST_BROWSER_OPEN_MS = 4 * 60_000;
 /** The original outer-request allowance, reserved for transport and cleanup. */
 export const BOOT_TRANSPORT_GRACE_MS = 2_000;
 
@@ -345,7 +351,7 @@ export type UiBootCheckOutcome = z.output<typeof uiBootCheckOutcomeSchema>;
 const notCheckedBecause = {
   ui_check_not_run_on_host: "this host does not run screen checks",
   boot_runner_unavailable:
-    "the browser that runs the check stopped before it finished",
+    "the browser that runs the check was not ready, or stopped before it finished",
   boot_browser_binding_missing: "no browser is set up to run the check",
   boot_timeout: `the check did not finish within ${String(BOOT_DEADLINE_MS / 1000)} seconds`,
   boot_clone_unavailable: "the host could not copy the App's storage for it",

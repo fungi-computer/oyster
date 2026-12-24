@@ -1,3 +1,4 @@
+import { hangLimits } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -792,7 +793,7 @@ describe("a run that outlives the interaction token", () => {
         await w.settle();
         expect(w.discordCalls).toHaveLength(1);
       },
-      { timeout: 2_000 },
+      { timeout: hangLimits.expect.poll.timeout },
     );
     expect(w.discordCalls[0]?.method).toBe("PATCH");
     expect(bodyText(w.discordCalls[0])).toContain("Still working");
@@ -862,7 +863,7 @@ describe("a run that outlives the interaction token", () => {
           }),
         ]);
       },
-      { timeout: 2_000 },
+      { timeout: hangLimits.expect.poll.timeout },
     );
     expect(channelCalls(w)).toEqual([]);
     const control = standaloneDiscordControl(w.env, w.door);
@@ -1160,46 +1161,58 @@ describe("the shared Discord protocol", () => {
     }
   });
 
-  it("round-trips only bounded, revision-pinned approval actions", () => {
-    for (const decision of ["approve", "deny"] as const) {
-      const action = { decision, recordId, revision: 42 };
+  it("round-trips only a review, or a decision that carries what was shown", () => {
+    const fingerprint = "f0".repeat(32);
+    for (const action of [
+      { kind: "review", recordId },
+      { kind: "approve", recordId, fingerprint },
+      { kind: "deny", recordId, fingerprint },
+    ] as const) {
       const id = approvalCustomId.format(action);
-      expect(id).toBe(
-        `appr:${decision === "approve" ? "a" : "d"}:${recordId}:42`,
-      );
+      expect(id.length).toBeLessThanOrEqual(100);
       expect(approvalCustomId.parse(id)).toEqual(action);
+      expect(approvalCustomId.retired(id)).toBe(false);
     }
+    const [, , packed = ""] = approvalCustomId
+      .format({ kind: "review", recordId })
+      .split(":");
     for (const id of [
-      `appr:a:${recordId}:0`,
-      `appr:a:${"g".repeat(64)}:1`,
-      `unknown:a:${recordId}:1`,
-      `appr:a:${recordId}:1${"0".repeat(100)}`,
-      `appr:a:${recordId}:9007199254740992`,
-      `appr:a:${recordId}:01`,
+      // The old buttons, which approved without showing anything.
+      `appr:a:${recordId}:1`,
+      `appr:d:${recordId}:1`,
+      // A decision without a fingerprint, or a review with one.
+      `apprv2:a:${packed}`,
+      `apprv2:r:${packed}:${packed}`,
+      `apprv2:x:${packed}`,
+      `apprv2:r:${packed.slice(1)}`,
+      `apprv2:r:${"!".repeat(43)}`,
+      // The same bytes spelled another way: the last character has spare bits.
+      `apprv2:r:${packed.slice(0, -1)}${packed.endsWith("B") ? "C" : "B"}`,
+      `apprv2:a:${packed}:${packed}:${packed}`,
       REPLY_ID,
     ])
-      expect(approvalCustomId.parse(id)).toBeNull();
+      expect(approvalCustomId.parse(id), id).toBeNull();
+    expect(approvalCustomId.retired(`appr:a:${recordId}:1`)).toBe(true);
     expect(() =>
-      approvalCustomId.format({ decision: "approve", recordId, revision: 0 }),
+      approvalCustomId.format({ kind: "review", recordId: "short" }),
     ).toThrow();
-    expect(approvalButtons(recordId, 42)).toEqual([
-      {
-        type: 1,
-        components: [
-          {
-            type: 2,
-            style: 3,
-            label: "Approve",
-            custom_id: `appr:a:${recordId}:42`,
-          },
-          {
-            type: 2,
-            style: 4,
-            label: "Deny",
-            custom_id: `appr:d:${recordId}:42`,
-          },
-        ],
-      },
+  });
+
+  it("puts neutral Deny, Approve once and Show all on the public card", () => {
+    const fingerprint = "f0".repeat(32);
+    const labels = (rest: Parameters<typeof approvalButtons>[2]) =>
+      approvalButtons(recordId, fingerprint, rest).flatMap(({ components }) =>
+        components.map(({ label, style }) => [label, style]),
+      );
+    const decisions = [
+      ["Deny", 2],
+      ["Approve once", 2],
+    ];
+    expect(labels("show-all")).toEqual([...decisions, ["Show all", 2]]);
+    expect(labels(null)).toEqual(decisions);
+    expect(labels({ url: "https://fungi.test" })).toEqual([
+      ...decisions,
+      ["See everything in Fungi", 5],
     ]);
   });
 
@@ -1225,7 +1238,7 @@ describe("the shared Discord protocol", () => {
       sent.push(new Request(url, init));
       return Promise.resolve(new Response(null, { status: 200 }));
     };
-    const components = approvalButtons(recordId, 1);
+    const components = approvalButtons(recordId, "f0".repeat(32), "show-all");
     expect(
       await postChannelMessage(send, {
         channelId,

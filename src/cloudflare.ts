@@ -877,6 +877,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
   resolve: InstancePorts<Host>["resolve"],
   guestEnv: (frame: InvocationFrame<Host>) => object,
   bootUi: (release: Release) => Promise<UiBootCheckOutcome | null>,
+  /** Read again at each guest start, so a host may change its budgets between. */
   limits: Partial<GuestLimits> | undefined,
   onAbort: ((reason: AppInstanceError) => Promise<void>) | undefined,
   guest: CloudflareAppGuest,
@@ -888,7 +889,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
   hostOwned: (frame: InvocationFrame<Host>, cause: unknown) => boolean = () =>
     false,
 ): AppInstance<Host> {
-  const budget = guestLimits(limits);
+  const currentBudget = () => guestLimits(limits);
   const sql = ctx.storage.sql;
   sql.exec(
     "CREATE TABLE IF NOT EXISTS app_instance (id INTEGER PRIMARY KEY CHECK(id=1), record TEXT NOT NULL)",
@@ -983,7 +984,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
             ctx,
             loader,
             artifact,
-            budget,
+            currentBudget(),
             priorStateSchema,
           );
           // Apply reuses prepare's recorded UI result: no second browser.
@@ -1023,6 +1024,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
         if (!loader) throw new Error("App backend execution unavailable");
         let stub: z.infer<typeof facetInvocationSchema>;
         try {
+          const budget = currentBudget();
           // The suffix names a retired guest's successor (see cloudflareAppGuest).
           const key = `${String(budget.cpuMs)}:${String(budget.subRequests)}${guest.generation()}`;
           const loaderId = `${instanceId}:${artifact.digest}:${key}`;
@@ -1243,6 +1245,7 @@ export async function runStatelessSiteBackend(
   id: string,
   backend: DurableBackend,
   raw: SiteHttpRequest,
+  limits?: Partial<GuestLimits>,
 ): Promise<SiteHttpReply> {
   const request = siteHttpRequest(raw);
   const stub = loader
@@ -1255,7 +1258,7 @@ export async function runStatelessSiteBackend(
       },
       env: {},
       globalOutbound: null,
-      limits: guestLimits(),
+      limits: guestLimits(limits),
     }))
     .getEntrypoint();
   const response = appFacetResponse(await stub.fetch(request));

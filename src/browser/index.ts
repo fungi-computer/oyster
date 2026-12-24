@@ -32,7 +32,6 @@ export {
 } from "./live-view.js";
 export {
   CloudBrowserBudgetFull,
-  CloudBrowserCapacityExceeded,
   CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
   CloudBrowserLeasePaused,

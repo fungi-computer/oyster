@@ -1,3 +1,4 @@
+import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import { describe, expect, it } from "vitest";
 import {
   browserRunQuickReads,
@@ -77,7 +78,6 @@ function quickReadsFake(steps: string[], fail = false): QuickReads {
 
 const owner = { teamId: "team", agentId: "agent", sessionId: "session" };
 const limits = {
-  maxConcurrentPerTeam: 2,
   maxLifetimeMs: 30 * 60_000,
   idleTimeoutMs: 5 * 60_000,
   quickReadTimeoutMs: 30_000,
@@ -106,7 +106,7 @@ describe("quick reads are billed through the host's required meter", () => {
       browser.call(
         owner,
         { kind: "markdown", input: { url: "https://1.1.1.1/", maxChars: 100 } },
-        AbortSignal.timeout(5_000),
+        AbortSignal.timeout(hangLimitMs),
       ),
     ).resolves.toEqual({
       url: "https://1.1.1.1/",
@@ -131,7 +131,7 @@ describe("quick reads are billed through the host's required meter", () => {
       browser.call(
         owner,
         { kind: "links", url: "https://1.1.1.1/" },
-        AbortSignal.timeout(5_000),
+        AbortSignal.timeout(hangLimitMs),
       ),
     ).rejects.toBeInstanceOf(CloudBrowserUpstreamError);
     expect(steps).toEqual(["hold", "provider", "release"]);
@@ -147,7 +147,7 @@ describe("quick reads are billed through the host's required meter", () => {
           kind: "extract",
           input: { url: "https://1.1.1.1/", prompt: "the title" },
         },
-        AbortSignal.timeout(5_000),
+        AbortSignal.timeout(hangLimitMs),
       ),
     ).rejects.toBeInstanceOf(CloudBrowserCreditDenied);
     expect(steps).toEqual(["hold"]);
@@ -163,7 +163,7 @@ describe("quick reads are billed through the host's required meter", () => {
           kind: "scrape",
           input: { url: "http://127.0.0.1/", selectors: ["h1"] },
         },
-        AbortSignal.timeout(5_000),
+        AbortSignal.timeout(hangLimitMs),
       ),
     ).rejects.toBeInstanceOf(CloudBrowserUrlDenied);
     expect(steps).toEqual([]);
@@ -193,7 +193,7 @@ describe("the provider's reported browser time is parsed strictly", () => {
       reads.markdown(
         new URL("https://1.1.1.1/"),
         100,
-        AbortSignal.timeout(5_000),
+        AbortSignal.timeout(hangLimitMs),
       ),
     ).resolves.toMatchObject({ browserMs: expected });
   });

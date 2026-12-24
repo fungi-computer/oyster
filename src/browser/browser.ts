@@ -1,7 +1,11 @@
+import * as Effect from "effect/Effect";
 import { defineIdFamily } from "@fungi.computer/cairn/id";
 import {
+  CloudBrowserBudgetFull,
+  CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
   CloudBrowserUnavailable,
+  CloudBrowserUpstreamError,
 } from "./errors.js";
 import {
   createLeaseRegistry,
@@ -36,16 +40,18 @@ import { assertCloudBrowserUrlAllowed } from "./url-policy.js";
  * The host supplies the provider (`sessions`, optional `quickReads`), the
  * REQUIRED metering owner and a code-only event sink. The module owns every
  * decision a host must not be able to skip: the egress URL policy on every
- * agent-supplied URL, the per-Team concurrent cap, lease ownership, idle and
- * lifetime reaping, and the billing order. A lease holds before the provider
+ * agent-supplied URL, lease ownership, idle
+ * reaping, and the billing order. A lease holds before the provider
  * session opens, starts once it is attached, releases a hold that never
- * opened and settles real elapsed time at close. A Quick Read holds before
+ * opened and settles real elapsed time at close. A lease has no fixed
+ * lifetime: before its hold ends the next one is held and the used one
+ * settled, and a refused hold closes the browser. A Quick Read holds before
  * the provider call, settles the browser time the provider reports and
  * releases its hold when the read fails.
  */
 
 /**
- * One metered execution (a lease or a Quick Read), driven only by
+ * One metered execution (one hold of a lease, or a Quick Read), driven only by
  * `createBrowser`. `maxMs` is the execution's own ceiling: the hold covers it
  * and settlement never exceeds it.
  */
@@ -67,9 +73,13 @@ export type BrowserMeter = Readonly<{
 /** Code-only observations; never a URL, page text, token or provider body. */
 export type BrowserEvent = Readonly<{
   kind:
+    | "capacity_wait"
     | "reap_close_failed"
     | "reap_settle_failed"
     | "settle_failed"
+    | "renew_failed"
+    | "renew_cleanup_failed"
+    | "renew_abandoned"
     | "open_cleanup_failed"
     | "read_release_failed"
     | "teardown_failed"
@@ -91,11 +101,12 @@ export type BrowserHost = Readonly<{
 }>;
 
 export type BrowserLimits = Readonly<{
-  /** Concurrent open leases one Team may hold. */
-  maxConcurrentPerTeam: number;
-  /** A lease older than this is reaped even if active. */
+  /**
+   * The longest one credit hold lives. An open browser is not bound by it: the
+   * next hold replaces the current one for as long as the meter grants it.
+   */
   maxLifetimeMs: number;
-  /** Reaped on the next operation; Browser Run also uses it as keep-alive. */
+  /** An unused browser closes after this; Browser Run also gets it as keep-alive. */
   idleTimeoutMs: number;
   /** Per-navigation load deadline. */
   navigationTimeoutMs?: number;
@@ -123,6 +134,7 @@ export type Browser = Readonly<{
     owner: LeaseOwner,
     op: CloudBrowserOperation,
     signal: AbortSignal,
+    onCapacityWait?: () => void,
   ) => Promise<CloudBrowserOperationResult>;
   /** Pause the owner's lease until a Team member presses "Done". */
   handoff: (owner: LeaseOwner, leaseId: string) => void;
@@ -135,7 +147,20 @@ export type Browser = Readonly<{
   ) => Promise<BinaryResult | null>;
 }>;
 
-type Lease = Readonly<{ sessionId: string; client: CdpClient; page: Page }>;
+type Lease = Readonly<{
+  owner: LeaseOwner;
+  sessionId: string;
+  client: CdpClient;
+  page: Page;
+}> & {
+  /** The execution that pays for the browser now, and since when. */
+  hold: Readonly<{ executionId: string; startedAt: number }>;
+  /** When the renewal now in flight began. */
+  renewingSince: number | null;
+  /** Why the latest renewal of this hold failed. */
+  failure: Readonly<{ cause: unknown }> | null;
+  timer: ReturnType<typeof setTimeout> | undefined;
+};
 
 /** Module-issued lease ids; provider session ids never reach the Agent. */
 const leaseIds = defineIdFamily({
@@ -160,9 +185,12 @@ export function createBrowser(
   const quickReadTimeoutMs = limits.quickReadTimeoutMs ?? 30_000;
   const closeConfirmMs = limits.closeConfirmMs ?? 5_000;
   const maxTeardownAttempts = 5;
+  const holdMs = limits.maxLifetimeMs;
+  // For a 30-minute hold: renew one minute early, try again every ten seconds,
+  // and keep the last ten seconds to close the browser while it is still paid.
+  const renewLeadMs = holdMs / 30;
+  const renewRetryMs = holdMs / 180;
   const registry: LeaseRegistry = createLeaseRegistry({
-    maxConcurrentPerTeam: limits.maxConcurrentPerTeam,
-    maxLifetimeMs: limits.maxLifetimeMs,
     idleTimeoutMs: limits.idleTimeoutMs,
     now,
   });
@@ -251,23 +279,48 @@ export function createBrowser(
       });
   }
 
+  /** Cleanup outlives the call that found it due. */
+  const cleanupSignal = () => AbortSignal.timeout(10_000);
+
+  /** Settle one hold of a lease; a refused settlement is reported, not thrown. */
+  async function settle(
+    owner: LeaseOwner,
+    executionId: string,
+    elapsedMs: number,
+    kind: BrowserEvent["kind"],
+  ): Promise<void> {
+    await host
+      .meter(owner)
+      .settle({
+        executionId,
+        elapsedMs: Math.max(0, elapsedMs),
+        maxMs: holdMs,
+      })
+      .catch((cause: unknown) => {
+        host.report({ kind, teamId: owner.teamId, executionId, cause });
+      });
+  }
+
   /**
    * End a lease the registry already released: it leaves the Agent's view,
-   * its real elapsed time is settled even when the provider refuses the
-   * delete, and the provider session stays owed in `teardowns` until
-   * confirmed. A refused delete on close rethrows its typed error.
+   * its current hold is settled for the real time used (until `usedUntil`
+   * when that is already known) even when the provider refuses the delete,
+   * and the provider session stays owed in `teardowns` until confirmed. A
+   * refused delete on close rethrows its typed error. Taking the lease out
+   * first stops any renewal from replacing the hold settled here.
    */
   async function end(
-    owner: LeaseOwner,
     leaseId: string,
-    openedAt: number,
     signal: AbortSignal,
     failure: "reap" | "close",
+    usedUntil?: number,
   ): Promise<"closed" | "closing"> {
     const open = leases.get(leaseId);
+    if (open === undefined) return "closed";
     leases.delete(leaseId);
+    clearTimeout(open.timer);
+    const { owner, hold } = open;
     try {
-      if (open === undefined) return "closed";
       open.client.close();
       return await tearDown(open.sessionId, owner.teamId, signal);
     } catch (cause) {
@@ -280,22 +333,189 @@ export function createBrowser(
       });
       return "closing";
     } finally {
+      await settle(
+        owner,
+        hold.executionId,
+        (usedUntil ?? now()) - hold.startedAt,
+        failure === "reap" ? "reap_settle_failed" : "settle_failed",
+      );
+    }
+  }
+
+  const heldUntil = (open: Lease) => open.hold.startedAt + holdMs;
+
+  /**
+   * Hold the next period, then settle the used one up to the moment the new
+   * hold takes over, so the two never overlap or leave a gap. The new hold
+   * comes first: a refusal leaves the browser paid while it closes. A lease
+   * that ended meanwhile keeps its old hold and gives the new one back.
+   */
+  async function renew(leaseId: string, open: Lease): Promise<void> {
+    const { owner } = open;
+    const executionId: string = leaseIds.lease.generate();
+    const current = () => leases.get(leaseId) === open;
+    let started = false;
+    const giveBack = async () => {
+      // A start whose answer was lost can only be settled, for no time.
+      if (started) {
+        await settle(owner, executionId, 0, "renew_cleanup_failed");
+        return;
+      }
       await host
         .meter(owner)
-        .settle({
-          executionId: leaseId,
-          elapsedMs: now() - openedAt,
-          maxMs: limits.maxLifetimeMs,
-        })
+        .release({ executionId })
         .catch((cause: unknown) => {
           host.report({
-            kind: failure === "reap" ? "reap_settle_failed" : "settle_failed",
+            kind: "renew_cleanup_failed",
             teamId: owner.teamId,
+            executionId,
+            cause,
+          });
+        });
+    };
+    const takeHold = async () => {
+      const meter = host.meter(owner);
+      await meter.hold({ executionId, maxMs: holdMs });
+      if (!current()) return;
+      started = true;
+      await meter.start({ executionId });
+    };
+    open.renewingSince = now();
+    const refused = await takeHold().then(
+      () => null,
+      (cause: unknown) => ({ cause }),
+    );
+    open.renewingSince = null;
+    if (refused !== null) {
+      const { cause } = refused;
+      if (cause instanceof CloudBrowserCreditDenied) {
+        await closeUnpaid(leaseId, open, cause);
+        return;
+      }
+      open.failure = refused;
+      host.report({
+        kind: "renew_failed",
+        teamId: owner.teamId,
+        executionId,
+        cause,
+      });
+      await giveBack();
+      return;
+    }
+    if (!current()) {
+      await giveBack();
+      return;
+    }
+    const used = open.hold;
+    const startedAt = Math.min(now(), heldUntil(open));
+    open.hold = { executionId, startedAt };
+    open.failure = null;
+    await settle(
+      owner,
+      used.executionId,
+      startedAt - used.startedAt,
+      "settle_failed",
+    );
+  }
+
+  /** Close a browser nobody pays for any longer, and remember why. */
+  async function closeUnpaid(
+    leaseId: string,
+    open: Lease,
+    cause: unknown,
+  ): Promise<void> {
+    if (leases.get(leaseId) !== open) return;
+    const { teamId } = open.owner;
+    if (cause instanceof CloudBrowserCreditDenied)
+      registry.refuse(
+        leaseId,
+        new CloudBrowserCreditDenied({ teamId, closed: true }),
+      );
+    else {
+      registry.refuse(
+        leaseId,
+        new CloudBrowserUpstreamError({
+          op: "billing.renew",
+          status: null,
+          message: "Billing did not renew the browser's hold in time",
+          cause,
+        }),
+      );
+      host.report({
+        kind: "renew_abandoned",
+        teamId,
+        executionId: leaseId,
+        cause,
+      });
+    }
+    await end(leaseId, cleanupSignal(), "reap");
+  }
+
+  /** Close an idle lease, billed until the moment it became idle. */
+  async function reapIdle(leaseId: string): Promise<void> {
+    const idleAt = registry.idleAt(leaseId);
+    registry.release(leaseId);
+    await end(leaseId, cleanupSignal(), "reap", idleAt);
+  }
+
+  /** Do what one lease needs now: close it when idle, or renew its hold. */
+  async function maintain(leaseId: string): Promise<void> {
+    if (registry.expired().includes(leaseId)) {
+      await reapIdle(leaseId);
+      return;
+    }
+    const open = leases.get(leaseId);
+    if (open === undefined) return;
+    // The hold is ending, and its renewal failed or does not answer.
+    const closing = () =>
+      heldUntil(open) - now() <= renewRetryMs &&
+      (open.renewingSince === null
+        ? open.failure !== null
+        : now() - open.renewingSince >= renewRetryMs);
+    if (heldUntil(open) - now() <= renewLeadMs && !closing()) {
+      // Armed first: a Billing call that never answers still meets its end.
+      schedule(leaseId);
+      if (open.renewingSince === null) await renew(leaseId, open);
+    }
+    if (closing()) await closeUnpaid(leaseId, open, open.failure?.cause);
+    else schedule(leaseId);
+  }
+
+  /**
+   * One timer per lease, for its idle end or its next renewal step. Each use
+   * arms it again, because a timer dies with the request that armed it on some
+   * hosts; `sweep` catches what a lost timer missed.
+   */
+  function schedule(leaseId: string): void {
+    const open = leases.get(leaseId);
+    const idleAt = registry.idleAt(leaseId);
+    if (open === undefined || idleAt === undefined) return;
+    clearTimeout(open.timer);
+    const at = now();
+    const left = heldUntil(open) - at;
+    let renewal = left - renewLeadMs;
+    if (renewal <= 0) {
+      renewal = Math.min(renewRetryMs, left - renewRetryMs);
+      // A renewal in flight has its own time to answer.
+      if (open.renewingSince !== null)
+        renewal = Math.max(
+          left - renewRetryMs,
+          open.renewingSince + renewRetryMs - at,
+        );
+    }
+    open.timer = setTimeout(
+      () => {
+        maintain(leaseId).catch((cause: unknown) => {
+          host.report({
+            kind: "renew_failed",
+            teamId: open.owner.teamId,
             executionId: leaseId,
             cause,
           });
         });
-    }
+      },
+      Math.max(1, Math.ceil(Math.min(renewal, idleAt - at + 1))),
+    );
   }
 
   /**
@@ -342,43 +562,38 @@ export function createBrowser(
     return provided.result;
   }
 
-  async function reap(signal: AbortSignal): Promise<void> {
-    for (const leaseId of registry.expired()) {
-      const record = registry.get(leaseId);
-      registry.release(leaseId);
-      if (record === undefined) continue;
-      await end(record, leaseId, record.openedAt, signal, "reap");
-    }
+  const overdue = (leaseId: string): boolean => {
+    const open = leases.get(leaseId);
+    return open !== undefined && heldUntil(open) <= now();
+  };
+
+  /** Close every idle lease, and renew any whose timer was lost. */
+  async function sweep(): Promise<void> {
+    for (const leaseId of registry.expired()) await reapIdle(leaseId);
+    for (const leaseId of leases.keys())
+      if (overdue(leaseId)) await maintain(leaseId);
   }
 
   async function open(
     owner: LeaseOwner,
     rawUrl: string | null,
     signal: AbortSignal,
+    onCapacityWait?: () => void,
   ): Promise<CloudBrowserOperationResult> {
     // Egress first: the provider never sees a URL the policy refused.
     const url = rawUrl === null ? null : await allowed(rawUrl, signal);
     const leaseId: string = leaseIds.lease.generate();
-    // The slot is reserved before any await, so concurrent opens count.
-    registry.reserve(leaseId, owner);
-    let acquired: Readonly<{ page: Page; openedAt: number }>;
-    try {
-      acquired = await acquireLease(owner, leaseId, signal);
-    } catch (error) {
-      registry.abandon(leaseId);
-      throw error;
-    }
-    const { page, openedAt } = acquired;
-    registry.register(leaseId, owner, openedAt);
+    const { page } = await acquireLease(owner, leaseId, signal, onCapacityWait);
     if (url === null) return { leaseId, url: null };
     try {
       const location = await navigatePage(page, url, navigationTimeoutMs);
       return { leaseId, url: location.url };
     } catch (error) {
       // A lease whose first page never loaded is not left running or unbilled.
+      const reason = registry.refusal(leaseId) ?? error;
       registry.release(leaseId);
-      await end(owner, leaseId, openedAt, signal, "reap");
-      throw error;
+      await end(leaseId, signal, "reap");
+      throw reason;
     }
   }
 
@@ -387,9 +602,10 @@ export function createBrowser(
     owner: LeaseOwner,
     leaseId: string,
     signal: AbortSignal,
-  ): Promise<Readonly<{ page: Page; openedAt: number }>> {
+    onCapacityWait?: () => void,
+  ): Promise<Lease> {
     const meter = host.meter(owner);
-    await meter.hold({ executionId: leaseId, maxMs: limits.maxLifetimeMs });
+    await meter.hold({ executionId: leaseId, maxMs: holdMs });
     const cleanup = (cause: unknown) => {
       host.report({
         kind: "open_cleanup_failed",
@@ -400,22 +616,66 @@ export function createBrowser(
     };
     // The provider bills from the session request, so the lease's billed
     // time starts here, before create, not once it is attached.
-    const openedAt = now();
+    let openedAt = now();
+    const capacityDeadline = openedAt + 120_000;
     let sessionId: string;
     try {
-      sessionId = await host.sessions.create(
-        { keepAliveMs: limits.idleTimeoutMs, teamId: owner.teamId },
-        signal,
-      );
+      for (;;) {
+        signal.throwIfAborted();
+        // Waiting for account capacity is not provider usage. Its clock only
+        // starts with the successful creation attempt, while credit stays held.
+        openedAt = now();
+        try {
+          sessionId = await host.sessions.create(
+            { keepAliveMs: limits.idleTimeoutMs, teamId: owner.teamId },
+            signal,
+          );
+          break;
+        } catch (cause) {
+          if (
+            !(cause instanceof CloudBrowserBudgetFull) ||
+            now() >= capacityDeadline
+          )
+            throw cause;
+          signal.throwIfAborted();
+          onCapacityWait?.();
+          host.report({
+            kind: "capacity_wait",
+            teamId: owner.teamId,
+            executionId: leaseId,
+            cause: new CloudBrowserBudgetFull({
+              budget: cause.budget,
+              retryAfterMs: cause.retryAfterMs,
+              retrying: true,
+            }),
+          });
+          await Effect.runPromise(
+            Effect.sleep(
+              Math.min(
+                Math.max(1, cause.retryAfterMs),
+                30_000,
+                capacityDeadline - now(),
+              ),
+            ),
+            { signal },
+          );
+        }
+      }
     } catch (error) {
       await meter.release({ executionId: leaseId }).catch(cleanup);
+      signal.throwIfAborted();
       throw error;
     }
     // From here the provider session exists: every failure hands its id to
     // the teardown owner, which retries until the provider confirms it.
     const abandon = async (client: CdpClient | null) => {
       client?.close();
-      await tearDown(sessionId, owner.teamId, signal).catch(cleanup);
+      // Stop must cancel the caller, not the cleanup of an already-created browser.
+      await tearDown(
+        sessionId,
+        owner.teamId,
+        AbortSignal.timeout(closeConfirmMs),
+      ).catch(cleanup);
     };
     let client: CdpClient;
     let page: Page;
@@ -443,8 +703,27 @@ export function createBrowser(
       await abandon(client);
       throw error;
     }
-    leases.set(leaseId, { sessionId, client, page });
-    return { page, openedAt };
+    const opened: Lease = {
+      owner,
+      sessionId,
+      client,
+      page,
+      hold: { executionId: leaseId, startedAt: openedAt },
+      renewingSince: null,
+      failure: null,
+      timer: undefined,
+    };
+    leases.set(leaseId, opened);
+    registry.register(leaseId, owner);
+    schedule(leaseId);
+    // The provider can end a session itself (a crash or its own release). A
+    // browser that is gone must not be paid for any longer.
+    client.onClose(() => {
+      if (leases.get(leaseId) !== opened) return;
+      registry.release(leaseId);
+      end(leaseId, cleanupSignal(), "reap").catch(cleanup);
+    });
+    return opened;
   }
 
   async function driven(
@@ -456,14 +735,13 @@ export function createBrowser(
     signal: AbortSignal,
   ): Promise<CloudBrowserOperationResult> {
     if (op.kind === "close") {
-      const record = registry.get(op.leaseId);
       registry.touch(op.leaseId, owner);
-      const openedAt = record?.openedAt ?? now();
       registry.release(op.leaseId);
-      const provider = await end(owner, op.leaseId, openedAt, signal, "close");
+      const provider = await end(op.leaseId, signal, "close");
       return { leaseId: op.leaseId, closed: true, provider };
     }
     registry.touch(op.leaseId, owner);
+    schedule(op.leaseId);
     const { page } = lease(op.leaseId);
     switch (op.kind) {
       case "navigate": {
@@ -499,9 +777,9 @@ export function createBrowser(
 
   return {
     quickReads: host.quickReads !== null,
-    call: async (owner, op, signal) => {
+    call: async (owner, op, signal, onCapacityWait) => {
       await retryTeardowns(signal);
-      await reap(signal);
+      await sweep();
       switch (op.kind) {
         case "markdown": {
           const url = await allowed(op.input.url, signal);
@@ -536,9 +814,12 @@ export function createBrowser(
           );
         }
         case "open":
-          return open(owner, op.url, signal);
+          return open(owner, op.url, signal, onCapacityWait);
         default:
-          return driven(owner, op, signal);
+          return driven(owner, op, signal).catch((cause: unknown) => {
+            // The browser closed under this operation: say why.
+            throw registry.refusal(op.leaseId) ?? cause;
+          });
       }
     },
     handoff: (owner, leaseId) => {
@@ -546,7 +827,9 @@ export function createBrowser(
       registry.pause(leaseId);
     },
     member: async (teamId, leaseId, action, signal) => {
+      if (overdue(leaseId)) await maintain(leaseId);
       registry.touchAsMember(leaseId, teamId);
+      schedule(leaseId);
       if (action.kind === "resume") {
         registry.resume(leaseId, teamId);
         return null;

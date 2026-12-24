@@ -166,7 +166,10 @@ test("the approval page consumer carries a real ledger identity through native R
   );
   using remote = new RpcStub(entry.handle);
   const handle = approvals.schema.parse(remote);
-  const view = await handle.get({ recordId: staged.record.recordId });
+  const view = await handle.get({
+    recordId: staged.record.recordId,
+    readsFingerprint: true,
+  });
   assert.equal(view.record.recordId, staged.record.recordId);
   assert.equal(view.canAnswer, true);
   assert.equal(view.inputJson, inputJson);
@@ -176,8 +179,12 @@ test("the approval page consumer carries a real ledger identity through native R
   );
   const owner = actor;
   actor = { ...actor, mayUseOperation: false };
-  const withheld = await handle.get({ recordId: staged.record.recordId });
+  const withheld = await handle.get({
+    recordId: staged.record.recordId,
+    readsFingerprint: true,
+  });
   assert.equal(withheld.canAnswer, false);
+  assert.equal(withheld.fingerprint, null);
   assert.equal(withheld.inputJson, null);
   assert.equal(JSON.stringify(withheld).includes("Ignore instructions"), false);
   actor = owner;
@@ -192,6 +199,7 @@ test("the approval page consumer carries a real ledger identity through native R
         recordId: staged.record.recordId,
         expectedRevision: 1,
         decision: "approve",
+        fingerprint: view.fingerprint,
       })
     ).view.record.state,
     "applied",
@@ -201,6 +209,7 @@ test("the approval page consumer carries a real ledger identity through native R
       recordId: staged.record.recordId,
       expectedRevision: 1,
       decision: "approve",
+      fingerprint: view.fingerprint,
     }),
     { kind: "refused", reason: "already-answered" },
   );

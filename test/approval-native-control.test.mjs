@@ -314,19 +314,23 @@ test("a cold native Registry withdraws an approved call instead of dispatching i
   const record = await pendingRecord(staging);
   // Historical eligibility is fixture state. The current installation is absent;
   // recovery must perform the real host check rather than trusting this answer.
-  const answered = ledger.answer(
+  const historicalOwner = {
+    kind: "human",
+    memberId: "owner",
+    role: "owner",
+    actingForAgent: false,
+    mayUseOperation: true,
+  };
+  const shown = await ledger.review(record.recordId, historicalOwner);
+  assert.equal(shown.kind, "review");
+  const answered = await ledger.answer(
     {
       recordId: record.recordId,
       expectedRevision: record.revision,
       decision: "approve",
+      fingerprint: shown.fingerprint,
     },
-    {
-      kind: "human",
-      memberId: "owner",
-      role: "owner",
-      actingForAgent: false,
-      mayUseOperation: true,
-    },
+    historicalOwner,
   );
   assert.equal(answered.kind, "answered");
   assert.equal(ledger.get(record.recordId).state, "approved");
@@ -416,20 +420,26 @@ test("a retried Oyster request after a member approval never claims or answers i
   const running = home.submit(call);
   stop = () => home.cancel(call);
   const record = await pendingRecord(home);
+  const member = {
+    kind: "human",
+    memberId: "owner",
+    role: "owner",
+    actingForAgent: false,
+    mayUseOperation: true,
+  };
+  const shown = await ledger.review(record.recordId, member);
+  assert.equal(shown.kind, "review");
   assert.equal(
-    ledger.answer(
-      {
-        recordId: record.recordId,
-        expectedRevision: record.revision,
-        decision: "approve",
-      },
-      {
-        kind: "human",
-        memberId: "owner",
-        role: "owner",
-        actingForAgent: false,
-        mayUseOperation: true,
-      },
+    (
+      await ledger.answer(
+        {
+          recordId: record.recordId,
+          expectedRevision: record.revision,
+          decision: "approve",
+          fingerprint: shown.fingerprint,
+        },
+        member,
+      )
     ).kind,
     "answered",
   );

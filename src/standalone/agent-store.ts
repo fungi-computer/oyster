@@ -42,6 +42,11 @@ export function agentStoreKeeping(
   const budget = durableObjectStorageBudget(storage);
   return {
     hostWork: [openPatrol({ budget, readColdSessions, report: reportPatrol })],
-    storagePressure: openStoragePressure(budget),
+    storagePressure: openStoragePressure(budget, (warning) => {
+      console.warn("agent store is large", {
+        storeBytes: warning.usedBytes,
+        budgetBytes: warning.budgetBytes,
+      });
+    }),
   };
 }

@@ -77,12 +77,13 @@ List one bounded page for the current host-bound member.
 
 ###### Parameters
 
-| Parameter       | Type                                                                                                                                                                                                         |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `input`         | \{ `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
-| `input.state?`  | \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                           |
-| `input.cursor?` | `string`                                                                                                                                                                                                     |
-| `input.limit?`  | `number`                                                                                                                                                                                                     |
+| Parameter                 | Type                                                                                                                                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `input`                   | \{ `readsFingerprint?`: `true`; `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
+| `input.readsFingerprint?` | `true`                                                                                                                                                                                                                                    |
+| `input.state?`            | \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                        |
+| `input.cursor?`           | `string`                                                                                                                                                                                                                                  |
+| `input.limit?`            | `number`                                                                                                                                                                                                                                  |
 
 ###### Returns
 
@@ -180,6 +181,7 @@ get(input): Promise<
      updatedAt: number;
      revision: number;
   };
+  fingerprint?: string | null;
   inputJson: string | null;
   canAnswer: boolean;
   canSetAutoApprove: boolean;
@@ -191,9 +193,11 @@ Read one record without accepting actor identity from the App.
 
 ###### Parameters
 
-| Parameter | Type                                      |
-| --------- | ----------------------------------------- |
-| `input`   | `Readonly`\<\{ `recordId`: `string`; \}\> |
+| Parameter                 | Type                                                     |
+| ------------------------- | -------------------------------------------------------- |
+| `input`                   | \{ `recordId`: `string`; `readsFingerprint?`: `true`; \} |
+| `input.recordId`          | `string`                                                 |
+| `input.readsFingerprint?` | `true`                                                   |
 
 ###### Returns
 
@@ -219,8 +223,8 @@ readonly `string`[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly `string`[];
 `"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
 `"channel_approval_limit"`; `denialNote?`: `string`; `requestedAt`: `number`;
 `expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
-`inputJson`: `string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`:
-`boolean`; \} \| `null`\>
+`fingerprint?`: `string` \| `null`; `inputJson`: `string` \| `null`;
+`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \} \| `null`\>
 
 ###### Implementation of
 
@@ -335,6 +339,7 @@ answer(input): Promise<
         updatedAt: number;
         revision: number;
      };
+     fingerprint?: string | null;
      inputJson: string | null;
      canAnswer: boolean;
      canSetAutoApprove: boolean;
@@ -346,13 +351,14 @@ Record one revision-pinned decision; native policy refusals remain data.
 
 ###### Parameters
 
-| Parameter                | Type                                                                                                                    |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `input`                  | \{ `recordId`: `string`; `decision`: `"approve"` \| `"deny"`; `expectedRevision`: `number`; `denialNote?`: `string`; \} |
-| `input.recordId`         | `string`                                                                                                                |
-| `input.decision`         | `"approve"` \| `"deny"`                                                                                                 |
-| `input.expectedRevision` | `number`                                                                                                                |
-| `input.denialNote?`      | `string`                                                                                                                |
+| Parameter                | Type                                                                                                                                                        | Description                                                                                                                                                                                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `input`                  | \{ `recordId`: `string`; `decision`: `"approve"` \| `"deny"`; `expectedRevision`: `number`; `fingerprint?`: `string` \| `null`; `denialNote?`: `string`; \} | -                                                                                                                                                                                                                         |
+| `input.recordId`         | `string`                                                                                                                                                    | -                                                                                                                                                                                                                         |
+| `input.decision`         | `"approve"` \| `"deny"`                                                                                                                                     | -                                                                                                                                                                                                                         |
+| `input.expectedRevision` | `number`                                                                                                                                                    | -                                                                                                                                                                                                                         |
+| `input.fingerprint?`     | `string` \| `null`                                                                                                                                          | The fingerprint of the view the person saw. The ledger refuses an approval without the current one as out of date. A page from before this field sends none; `approvalsForPage` answers for it by the revision it showed. |
+| `input.denialNote?`      | `string`                                                                                                                                                    | -                                                                                                                                                                                                                         |
 
 ###### Returns
 
@@ -384,8 +390,9 @@ Record one revision-pinned decision; native policy refusals remain data.
 `"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`:
 `"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
 `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
-`revision`: `number`; \}; `inputJson`: `string` \| `null`; `canAnswer`:
-`boolean`; `canSetAutoApprove`: `boolean`; \}; \}\>\>
+`revision`: `number`; \}; `fingerprint?`: `string` \| `null`; `inputJson`:
+`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \};
+\}\>\>
 
 ###### Implementation of
 
@@ -479,10 +486,11 @@ Read one Agent's Full access through the current host authority.
 
 ###### Parameters
 
-| Parameter       | Type                       |
-| --------------- | -------------------------- |
-| `input`         | \{ `agentId`: `string`; \} |
-| `input.agentId` | `string`                   |
+| Parameter                 | Type                                                    |
+| ------------------------- | ------------------------------------------------------- |
+| `input`                   | \{ `agentId`: `string`; `readsRuleDetails?`: `true`; \} |
+| `input.agentId`           | `string`                                                |
+| `input.readsRuleDetails?` | `true`                                                  |
 
 ###### Returns
 
@@ -534,11 +542,12 @@ Turn one Agent's Full access on or off; only the host decides who may.
 
 ###### Parameters
 
-| Parameter       | Type                                             |
-| --------------- | ------------------------------------------------ |
-| `input`         | \{ `agentId`: `string`; `enabled`: `boolean`; \} |
-| `input.agentId` | `string`                                         |
-| `input.enabled` | `boolean`                                        |
+| Parameter                 | Type                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| `input`                   | \{ `agentId`: `string`; `readsRuleDetails?`: `true`; `enabled`: `boolean`; \} |
+| `input.agentId`           | `string`                                                                      |
+| `input.readsRuleDetails?` | `true`                                                                        |
+| `input.enabled`           | `boolean`                                                                     |
 
 ###### Returns
 

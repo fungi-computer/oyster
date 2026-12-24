@@ -1,13 +1,13 @@
 import {
-  CloudBrowserCapacityExceeded,
   CloudBrowserLeaseNotFound,
   CloudBrowserLeasePaused,
+  type CloudBrowserFailure,
 } from "./errors.js";
 
 /**
  * The one place that binds a cloud-browser lease to the (teamId, agentId,
- * sessionId) that opened it, enforces the per-Team concurrent cap, and times
- * leases out. The provider (`sessions.ts`) only knows CDP connections; it
+ * sessionId) that opened it, times idle leases out, and remembers why the host
+ * closed one so its owner is told. The provider (`sessions.ts`) only knows CDP connections; it
  * has no idea which Team or Session owns one.
  * This registry is in-process (one Hub instance): see the report for why a
  * durable, cross-instance counter (the `TeamDO`-backed shape Computer
@@ -22,34 +22,19 @@ export type LeaseOwner = Readonly<{
 
 export type LeaseRecord = LeaseOwner & {
   leaseId: string;
-  openedAt: number;
   lastActiveAt: number;
   /** Set by `cloudBrowser.handoff`; cleared when a member presses "Done". */
   paused: boolean;
 };
 
 export type LeaseRegistryConfig = Readonly<{
-  /** Concurrent open leases one Team may hold. LIMIT DECISION PENDING (Levi). */
-  maxConcurrentPerTeam: number;
-  /** A lease older than this is reaped even if active. */
-  maxLifetimeMs: number;
   /** A lease idle this long is reaped. */
   idleTimeoutMs: number;
   now?: () => number;
 }>;
 
 export type LeaseRegistry = Readonly<{
-  /**
-   * Reserve one of the Team's slots for an open still in flight. Throws
-   * `CloudBrowserCapacityExceeded` when registered leases plus reservations
-   * already fill the cap, so concurrent opens cannot overshoot it.
-   */
-  reserve: (leaseId: string, owner: LeaseOwner) => void;
-  /** Give back a reservation whose open failed. */
-  abandon: (leaseId: string) => void;
-  /** Turn a reservation into an open lease. */
-  /** `openedAt` is when the provider session was requested: lifetime and billing start there. */
-  register: (leaseId: string, owner: LeaseOwner, openedAt: number) => void;
+  register: (leaseId: string, owner: LeaseOwner) => void;
   /**
    * Throws `CloudBrowserLeaseNotFound` for a wrong owner, unknown, or expired
    * lease. Expired records remain until the browser owner releases them for
@@ -57,11 +42,16 @@ export type LeaseRegistry = Readonly<{
    */
   touch: (leaseId: string, owner: LeaseOwner) => void;
   release: (leaseId: string) => void;
-  /** Leases past their idle timeout or max lifetime, for a reap sweep. */
+  /** Release a lease the host closed; its owner and Team are told `reason`. */
+  refuse: (leaseId: string, reason: CloudBrowserFailure) => void;
+  /** Why the host closed this lease, while that is remembered. */
+  refusal: (leaseId: string) => CloudBrowserFailure | undefined;
+  /** Leases past their idle timeout, for a reap sweep. */
   expired: () => readonly string[];
-  /** Read-only lookup, e.g. to bill a closing lease's real elapsed time. */
+  /** When a lease becomes idle unless it is used before. */
+  idleAt: (leaseId: string) => number | undefined;
+  /** Read-only lookup of a held lease. */
   get: (leaseId: string) => Readonly<LeaseRecord> | undefined;
-  count: (teamId: string) => number;
   /** `cloudBrowser.handoff`: the Agent cannot drive the lease until `resume`. */
   pause: (leaseId: string) => void;
   /** The member's "Done": the Agent may drive the lease again. */
@@ -78,25 +68,15 @@ export function createLeaseRegistry(
 ): LeaseRegistry {
   const now = config.now ?? Date.now;
   const leases = new Map<string, LeaseRecord>();
-  const reserved = new Map<string, string>();
-
-  function countFor(teamId: string): number {
-    let total = 0;
-    for (const lease of leases.values())
-      if (lease.teamId === teamId) total += 1;
-    for (const reservedTeam of reserved.values())
-      if (reservedTeam === teamId) total += 1;
-    return total;
-  }
-
+  const refused = new Map<
+    string,
+    LeaseOwner & { reason: CloudBrowserFailure; at: number }
+  >();
   function isExpired(lease: LeaseRecord, at: number): boolean {
-    return (
-      at - lease.openedAt > config.maxLifetimeMs ||
-      at - lease.lastActiveAt > config.idleTimeoutMs
-    );
+    return at - lease.lastActiveAt > config.idleTimeoutMs;
   }
 
-  function ownedBy(lease: LeaseRecord, owner: LeaseOwner): boolean {
+  function ownedBy(lease: LeaseOwner, owner: LeaseOwner): boolean {
     return (
       lease.teamId === owner.teamId &&
       lease.agentId === owner.agentId &&
@@ -105,28 +85,17 @@ export function createLeaseRegistry(
   }
 
   return {
-    reserve: (leaseId, owner) => {
-      if (countFor(owner.teamId) >= config.maxConcurrentPerTeam)
-        throw new CloudBrowserCapacityExceeded({
-          teamId: owner.teamId,
-          limit: config.maxConcurrentPerTeam,
-        });
-      reserved.set(leaseId, owner.teamId);
-    },
-    abandon: (leaseId) => {
-      reserved.delete(leaseId);
-    },
-    register: (leaseId, owner, openedAt) => {
-      reserved.delete(leaseId);
+    register: (leaseId, owner) => {
       leases.set(leaseId, {
         ...owner,
         leaseId,
-        openedAt,
         lastActiveAt: now(),
         paused: false,
       });
     },
     touch: (leaseId, owner) => {
+      const closed = refused.get(leaseId);
+      if (closed !== undefined && ownedBy(closed, owner)) throw closed.reason;
       const lease = leases.get(leaseId);
       if (lease === undefined) throw new CloudBrowserLeaseNotFound({ leaseId });
       const at = now();
@@ -138,6 +107,8 @@ export function createLeaseRegistry(
       lease.lastActiveAt = at;
     },
     touchAsMember: (leaseId, teamId) => {
+      const closed = refused.get(leaseId);
+      if (closed?.teamId === teamId) throw closed.reason;
       const lease = leases.get(leaseId);
       if (lease === undefined) throw new CloudBrowserLeaseNotFound({ leaseId });
       const at = now();
@@ -150,15 +121,29 @@ export function createLeaseRegistry(
     release: (leaseId) => {
       leases.delete(leaseId);
     },
+    refuse: (leaseId, reason) => {
+      const lease = leases.get(leaseId);
+      if (lease === undefined) return;
+      const { teamId, agentId, sessionId } = lease;
+      leases.delete(leaseId);
+      refused.set(leaseId, { teamId, agentId, sessionId, reason, at: now() });
+    },
+    refusal: (leaseId) => refused.get(leaseId)?.reason,
+    idleAt: (leaseId) => {
+      const lease = leases.get(leaseId);
+      return lease && lease.lastActiveAt + config.idleTimeoutMs;
+    },
     expired: () => {
       const at = now();
+      // A reason is kept as long as an unused lease would have been.
+      for (const [leaseId, closed] of refused)
+        if (at - closed.at > config.idleTimeoutMs) refused.delete(leaseId);
       const ids: string[] = [];
       for (const lease of leases.values())
         if (isExpired(lease, at)) ids.push(lease.leaseId);
       return ids;
     },
     get: (leaseId) => leases.get(leaseId),
-    count: countFor,
     pause: (leaseId) => {
       const lease = leases.get(leaseId);
       if (lease !== undefined) lease.paused = true;

@@ -11,7 +11,12 @@ import {
   computerValueSchema,
   parseComputerExecInput,
 } from "@fungi.computer/computer-contract";
+import {
+  createImagesViewFitter,
+  type MediaImagePort,
+} from "@fungi.computer/darkroom/cloudflare";
 import type { FilesPort } from "@fungi.computer/knapsack";
+import { agentImageShrinker } from "./agent-image-fit.js";
 import {
   CapabilityFailed,
   type InvocationContext,
@@ -98,8 +103,13 @@ export function standaloneBrowserSave(
 export function standaloneAgentComputerPorts(
   access: StandaloneAgentComputerAccess,
   connection: AgentComputerConnection,
+  images: MediaImagePort | undefined,
 ): AgentComputerPorts {
   const { computerId } = connection.attachment;
+  const shrinkImage =
+    images === undefined
+      ? undefined
+      : agentImageShrinker(createImagesViewFitter(images));
   async function authorized(action: ComputerAction) {
     const grant = await access.admit(connection);
     if (
@@ -121,7 +131,9 @@ export function standaloneAgentComputerPorts(
     context.signal.throwIfAborted();
     await authorized(action);
     context.signal.throwIfAborted();
-    return use(createComputerFilesPort(access.computer(computerId)));
+    return use(
+      createComputerFilesPort(access.computer(computerId), shrinkImage),
+    );
   }
   return {
     files: {

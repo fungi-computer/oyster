@@ -273,14 +273,16 @@ async function fixture(
   let resolutionCalls = 0;
   let callRefusal: AppInstanceErrorCode | null = null;
   const bootUiCalls: string[] = [];
+  const bootUiWaits: (number | undefined)[] = [];
   const preparationChecks: ("defer-first-run" | undefined)[] = [];
   let bootUiHandler: () => Promise<UiBootCheckOutcome> = () =>
     Promise.resolve({ kind: "passed" });
   const host: OysterHost = {
     tenantId: defaultTenant,
     homeInstallationId: "configured-home",
-    bootUi: () => {
+    bootUi: (_release, openWithinMs) => {
       bootUiCalls.push("check");
+      bootUiWaits.push(openWithinMs);
       return bootUiHandler();
     },
     appToolPolicy: () => {
@@ -687,6 +689,7 @@ async function fixture(
     host,
     database,
     bootUiCalls,
+    bootUiWaits,
     preparationChecks,
     setBootUi: (handler: typeof bootUiHandler) => {
       bootUiHandler = handler;
@@ -2220,6 +2223,16 @@ describe("POST /api/installations/:id/ui-check", () => {
       f.app.request(`/api/installations/${id}/ui-check`, { method: "POST" });
     return { ...f, recorded, check };
   }
+
+  it("waits for the browser download only in the background check, never in an install", async () => {
+    const f = await trialHello();
+    f.bootUiWaits.length = 0;
+    await f.install("other", f.release);
+    await f.check();
+    // An install has its own deadline; the background check stays shorter than
+    // its five-minute claim.
+    expect(f.bootUiWaits).toEqual([undefined, 240_000]);
+  });
 
   it("runs the owed check once and records its verdict where every reader sees it", async () => {
     const f = await trialHello();

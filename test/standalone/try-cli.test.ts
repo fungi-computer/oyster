@@ -1,3 +1,4 @@
+import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import { reportTryFailure } from "../../src/standalone/try-error.js";
 import {
   existsSync,
@@ -963,7 +964,7 @@ describe("oyster try", () => {
     ).toHaveLength(1);
     expect(
       text.match(
-        /grove is installed, but Oyster has not checked that its screen opens: the browser that runs the check stopped before it finished\./gu,
+        /grove is installed, but Oyster has not checked that its screen opens: the browser that runs the check was not ready, or stopped before it finished\./gu,
       ),
     ).toHaveLength(1);
     expect(text).not.toContain("Tourtois is installed, but");
@@ -1000,7 +1001,11 @@ describe("oyster try", () => {
       );
       return calls;
     }
-    function deferringFixture(controllerRef: { stop: () => void }) {
+    function deferringFixture(
+      controllerRef: { stop: () => void },
+      installStarter: TryEffects["installStarter"] = () =>
+        Promise.resolve("installed"),
+    ) {
       const fixture = effects({
         signInLink: vi.fn(() =>
           Promise.resolve({
@@ -1016,7 +1021,7 @@ describe("oyster try", () => {
           input.onUiCheck?.(deferred);
           return Promise.resolve("ready" as const);
         },
-        installStarter: () => Promise.resolve("installed" as const),
+        installStarter,
       });
       controllerRef.stop = () => {
         fixture.controller.abort();
@@ -1049,12 +1054,53 @@ describe("oyster try", () => {
       // Both checks are still pending: nothing has been reported as a result.
       expect(calls.sort()).toEqual(["hello", "tourtois"]);
       expect(output.text()).not.toContain("is installed, but");
+      // A check that takes longer says what it is waiting for, then its result.
+      await expect
+        .poll(() => output.text(), { timeout: 10_000 })
+        .toContain(
+          "Checking in the background that Hello and Tourtois open. The first check on a machine downloads a browser, which can take a few minutes. You can use Oyster meanwhile.",
+        );
+      expect(output.text()).not.toContain("Checked: Hello and Tourtois open.");
       release.resolve(undefined);
-      await new Promise((done) => setTimeout(done, 50));
+      await expect
+        .poll(() => output.text(), { timeout: 10_000 })
+        .toContain("Checked: Hello and Tourtois open.");
       ref.stop();
       await running;
       expect(calls.sort()).toEqual(["hello", "tourtois"]);
       expect(output.text()).not.toContain("is installed, but");
+    });
+
+    it("builds the other Apps meanwhile, but installs them once the browser is there", async () => {
+      const release = Promise.withResolvers<undefined>();
+      stubUiCheck(async () => {
+        await release.promise;
+        return Response.json({ kind: "passed" });
+      });
+      const built: string[] = [];
+      const installed: string[] = [];
+      const ref = { stop: () => undefined };
+      const fixture = deferringFixture(ref, async (app, input) => {
+        built.push(app.installationId);
+        await input.beforeInstall?.();
+        installed.push(app.installationId);
+        return "installed";
+      });
+      const running = runTry(
+        [join(root, "background-starters"), "--no-open"],
+        fixture.fake,
+        plain().ui,
+      );
+      await expect
+        .poll(() => built.length, { timeout: 10_000 })
+        .toBeGreaterThan(1);
+      expect(installed).toEqual([]);
+      release.resolve(undefined);
+      await expect
+        .poll(() => installed.length, { timeout: 10_000 })
+        .toBeGreaterThan(1);
+      ref.stop();
+      await running;
     });
 
     it("says a failed background check once, in plain words", async () => {
@@ -2047,7 +2093,7 @@ describe("trial model-key custody", () => {
     const [line] = z.tuple([z.string()]).parse(
       await Promise.race([
         once(createInterface({ input: daemon.stdout }), "line", {
-          signal: AbortSignal.timeout(10_000),
+          signal: AbortSignal.timeout(hangLimitMs),
         }),
         once(daemon, "error").then(([cause]: unknown[]) => {
           throw new Error(

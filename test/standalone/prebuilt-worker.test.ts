@@ -1,3 +1,4 @@
+import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import { spawnSync } from "node:child_process";
 import {
   copyFile,
@@ -81,7 +82,7 @@ it("runs the built Worker with bundling disabled and no scaffold source", async 
     });
     expect(worker.config.build.bundle).toBe(false);
     const response = await fetch(`${origin}/login`, {
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(hangLimitMs),
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("X-Oyster-Launch")).toBe(settings.launchId);
@@ -121,7 +122,7 @@ it("names a missing or unreadable shipped bundle without printing startup creden
       const result = spawnSync(process.execPath, [child], {
         input: JSON.stringify(settings),
         encoding: "utf8",
-        timeout: 15_000,
+        timeout: hangLimitMs,
       });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(`[ERROR] ${code}:`);
@@ -149,7 +150,7 @@ it("exits with the taken port named when another program holds it", async () => 
         env: { ...process.env, HOME: join(directory, "home") },
         input: JSON.stringify({ ...settings, directory, port: held.port }),
         encoding: "utf8",
-        timeout: 20_000,
+        timeout: hangLimitMs,
       },
     );
     expect(result.stderr).toContain(
@@ -174,7 +175,7 @@ it("refuses an occupied custom output directory without deleting its files", asy
         "--outdir",
         directory,
       ],
-      { encoding: "utf8", timeout: 15_000 },
+      { encoding: "utf8", timeout: hangLimitMs },
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(

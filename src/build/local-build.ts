@@ -1206,14 +1206,13 @@ function rebuildViteSnapshot(
     }
     yield* compile([
       program,
-      sourceSnapshotPath,
-      String(recipe.maxOutputBytes),
-      html.directory,
-      recipe.format,
-      recipe.assetBase ?? "/",
-      dirname(recipe.entry),
-      String(html.react),
-      html.shellEntry ?? "",
+      ...htmlProgramArguments(sourceSnapshotPath, recipe, {
+        directory: html.directory,
+        assetBase: recipe.assetBase ?? "/",
+        react: html.react,
+        shellEntry: html.shellEntry ?? "",
+        startupChunk: html.startupChunk === true,
+      }),
     ]);
     options.onPhase?.("build", performance.now() - buildStarted);
     return yield* readHtmlBuildOutput(sourceSnapshotPath, recipe);
@@ -1379,6 +1378,34 @@ function readHtmlBuildOutput(
   });
 }
 
+/** What `html-build.ts` reads from its command line, in its order. */
+function htmlProgramArguments(
+  snapshot: string,
+  recipe: Pick<
+    import("./effect.js").PinnedRecipe,
+    "maxOutputBytes" | "format" | "entry"
+  >,
+  page: Readonly<{
+    directory: string;
+    assetBase: string;
+    react: boolean;
+    shellEntry: string;
+    startupChunk: boolean;
+  }>,
+): readonly string[] {
+  return [
+    snapshot,
+    String(recipe.maxOutputBytes),
+    page.directory,
+    recipe.format,
+    page.assetBase,
+    dirname(recipe.entry),
+    String(page.react),
+    page.shellEntry,
+    String(page.startupChunk),
+  ];
+}
+
 /**
  * The recipe's exact npm, whatever npm the person's Node brought: Oyster
  * depends on it. The Computer's bundled builder has no node_modules and uses
@@ -1477,14 +1504,13 @@ function rebuildNpmSnapshot(
     yield* runHtmlCommand(
       [
         program,
-        sourceSnapshotPath,
-        String(recipe.maxOutputBytes),
-        ".",
-        recipe.format,
-        recipe.assetBase ?? "./",
-        dirname(recipe.entry),
-        "true",
-        "",
+        ...htmlProgramArguments(sourceSnapshotPath, recipe, {
+          directory: ".",
+          assetBase: recipe.assetBase ?? "./",
+          react: true,
+          shellEntry: "",
+          startupChunk: false,
+        }),
       ],
       sourceSnapshotPath,
       env,

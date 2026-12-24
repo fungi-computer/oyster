@@ -49,13 +49,14 @@ function fixture(
   const admissions: string[] = [];
   const authorization: { memberId: string; installationId: string }[] = [];
   const wakes: (number | null)[] = [];
+  const triggerPlans = createTriggerPlans(storage.sql);
   const triggers = createTeamWorkflowTriggers({
     runs: {
       member: unexpected,
       memberComputer: unexpected,
       catalog: unexpected,
       admitDelivery: unexpected,
-      triggerPlans: createTriggerPlans(storage.sql),
+      triggerPlans,
       startCachedGraph: unexpected,
     },
     published: { resolve: unexpected },
@@ -101,6 +102,7 @@ function fixture(
   return {
     adapter,
     triggers,
+    triggerPlans,
     storage,
     admissions,
     authorization,
@@ -110,6 +112,32 @@ function fixture(
     },
   };
 }
+const nightly: WorkflowDefinition = {
+  format: "fungi.workflow/v1",
+  title: "Nightly",
+  apps: {},
+  input: { type: "object", properties: {}, additionalProperties: false },
+  nodes: [],
+  edges: [],
+  output: {},
+  triggers: [
+    {
+      id: "nightly",
+      on: "schedule",
+      cron: { expression: "0 6 * * *", timeZone: "UTC" },
+      input: {},
+    },
+  ],
+};
+const publisher = {
+  installationId: "library",
+  appId: "app_trellis",
+  displayName: "Trellis",
+  methods: {},
+  capabilities: ["workflow.publish" as const],
+  workflowPublishGranted: true,
+};
+
 const target = {
   workflowId: "scheduled-echo",
   commit: "a".repeat(40),
@@ -263,24 +291,36 @@ it("the ordinary Workflow binding pages only its admitted library and admits pau
       armedVia: null,
       grantorMembershipVersion: 1,
     });
+    // Arming stores the compiled plan with the schedule; Resume needs it.
+    const compiled = await compileForMember([publisher], {
+      requestId: "compile",
+      definition: nightly,
+      bindings: {},
+      input: {},
+    });
+    if (compiled.kind !== "compiled") throw new Error("Plan did not compile");
     for (const [id, installationId] of [
       ["a", "library"],
       ["b", "other"],
       ["c", "library"],
     ] as const) {
+      const armed = armedWorkflowTriggerSchema.parse({
+        ...binding,
+        installationId,
+        installationAuthority: {
+          ...installationAuthority,
+          selection: {
+            ...installationAuthority.selection,
+            owner: { kind: "installation", id: installationId },
+          },
+        },
+      });
+      f.triggerPlans.put(armed, compiled.plan);
       f.storage.sql.exec(
         "INSERT INTO hub_workflow_schedules(scheduleId,record) VALUES(?,?)",
         id,
         JSON.stringify({
-          ...binding,
-          installationId,
-          installationAuthority: {
-            ...installationAuthority,
-            selection: {
-              ...installationAuthority.selection,
-              owner: { kind: "installation", id: installationId },
-            },
-          },
+          ...armed,
           id,
           cron: { expression: "*/5 * * * *", timeZone: "UTC" },
           state: "paused",
@@ -468,31 +508,6 @@ it("carries a standalone schedule's declared chat onto every run it fires", asyn
   const unexpected = (): never => {
     throw new Error("Unexpected trigger port");
   };
-  const definition: WorkflowDefinition = {
-    format: "fungi.workflow/v1",
-    title: "Nightly",
-    apps: {},
-    input: { type: "object", properties: {}, additionalProperties: false },
-    nodes: [],
-    edges: [],
-    output: {},
-    triggers: [
-      {
-        id: "nightly",
-        on: "schedule",
-        cron: { expression: "0 6 * * *", timeZone: "UTC" },
-        input: {},
-      },
-    ],
-  };
-  const publisher = {
-    installationId: "library",
-    appId: "app_trellis",
-    displayName: "Trellis",
-    methods: {},
-    capabilities: ["workflow.publish" as const],
-    workflowPublishGranted: true,
-  };
   const authority = createWorkflowRunAuthority({
     member: () => Promise.resolve({ membershipVersion: 1 }),
     memberComputer: () => Promise.resolve(true),
@@ -532,7 +547,7 @@ it("carries a standalone schedule's declared chat onto every run it fires", asyn
       installationId: "library",
       workflowId: "nightly",
       commit: "a".repeat(40),
-      digest: await contentDigest(definition),
+      digest: await contentDigest(nightly),
       triggerId: "nightly",
       bindings: {},
       delivery,
@@ -544,7 +559,7 @@ it("carries a standalone schedule's declared chat onto every run it fires", asyn
     });
     const compiled = await compileForMember([publisher], {
       requestId: "compile",
-      definition,
+      definition: nightly,
       bindings: {},
       input: {},
     });

@@ -113,7 +113,12 @@ const inboundEventSchema = z.strictObject({
   /** Provider event identity; a retry carries the same one. */
   eventId: boundedKey,
   party: channelPartySchema,
-  text: z.string().min(1).max(16_000),
+  /** Whole characters only, so a replay equals the text that was stored. */
+  text: z
+    .string()
+    .min(1)
+    .max(16_000)
+    .transform((text) => text.toWellFormed()),
   /** Present for a host-translated caller; provider events use their own identity. */
   sourceRequestId: FungiMessageMetaSchema.shape.sourceRequestId,
   /**

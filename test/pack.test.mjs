@@ -170,7 +170,7 @@ test("supported Node runtime builds captured HTML with the real Vite compiler", 
   t.diagnostic(`Real runtime: ${version}`);
   execFileSync(
     node,
-    [program, snapshot, "131072", ".", "html", "./", ".", "false", ""],
+    [program, snapshot, "131072", ".", "html", "./", ".", "false", "", "false"],
     { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   assert.match(

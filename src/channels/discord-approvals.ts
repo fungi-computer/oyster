@@ -10,13 +10,21 @@ import { escapeMarkdown } from "@discordjs/formatters";
 import {
   ApprovalLedger,
   approvalDisplayText,
+  approvalInputFields,
+  approvalOperationName,
+  approvalTooLong,
+  visibleApprovalText,
   type ApprovalAnswerer,
   type ApprovalRecord,
   type ApprovalRefusal,
+  type ApprovalReviewCopy,
 } from "@fungi.computer/approvals";
 import {
+  DISCORD_MESSAGE_LIMIT,
   approvalCustomId,
   approvalButtons,
+  type DiscordButtonRow,
+  isPrivateMessage,
   ephemeralResponse,
   updateMessageResponse,
 } from "./discord-interactions.js";
@@ -44,6 +52,8 @@ export type DiscordApprovalAddress = Pick<
 >;
 /** Host bindings hide identity/storage differences; Discord policy lives here. */
 export type DiscordApprovalPorts = Readonly<{
+  /** Where the owner reads and answers this request in Fungi. */
+  openUrl: string;
   guildLimiter: DiscordApprovalLimiter | null;
   owner: (discordUserId: string) => Promise<string | null>;
   provenance: (recordId: string) => string | null;
@@ -58,7 +68,7 @@ export type DiscordApprovalPorts = Readonly<{
 /** Native approval homes adapt their directory, identity and transport here. */
 export type DiscordApprovalHomePort = Pick<
   DiscordApprovalPorts,
-  "owner" | "binding" | "guildLimiter"
+  "owner" | "binding" | "guildLimiter" | "openUrl"
 > &
   Readonly<{
     channel: (
@@ -78,6 +88,12 @@ export type DiscordApprovalHomePort = Pick<
 export type DiscordApprovalResult =
   | ApprovalRefusal
   | DiscordApprovalRateRefusal
+  /** The request in full, for the linked owner's eyes only. */
+  | Readonly<{
+      kind: "review";
+      content: string;
+      components: readonly DiscordButtonRow[];
+    }>
   | Readonly<{
       kind: "answered";
       decision: "approve" | "deny";
@@ -97,7 +113,11 @@ async function bindingMatches(
     discordBindingPlaceAllowed(binding, binding.lifecycle, input)
   );
 }
-/** One owner for both hosts: live identity, exact channel provenance, then the native ledger. */
+/**
+ * One owner for both hosts: live identity, exact channel provenance, then the
+ * native ledger. Reading and deciding pass the same checks; a decision also has
+ * to carry the fingerprint of the request its message was built from.
+ */
 export async function answerDiscordApproval(
   ledger: ApprovalLedger,
   ports: DiscordApprovalPorts,
@@ -126,17 +146,23 @@ export async function answerDiscordApproval(
     actor.actingForAgent
   )
     return { kind: "refused", reason: "not-eligible" };
+  const current = await ledger.review(action.recordId, actor);
   // A cancellation or rebind during authority lookup cannot answer a different channel's card.
   if (
     (await ports.owner(input.userId)) !== memberId ||
     !(await bindingMatches(ports, record, input))
   )
     return { kind: "refused", reason: "not-eligible" };
-  const decided = ledger.answer(
+  if (current.kind === "refused") return current;
+  if (action.kind === "review") return reviewMessage(current, ports.openUrl);
+  if (current.fingerprint !== action.fingerprint)
+    return { kind: "refused", reason: "stale-revision" };
+  const decided = await ledger.answer(
     {
       recordId: action.recordId,
-      decision: action.decision,
-      expectedRevision: action.revision,
+      decision: action.kind,
+      expectedRevision: current.record.revision,
+      fingerprint: action.fingerprint,
     },
     actor,
   );
@@ -147,13 +173,13 @@ export async function answerDiscordApproval(
     ports.report("discord-approval.wake", cause);
     return {
       kind: "answered",
-      decision: action.decision,
+      decision: action.kind,
       scheduling: "delayed",
     };
   }
   return {
     kind: "answered",
-    decision: action.decision,
+    decision: action.kind,
     scheduling: "requested",
   };
 }
@@ -165,10 +191,19 @@ export async function answerDiscordApproval(
  * escaped.
  */
 function publicText(text: string, limit: number): string {
-  const escaped = escapeMarkdown(
+  return literalText(
     approvalDisplayText(Array.from(text).slice(0, limit).join("")),
-    { heading: true, bulletedList: true, numberedList: true, maskedLink: true },
   );
+}
+
+/** One line of text with no Discord markup left in it. */
+function literalText(text: string): string {
+  const escaped = escapeMarkdown(text, {
+    heading: true,
+    bulletedList: true,
+    numberedList: true,
+    maskedLink: true,
+  });
   // Brackets, angle brackets and `#` open links, quotes, subtext, headings and
   // mention, channel or timestamp pills, including across the two names on one
   // card. Each must carry an odd number of backslashes, whatever escapeMarkdown
@@ -180,25 +215,134 @@ function publicText(text: string, limit: number): string {
   );
 }
 
+/**
+ * The whole input as readable lines, `To: team`, in a Discord code block, where
+ * markup means nothing. A hidden character is spelled out, and so is a
+ * backtick, which could close the block.
+ */
+function inputBlock(inputJson: string, room: number): string {
+  const text = approvalInputFields(inputJson)
+    .map(({ label, value }) => {
+      // An indented new line cannot pass for a field of its own.
+      const lines = value.replaceAll("\n", "\n  ");
+      return label === "" ? lines : `${label}: ${lines}`;
+    })
+    .join("\n")
+    .replaceAll("`", "\\u{60}");
+  return [
+    "```",
+    text.length <= room ? text : `${text.slice(0, Math.max(0, room - 1))}…`,
+    "```",
+  ].join("\n");
+}
+
+/** One line of a review, cut with an ellipsis and never inside an escape. */
+function reviewLine(text: string, room: number): string {
+  const line = literalText(visibleApprovalText(text));
+  return line.length <= room
+    ? line
+    : `${line.slice(0, room - 1).replace(/\\+$/u, "")}…`;
+}
+
+/**
+ * What an Agent wants, as the rest of a sentence. A short label reads as a
+ * verb; prose stays a label. A host-written subject names the Agent itself.
+ */
+function wantsWords(
+  record: ApprovalRecord,
+  subject: ApprovalRecord["description"]["subject"],
+  shown: (text: string) => string,
+): string {
+  const label =
+    subject?.operationLabel ?? approvalOperationName(record.operation);
+  const action = label.trim().replace(/\.$/u, "");
+  const app =
+    subject === undefined
+      ? record.module
+      : subject.origin === "host"
+        ? undefined
+        : subject.displayName;
+  if (action === "" || /[.!?\n]/u.test(action))
+    return `wants to use ${shown(app ?? record.module)}: ${shown(label)}`;
+  const words = shown(`${action.charAt(0).toLowerCase()}${action.slice(1)}`);
+  return `wants to ${words}${app === undefined ? "" : ` with ${shown(app)}`}.`;
+}
+
+/**
+ * What only the linked owner sees after Show all: who, what, and the input. A
+ * request that does not fit is cut, with a link to all of it in Fungi. Approve
+ * stays: the answer carries the fingerprint of the whole request either way.
+ */
+function reviewMessage(
+  { record, inputJson, fingerprint }: ApprovalReviewCopy,
+  openUrl: string,
+): Extract<DiscordApprovalResult, { kind: "review" }> {
+  const { subject, summary, source, fields } = record.description;
+  const asks = [
+    `${reviewLine(record.requester.displayName, 200)} ${wantsWords(record, subject, (text) => reviewLine(text, 200))}`,
+    // The label is the App's own words; this line is ours.
+    `-# Operation: ${reviewLine(record.operation, 200)}`,
+  ];
+  const more = [
+    ...(summary === undefined ? [] : [reviewLine(summary, 400)]),
+    // Host-written facts can say more than the input; an App's only repeat it.
+    ...(subject?.origin === "host" ? (fields ?? []) : []).map(
+      ({ label, value }) => reviewLine(`${label}: ${value}`, 400),
+    ),
+    ...(source?.kind === "session"
+      ? ["Asked in an Agent Session."]
+      : source?.kind === "channel"
+        ? [`Asked in a ${reviewLine(source.provider, 80)} channel.`]
+        : []),
+  ];
+  const ends = `This request ends <t:${String(Math.floor(record.expiresAt / 1000))}:R>.`;
+  const input = inputBlock(inputJson, Number.POSITIVE_INFINITY);
+  const whole = [...asks, ...more, input, ends].join("\n");
+  const complete =
+    whole.length <= DISCORD_MESSAGE_LIMIT &&
+    ![...asks, ...more].some((line) => line.endsWith("…")) &&
+    (record.evidence ?? []).length === 0;
+  const kept = [...asks];
+  // Half the message at most, so the input always has room.
+  for (const line of more)
+    if ([...kept, line].join("\n").length <= DISCORD_MESSAGE_LIMIT / 2)
+      kept.push(line);
+  const tooLong = approvalTooLong(record.description.inputBytes);
+  const roomBeside = (lines: readonly string[]) =>
+    DISCORD_MESSAGE_LIMIT -
+    [...lines, inputBlock("{}", 0), ends].join("\n").length;
+  // Other lines can be what did not fit; then the input is still shown whole.
+  if (inputBlock(inputJson, roomBeside(kept)) !== input) kept.push(tooLong);
+  return {
+    kind: "review",
+    content: complete
+      ? whole
+      : [...kept, inputBlock(inputJson, roomBeside(kept)), ends].join("\n"),
+    components: approvalButtons(
+      record.recordId,
+      fingerprint,
+      complete ? null : { url: openUrl },
+    ),
+  };
+}
+
 /** Public rooms receive only the Agent and operation label. Input and detailed fields stay in Fungi. */
-export function discordApprovalCard(record: ApprovalRecord) {
+export function discordApprovalCard(
+  record: ApprovalRecord,
+  fingerprint: string,
+) {
   const agent = publicText(record.requester.displayName, 100);
   // An App's write names the App and the action. Host-written copy (a
   // publication or build) may name a private Site or repository, and a record
-  // that does not say who wrote it is treated the same, so both keep the title.
+  // that does not say who wrote it is treated the same, so both name only the
+  // operation.
   const subject =
     record.description.subject?.origin === "app"
       ? record.description.subject
       : undefined;
-  const operation = publicText(
-    subject === undefined
-      ? record.description.title
-      : `${subject.displayName}: ${subject.operationLabel}`,
-    160,
-  );
   return {
-    content: `${agent} requests ${operation}.\nOnly the linked owner can answer. Open Fungi for details.`,
-    components: approvalButtons(record.recordId, record.revision),
+    content: `${agent} ${wantsWords(record, subject, (text) => publicText(text, 160))}\nOnly the owner can answer.`,
+    components: approvalButtons(record.recordId, fingerprint, "show-all"),
     withReply: false,
     mentionUserId: null,
     nonce: "a" + record.recordId.slice(0, 24),
@@ -217,7 +361,7 @@ const refusalText = {
     "Only the linked current owner can answer this request. Check the owner’s Discord identity and review the request in Fungi.",
   "already-answered": "This request has already been answered.",
   "stale-revision":
-    "This card is out of date. Open the current request in Fungi.",
+    "This card is out of date. Nothing ran. Open Fungi to see the current request.",
   expired: "This request expired. Nothing new was approved.",
   declined: "This request was denied.",
   fenced: "The request's permissions changed. Review it in Fungi.",
@@ -235,13 +379,36 @@ const refusalText = {
   ApprovalRefusal["reason"] | DiscordApprovalRateRefusal["reason"],
   string
 >;
-/** Refusals are ephemeral; only a committed decision changes the public card. */
-export function discordApprovalResponse(result: DiscordApprovalResult) {
+/** Refusals a second press on the same private message could still get past. */
+const retryable: ReadonlySet<string> = new Set([
+  "user-rate-limited",
+  "guild-rate-limited",
+  "rate-limit-unavailable",
+  "outcome-unknown",
+]);
+/**
+ * A decision replaces the message it was made on and takes its buttons away.
+ * Everything else is answered privately and leaves the public card as it is:
+ * anyone in the room can press its buttons, and a refusal is only for them.
+ */
+export function discordApprovalResponse(
+  result: DiscordApprovalResult,
+  from: "public-card" | "private-review",
+) {
+  if (result.kind === "review") {
+    const response = ephemeralResponse(result.content);
+    return {
+      ...response,
+      data: { ...response.data, components: result.components },
+    };
+  }
   if (result.kind === "refused")
-    return ephemeralResponse(refusalText[result.reason]);
+    return from === "private-review" && !retryable.has(result.reason)
+      ? updateMessageResponse(refusalText[result.reason])
+      : ephemeralResponse(refusalText[result.reason]);
   const content =
     result.decision === "deny"
-      ? "Denied. Nothing was run."
+      ? "Denied. Nothing ran."
       : result.scheduling === "delayed"
         ? "Approved. Scheduling is delayed; open Fungi to check its status."
         : "Approved. Open Fungi to follow the request.";
@@ -253,6 +420,7 @@ export function deferDiscordApproval(
   options: Readonly<{
     applicationId: string;
     interactionToken: string;
+    from: Parameters<typeof discordApprovalResponse>[1];
     decide: () => Promise<DiscordApprovalResult>;
     waitUntil: (work: Promise<void>) => void;
     report: DiscordApprovalPorts["report"];
@@ -270,7 +438,7 @@ export function deferDiscordApproval(
       } satisfies ApprovalRefusal;
     })
     .then(async (result) => {
-      const response = discordApprovalResponse(result);
+      const response = discordApprovalResponse(result, options.from);
       const endpoint = `https://discord.com/api/v10/webhooks/${options.applicationId}/${options.interactionToken}`;
       try {
         const sent = await (options.fetch ?? fetch)(
@@ -319,7 +487,7 @@ export function discordApprovalOutcome(record: ApprovalRecord) {
           ? "The approved operation completed. Open Fungi for details."
           : record.state === "denied"
             ? record.reason === "declined"
-              ? "The request was denied. Nothing was run."
+              ? "Denied by the owner. Nothing ran."
               : record.by === null
                 ? "The request could not run. Nothing was run. Open Fungi for details."
                 : "The request was approved, but could not run. Nothing was run. Open Fungi for details."
@@ -346,18 +514,20 @@ export type DiscordApprovalNotificationPort = Readonly<{
 export async function notifyDiscordApproval(
   record: ApprovalRecord,
   port: DiscordApprovalNotificationPort,
-  phase: "request" | "outcome",
+  phase:
+    | Readonly<{ kind: "request"; fingerprint: string }>
+    | Readonly<{ kind: "outcome" }>,
 ): Promise<void> {
   const { report: reportCatchFailure } = port;
   const operation =
-    phase === "request"
+    phase.kind === "request"
       ? "discord-approval.announce"
       : "discord-approval.outcome";
   try {
-    if (phase === "request" && !(await port.linked())) return;
+    if (phase.kind === "request" && !(await port.linked())) return;
     const message =
-      phase === "request"
-        ? discordApprovalCard(record)
+      phase.kind === "request"
+        ? discordApprovalCard(record, phase.fingerprint)
         : discordApprovalOutcome(record);
     if (message === null) return;
     if ((await port.send(message)) === "retry")
@@ -383,11 +553,12 @@ export function discordApprovalInteraction(
   }>,
 ) {
   const { interaction } = admission;
-  if (
-    interaction.type !== 3 ||
-    approvalCustomId.parse(interaction.data.custom_id) === null
-  )
-    return null;
+  if (interaction.type !== 3) return null;
+  // A card from before fingerprints does not say which request it showed.
+  if (approvalCustomId.retired(interaction.data.custom_id))
+    return ephemeralResponse(refusalText["stale-revision"]);
+  const action = approvalCustomId.parse(interaction.data.custom_id);
+  if (action === null) return null;
   const input = {
     bindingId: options.bindingId,
     customId: interaction.data.custom_id,
@@ -399,6 +570,9 @@ export function discordApprovalInteraction(
   const deferred = {
     applicationId: interaction.application_id,
     interactionToken: interaction.token,
+    from: isPrivateMessage(interaction)
+      ? ("private-review" as const)
+      : ("public-card" as const),
     waitUntil: options.waitUntil,
     report: options.report,
     decide: async () => {

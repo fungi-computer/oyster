@@ -696,6 +696,7 @@ describe("the owner answering a visitor from an App", () => {
       stranger,
       { ...stranger, role: "admin" },
       { actor: { kind: "agent", agentId: t.chosen.agentId } },
+      { actor: { kind: "team-key", keyId: "key_full_access" } },
     ];
     for (const other of others) {
       const app = await t.appFor(other);

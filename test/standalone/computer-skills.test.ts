@@ -82,6 +82,7 @@ const source = (...computers: SkillComputer[]) =>
   createComputerSkillSource({
     computers: () => Promise.resolve(computers),
     platform: [],
+    memberGuidance: () => Promise.resolve(false),
   });
 
 describe("skills on an Agent's Computer", () => {
@@ -276,7 +277,7 @@ describe("skills on an Agent's Computer", () => {
     expect(computerSkillsEmpty).toContain(".agents/skills/<name>/SKILL.md");
   });
 
-  it("admits at most 64 skills", async () => {
+  it("admits every skill of a Computer that holds more than 64", async () => {
     const files = Object.fromEntries(
       Array.from({ length: 70 }, (_, index) => [
         `.agents/skills/skill-${String(index).padStart(2, "0")}/SKILL.md`,
@@ -287,10 +288,8 @@ describe("skills on an Agent's Computer", () => {
       sessionId: "session",
       signal: signal,
     });
-    expect(found.skills).toHaveLength(64);
-    expect(found.diagnostics.some(({ reason }) => reason === "bound")).toBe(
-      true,
-    );
+    expect(found.skills).toHaveLength(70);
+    expect(found.diagnostics).toEqual([]);
   });
 });
 
@@ -301,6 +300,7 @@ const withPlatform = (
   createComputerSkillSource({
     computers: () => Promise.resolve(computers),
     platform,
+    memberGuidance: () => Promise.resolve(false),
   });
 const request = { sessionId: "session", signal } as const;
 
@@ -383,20 +383,23 @@ describe("built-in skills beside the Computer's", () => {
     ).rejects.toThrow("Built-in skill file does not exist");
   });
 
-  it("keeps the 64-skill bound with a built-in skill and carries on", async () => {
+  it("leaves out a skill the full list has no room for, says so and carries on", async () => {
     const files = Object.fromEntries(
-      Array.from({ length: 64 }, (_, index) => [
+      Array.from({ length: 60 }, (_, index) => [
         `.agents/skills/skill-${String(index).padStart(2, "0")}/SKILL.md`,
-        skill(`skill-${String(index).padStart(2, "0")}`, "A skill"),
+        skill(
+          `skill-${String(index).padStart(2, "0")}`,
+          "A skill ".repeat(120),
+        ),
       ]),
     );
     const found = await withPlatform(
       ["debug-fungi"],
       computer("studio", files),
     ).catalog(request);
-    expect(found.skills).toHaveLength(64);
-    expect(found.skills.some(({ name }) => name === "debug-fungi")).toBe(false);
-    expect(found.diagnostics.map(({ reason }) => reason)).toEqual(["bound"]);
+    expect(found.skills.length).toBeGreaterThan(40);
+    expect(found.skills.length).toBeLessThan(61);
+    expect(found.diagnostics.at(-1)?.reason).toBe("bound");
   });
 });
 
@@ -443,5 +446,103 @@ describe("the Agent a Computer's skills reach", () => {
       await agent.close();
       db.close();
     }
+  });
+});
+
+describe("member setup guidance", () => {
+  it.each([
+    {
+      label: "a person before a first turn",
+      requester: { kind: "person" as const },
+      member: false,
+      allowed: true,
+    },
+    {
+      label: "known member work",
+      requester: { kind: "work" as const, commandId: "member-work" },
+      member: true,
+      allowed: true,
+    },
+    {
+      label: "outside work",
+      requester: { kind: "work" as const, commandId: "outside-work" },
+      member: false,
+      allowed: false,
+    },
+    {
+      label: "unknown work",
+      requester: { kind: "work" as const, commandId: null },
+      member: false,
+      allowed: false,
+    },
+    {
+      label: "unattested discovery",
+      requester: undefined,
+      member: false,
+      allowed: false,
+    },
+  ])(
+    "offers built-in setup only to $label when appropriate",
+    async ({ requester, member, allowed }) => {
+      const skills = createComputerSkillSource({
+        computers: () => Promise.resolve([]),
+        platform: ["setup-fungi"],
+        memberGuidance: () => Promise.resolve(member),
+      });
+      const context =
+        requester === undefined
+          ? { sessionId: "setup-session", signal }
+          : { sessionId: "setup-session", signal, requester };
+      const catalog = await skills.catalog(context);
+      expect(catalog.skills.some(({ name }) => name === "setup-fungi")).toBe(
+        allowed,
+      );
+      const read = skills.read({
+        ...context,
+        name: "setup-fungi",
+        file: undefined,
+      });
+      if (allowed)
+        await expect(read).resolves.toMatchObject({ name: "setup-fungi" });
+      else
+        await expect(read).rejects.toThrow(
+          "Unknown or hidden skill: setup-fungi",
+        );
+    },
+  );
+
+  it("refuses a direct outside setup load even without prior discovery", async () => {
+    const skills = createComputerSkillSource({
+      computers: () => Promise.resolve([]),
+      platform: ["setup-fungi"],
+      memberGuidance: () => Promise.resolve(false),
+    });
+    await expect(
+      skills.read({
+        sessionId: "setup-session",
+        signal,
+        requester: { kind: "work", commandId: "outside-work" },
+        name: "setup-fungi",
+        file: undefined,
+      }),
+    ).rejects.toThrow("Unknown or hidden skill: setup-fungi");
+  });
+
+  it("rechecks before handing out setup text after member work becomes outside", async () => {
+    let reads = 0;
+    const skills = createComputerSkillSource({
+      computers: () => Promise.resolve([]),
+      platform: ["setup-fungi"],
+      memberGuidance: () => Promise.resolve(++reads === 1),
+    });
+    await expect(
+      skills.read({
+        sessionId: "setup-session",
+        signal,
+        requester: { kind: "work", commandId: "steered-work" },
+        name: "setup-fungi",
+        file: undefined,
+      }),
+    ).rejects.toThrow("Unknown or hidden skill: setup-fungi");
   });
 });

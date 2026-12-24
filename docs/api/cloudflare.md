@@ -998,6 +998,7 @@ function runStatelessSiteBackend(
   id,
   backend,
   raw,
+  limits?,
 ): Promise<{
   status: number;
   headers: readonly (readonly [string, string][]);
@@ -1009,16 +1010,17 @@ One admitted Site request, no native state, bindings or ambient outbound access.
 
 #### Parameters
 
-| Parameter         | Type                                                                                                  |
-| ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `loader`          | `WorkerLoader`                                                                                        |
-| `id`              | `string`                                                                                              |
-| `backend`         | `DurableBackend`                                                                                      |
-| `raw`             | \{ `url`: `string`; `method`: `string`; `contentType`: `string` \| `null`; `bodyBase64`: `string`; \} |
-| `raw.url`         | `string`                                                                                              |
-| `raw.method`      | `string`                                                                                              |
-| `raw.contentType` | `string` \| `null`                                                                                    |
-| `raw.bodyBase64`  | `string`                                                                                              |
+| Parameter          | Type                                                                                                  |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `loader`           | `WorkerLoader`                                                                                        |
+| `id`               | `string`                                                                                              |
+| `backend`          | `DurableBackend`                                                                                      |
+| `raw`              | \{ `url`: `string`; `method`: `string`; `contentType`: `string` \| `null`; `bodyBase64`: `string`; \} |
+| `raw.url`          | `string`                                                                                              |
+| `raw.method?`      | `string`                                                                                              |
+| `raw.contentType?` | `string` \| `null`                                                                                    |
+| `raw.bodyBase64?`  | `string`                                                                                              |
+| `limits?`          | `Partial`\<`Readonly`\<\{ `cpuMs`: `number`; `subRequests`: `number`; \}\>\>                          |
 
 #### Returns
 

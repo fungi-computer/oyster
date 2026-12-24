@@ -273,6 +273,17 @@ test("the owner connects, lists, grants and removes a connection", async () => {
   });
   assert.equal(duplicate.status, 409);
 
+  // An Agent may use as many connections as its owner grants.
+  for (let index = 0; index < 20; index += 1) {
+    const more = await h.add({
+      name: `more_${index}`,
+      url: `https://more-${index}.example.com/mcp`,
+      bearer: null,
+    });
+    const { connectionId: moreId } = await more.json();
+    assert.equal((await h.grant(moreId, "agent_1")).status, 204);
+  }
+
   assert.equal(
     (
       await h.call(`/api/connections/${connectionId}/agents/agent_1`, {

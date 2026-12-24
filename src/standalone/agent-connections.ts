@@ -18,7 +18,6 @@ import {
 } from "@fungi.computer/veil/connections";
 import * as Effect from "effect/Effect";
 import {
-  maxAgentConnections,
   type ConnectionAccess,
   type ConnectionAdded,
   type ConnectionInput,
@@ -220,13 +219,6 @@ export function createAgentMcpConnections(options: {
     const all = await list();
     const connection = all.find((row) => row.connectionId === connectionId);
     if (connection === undefined) return { error: "not_found" };
-    const held = connection.grants.some((entry) => entry.agentId === agentId);
-    if (
-      !held &&
-      all.filter((row) => row.grants.some((entry) => entry.agentId === agentId))
-        .length >= maxAgentConnections
-    )
-      return { error: "limit" };
     try {
       await run(
         connections.grant(owner, {

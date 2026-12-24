@@ -13,7 +13,8 @@ const manifestPathSchema = pinnedRecipeSchema.fields.entry;
 
 /**
  * `package.json#fungi.build`. An App manifest (the manifest nearest the
- * entry) declares its recipe beside the page policy: `react`, `shellEntry`, the workspace
+ * entry) declares its recipe beside the page policy: `react`, `shellEntry`,
+ * `startupChunk` (the code a page needs at once ships as one file), the workspace
  * packages whose declared stylesheets compile first (`packageStylesheets`)
  * and its own `stylesheets`, compiled in place, in order. A workspace
  * package declares its build products: extra TypeScript configs compiled
@@ -31,6 +32,7 @@ export const workspaceBuildPolicySchema = Schema.Struct({
   maxOutputBytes: Schema.optional(pinnedRecipeSchema.fields.maxOutputBytes),
   react: Schema.optional(Schema.Boolean),
   shellEntry: Schema.optional(manifestPathSchema),
+  startupChunk: Schema.optional(Schema.Boolean),
   packageStylesheets: Schema.optional(Schema.Array(Schema.String)),
   stylesheets: Schema.optional(Schema.Array(manifestPathSchema)),
   typescript: Schema.optional(Schema.Array(manifestPathSchema)),

@@ -148,8 +148,15 @@ describe("the shared cloud-browser live view", () => {
 
 describe("cloudBrowser.handoff", () => {
   async function handoff(ports: BrowserHandoffPorts) {
+    const background: Promise<void>[] = [];
     const paused: string[] = [];
     const source = browserCapabilitySource({
+      waitUntil: (task) => {
+        background.push(task);
+      },
+      reportCaughtError: () => {
+        throw new Error("This browser fixture must clean up successfully");
+      },
       identity: () => ({ teamId: "team-a", agentId: "agent-a" }),
       browser: {
         call: () => Promise.reject(new Error("not driven in this test")),
@@ -199,6 +206,7 @@ describe("cloudBrowser.handoff", () => {
       await lease.release();
       await runtime.close();
       await acquired.release();
+      await Promise.all(background);
     }
     return { result, paused };
   }
@@ -238,3 +246,83 @@ describe("cloudBrowser.handoff", () => {
     expect(result).toEqual({ paused: true, view: "/v" });
   });
 });
+
+it.each([false, true])(
+  "closes browsers opened by a released run, including after Stop (%s)",
+  async (stopped) => {
+    const background: Promise<void>[] = [];
+    const run = new AbortController();
+    const opened: string[] = [];
+    const closed: string[] = [];
+    const source = browserCapabilitySource({
+      waitUntil: (task) => {
+        background.push(task);
+      },
+      reportCaughtError: () => {
+        throw new Error("This browser fixture must clean up successfully");
+      },
+      identity: () => ({ teamId: "team-a", agentId: "agent-a" }),
+      browser: {
+        call: (_owner, op, callSignal) => {
+          callSignal.throwIfAborted();
+          if (op.kind === "open") {
+            const leaseId = `lease_${String(opened.length + 1)}`;
+            opened.push(leaseId);
+            return Promise.resolve({ leaseId, url: null });
+          }
+          if (op.kind === "close") {
+            closed.push(op.leaseId);
+            return Promise.resolve({
+              leaseId: op.leaseId,
+              closed: true,
+              provider: "closed",
+            });
+          }
+          return Promise.reject(
+            new Error("This proof only opens and closes browsers"),
+          );
+        },
+        handoff: () => Promise.reject(new Error("No handoff in this proof")),
+      },
+      quickReads: false,
+      saveFile: null,
+      handoff: { channel: () => false, viewPath: () => "/unused" },
+    });
+    const session = { sessionId: "session-a" };
+    const acquired = await source.acquire({
+      signal: run.signal,
+      invalidate: () => undefined,
+      session,
+    });
+    const runtime = await Mycelium.make({
+      modules: acquired.snapshot.modules,
+      session,
+      sandbox: directSandbox(async (bindings) => {
+        await bindings.cloudBrowser?.open?.({});
+        await bindings.cloudBrowser?.open?.({});
+        return null;
+      }),
+    });
+    const lease = await runtime.acquire();
+    try {
+      const { Effect, Stream } = await import("effect");
+      const prepared = await Effect.runPromise(
+        lease.executeTool.prepare({
+          type: "toolCall",
+          id: "open",
+          name: "execute",
+          arguments: { code: "return null" },
+        }),
+      );
+      await Effect.runPromise(Stream.runCollect(prepared.execute()));
+    } finally {
+      if (stopped) run.abort();
+      await lease.release();
+      await runtime.close();
+      await acquired.release();
+      await Promise.all(background);
+    }
+    expect(opened).toHaveLength(2);
+    expect(closed).toEqual(opened);
+  },
+);

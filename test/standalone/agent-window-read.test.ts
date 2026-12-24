@@ -10,7 +10,11 @@ import { fromNodeSqlite as keySql } from "@fungi.computer/ear-tag/keys/node";
 import { directSandbox } from "@fungi.computer/mycelium/testing";
 import { botanicalAgentExtensions } from "@fungi.computer/shiitake-extensions/roster";
 import { questionContract } from "@fungi.computer/shiitake-extensions/question";
-import { createSessionClient } from "@fungi.computer/session-wire";
+import {
+  createSessionClient,
+  maximumPromptBytes,
+  promptBytes,
+} from "@fungi.computer/session-wire";
 import { ownerOrKeyAuth } from "../../src/auth.js";
 import { ownerSessionStore } from "../../src/owner-sessions.js";
 import { oysterKeyVocabulary } from "../../src/keys.js";
@@ -428,6 +432,26 @@ it("an authenticated Oyster member follow-up releases a live question; host foll
         ),
       )
       .toBe(true);
+    // The largest message the wire takes passes this door and comes back whole.
+    const images = Array.from({ length: 12 }, () => ({
+      type: "image" as const,
+      mimeType: "image/webp",
+      data: "AAAA".repeat(35_000),
+    }));
+    const text = "Look at these. ".repeat(600);
+    expect(promptBytes(text, images)).toBeGreaterThan(
+      maximumPromptBytes - 20_000,
+    );
+    await session.send(text, {
+      requestId: "pictures",
+      delivery: "followUp",
+      images,
+    });
+    await expect
+      .poll(async () =>
+        (await session.read()).messages.map(({ value }) => value.content),
+      )
+      .toContainEqual([{ type: "text", text }, ...images]);
   } finally {
     await session.abort();
     await member.close();

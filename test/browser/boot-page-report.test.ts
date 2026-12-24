@@ -6,7 +6,11 @@ import {
   type BootPageReportInput,
 } from "../../src/boot-capability.js";
 import { bootUiSchema } from "../../src/boot-gate.js";
-import type { BootPageResult, BootPageTarget } from "../../src/browser/boot.js";
+import type {
+  BootPageResult,
+  BootPageTarget,
+  BootPageTicket,
+} from "../../src/browser/boot.js";
 
 /**
  * One UI page check for a Release, for every host: issue a short-lived
@@ -46,8 +50,12 @@ function input(overrides: Partial<BootPageReportInput> = {}) {
       return Promise.resolve();
     },
   };
-  const check = vi.fn<(target: BootPageTarget) => Promise<BootPageResult>>(() =>
-    Promise.resolve({ kind: "mounted" }),
+  const tickets: BootPageTicket[] = [];
+  const check = vi.fn<(target: BootPageTarget) => Promise<BootPageResult>>(
+    async (target) => {
+      tickets.push(await target.begin());
+      return { kind: "mounted" };
+    },
   );
   const all: BootPageReportInput = {
     origin: "https://apps.example.test",
@@ -58,7 +66,7 @@ function input(overrides: Partial<BootPageReportInput> = {}) {
     now: () => 1_000,
     ...overrides,
   };
-  return { all, grants, revoked, check };
+  return { all, grants, revoked, check, tickets };
 }
 
 describe("reportBootPage", () => {
@@ -88,7 +96,7 @@ describe("reportBootPage", () => {
   });
 
   it("opens the pinned page with the issued token, then revokes its lease", async () => {
-    const { all, check, grants, revoked } = input();
+    const { all, check, grants, revoked, tickets } = input();
     await expect(reportBootPage(all)).resolves.toEqual({ kind: "passed" });
     const [grant] = grants;
     // now() is 1_000: the deadline is 10 s on, the lease 2 s past it.
@@ -97,10 +105,14 @@ describe("reportBootPage", () => {
     expect(target).toMatchObject({
       origin: "https://apps.example.test",
       releaseId: "rel_report01",
+      openWithinMs: 10_000,
+    });
+    expect(tickets).toHaveLength(1);
+    expect(tickets[0]).toMatchObject({
       capability: { header: "x-oyster-boot-token" },
       deadlineAt: 11_000,
     });
-    expect(target?.capability.token).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+    expect(tickets[0]?.capability.token).toMatch(/^[A-Za-z0-9_-]{43}$/u);
     expect(revoked).toEqual([grant?.lease.id]);
   });
 
@@ -108,7 +120,7 @@ describe("reportBootPage", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(1_000_000);
-      const { all, grants, check } = input({
+      const { all, grants, tickets } = input({
         now: Date.now,
         bucket: {
           head: async () => {
@@ -118,18 +130,37 @@ describe("reportBootPage", () => {
         },
       });
       await expect(reportBootPage(all)).resolves.toEqual({ kind: "passed" });
-      expect(check).toHaveBeenCalledOnce();
-      expect(check.mock.calls[0]?.[0].deadlineAt).toBe(1_021_000);
+      expect(tickets[0]?.deadlineAt).toBe(1_021_000);
       expect(grants[0]?.lease.expiresAt).toBe(1_023_000);
     } finally {
       vi.useRealTimers();
     }
   });
 
+  it("starts the deadline and the lease only when the browser is open", async () => {
+    let clock = 1_000;
+    const { all, grants, revoked } = input({
+      now: () => clock,
+      openWithinMs: 240_000,
+      check: async (target) => {
+        expect(target.openWithinMs).toBe(240_000);
+        // The browser downloads for two minutes.
+        clock += 120_000;
+        expect(grants).toEqual([]);
+        expect((await target.begin()).deadlineAt).toBe(131_000);
+        return { kind: "mounted" };
+      },
+    });
+    await expect(reportBootPage(all)).resolves.toEqual({ kind: "passed" });
+    expect(grants[0]?.lease.expiresAt).toBe(133_000);
+    expect(revoked).toEqual([grants[0]?.lease.id]);
+  });
+
   it("fails a page that did not mount, with sanitized diagnostics", async () => {
     const { all, revoked } = input({
-      check: () =>
-        Promise.resolve<BootPageResult>({
+      check: async (target): Promise<BootPageResult> => {
+        await target.begin();
+        return {
           kind: "refused",
           code: "ui_mount_failed",
           diagnostics: {
@@ -140,7 +171,8 @@ describe("reportBootPage", () => {
             failedRequests: [],
             droppedCount: 0,
           },
-        }),
+        };
+      },
     });
     const outcome = await reportBootPage(all);
     expect(outcome).toMatchObject({
@@ -161,7 +193,10 @@ describe("reportBootPage", () => {
     "reports an inconclusive %s run as not checked, and still revokes",
     async (code) => {
       const { all, revoked } = input({
-        check: () => Promise.resolve<BootPageResult>({ kind: "refused", code }),
+        check: async (target): Promise<BootPageResult> => {
+          await target.begin();
+          return { kind: "refused", code };
+        },
       });
       await expect(reportBootPage(all)).resolves.toEqual({
         kind: "not_checked",

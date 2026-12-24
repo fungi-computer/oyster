@@ -128,6 +128,8 @@ export type CdpClient = Readonly<{
     method: string,
     listener: (params: Json, sessionId: string | undefined) => void,
   ) => () => void;
+  /** Runs once when the connection ends, whichever side ended it. */
+  onClose: (listener: () => void) => void;
   close: () => void;
 }>;
 
@@ -152,6 +154,7 @@ export function createCdpClient(socket: CdpSocket): CdpClient {
       listener: (params: Json, sessionId: string | undefined) => void;
     }>
   >();
+  const closeListeners = new Set<() => void>();
   let nextRequestNumber = 1;
   let closed = false;
 
@@ -166,6 +169,8 @@ export function createCdpClient(socket: CdpSocket): CdpClient {
     for (const call of pending.values()) call.reject(error);
     for (const waiter of waiters) waiter.reject(error);
     subscribers.clear();
+    for (const listener of closeListeners) listener();
+    closeListeners.clear();
   };
 
   socket.addEventListener("message", (event) => {
@@ -314,6 +319,10 @@ export function createCdpClient(socket: CdpSocket): CdpClient {
       return () => {
         subscribers.delete(subscriber);
       };
+    },
+    onClose: (listener) => {
+      if (closed) listener();
+      else closeListeners.add(listener);
     },
     close: () => {
       terminate("browser CDP socket closed");

@@ -1,5 +1,7 @@
 import { WorkbenchHost } from "@fungi.computer/nacre/workbench-host";
 import { observeDesktopGill } from "./gill-observation.js";
+import { inboxChanges } from "./capabilities.js";
+import { rowAtWork, watchesInbox } from "./inbox-changes.js";
 import { watchStorageKey } from "./storage-events.js";
 import {
   announceAppUpdates,
@@ -289,7 +291,7 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
         after: request.after,
         options: request.options,
       };
-      return createGillClient({
+      const reply = await createGillClient({
         declaration: gill,
         endpoint: `/apps/${encodeURIComponent(installationId)}/gills`,
         fetch: (url, init) =>
@@ -299,6 +301,12 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
             cache: "no-store",
           }),
       }).request(selectors);
+      if (watchesInbox(gill) && "rows" in reply)
+        inboxChanges.shown(
+          { installationId, viewId: gill.id },
+          reply.rows.some(rowAtWork),
+        );
+      return reply;
     },
     watchGillChanges: async (input, onChanged) => {
       const { request, gill, installationId } = await desktopGill(input);
@@ -316,7 +324,9 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
             ? watchStorageKey(installationId, gill.watch.storage, (code) => {
                 showStorageRefusal(installationId, code);
               })
-            : null,
+            : watchesInbox(gill)
+              ? inboxChanges.watch({ installationId, viewId: gill.id })
+              : null,
         window,
       );
       const close = () => {

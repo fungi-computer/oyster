@@ -185,6 +185,117 @@ try {
   await source.write("/shelf/book.txt", encode("book"));
   assert.equal((await create("/shelf", "x")).status, 409);
 
+  // A file goes to its store as it arrives, never held whole.
+  const megabytes = (count) => {
+    let sent = 0;
+    return new ReadableStream({
+      pull(controller) {
+        if (sent === count) controller.close();
+        else controller.enqueue(new Uint8Array(1024 * 1024));
+        sent += 1;
+      },
+    });
+  };
+  let stored = 0;
+  const counting = await filesFixture({
+    ...source,
+    write: async (_path, content) => {
+      assert.ok(content instanceof ReadableStream);
+      stored = 0;
+      for await (const chunk of content) stored += chunk.byteLength;
+    },
+  });
+  const send = (count) =>
+    counting("/files/content?path=/big.bin", {
+      method: "PUT",
+      body: megabytes(count),
+      duplex: "half",
+    });
+  assert.equal((await send(60)).status, 204);
+  assert.equal(stored, 60 * 1024 * 1024);
+
+  // R2 gets a large file part by part, with one part in memory.
+  {
+    let taken = 0;
+    let ahead = 0;
+    let uploaded = 0;
+    const counted = (count) => {
+      taken = 0;
+      ahead = 0;
+      uploaded = 0;
+      let sent = 0;
+      return new ReadableStream(
+        {
+          pull(controller) {
+            if (sent === count) {
+              controller.close();
+              return;
+            }
+            controller.enqueue(new Uint8Array(1024 * 1024).fill(sent % 251));
+            sent += 1;
+            taken += 1024 * 1024;
+            ahead = Math.max(ahead, taken - uploaded);
+          },
+        },
+        { highWaterMark: 0 },
+      );
+    };
+    const watched = r2FileSource(
+      {
+        head: (key) => bucket.head(key),
+        list: (options) => bucket.list(options),
+        put: (...args) => bucket.put(...args),
+        delete: (key) => bucket.delete(key),
+        createMultipartUpload: async (key) => {
+          const upload = await bucket.createMultipartUpload(key);
+          return {
+            uploadPart: async (number, part) => {
+              const stored = await upload.uploadPart(number, part);
+              uploaded += part.byteLength;
+              return stored;
+            },
+            complete: (parts) => upload.complete(parts),
+            abort: () => upload.abort(),
+          };
+        },
+      },
+      "workspace/",
+    );
+    await watched.write("/parts.bin", counted(20));
+    assert.ok(ahead <= 9 * 1024 * 1024, `${String(ahead)} bytes held`);
+    const whole = await source.read("/parts.bin");
+    assert.equal(whole.byteLength, 20 * 1024 * 1024);
+    assert.equal(
+      whole.findIndex((byte, at) => byte !== Math.floor(at / 1048576) % 251),
+      -1,
+    );
+    assert.equal(await watched.create("/parts.bin", counted(17)), "exists");
+    assert.deepEqual(await source.stat("/parts.bin"), { size: 20971520 });
+    // Two new files with one name: one wins, also for a whole number of parts.
+    const both = await Promise.all([
+      source.create("/once.bin", megabytes(16)),
+      source.create("/once.bin", megabytes(16)),
+    ]);
+    assert.deepEqual(both.sort(), ["created", "exists"]);
+    assert.deepEqual(await source.stat("/once.bin"), { size: 16777216 });
+    // A sender that breaks off leaves the old file and nothing new.
+    const broken = () => {
+      let sent = 0;
+      return new ReadableStream({
+        pull(controller) {
+          sent += 1;
+          if (sent > 10) controller.error(new Error("connection lost"));
+          else controller.enqueue(new Uint8Array(1024 * 1024));
+        },
+      });
+    };
+    await assert.rejects(source.write("/parts.bin", broken()), /lost/u);
+    assert.deepEqual(await source.stat("/parts.bin"), { size: 20971520 });
+    await assert.rejects(source.create("/never.bin", broken()), /lost/u);
+    assert.equal(await source.stat("/never.bin"), null);
+    for (const path of ["/parts.bin", "/once.bin"]) await source.delete(path);
+  }
+
   // Every save route answers the Computer's refusal with its cause. Workers RPC
   // delivers the error with its fields but without its class.
   const acrossRpc = (cause) =>
@@ -343,14 +454,15 @@ try {
     return { stream, pulled: () => pulled };
   };
   const MiB = 1024 * 1024;
-  const upload = chunkedBody(40, MiB);
+  const upload = chunkedBody(140, MiB);
   const tooLarge = await call("/files/content?path=/big.bin", {
     method: "PUT",
     body: upload.stream,
     duplex: "half",
   });
   assert.equal(tooLarge.status, 413);
-  assert.ok(upload.pulled() < 30, `read ${String(upload.pulled())} MiB`);
+  assert.match((await tooLarge.json()).error, /One upload can carry 100 MiB/);
+  assert.ok(upload.pulled() < 110, `read ${String(upload.pulled())} MiB`);
   assert.equal(await source.read("/big.bin"), null);
   const edit = chunkedBody(80, MiB, '{"path":"/n.md","expectedContent":"');
   const editTooLarge = await call("/files/replace", {

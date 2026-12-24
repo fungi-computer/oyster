@@ -68,6 +68,7 @@ import type { createConversationAgents } from "@fungi.computer/shiitake-extensio
 import type { PostEnvelope } from "@fungi.computer/carrier/post";
 import {
   FungiMessageMetaSchema,
+  mayReceiveMemberGuidance,
   mergeWorkMetadata,
 } from "@fungi.computer/agar/agents";
 import { agentMail } from "./agent-mail.js";
@@ -1496,7 +1497,11 @@ export abstract class StandaloneAgentBase<
     return {
       read: () => this.computerSnapshot,
       connect: (connection: AgentComputerConnection) =>
-        standaloneAgentComputerPorts(this.computerAccess(), connection),
+        standaloneAgentComputerPorts(
+          this.computerAccess(),
+          connection,
+          this.env.IMAGES,
+        ),
     };
   }
 
@@ -2585,6 +2590,22 @@ export abstract class StandaloneAgentBase<
       {
         source: createComputerSkillSource({
           platform: ["debug-fungi", "fungible-computing", "setup-fungi"],
+          memberGuidance: async (sessionId, commandId) => {
+            try {
+              const channel = await this.channelRun(sessionId);
+              const meta = await (
+                await this.shiitake()
+              ).readWorkMeta(sessionId, commandId);
+              return mayReceiveMemberGuidance({
+                commandId,
+                outsideSession: channel.kind !== "private",
+                meta,
+              });
+            } catch (cause) {
+              logRedactedFailure("skill work origin unavailable", cause);
+              return false;
+            }
+          },
           computers: async () => {
             await this.preparedComputerSnapshot();
             return readAgentComputerConnections(this.computerConnections()).map(
@@ -2744,6 +2765,9 @@ export abstract class StandaloneAgentBase<
               },
               () => this.computerSnapshot,
             ),
+            (task) => {
+              this.ctx.waitUntil(task);
+            },
           ),
         ].map(channelSource),
         sandbox: createCodemodeSandbox(this.env.LOADER, "oyster-workerd"),

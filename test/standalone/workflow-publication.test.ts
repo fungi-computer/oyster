@@ -886,6 +886,7 @@ it.each([
               recordId: view.record.recordId,
               decision: "approve",
               expectedRevision: view.record.revision,
+              fingerprint: view.fingerprint,
             });
           await new Promise((resolve) => setTimeout(resolve, 10));
         }

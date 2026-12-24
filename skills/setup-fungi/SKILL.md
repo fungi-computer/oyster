@@ -75,13 +75,13 @@ pending.
   want Fungi for, whether there is a project and one preference, (2) the "Do
   it?" plan card and (3) the name offer. Never add a fourth, never ask a
   follow-up card and never ask the same question again; if an answer is missing,
-  choose a sensible default and say so. Widget approvals use separate
-  approval-backed cards, at most one per offered widget; they never add a second
-  approval prompt. A card is one `question.ask`; keep each short and specific: a
-  `header` of at most 12 characters, 2 to 4 options, each with a label and a
-  description. Use options, the recommended one first. Free text is always
-  allowed, and an option that lets them type their own answer is fine. Do not
-  ask for the person's own name; their account already has it.
+  choose a sensible default and say so. A widget has its own approval card, at
+  most one per offered widget, and never a question as well. A card is one
+  `question.ask`; keep each short and specific: a `header` of at most 12
+  characters, 2 to 4 options, each with a label and a description. Use options,
+  the recommended one first. Free text is always allowed, and an option that
+  lets them type their own answer is fine. Do not ask for the person's own name;
+  their account already has it.
 - Every multiple-choice question uses the existing Decision card,
   `question.ask`, including task-specific choices and "Do it?". Put the whole
   question and its options in the card, then wait for its answer. Markdown lists
@@ -371,26 +371,25 @@ pending.
      a required parameter is a Computer and the Team has exactly one, use the id
      from your instructions. Skip a widget whose required Computer you cannot
      fill because the Team has none, or more than one. Skip a widget only when a
-     required parameter has no value you can fill. Offer one `question.ask` card
-     with one question and two options: the widget option carries
-     `approves: {binding: "TOURTOIS", method: "layout.place", input: <that exact input>}`;
-     the second is "Skip" with no `approves`. The Hub supplies the approval
-     option's visible words from the admitted App and input, replacing your
-     label and description. Use the returned host label when interpreting the
-     answer. Wait for the member's choice. Only after they select the approval
-     option, call `await env.TOURTOIS.layout.place(<that exact input>)` once.
-     Their card tap authorizes this exact write without a second prompt. Keep
-     the input unchanged, including `basedOn`; a newer layout needs a new
-     decision. A denial, expired question, free-text answer or refused call
-     settles the offer: move on without retrying or asking again. If
-     `env.TOURTOIS` is missing, skip the offer. A refused or failed
-     `widgets.available`, `layout.get` or `layout.place` call (an HTTP 403, an
-     approval or permission refusal, or any error) also settles the offer: do
-     not retry it, do not wait for dashboard access, and carry on to the cleanup
-     and the finish step below, so `setup.complete` is still called.
-   - After the widget decision, report the actual result in one short line, make
-     no file edit except the cleanup below, then carry on with the finish step.
-     A refused write has not placed a widget. An `approval_pending` result waits
+     required parameter has no value you can fill. Say in one line which widget
+     you suggest, then call
+     `await env.TOURTOIS.layout.place(<that exact input>)` once. The call itself
+     is the offer: the member gets a card that shows the exact change, and
+     nothing is placed until they approve it. Never ask first with
+     `question.ask`, since that would ask twice. The call returns
+     `approval_pending`; carry on, and never wait for the answer or retry. Offer
+     a second widget only once the first one's result has arrived as a message,
+     from a fresh `layout.get`: two waiting changes would be based on the same
+     layout, so the second would fail. A denied, expired or refused call settles
+     the offer: move on without asking again. If `env.TOURTOIS` is missing, skip
+     the offer. A refused or failed `widgets.available`, `layout.get` or
+     `layout.place` call (an HTTP 403, an approval or permission refusal, or any
+     error) also settles the offer: do not retry it, do not wait for dashboard
+     access, and carry on to the cleanup and the finish step below, so
+     `setup.complete` is still called.
+   - After the widget call, report the actual result in one short line, make no
+     file edit except the cleanup below, then carry on with the finish step. A
+     refused write has not placed a widget. An `approval_pending` result waits
      for its ordinary approval update; do not retry that call.
    - Delete the "First conversation" section from Home `AGENTS.md`. Read the
      file first and skip the patch when the section is already gone: a patch

@@ -108,7 +108,8 @@ const basePackages = [
   "use-sync-external-store",
 ];
 // Library consumers install these themselves. The Node graphs below bundle them,
-// so the `try`/CLI path needs none of them: they ship as optional peers.
+// so the `try`/CLI path and `/pack` need none of them: they ship as optional
+// peers.
 const identityCriticalPeer = (name) =>
   name === "effect" || name === "zod" || name.startsWith("@fungi.computer/");
 const peerExternal = [...identityExternal, ...conditionalExternal];
@@ -424,7 +425,7 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
         // Wrangler already owns this executable graph, its shims and maps.
         // It must deploy from a linked try project without the SDK's peers.
         entry.import = "./dist/standalone/prebuilt/worker.js";
-      } else addRuntime(entry.import);
+      } else if (name !== "./pack") addRuntime(entry.import);
       addDeclaration(entry.types);
     }
     // These already-generated source-text assets are also package-import roots.
@@ -579,6 +580,15 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
         banner: nodeBanner,
         keepNames: name === "cli",
       });
+    // A project that only runs `oyster try` packs its own App with this entry.
+    // Its functions take and return plain data, so it can own its copies.
+    await runGraph("pack", [join(stage, "dist/pack.js")], {
+      platform: "node",
+      outfile: join(output, "dist/pack.js"),
+      banner: nodeBanner,
+      // The package already carries this large program as a file of its own.
+      external: [...nodeExternal, "#snapshot-program-scripts"],
+    });
     // The release producer runs before npm publication. Bundle its Node graph
     // from this locked build rather than loading shared SDK chunks, whose
     // unrelated optional peers intentionally accept public version ranges.

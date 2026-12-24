@@ -60,6 +60,8 @@ export type WorkspaceBuild = Readonly<{
   react: boolean;
   /** A shell module entry, relative to `directory`. */
   shellEntry?: string;
+  /** The page's startup code ships as one file. */
+  startupChunk?: true;
   /** Compile dependencies of the App's runtime imports, dependencies first. */
   dependencies: readonly string[];
   steps: readonly WorkspaceBuildStep[];
@@ -258,6 +260,7 @@ export async function resolveWorkspaceBuild(options: {
     directory,
     packageName,
     react: policy.react === true,
+    ...(policy.startupChunk === true && { startupChunk: true }),
     dependencies: Object.freeze(dependencies),
     steps: Object.freeze(steps),
   };

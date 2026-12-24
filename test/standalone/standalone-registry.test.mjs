@@ -403,6 +403,8 @@ test("multiple Computers create list and start retain identities across standalo
   const tenants = new StandaloneTenants(state(tenantsDatabase));
   const started = [];
   const stopped = [];
+  // The owner's answer reaches the Computer as it was sent.
+  const stopAnswer = { runtimeId: "one", losingFiles: "list-one" };
   const restarted = [];
   const internetAccess = new Map();
   const keepAwake = new Map();
@@ -434,7 +436,8 @@ test("multiple Computers create list and start retain identities across standalo
           restarted.push({ computerId, runtimeId });
           return { state: "running" };
         },
-        stopHostedComputer: async (grant) => {
+        stopHostedComputer: async (grant, request) => {
+          assert.deepEqual(request, { agreed: stopAnswer });
           assert.equal(grant.computerId, computerId);
           assert.deepEqual([...grant.actions], ["stop"]);
           stopped.push(computerId);
@@ -782,6 +785,7 @@ test("multiple Computers create list and start retain identities across standalo
       await reopened.computerFleet(owner.actor.memberId, {
         operation: "stop",
         computerId: a.computerId,
+        agreed: stopAnswer,
       }),
       { state: "sleeping" },
     );

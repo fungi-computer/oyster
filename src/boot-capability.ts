@@ -98,21 +98,28 @@ export type BootCapabilityBucket = Readonly<{
   head(key: string): Promise<Readonly<{ size: number }> | null>;
 }>;
 
+/** One minted boot capability; only its digest is stored. */
+export type IssuedBootCapability = Readonly<{
+  token: string;
+  leaseId: string;
+  deadlineAt: number;
+}>;
+
 /**
- * Mint one boot capability for every host: a fresh 256-bit token for the
- * caller's request header, only its SHA-256 digest in the store, and a lease
- * whose asset sizes come from the bucket's own metadata. An asset the bucket
- * does not hold, or one beyond the asset policy, refuses before anything is
- * stored.
+ * Prepare one boot capability for every host. Asset sizes come from the
+ * bucket's own metadata: an asset the bucket does not hold, or one beyond the
+ * asset policy, refuses before anything is stored. The returned call mints it
+ * and starts its lease: a fresh 256-bit token for the caller's request header,
+ * only its SHA-256 digest in the store.
  */
-export async function issueBootCapability(
+export async function prepareBootCapability(
   input: Readonly<{
     ui: BootUi;
     bucket: BootCapabilityBucket;
     capabilities: BootCapabilityStore;
     now: () => number;
   }>,
-): Promise<Readonly<{ token: string; leaseId: string; deadlineAt: number }>> {
+): Promise<() => Promise<IssuedBootCapability>> {
   const byteLengths: number[] = [];
   let totalBytes = 0;
   for (const asset of input.ui.assets) {
@@ -124,8 +131,17 @@ export async function issueBootCapability(
       throw new BootGateError("ui_mount_failed");
     byteLengths.push(head.size);
   }
-  // Metadata may take longer than the page budget; start the lease only once
-  // every asset has been verified, immediately before issuing it.
+  return () => mintBootCapability(input, byteLengths);
+}
+
+async function mintBootCapability(
+  input: Readonly<{
+    ui: BootUi;
+    capabilities: BootCapabilityStore;
+    now: () => number;
+  }>,
+  byteLengths: readonly number[],
+): Promise<IssuedBootCapability> {
   const deadlineAt = input.now() + BOOT_DEADLINE_MS;
   const lease: BootCapabilityLease = {
     id: bootCapabilityIds.lease.generate(),
@@ -157,12 +173,15 @@ export type BootPageReportInput = Readonly<{
   bucket: BootCapabilityBucket;
   capabilities: BootCapabilityStore;
   now: () => number;
+  /** How long the host's browser may take to open, before the check starts. */
+  openWithinMs?: number;
 }>;
 
 /**
- * One UI page check for a Release, for every host, reading no UI bytes:
- * issue a capability, open the pinned boot page, revoke the capability, and
- * report in the boot gate's vocabulary. A page that did not mount fails,
+ * One UI page check for a Release, for every host, reading no UI bytes: open
+ * the browser, issue a capability, open the pinned boot page, revoke the
+ * capability, and report in the boot gate's vocabulary. The check's time and
+ * its capability start once the browser is open. A page that did not mount fails,
  * with diagnostics sanitized by the gate's schema; a timeout, unconfirmed
  * cleanup, an unavailable runner, or no browser or origin is not checked.
  */
@@ -173,13 +192,9 @@ export async function reportBootPage(
   if (ui === null) return { kind: "passed" };
   if (input.check === null || input.origin === null)
     return { kind: "not_checked", code: "boot_browser_binding_missing" };
-  let issued: Readonly<{
-    token: string;
-    leaseId: string;
-    deadlineAt: number;
-  }>;
+  let issue: () => Promise<IssuedBootCapability>;
   try {
-    issued = await issueBootCapability({
+    issue = await prepareBootCapability({
       ui,
       bucket: input.bucket,
       capabilities: input.capabilities,
@@ -190,16 +205,24 @@ export async function reportBootPage(
       return { kind: "failed", code: "ui_mount_failed" };
     throw cause;
   }
+  const leaseIds: string[] = [];
   let result: BootPageResult;
   try {
     result = await input.check({
       origin: input.origin,
       releaseId: ui.identity.releaseId,
-      capability: { header: BOOT_CAPABILITY_HEADER, token: issued.token },
-      deadlineAt: issued.deadlineAt,
+      openWithinMs: input.openWithinMs ?? BOOT_DEADLINE_MS,
+      begin: async () => {
+        const { token, leaseId, deadlineAt } = await issue();
+        leaseIds.push(leaseId);
+        return {
+          capability: { header: BOOT_CAPABILITY_HEADER, token },
+          deadlineAt,
+        };
+      },
     });
   } finally {
-    await input.capabilities.revoke(issued.leaseId);
+    for (const leaseId of leaseIds) await input.capabilities.revoke(leaseId);
   }
   if (result.kind === "mounted") return { kind: "passed" };
   if (result.code === "ui_mount_failed")

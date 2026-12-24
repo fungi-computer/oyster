@@ -1,7 +1,7 @@
 import type { CloudflareShiitakeOptions } from "@fungi.computer/shiitake/cloudflare";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import {
   StandaloneAgentBase,
@@ -14,6 +14,10 @@ import {
   unavailable,
 } from "./agent-do-state.fixture.js";
 import type { AgentEngine } from "../../src/standalone/agent-engine.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 /** The production Agent class, with its host, model and policy-scope ports filled in. */
 class ProbedAgent extends StandaloneAgentBase {
@@ -124,12 +128,20 @@ it("routes the Agent's Session wire, alarm, inbox and App sends through its engi
 
 it("hands Shiitake a storage-pressure check over the Agent's own measured store", async () => {
   let databaseSize = 100_000_000;
+  const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   await withProbe(
     () => databaseSize,
     ({ storagePressure }) => {
       if (storagePressure === undefined)
         throw new Error("The Agent passes no storage-pressure check");
       expect(storagePressure.underPressure()).toBe(false);
+      expect(warned).not.toHaveBeenCalled();
+      databaseSize = 1_000_000_000;
+      expect(storagePressure.underPressure()).toBe(false);
+      expect(warned).toHaveBeenCalledWith("agent store is large", {
+        storeBytes: 1_000_000_000,
+        budgetBytes: 10_000_000_000,
+      });
       databaseSize = 9_000_000_000;
       expect(storagePressure.underPressure()).toBe(true);
     },

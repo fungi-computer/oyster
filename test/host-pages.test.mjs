@@ -1,6 +1,6 @@
 import { memoryOwnerSessions } from "./memory-owner-sessions.mjs";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, mock, test } from "node:test";
 import { createOyster } from "../dist/host.js";
 import { ownerKeyAuth } from "../dist/auth.js";
 import { startSignInLink } from "../dist/standalone/sign-in-link.js";
@@ -14,6 +14,18 @@ import { wasmAssetHost } from "./asset-app-host.fixture.mjs";
 const key = "oooooooooooooooooooooooooooooooo";
 const documentHeaders = { Accept: "text/html" };
 const { Request, URLSearchParams, fetch } = globalThis;
+
+// The host renders these pages on the server, where a layout effect does
+// nothing and React prints a warning into the owner's terminal.
+const printed = mock.method(globalThis.console, "error");
+after(() => {
+  assert.deepEqual(
+    printed.mock.calls
+      .map(({ arguments: [message] }) => String(message))
+      .filter((message) => message.includes("useLayoutEffect")),
+    [],
+  );
+});
 
 test("capability APIs and transport children preserve their refusals even when a browser asks for HTML", async () => {
   const capabilities = Object.values(computerSlots).map((slot) => ({

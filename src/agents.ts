@@ -167,12 +167,10 @@ export type ConnectionAdded = Readonly<{
 }>;
 /** Why a connection change was refused. */
 export type ConnectionRefusal = Readonly<{
-  error: "not_found" | "duplicate_name" | "limit" | "invalid_endpoint";
+  error: "not_found" | "duplicate_name" | "invalid_endpoint";
 }>;
 /** An owner's request to connect one remote MCP server. */
 export type ConnectionInput = typeof connectionInputSchema.Type;
-/** At most this many connections per Agent. */
-export const maxAgentConnections = 16;
 /** Owner input for one MCP connection: a guest identifier, an `https:` endpoint and an optional bearer. */
 export const connectionInputSchema = Schema.Struct({
   name: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,31}$/u)),
@@ -493,7 +491,8 @@ async function knownAgent(agents: OysterAgents, agentId: string) {
 }
 /** How often an open inbox stream re-reads the revision. */
 const inboxPollMs = 2_000;
-const maxAgentRequestBytes = 512 * 1024;
+// Above the largest message (`maximumPromptBytes`), so the message rule decides.
+const maxAgentRequestBytes = 2 * 1024 * 1024;
 
 function refusal(status: number, error: string): Response {
   return Response.json({ error }, { status });
@@ -1542,7 +1541,6 @@ const connectionIdPattern = /^[A-Za-z0-9_.:-]{1,128}$/u;
 const connectionRefusalStatus = {
   not_found: 404,
   duplicate_name: 409,
-  limit: 409,
   invalid_endpoint: 400,
 };
 const accessSchema = Schema.Struct({

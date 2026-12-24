@@ -21,7 +21,8 @@ export type BootRunClaim =
  * The run slot for one key, in a store every isolate shares (the Hub's
  * catalog D1). `acquire` is one atomic step: it hands the slot to exactly one
  * asker unless a live claim exists, and a claim past its lease is free, so a
- * crashed holder never blocks the Release.
+ * crashed holder never blocks the Release. Asking again with the claim that
+ * holds the slot renews its lease.
  */
 export type BootRunClaims = Readonly<{
   /** Take the key's slot, or learn who holds it or why it is cooling. */
@@ -62,8 +63,10 @@ export type SingleFlightBootInput = BootRunKey &
     sleep: (ms: number) => Promise<void>;
     /** A host-minted identity for one attempt to take the slot. */
     newClaimId: () => string;
-    /** Longer than one `run`, cleanup included. */
+    /** How long a claim lasts unless its holder renews it. */
     leaseMs: number;
+    /** How often a running holder renews; well inside `leaseMs`. */
+    renewMs: number;
     pollMs: number;
     /** How long an inconclusive reason is shared. */
     coolMs: number;
@@ -109,6 +112,18 @@ async function held(
   claimId: string,
 ): Promise<UiBootCheckOutcome> {
   let cooling: { code: NotCheckedCode; coolMs: number } | null = null;
+  // A living holder keeps its slot however long the check takes; a dead one
+  // stops renewing, so the next asker takes over after one short lease.
+  let renewal: Promise<unknown> = Promise.resolve();
+  const renewing = setInterval(() => {
+    const next = input.claims
+      .acquire({ ...key, claimId, now: input.now(), leaseMs: input.leaseMs })
+      .catch((cause: unknown) => {
+        // The run goes on: at worst another asker repeats the same check.
+        console.warn("A boot check could not renew its claim", cause);
+      });
+    renewal = Promise.all([renewal, next]);
+  }, input.renewMs);
   try {
     // A verdict recorded between the read and the claim needs no run.
     const stored = await input.recorded();
@@ -118,6 +133,9 @@ async function held(
     cooling = { code: outcome.code, coolMs: input.coolMs };
     return outcome;
   } finally {
+    clearInterval(renewing);
+    // No renewal still on its way may bring back a finished claim.
+    await renewal;
     await input.claims.finish({ ...key, claimId, now: input.now(), cooling });
   }
 }

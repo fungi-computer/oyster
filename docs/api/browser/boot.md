@@ -16,6 +16,19 @@
 type BootPageTarget = Readonly<{
   origin: string;
   releaseId: string;
+  openWithinMs: number;
+  begin: () => Promise<BootPageTicket>;
+}>;
+```
+
+One boot check: the host's capability-route origin, the candidate and its token.
+
+---
+
+### BootPageTicket
+
+```ts
+type BootPageTicket = Readonly<{
   capability: Readonly<{
     header: string;
     token: string;
@@ -24,7 +37,7 @@ type BootPageTarget = Readonly<{
 }>;
 ```
 
-One boot check: the host's capability-route origin, the candidate and its token.
+What one opened browser may read, and until when.
 
 ---
 
@@ -123,8 +136,8 @@ function checkBootPage(sessions, target): Promise<BootPageResult>;
 ```
 
 Open one candidate's pinned boot page on a dedicated provider session, wait for
-its UI to mount, and confirm the session closed. Cleanup uncertainty outranks
-every other outcome.
+its UI to mount, and confirm the session closed. The check's own time starts
+when the browser is open. Cleanup uncertainty outranks every other outcome.
 
 #### Parameters
 

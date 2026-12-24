@@ -28,11 +28,11 @@ const { createCapabilityRegistry } = await import("@fungi.computer/agar");
 const { appMethods } = await import("@fungi.computer/agar/backend");
 hooks.deregister();
 
-test("Shed's light shell command runs end to end through the standalone COMPUTER binding", async () => {
+/** Shed's page and backend over the standalone binding, answering `reply`. */
+function shed(reply, sent = []) {
   const exec = computerFrameMethods.COMPUTER.exec;
   const unexpected = () =>
     Promise.reject(new Error("Unexpected host binding call"));
-  const sent = [];
   const COMPUTER = {
     ports: unexpected,
     processes: unexpected,
@@ -47,14 +47,7 @@ test("Shed's light shell command runs end to end through the standalone COMPUTER
       sent.push(decoded);
       return exec.decodeResult({
         requestId: "0199caff-aaaa-7000-8000-aaaaaaaaaaaa",
-        status: "succeeded",
-        output: {
-          status: "completed",
-          exitCode: 0,
-          stdout: "src\n",
-          stderr: "",
-          truncated: false,
-        },
+        ...reply,
       });
     },
   };
@@ -73,14 +66,45 @@ test("Shed's light shell command runs end to end through the standalone COMPUTER
         },
       ),
   });
-  const result = await runLightCommand(
+  return runLightCommand(
     capabilities,
     { command: "ls", cwd: "/workspace", env: {} },
     new AbortController().signal,
+  );
+}
+
+test("Shed's light shell command runs end to end through the standalone COMPUTER binding", async () => {
+  const sent = [];
+  const result = await shed(
+    {
+      status: "succeeded",
+      output: {
+        status: "completed",
+        exitCode: 0,
+        stdout: "src\n",
+        stderr: "",
+        truncated: false,
+      },
+    },
+    sent,
   );
   assert.equal(result.stdout, "src\n");
   assert.equal(result.exitCode, 0);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].cwd, "/workspace");
   assert.ok(!("refusals" in sent[0]), "nothing the binding rejects is sent");
+});
+
+test("Shed tells the person why a command has no result, and that it may have run", async () => {
+  const result = await shed({
+    status: "unknown",
+    output: null,
+    cause:
+      "WorkspaceTransportError: connect failed port=8080 lastError=private-key",
+  });
+  assert.equal(result.exitCode, -1);
+  assert.equal(
+    result.stderr,
+    "The connection to the Computer failed. The command may or may not have run, so check before running it again.",
+  );
 });

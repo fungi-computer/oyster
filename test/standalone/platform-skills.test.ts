@@ -128,7 +128,7 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain("(3) the name offer");
     expect(text).toContain("Never add a fourth");
     expect(text).toContain(
-      "Widget approvals use separate approval-backed cards",
+      "A widget has its own approval card, at most one per offered widget, and never a question as well",
     );
     // No step reopens the interview with a follow-up card.
     expect(text).not.toContain("at most 1 follow-up card");
@@ -367,18 +367,11 @@ describe("the built-in skill bundle", () => {
       "await env.TOURTOIS.layout.place(<that exact input>)",
     );
     expect(dashboard).toMatch(/basedOn/u);
-    expect(dashboard).toContain(
-      "Offer one `question.ask` card with one question and two options",
-    );
-    expect(dashboard).toContain(
-      'approves: {binding: "TOURTOIS", method: "layout.place", input: <that exact input>}',
-    );
-    expect(dashboard).toContain('the second is "Skip" with no `approves`');
-    expect(dashboard).toContain("Only after they select the approval option");
-    expect(dashboard).toContain(
-      "authorizes this exact write without a second prompt",
-    );
-    expect(dashboard).toContain("move on without retrying or asking again");
+    // The write's own approval card is the only question.
+    expect(dashboard).toMatch(/The call itself is the offer/u);
+    expect(dashboard).toMatch(/Never ask first\s+with `question\.ask`/u);
+    expect(dashboard).not.toContain("approves:");
+    expect(dashboard).toMatch(/move on without asking\s+again/u);
     // A refused or failed dashboard lookup settles the offer; setup still completes.
     expect(dashboard).toMatch(
       /A refused or failed\s+`widgets\.available`[^]*?also settles the offer: do\s+not retry it, do not wait for dashboard access, and carry on to the\s+cleanup and the finish step below, so `setup\.complete` is still called/u,
@@ -434,7 +427,7 @@ describe("the built-in skill bundle", () => {
       /Never say there is no dashboard offer before you have called `await env\.TOURTOIS\.widgets\.available\(\{\}\)`/u,
     );
     expect(text).toMatch(
-      /Their card tap authorizes this exact write without a second prompt/u,
+      /The call itself is the offer: the member gets a card that shows the exact change/u,
     );
   });
 

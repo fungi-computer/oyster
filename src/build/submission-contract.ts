@@ -11,7 +11,7 @@ import {
 import { appDeclarationSchema } from "@fungi.computer/puffball/app";
 import { backendJsonSchema } from "@fungi.computer/puffball/backend";
 import * as Schema from "effect/Schema";
-import { isSigilName } from "@fungi.computer/sigils";
+import { isSigilName } from "@fungi.computer/sigils/names";
 
 /**
  * The largest candidate manifest request body, in bytes. A manifest names

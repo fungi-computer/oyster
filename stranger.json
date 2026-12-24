@@ -177,6 +177,7 @@
     "package/dist/member-ui.js",
     "package/dist/pack.d.ts",
     "package/dist/pack.js",
+    "package/dist/pack.js.LEGAL.txt",
     "package/dist/page-script.d.ts",
     "package/dist/page-script.js",
     "package/dist/page/app-permissions.d.ts",
@@ -435,7 +436,8 @@
   "workerBundle": {
     "entry": "examples/standalone/worker.ts",
     "config": "examples/standalone/wrangler.jsonc",
-    "manifest": "examples/standalone/package.json"
+    "manifest": "examples/standalone/package.json",
+    "projectFixture": "test/stranger/first-app.mjs"
   },
   "consumerDevDependencies": {
     "semver": "7.8.5",

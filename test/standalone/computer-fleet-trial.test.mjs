@@ -550,6 +550,62 @@ test("owner Restart requires explicit confirmation with the startup-file loss wa
     runtimeId: "confirmed-generation",
     confirmUnsavedFileLoss: true,
   });
+  const givingUp = await routes.fetch(
+    new globalThis.Request("https://trial.test/api/computers/workspace/start", {
+      method: "POST",
+      headers: {
+        Origin: "https://trial.test",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        operation: "restart",
+        runtimeId: "confirmed-generation",
+        confirmUnsavedFileLoss: true,
+        withoutSaving: true,
+      }),
+    }),
+  );
+  assert.equal(givingUp.status, 200);
+  assert.equal(calls.mock.calls[1].arguments[1].withoutSaving, true);
+  const losing = await routes.fetch(
+    new globalThis.Request("https://trial.test/api/computers/workspace/start", {
+      method: "POST",
+      headers: {
+        Origin: "https://trial.test",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        operation: "restart",
+        runtimeId: "confirmed-generation",
+        confirmUnsavedFileLoss: true,
+        losingFiles: "list-one",
+      }),
+    }),
+  );
+  assert.equal(losing.status, 200);
+  assert.equal(calls.mock.calls[2].arguments[1].losingFiles, "list-one");
+
+  // An answered Stop loses files too, so another site can never send one.
+  const stop = (query, origin) =>
+    routes.fetch(
+      new globalThis.Request(
+        `https://trial.test/api/computers/workspace/stop${query}`,
+        { method: "POST", headers: origin === null ? {} : { Origin: origin } },
+      ),
+    );
+  const answered = "?runtimeId=one&losingFiles=list-one&losingOthers=true";
+  for (const origin of [null, "https://elsewhere.test"])
+    assert.equal((await stop(answered, origin)).status, 403);
+  assert.equal(calls.mock.callCount(), 3);
+  await stop(answered, "https://trial.test");
+  assert.deepEqual(calls.mock.calls[3].arguments[1], {
+    operation: "stop",
+    computerId: "workspace",
+    agreed: { runtimeId: "one", losingFiles: "list-one", losingOthers: true },
+  });
+  // Half an answer is none: Stop asks again.
+  await stop("?losingFiles=list-one&losingOthers=true", "https://trial.test");
+  assert.equal(calls.mock.calls[4].arguments[1].agreed, undefined);
 });
 
 test("the real Oyster state route matches a detail query and serves a runtime state", async () => {

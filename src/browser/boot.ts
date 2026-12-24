@@ -32,6 +32,17 @@ export type BootPageTarget = Readonly<{
   origin: string;
   /** The candidate Release whose host-boot page is opened. */
   releaseId: string;
+  /**
+   * How long the browser may take to open. A local host downloads its browser
+   * first, so this time never counts towards the check itself.
+   */
+  openWithinMs: number;
+  /** Starts the check's own time, once the browser is open. */
+  begin: () => Promise<BootPageTicket>;
+}>;
+
+/** What one opened browser may read, and until when. */
+export type BootPageTicket = Readonly<{
   /** The capability header the route admits, by name, and its token. */
   capability: Readonly<{ header: string; token: string }>;
   /** The host's boot deadline (epoch ms); cleanup gets one more second. */
@@ -90,6 +101,8 @@ const limits = Object.freeze({
   maxDroppedCount: 1_024,
   maxTrackedRequests: 2_000,
   cleanupGraceMs: 1_000,
+  /** How long the host may take to store the check's capability. */
+  beginMs: 10_000,
   pollMs: 50,
   /** Browser Run's minimum keep-alive; the check itself is far shorter. */
   keepAliveMs: 10_000,
@@ -402,7 +415,7 @@ function observe(
   client: CdpClient,
   recorder: Recorder,
   pinned: Pinned,
-  target: BootPageTarget,
+  ticket: BootPageTicket,
   children: Set<string>,
   pages: PageTargets,
 ): () => void {
@@ -419,7 +432,7 @@ function observe(
     if (!paused.success) return;
     const { requestId } = paused.data;
     const options = sessionId === undefined ? {} : { sessionId };
-    const header = target.capability.header.toLowerCase();
+    const header = ticket.capability.header.toLowerCase();
     const { url } = paused.data.request;
     // B4: the token rides only an exact-origin request under this release's
     // boot path, added here; other same-origin requests go without it.
@@ -431,8 +444,8 @@ function observe(
       new URL(url).pathname.startsWith(pinned.releasePath)
     )
       headers.push({
-        name: target.capability.header,
-        value: target.capability.token,
+        name: ticket.capability.header,
+        value: ticket.capability.token,
       });
     const decision = recorder.inScope(url)
       ? client.call("Fetch.continueRequest", { requestId, headers }, options)
@@ -544,13 +557,13 @@ type PageTargets = { known: Set<string>; sealed: boolean };
 async function inspect(
   client: CdpClient,
   pinned: Pinned,
-  target: BootPageTarget,
+  ticket: BootPageTicket,
 ): Promise<BootPageResult> {
   const origin = pinned.parent.origin;
   const recorder = createRecorder(origin);
   const children = new Set<string>();
   const pages: PageTargets = { known: new Set(), sealed: false };
-  const stop = observe(client, recorder, pinned, target, children, pages);
+  const stop = observe(client, recorder, pinned, ticket, children, pages);
   try {
     // Browser-level discovery reports existing pages first, then any page the
     // candidate opens.
@@ -568,7 +581,7 @@ async function inspect(
     const load = await loads(
       page,
       pinned.parent,
-      Math.max(1, target.deadlineAt - Date.now()),
+      Math.max(1, ticket.deadlineAt - Date.now()),
     );
     // The pinned parent is the host's own page. A load still pending at the
     // deadline, a navigation error on it (DNS, TLS, connection) or a browser
@@ -578,7 +591,7 @@ async function inspect(
     let mounted = false;
     while (
       recorder.failure === null &&
-      Date.now() < target.deadlineAt - limits.pollMs
+      Date.now() < ticket.deadlineAt - limits.pollMs
     ) {
       if (
         await candidateMounted(
@@ -678,8 +691,9 @@ async function closed(
 
 /**
  * Open one candidate's pinned boot page on a dedicated provider session,
- * wait for its UI to mount, and confirm the session closed. Cleanup
- * uncertainty outranks every other outcome.
+ * wait for its UI to mount, and confirm the session closed. The check's own
+ * time starts when the browser is open. Cleanup uncertainty outranks every
+ * other outcome.
  */
 export async function checkBootPage(
   sessions: BrowserSessions,
@@ -693,7 +707,7 @@ export async function checkBootPage(
         keepAliveMs: limits.keepAliveMs,
         allowedDomains: [pinned.parent.hostname],
       },
-      AbortSignal.timeout(Math.max(1, target.deadlineAt - Date.now())),
+      AbortSignal.timeout(target.openWithinMs),
     );
   } catch (cause) {
     if (cause instanceof CloudBrowserBudgetFull)
@@ -706,25 +720,42 @@ export async function checkBootPage(
       };
     return { kind: "refused", code: "boot_runner_unavailable" };
   }
+  let ticket: BootPageTicket | null;
+  try {
+    ticket = await beforeDeadline(target.begin(), Date.now() + limits.beginMs);
+  } catch (cause) {
+    await closed(sessions, sessionId, Date.now() + limits.cleanupGraceMs);
+    throw cause;
+  }
+  // Too late to judge the App: it never got its time on screen.
+  if (ticket === null || ticket.deadlineAt <= Date.now())
+    return (await closed(
+      sessions,
+      sessionId,
+      Date.now() + limits.cleanupGraceMs,
+    ))
+      ? { kind: "refused", code: "boot_timeout" }
+      : { kind: "refused", code: "boot_cleanup_failed" };
+  const { deadlineAt } = ticket;
   // The connect is part of the bounded check: a stalled upgrade times out
   // with everything else, and a socket that arrives late is closed undriven.
   const connecting = sessions.connect(
     sessionId,
-    AbortSignal.timeout(Math.max(1, target.deadlineAt - Date.now())),
+    AbortSignal.timeout(Math.max(1, deadlineAt - Date.now())),
   );
   const lifetime = { expired: false };
   const running = (async (): Promise<BootPageResult | null> => {
     try {
       const client = await connecting;
       if (lifetime.expired) return null;
-      return await inspect(client, pinned, target);
+      return await inspect(client, pinned, ticket);
     } catch {
       return { kind: "refused", code: "boot_runner_unavailable" };
     }
   })();
   const outcome: BootPageResult = (await beforeDeadline(
     running,
-    target.deadlineAt,
+    deadlineAt,
   )) ?? { kind: "refused", code: "boot_timeout" };
   lifetime.expired = true;
   connecting.then(
@@ -733,11 +764,7 @@ export async function checkBootPage(
     },
     () => undefined,
   );
-  return (await closed(
-    sessions,
-    sessionId,
-    target.deadlineAt + limits.cleanupGraceMs,
-  ))
+  return (await closed(sessions, sessionId, deadlineAt + limits.cleanupGraceMs))
     ? outcome
     : { kind: "refused", code: "boot_cleanup_failed" };
 }

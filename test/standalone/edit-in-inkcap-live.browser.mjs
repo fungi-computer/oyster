@@ -21,6 +21,7 @@ import { mintComputerRequestId } from "@fungi.computer/computer-contract";
 import { startTrialComputer } from "../../dist/standalone/trial-computer.js";
 import { installPackedTrial, packTrialTree } from "./try-proof-bootstrap.mjs";
 import { grantDeclaredAppCapabilities } from "./owner-grants.fixture.mjs";
+import { assertRepositoryView, selectRepositoryView } from "./window-views.mjs";
 import { workflowGitProvider } from "./workflow-git.fixture.mjs";
 import { seedDemo } from "../../../../apps/bonsai/scripts/seed-demo.mjs";
 import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
@@ -122,19 +123,16 @@ function paneOf(page, name) {
 }
 
 /** Bonsai opens on Changes; open koi-pond from Repositories, then one of its
- * section tabs (labels in apps/bonsai/web/repo-navigation.tsx). */
-async function openRepositorySection(bonsai, section) {
-  await bonsai
-    .getByRole("tab", { name: "Repositories", exact: true })
-    .click({ timeout: 30_000 });
-  await bonsai
+ * views. The window's title bar holds both sets, outside the App's frame. */
+async function openRepositorySection(page, section) {
+  await selectRepositoryView(page, "Repositories");
+  await appFrame(page, "Bonsai")
     .getByRole("link", { name: "koi-pond", exact: true })
     .first()
     .click();
-  await bonsai
-    .getByRole("tablist", { name: "Repository sections", exact: true })
-    .getByRole("tab", { name: section, exact: true })
-    .click();
+  // The repository's own views replace the list's before one is chosen.
+  await assertRepositoryView(page, "Code");
+  await selectRepositoryView(page, section);
 }
 
 /** One Tourtois window's App frame, chosen by the App's own window pane. */
@@ -225,6 +223,16 @@ async function runProof() {
     );
     assert.equal(started.status, 200, await started.clone().text());
     assert.deepEqual(await started.json(), { state: "running" });
+    // The fleet's own name for the Computer, which the Explorer root must show.
+    const fleet = await globalThis.fetch(`${origin}/api/computers`, {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    assert.equal(fleet.status, 200, await fleet.clone().text());
+    const { computers } = await fleet.json();
+    const workspaceName = computers.find(
+      (entry) => entry.computerId === "workspace",
+    )?.name;
+    assert.ok(workspaceName, "the fleet names the workspace Computer");
     log(
       `Local Computer: packed in ${String(Math.round(attaching - packing))} ms, running in ${String(Math.round(globalThis.performance.now() - attaching))} ms`,
     );
@@ -314,7 +322,7 @@ async function runProof() {
         const bonsai = appFrame(page, "Bonsai");
         // The Code tab previews the README; only an opened file has the editor
         // button (apps/bonsai/web/code-tab.tsx, since b0d960e7d3).
-        await openRepositorySection(bonsai, "Code");
+        await openRepositorySection(page, "Code");
         await bonsai
           .getByRole("link", { name: "README.md", exact: true })
           .first()
@@ -397,7 +405,7 @@ async function runProof() {
       // Row 10: the History tab lists this proof's own README saves.
       await showApp(page, desktop, "Bonsai");
       const bonsai = appFrame(page, "Bonsai");
-      await openRepositorySection(bonsai, "History");
+      await openRepositorySection(page, "History");
       await expect(bonsai.getByText("Edit README.md").first()).toBeVisible({
         timeout: 30_000,
       });
@@ -431,10 +439,10 @@ async function runProof() {
       );
       await expect(rootDecoration).toBeVisible({ timeout: 10_000 });
       await expect(inkcap.getByText("Loading files")).toHaveCount(0);
-      const computerName = await rootDecoration.innerText();
-      assert.ok(
-        computerName.length > 0,
-        "Explorer root shows the Computer's real name",
+      assert.equal(
+        (await rootDecoration.innerText()).trim(),
+        workspaceName,
+        "Explorer root shows the Computer's fleet name",
       );
 
       async function openTreeItem(path) {

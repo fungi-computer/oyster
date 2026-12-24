@@ -8,6 +8,7 @@ import {
   computerStateSchema,
   computerBackendViewSchema,
   localBackendDetachSchema,
+  type ComputerStopRequest,
 } from "@fungi.computer/computer/fleet";
 import {
   computerSizeResources,
@@ -23,6 +24,7 @@ import {
   ComputerProcessNotFoundError,
   ComputerPortReservedError,
   maximumFileBytes,
+  appComputerExecutionBudget,
   genericComputerExecutionBudget,
 } from "@fungi.computer/computer-contract";
 import {
@@ -64,7 +66,7 @@ import {
 } from "./preview.js";
 import { advertisedComputerCapabilities } from "./computer-capabilities.js";
 import { FileRevisions } from "./file-revision.js";
-import type { FileRevisionAnswer } from "../files.js";
+import type { FileContent, FileRevisionAnswer } from "../files.js";
 import { standaloneTenancy, type StandaloneTenancyEnv } from "./tenancy.js";
 import { Base64 } from "effect/encoding";
 import * as z from "zod";
@@ -84,6 +86,7 @@ import {
 } from "@fungi.computer/computer-contract";
 import {
   ComputerDO as NativeComputerDO,
+  type ComputerRestartOptions,
   ComputerOperationConflictError,
   ComputerBackendUnavailableError,
   OnBoxVmTimeoutError,
@@ -264,7 +267,7 @@ const noBackend = z.lazy(() =>
 // Request validators belong to the first Computer call, not Worker startup.
 const workspaceId = z.lazy(() => computerGrantSchema.shape.computerId);
 const command = z.lazy(() =>
-  computerExecutionRequestSchema({ maximumTimeMs: 45_000 }).omit({
+  computerExecutionRequestSchema(appComputerExecutionBudget).omit({
     requestId: true,
     backend: true,
   }),
@@ -501,12 +504,12 @@ export type StandaloneAgentComputerRpc = ComputerFilesRpc &
     fileWrite(
       authority: ComputerGrant,
       path: string,
-      bytes: Uint8Array,
+      content: FileContent,
     ): Promise<void>;
     fileCreate(
       authority: ComputerGrant,
       path: string,
-      bytes: Uint8Array,
+      content: FileContent,
     ): Promise<"created" | "exists">;
   }>;
 
@@ -761,14 +764,17 @@ export class ComputerDO
         hostedContainerHost: (backing) => this.hostedContainerHost(backing),
         readyWorkspace: () => this.readyWorkspace(),
         workspace: () => this.workspace(),
-        syncRecycledWorkspace: (backing, runtimeId) =>
-          this.saveTerminalWorkspace(backing, runtimeId),
+        syncRecycledWorkspace: (backing, runtimeId, options) =>
+          this.saveTerminalWorkspace(backing, runtimeId, options),
         attachedBackends: () => this.attachedBackends(),
         describeBackends: () => this.describeBackends(),
         requireHostedRoute: () => this.requireHostedRoute(),
         containerRunning: (backing) => this.containerRunning(backing),
         endedByIdleSleep: (backendId) => {
           this.endedByIdleSleep(backendId);
+        },
+        endedByPlannedStop: (backendId) => {
+          this.endedByPlannedStop(backendId);
         },
         hasRunningProcesses: (backendId, since) =>
           this.hasRunningProcesses(backendId, since),
@@ -883,6 +889,12 @@ export class ComputerDO
         ? state
         : { error: "no_runtime" as const };
     }
+    // celld without COMPUTER_VM_DEFAULT_HOST, or Workers without containers.
+    if (this.buildBackend().kind === "no_backend")
+      return {
+        error: "no_backend" as const,
+        message: "This Oyster has no machine for its Computers.",
+      };
     try {
       return await this.#fleetLifecycle().startHostedComputer(
         async (_backing, run) => {
@@ -896,7 +908,11 @@ export class ComputerDO
   }
 
   /** The registry admits the owner; the shared owner saves before stopping. */
-  async restartHostedComputer(authority: ComputerGrant, runtimeId: string) {
+  async restartHostedComputer(
+    authority: ComputerGrant,
+    runtimeId: string,
+    options: ComputerRestartOptions = {},
+  ) {
     this.#accept(authority, "stop");
     this.#accept(authority, "start");
     const route = this.hostedRoute();
@@ -904,7 +920,7 @@ export class ComputerDO
     if (this.#fleetLifecycle().hasPendingOperations)
       return { error: "busy" as const };
     try {
-      if (!(await this.discardHostedRuntime(authority, runtimeId)))
+      if (!(await this.discardHostedRuntime(authority, runtimeId, options)))
         return { error: "runtime_changed" as const };
       return await this.startHostedComputer(authority);
     } catch (cause) {
@@ -913,12 +929,16 @@ export class ComputerDO
   }
 
   /** An admitted fleet control stops exactly this Computer's hosted backend. */
-  async stopHostedComputer(authority: ComputerGrant) {
+  async stopHostedComputer(
+    authority: ComputerGrant,
+    request?: ComputerStopRequest,
+  ) {
     this.#accept(authority, "stop");
     if (this.previewBindings.OYSTER_COMPUTER_BACKEND === "local")
       return { error: "no_runtime" as const };
     try {
-      return await this.#fleetLifecycle().stopHostedComputer();
+      const result = await this.#fleetLifecycle().stopHostedComputer(request);
+      return "error" in result ? { error: "busy" as const } : result;
     } catch (cause) {
       return this.unresponsiveComputer(cause);
     }
@@ -929,7 +949,10 @@ export class ComputerDO
     this.#accept(authority, "start");
     const state = await this.#fleetLifecycle().readComputerState();
     if (state.state !== "running") return state;
-    return { ...state, ...(await this.hostedRuntimeState()) };
+    return {
+      ...state,
+      ...(await this.hostedRuntimeState()),
+    };
   }
 
   #previewGrant(ownerId: string): ComputerGrant {
@@ -1436,7 +1459,7 @@ export class ComputerDO
           { ...command.parse(input), requestId: mintComputerRequestId() },
           accept,
           "bash",
-          { maximumTimeMs: 45_000 },
+          appComputerExecutionBudget,
           undefined,
           executionContext,
         );
@@ -1671,19 +1694,19 @@ export class ComputerDO
   async fileWrite(
     authority: ComputerGrant,
     path: string,
-    bytes: Uint8Array,
+    content: FileContent,
   ): Promise<void> {
-    await this.#writeBytes(authority, { path }, bytes);
+    await this.#writeBytes(authority, { path }, content);
   }
 
   /** Write a file only where nothing exists; `exists` wrote nothing. */
   async fileCreate(
     authority: ComputerGrant,
     path: string,
-    bytes: Uint8Array,
+    content: FileContent,
   ): Promise<"created" | "exists"> {
     try {
-      await this.#writeBytes(authority, { path, exclusive: true }, bytes);
+      await this.#writeBytes(authority, { path, exclusive: true }, content);
       return "created";
     } catch (error) {
       if (error instanceof ComputerFileExistsError) return "exists";
@@ -1694,16 +1717,18 @@ export class ComputerDO
   async #writeBytes(
     authority: ComputerGrant,
     input: ComputerFileWriteBytesInput,
-    bytes: Uint8Array,
+    content: FileContent,
   ): Promise<void> {
     await this.writeFileAfterAcceptance(
       input,
-      new ReadableStream({
-        start(controller) {
-          controller.enqueue(bytes);
-          controller.close();
-        },
-      }),
+      content instanceof ReadableStream
+        ? content
+        : new ReadableStream({
+            start(controller) {
+              controller.enqueue(content);
+              controller.close();
+            },
+          }),
       () => {
         this.#accept(authority, "files.writeBytes");
       },
@@ -1828,8 +1853,10 @@ export function standaloneWorkspace(
       read: (path) => computer().fileRead(authority(), path),
       readStream: (path, offset, length) =>
         computer().fileStream(authority(), path, offset, length),
-      write: (path, bytes) => computer().fileWrite(authority(), path, bytes),
-      create: (path, bytes) => computer().fileCreate(authority(), path, bytes),
+      write: (path, content) =>
+        computer().fileWrite(authority(), path, content),
+      create: (path, content) =>
+        computer().fileCreate(authority(), path, content),
       delete: (path) => computer().fileDelete(authority(), path),
       mkdir: async (path) => {
         await computer().value(authority(), "mkdir", { path, recursive: true });

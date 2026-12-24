@@ -384,6 +384,7 @@ function previewBuiltRelease(input): Promise<{
     | "world"
     | "channels.read"
     | "channels.personal.manage"
+    | "billing.read"
   )[];
   update: {
     installationId: string;
@@ -423,6 +424,7 @@ function previewBuiltRelease(input): Promise<{
       | "world"
       | "channels.read"
       | "channels.personal.manage"
+      | "billing.read"
     )[];
   } | null;
 }>;
@@ -450,11 +452,11 @@ whether it would update an existing installation.
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"`)[]; `update`: \| \{ `installationId`: `string`;
-`needsApproval`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
-`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
-`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"channels.personal.manage"` \| `"billing.read"`)[]; `update`: \| \{
+`installationId`: `string`; `needsApproval`: readonly ( \| `"computer.list"` \|
+`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
+`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
+\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
 `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
 \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
 `"media.generation"` \| `"media.share"` \| `"games:servers"` \|
@@ -462,7 +464,7 @@ whether it would update an existing installation.
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"`)[]; \} \| `null`; \}\>
+`"channels.personal.manage"` \| `"billing.read"`)[]; \} \| `null`; \}\>
 
 ---
 
@@ -507,6 +509,7 @@ function previewRelease(input): Promise<{
     | "world"
     | "channels.read"
     | "channels.personal.manage"
+    | "billing.read"
   )[];
   update: {
     installationId: string;
@@ -546,6 +549,7 @@ function previewRelease(input): Promise<{
       | "world"
       | "channels.read"
       | "channels.personal.manage"
+      | "billing.read"
     )[];
   } | null;
   release: {
@@ -586,11 +590,11 @@ Releases once before any install.
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"`)[]; `update`: \| \{ `installationId`: `string`;
-`needsApproval`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
-`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
-`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"channels.personal.manage"` \| `"billing.read"`)[]; `update`: \| \{
+`installationId`: `string`; `needsApproval`: readonly ( \| `"computer.list"` \|
+`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
+`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
+\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
 `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
 \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
 `"media.generation"` \| `"media.share"` \| `"games:servers"` \|
@@ -598,11 +602,11 @@ Releases once before any install.
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"`)[]; \} \| `null`; `release`: \{ `releaseId`:
-`ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`;
-`artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`:
-`SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`:
-`Sha256Digest`; \}; \}; \}; \}\>
+`"channels.personal.manage"` \| `"billing.read"`)[]; \} \| `null`; `release`: \{
+`releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`:
+`ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{
+`sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`;
+`buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; \}\>
 
 ---
 

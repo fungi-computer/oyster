@@ -77,6 +77,7 @@ export function standaloneAgentImageSource(options: {
           bytes: fitted.bytes.byteLength,
           data: encodeBase64(fitted.bytes),
           mimeType: `image/${fitted.format}`,
+          shrunk: fitted.shrunk,
         };
       } catch (error) {
         console.warn("Agent image view refused", error);

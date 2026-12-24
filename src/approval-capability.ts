@@ -10,6 +10,7 @@ import {
   FullAccessGetInputSchema,
   FullAccessSetInputSchema,
   type Approvals,
+  approvalsForPage,
 } from "@fungi.computer/approvals";
 import type { HostActor } from "@fungi.computer/puffball/app";
 import type { CapabilityEnv, OysterCapability } from "./host.js";
@@ -18,6 +19,7 @@ import type { CapabilityEnv, OysterCapability } from "./host.js";
 export function approvalCapability(
   control: (actor: HostActor) => Approvals,
 ): OysterCapability {
+  const pages = (actor: HostActor) => approvalsForPage(control(actor));
   const strict = { onExcessProperty: "error" } as const;
   const eligible = member(() =>
     Response.json({ kind: "refused", reason: "not-eligible" }, { status: 403 }),
@@ -27,43 +29,37 @@ export function approvalCapability(
     .post(
       "/list",
       eligible,
-      async (c, { principal }) =>
-        c.json(
-          await control(principal.actor).list(
-            Schema.decodeUnknownSync(
-              ApprovalListInputSchema,
-              strict,
-            )(await c.req.json()),
-          ),
-        ),
+      async (c, { principal }) => {
+        const input = Schema.decodeUnknownSync(
+          ApprovalListInputSchema,
+          strict,
+        )(await c.req.json());
+        return c.json(await pages(principal.actor).list(input));
+      },
       options,
     )
     .post(
       "/get",
       eligible,
-      async (c, { principal }) =>
-        c.json(
-          await control(principal.actor).get(
-            Schema.decodeUnknownSync(
-              ApprovalGetInputSchema,
-              strict,
-            )(await c.req.json()),
-          ),
-        ),
+      async (c, { principal }) => {
+        const input = Schema.decodeUnknownSync(
+          ApprovalGetInputSchema,
+          strict,
+        )(await c.req.json());
+        return c.json(await pages(principal.actor).get(input));
+      },
       options,
     )
     .post(
       "/answer",
       eligible,
-      async (c, { principal }) =>
-        c.json(
-          await control(principal.actor).answer(
-            Schema.decodeUnknownSync(
-              ApprovalAnswerInputSchema,
-              strict,
-            )(await c.req.json()),
-          ),
-        ),
+      async (c, { principal }) => {
+        const input = Schema.decodeUnknownSync(
+          ApprovalAnswerInputSchema,
+          strict,
+        )(await c.req.json());
+        return c.json(await pages(principal.actor).answer(input));
+      },
       options,
     )
     .post(
@@ -71,7 +67,7 @@ export function approvalCapability(
       eligible,
       async (c, { principal }) =>
         c.json(
-          await control(principal.actor).setAutoApprove(
+          await pages(principal.actor).setAutoApprove(
             Schema.decodeUnknownSync(
               AutoApproveInputSchema,
               strict,
@@ -85,7 +81,7 @@ export function approvalCapability(
       eligible,
       async (c, { principal }) =>
         c.json(
-          await control(principal.actor).getFullAccess(
+          await pages(principal.actor).getFullAccess(
             Schema.decodeUnknownSync(
               FullAccessGetInputSchema,
               strict,
@@ -99,7 +95,7 @@ export function approvalCapability(
       eligible,
       async (c, { principal }) =>
         c.json(
-          await control(principal.actor).setFullAccess(
+          await pages(principal.actor).setFullAccess(
             Schema.decodeUnknownSync(
               FullAccessSetInputSchema,
               strict,

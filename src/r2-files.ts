@@ -1,4 +1,76 @@
-import type { FileEntry, FileSource } from "./files.js";
+import type { FileContent, FileEntry, FileSource } from "./files.js";
+
+/** R2 takes an object of unknown length in equal parts; one is held at a time. */
+const partBytes = 8 * 1024 * 1024;
+
+/** The content cut into full parts; only the last one may be shorter. */
+async function* partsOf(content: FileContent): AsyncGenerator<Uint8Array> {
+  if (content instanceof Uint8Array) {
+    yield content;
+    return;
+  }
+  let part = new Uint8Array(partBytes);
+  let filled = 0;
+  for await (const chunk of content) {
+    let rest = chunk;
+    while (rest.byteLength > 0) {
+      const taken = rest.subarray(0, partBytes - filled);
+      part.set(taken, filled);
+      filled += taken.byteLength;
+      rest = rest.subarray(taken.byteLength);
+      if (filled < partBytes) continue;
+      yield part;
+      part = new Uint8Array(partBytes);
+      filled = 0;
+    }
+  }
+  yield part.subarray(0, filled);
+}
+
+const onlyNew = { onlyIf: new Headers({ "If-None-Match": "*" }) };
+
+/**
+ * Store a file as it arrives. `false`: an object already has the key and
+ * `exclusive` kept it. A failed upload leaves what was there before.
+ */
+async function store(
+  bucket: R2Bucket,
+  key: string,
+  content: FileContent,
+  exclusive: boolean,
+): Promise<boolean> {
+  const parts = partsOf(content);
+  const first = await parts.next();
+  const head = first.done === true ? new Uint8Array() : first.value;
+  if (content instanceof Uint8Array || head.byteLength < partBytes) {
+    if (exclusive) return (await bucket.put(key, head, onlyNew)) !== null;
+    await bucket.put(key, head);
+    return true;
+  }
+  const upload = await bucket.createMultipartUpload(key);
+  let claimed = false;
+  try {
+    const stored = [await upload.uploadPart(1, head)];
+    for await (const part of parts)
+      if (part.byteLength > 0)
+        stored.push(await upload.uploadPart(stored.length + 1, part));
+    // A multipart upload has no condition of its own. An empty object takes
+    // the key first, so of two new files with one name only one wins.
+    if (exclusive) {
+      claimed = (await bucket.put(key, new Uint8Array(), onlyNew)) !== null;
+      if (!claimed) {
+        await upload.abort();
+        return false;
+      }
+    }
+    await upload.complete(stored);
+    return true;
+  } catch (cause) {
+    await upload.abort();
+    if (claimed) await bucket.delete(key);
+    throw cause;
+  }
+}
 
 /** Files in an R2 bucket under `prefix` (one workspace per prefix). */
 export function r2FileSource(bucket: R2Bucket, prefix: string): FileSource {
@@ -91,17 +163,15 @@ export function r2FileSource(bucket: R2Bucket, prefix: string): FileSource {
       };
     },
     async write(path, content) {
-      await bucket.put(key(path), content);
+      await store(bucket, key(path), content, false);
     },
     async create(path, content) {
       // A folder is a key prefix here, so a put alone would not see one.
       const under = await bucket.list({ prefix: dirKey(path), limit: 1 });
       if (under.objects.length > 0) return "exists";
-      // R2 refuses the put when any object already has this key.
-      const written = await bucket.put(key(path), content, {
-        onlyIf: new Headers({ "If-None-Match": "*" }),
-      });
-      return written === null ? "exists" : "created";
+      return (await store(bucket, key(path), content, true))
+        ? "created"
+        : "exists";
     },
     async delete(path) {
       await bucket.delete(key(path));

@@ -364,96 +364,6 @@ Data.TaggedError("CloudBrowserLeasePaused").leaseId;
 
 ---
 
-### CloudBrowserCapacityExceeded
-
-The Team has no more concurrent leases available right now.
-
-#### Extends
-
-- `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `teamId`: `string`;
-  `limit`: `number`; \}\>
-
-#### Constructors
-
-##### Constructor
-
-```ts
-new CloudBrowserCapacityExceeded(args): CloudBrowserCapacityExceeded;
-```
-
-###### Parameters
-
-| Parameter     | Type                                         |
-| ------------- | -------------------------------------------- |
-| `args`        | \{ `teamId`: `string`; `limit`: `number`; \} |
-| `args.teamId` | `string`                                     |
-| `args.limit`  | `number`                                     |
-
-###### Returns
-
-[`CloudBrowserCapacityExceeded`](#cloudbrowsercapacityexceeded)
-
-###### Inherited from
-
-```ts
-Data.TaggedError(
-  "CloudBrowserCapacityExceeded",
-)<{
-  readonly teamId: string;
-  readonly limit: number;
-}>.constructor
-```
-
-#### Properties
-
-##### teamId
-
-```ts
-readonly teamId: string;
-```
-
-###### Inherited from
-
-```ts
-Data.TaggedError("CloudBrowserCapacityExceeded").teamId;
-```
-
-##### limit
-
-```ts
-readonly limit: number;
-```
-
-###### Inherited from
-
-```ts
-Data.TaggedError("CloudBrowserCapacityExceeded").limit;
-```
-
-#### Accessors
-
-##### message
-
-###### Get Signature
-
-```ts
-get message(): string;
-```
-
-Plain refusal naming the exhausted budget and the retry condition.
-
-###### Returns
-
-`string`
-
-###### Overrides
-
-```ts
-Data.TaggedError("CloudBrowserCapacityExceeded").message;
-```
-
----
-
 ### CloudBrowserBudgetFull
 
 Shared Browser Run capacity refused before asking the provider.
@@ -461,7 +371,8 @@ Shared Browser Run capacity refused before asking the provider.
 #### Extends
 
 - `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `budget`: `"agent"` \|
-  `"boot"` \| `"account"`; `retryAfterMs`: `number`; \}\>
+  `"boot"` \| `"account"`; `retryAfterMs`: `number`; `retrying?`: `boolean`;
+  \}\>
 
 #### Constructors
 
@@ -473,11 +384,12 @@ new CloudBrowserBudgetFull(args): CloudBrowserBudgetFull;
 
 ###### Parameters
 
-| Parameter           | Type                                                                            |
-| ------------------- | ------------------------------------------------------------------------------- |
-| `args`              | \{ `budget`: `"agent"` \| `"boot"` \| `"account"`; `retryAfterMs`: `number`; \} |
-| `args.budget`       | `"agent"` \| `"boot"` \| `"account"`                                            |
-| `args.retryAfterMs` | `number`                                                                        |
+| Parameter           | Type                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------- |
+| `args`              | \{ `budget`: `"agent"` \| `"boot"` \| `"account"`; `retryAfterMs`: `number`; `retrying?`: `boolean`; \} |
+| `args.budget`       | `"agent"` \| `"boot"` \| `"account"`                                                                    |
+| `args.retryAfterMs` | `number`                                                                                                |
+| `args.retrying?`    | `boolean`                                                                                               |
 
 ###### Returns
 
@@ -491,6 +403,7 @@ Data.TaggedError(
 )<{
   readonly budget: "account" | "agent" | "boot";
   readonly retryAfterMs: number;
+  readonly retrying?: boolean;
 }>.constructor
 ```
 
@@ -518,6 +431,18 @@ readonly retryAfterMs: number;
 
 ```ts
 Data.TaggedError("CloudBrowserBudgetFull").retryAfterMs;
+```
+
+##### retrying?
+
+```ts
+readonly optional retrying?: boolean;
+```
+
+###### Inherited from
+
+```ts
+Data.TaggedError("CloudBrowserBudgetFull").retrying;
 ```
 
 #### Accessors
@@ -551,7 +476,7 @@ The Team has no credit to start or continue a lease.
 #### Extends
 
 - `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `teamId`: `string`;
-  \}\>
+  `closed?`: `boolean`; \}\>
 
 #### Constructors
 
@@ -563,10 +488,11 @@ new CloudBrowserCreditDenied(args): CloudBrowserCreditDenied;
 
 ###### Parameters
 
-| Parameter     | Type                      |
-| ------------- | ------------------------- |
-| `args`        | \{ `teamId`: `string`; \} |
-| `args.teamId` | `string`                  |
+| Parameter      | Type                                            | Description                                                   |
+| -------------- | ----------------------------------------------- | ------------------------------------------------------------- |
+| `args`         | \{ `teamId`: `string`; `closed?`: `boolean`; \} | -                                                             |
+| `args.teamId`  | `string`                                        | -                                                             |
+| `args.closed?` | `boolean`                                       | An open browser was closed because its next hold was refused. |
 
 ###### Returns
 
@@ -579,6 +505,8 @@ Data.TaggedError(
   "CloudBrowserCreditDenied",
 )<{
   readonly teamId: string;
+  / An open browser was closed because its next hold was refused. /
+  readonly closed?: boolean;
 }>.constructor
 ```
 
@@ -594,6 +522,20 @@ readonly teamId: string;
 
 ```ts
 Data.TaggedError("CloudBrowserCreditDenied").teamId;
+```
+
+##### closed?
+
+```ts
+readonly optional closed?: boolean;
+```
+
+An open browser was closed because its next hold was refused.
+
+###### Inherited from
+
+```ts
+Data.TaggedError("CloudBrowserCreditDenied").closed;
 ```
 
 ---
@@ -663,9 +605,9 @@ type BrowserMeter = Readonly<{
 }>;
 ```
 
-One metered execution (a lease or a Quick Read), driven only by `createBrowser`.
-`maxMs` is the execution's own ceiling: the hold covers it and settlement never
-exceeds it.
+One metered execution (one hold of a lease, or a Quick Read), driven only by
+`createBrowser`. `maxMs` is the execution's own ceiling: the hold covers it and
+settlement never exceeds it.
 
 ---
 
@@ -674,9 +616,13 @@ exceeds it.
 ```ts
 type BrowserEvent = Readonly<{
   kind:
+    | "capacity_wait"
     | "reap_close_failed"
     | "reap_settle_failed"
     | "settle_failed"
+    | "renew_failed"
+    | "renew_cleanup_failed"
+    | "renew_abandoned"
     | "open_cleanup_failed"
     | "read_release_failed"
     | "teardown_failed"
@@ -710,7 +656,6 @@ The ONE host port for config, billing and provider egress.
 
 ```ts
 type BrowserLimits = Readonly<{
-  maxConcurrentPerTeam: number;
   maxLifetimeMs: number;
   idleTimeoutMs: number;
   navigationTimeoutMs?: number;
@@ -765,7 +710,12 @@ What a Team member may do to a lease an Agent handed off.
 ```ts
 type Browser = Readonly<{
   quickReads: boolean;
-  call: (owner, op, signal) => Promise<CloudBrowserOperationResult>;
+  call: (
+    owner,
+    op,
+    signal,
+    onCapacityWait?,
+  ) => Promise<CloudBrowserOperationResult>;
   handoff: (owner, leaseId) => void;
   member: (teamId, leaseId, action, signal) => Promise<BinaryResult | null>;
 }>;
@@ -813,7 +763,12 @@ is attached to. The model only ever receives the saved byte count.
 
 ```ts
 type AgentBrowserDoor = Readonly<{
-  call: (owner, op, signal) => Promise<CloudBrowserOperationResult>;
+  call: (
+    owner,
+    op,
+    signal,
+    onCapacityWait?,
+  ) => Promise<CloudBrowserOperationResult>;
   handoff: (owner, leaseId) => Promise<void>;
 }>;
 ```
@@ -884,7 +839,6 @@ type CloudBrowserFailure =
   | CloudBrowserLeaseNotFound
   | CloudBrowserLeasePaused
   | CloudBrowserBudgetFull
-  | CloudBrowserCapacityExceeded
   | CloudBrowserCreditDenied
   | CloudBrowserUnavailable;
 ```
@@ -904,12 +858,12 @@ type LeaseOwner = Readonly<{
 ```
 
 The one place that binds a cloud-browser lease to the (teamId, agentId,
-sessionId) that opened it, enforces the per-Team concurrent cap, and times
-leases out. The provider (`sessions.ts`) only knows CDP connections; it has no
-idea which Team or Session owns one. This registry is in-process (one Hub
-instance): see the report for why a durable, cross-instance counter (the
-`TeamDO`-backed shape Computer admission uses) is the better home for this
-long-term.
+sessionId) that opened it, times idle leases out, and remembers why the host
+closed one so its owner is told. The provider (`sessions.ts`) only knows CDP
+connections; it has no idea which Team or Session owns one. This registry is
+in-process (one Hub instance): see the report for why a durable, cross-instance
+counter (the `TeamDO`-backed shape Computer admission uses) is the better home
+for this long-term.
 
 ---
 
@@ -1568,9 +1522,9 @@ path) gets no module at all.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                 |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deps`    | `Readonly`\<\{ `identity`: () => \| `Readonly`\<\{ `teamId`: `string`; `agentId`: `string`; \}\> \| `null`; `browser`: [`AgentBrowserDoor`](#agentbrowserdoor); `quickReads`: `boolean`; `saveFile`: [`SaveBrowserFile`](#savebrowserfile) \| `null`; `handoff`: [`BrowserHandoffPorts`](#browserhandoffports); \}\> |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deps`    | `Readonly`\<\{ `identity`: () => \| `Readonly`\<\{ `teamId`: `string`; `agentId`: `string`; \}\> \| `null`; `browser`: [`AgentBrowserDoor`](#agentbrowserdoor); `quickReads`: `boolean`; `saveFile`: [`SaveBrowserFile`](#savebrowserfile) \| `null`; `handoff`: [`BrowserHandoffPorts`](#browserhandoffports); `reportCaughtError`: (`cause`) => `void`; `waitUntil`: (`task`) => `void`; \}\> |
 
 #### Returns
 

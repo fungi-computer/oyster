@@ -8,10 +8,17 @@ import { computerSlots } from "./computer.js";
  * the same `FileSource`.
  */
 import mime from "mime";
-import { markSavedCopy, originalFileResponse } from "./file-response.js";
-import rangeParser from "range-parser";
+import {
+  markSavedCopy,
+  originalFileResponse,
+  singleByteRange,
+} from "./file-response.js";
 import { z } from "zod";
 import { bodyAtMost } from "./body-limit.js";
+import {
+  boundAppComputerBytes,
+  maximumUploadBytes,
+} from "./computer-transfer.js";
 import { computer, routes, type Routes } from "./authorization.js";
 import * as Schema from "effect/Schema";
 import {
@@ -54,6 +61,9 @@ export type FileRevisionAnswer =
   | Readonly<{ kind: "full" }>
   | Readonly<{ kind: "displaced" }>;
 
+/** A file's bytes, whole or as a byte stream that is never held at once. */
+export type FileContent = Uint8Array | ReadableStream<Uint8Array>;
+
 /**
  * Where an Oyster's files live. Paths are absolute (`/notes/a.md`) and
  * already normalized by the routes; a source never sees `..`.
@@ -85,9 +95,9 @@ export type FileSource = Readonly<{
     savedCopy?: boolean;
   }> | null>;
   /** Create or replace a file. */
-  write(path: string, content: Uint8Array): Promise<void>;
+  write(path: string, content: FileContent): Promise<void>;
   /** Create a file only where nothing exists; `exists` wrote nothing. */
-  create(path: string, content: Uint8Array): Promise<"created" | "exists">;
+  create(path: string, content: FileContent): Promise<"created" | "exists">;
   /** Delete one file; resolves when nothing is left at the path. */
   delete(path: string): Promise<void>;
   /** Create a directory. */
@@ -110,9 +120,8 @@ export type FileSource = Readonly<{
   ): Promise<FileRevisionAnswer>;
 }>;
 
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
-/** A replace carries the expected and the new text: each at most a file. */
-const MAX_REPLACE_REQUEST_BYTES = 2 * MAX_FILE_BYTES + 64 * 1024;
+/** A replace carries the expected and the new text, each held in memory. */
+const MAX_REPLACE_REQUEST_BYTES = 50 * 1024 * 1024 + 64 * 1024;
 /** A mkdir carries one path of at most 4,096 characters. */
 const MAX_PATH_REQUEST_BYTES = 16 * 1024;
 const MAX_LIST = 1000;
@@ -163,6 +172,28 @@ async function answerWrite(write: () => Promise<Response>): Promise<Response> {
     if (nameTaken.safeParse(cause).success) return refusal(409, "exists");
     throw cause;
   }
+}
+
+/**
+ * An upload's bytes, passed on as they arrive. A body without a truthful
+ * length is counted, and ends the write once it is past the bound.
+ */
+function countedUpload(body: ReadableStream<Uint8Array> | null) {
+  if (body === null)
+    return { content: new Uint8Array(), tooLarge: () => false };
+  let received = 0;
+  const counted = body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        received += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return {
+    content: boundAppComputerBytes(counted, undefined, maximumUploadBytes),
+    tooLarge: () => received > maximumUploadBytes,
+  };
 }
 
 /** File capabilities sharing the existing `/files/` wire and one file source. */
@@ -254,26 +285,14 @@ function createFileRoutes(
       const probe = await source.readStream(path);
       if (probe === null) return refusal(404, "No such file");
       await probe.body.cancel();
-      // Reject lists up front. range-parser drops unsatisfiable members,
-      // so even one parsed window could have come from a multi-range request.
-      const ranges = range.includes(",")
-        ? undefined
-        : rangeParser(probe.total, range);
-      if (
-        ranges === undefined ||
-        ranges === -1 ||
-        ranges === -2 ||
-        ranges.type.toLowerCase() !== "bytes" ||
-        ranges.length !== 1
-      ) {
+      const selected = singleByteRange(range, probe.total);
+      if (selected === null) {
         const response = refusal(416, "Invalid byte range");
         response.headers.set("Content-Range", `bytes */${String(probe.total)}`);
         return response;
       }
-      const selected = ranges[0];
-      if (selected === undefined) throw new Error("Missing parsed byte range");
-      byteOffset = selected.start;
-      byteLength = selected.end - selected.start + 1;
+      byteOffset = selected.offset;
+      byteLength = selected.length;
     }
     const file = await source.readStream(path, byteOffset, byteLength);
     if (file === null) return refusal(404, "No such file");
@@ -288,23 +307,30 @@ function createFileRoutes(
     original.headers.set("Accept-Ranges", "bytes");
     return original;
   });
-  table.put(
-    "/content",
-    computer(),
-    async (context) => {
-      const path = pathOf(context.req.query("path"));
-      if (path === null || path === "/") return refusal(400, "Invalid path");
-      const content = new Uint8Array(await context.req.arrayBuffer());
-      return answerWrite(async () => {
+  table.put("/content", computer(), async (context) => {
+    const path = pathOf(context.req.query("path"));
+    if (path === null || path === "/") return refusal(400, "Invalid path");
+    const tooLarge = () =>
+      refusal(
+        413,
+        `File too large. One upload can carry ${String(maximumUploadBytes / (1024 * 1024))} MiB.`,
+      );
+    if (Number(context.req.header("Content-Length")) > maximumUploadBytes)
+      return tooLarge();
+    const upload = countedUpload(context.req.raw.body);
+    try {
+      return await answerWrite(async () => {
         if (context.req.query("exclusive") === "true") {
-          if ((await source.create(path, content)) === "exists")
+          if ((await source.create(path, upload.content)) === "exists")
             return refusal(409, "exists");
-        } else await source.write(path, content);
+        } else await source.write(path, upload.content);
         return new Response(null, { status: 204 });
       });
-    },
-    bodyAtMost(MAX_FILE_BYTES, "File too large"),
-  );
+    } catch (cause) {
+      if (upload.tooLarge()) return tooLarge();
+      throw cause;
+    }
+  });
   table.post(
     "/mkdir",
     computer(),

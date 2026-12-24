@@ -190,6 +190,7 @@ export {
 } from "./capability-descriptor.js";
 import type { Release } from "@fungi.computer/puffball";
 import {
+  FIRST_BROWSER_OPEN_MS,
   uiBootCheckOutcomeSchema,
   type UiBootCheckOutcome,
 } from "./boot-gate.js";
@@ -521,7 +522,11 @@ export type OysterHost = Readonly<{
   installations: InstallationStore;
   instances: InstanceDirectory;
   /** Report-only host UI check; backend construction remains Instance-owned and blocking. */
-  bootUi: (release: Release) => Promise<UiBootCheckOutcome>;
+  bootUi: (
+    release: Release,
+    /** How long its browser may take to open; the check's own time follows. */
+    openWithinMs?: number,
+  ) => Promise<UiBootCheckOutcome>;
   /** The `oyster try` launch this host serves; only a trial host runs deferred first-run UI checks. */
   trialLaunchId?: string;
   /**
@@ -2673,7 +2678,8 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       let outcome: UiBootCheckOutcome;
       try {
         const { release } = await releaseOf(current.release);
-        outcome = await host.bootUi(release);
+        // Nobody waits for this check, so it can wait for its browser download.
+        outcome = await host.bootUi(release, FIRST_BROWSER_OPEN_MS);
       } catch (cause) {
         outcome = await failedUiCheck(cause);
       }

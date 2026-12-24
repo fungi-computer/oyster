@@ -145,6 +145,7 @@ it("Oyster's approval home refuses a sixth channel request with the named limit"
       owner: () => Promise.resolve(null),
       binding: () => Promise.resolve(null),
       guildLimiter: null,
+      openUrl: "https://oyster.test",
     },
   });
   const call = (n: number) => ({
@@ -257,6 +258,7 @@ it("a request that needs no person is not counted against a full channel, and a 
       owner: () => Promise.resolve(null),
       binding: () => Promise.resolve(null),
       guildLimiter: null,
+      openUrl: "https://oyster.test",
     },
   });
   const refused = await lookupFailure.submit({

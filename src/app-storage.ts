@@ -201,6 +201,7 @@ const storedLayer = Schema.Struct({
   revision,
   bytes: Schema.Int,
 });
+const storedKey = Schema.Struct({ key: Schema.String });
 const usageSchema = Schema.Struct({ bytes: Schema.Int, app_bytes: Schema.Int });
 const clockSchema = Schema.Struct({ revision });
 /** Durable App storage policy, shared by KV and the admitted exec facet. */
@@ -937,6 +938,23 @@ export function createAppStorage(options: {
         ),
     );
   return {
+    /** The keys an App has something saved under, for the Team or this member. */
+    savedKeys: (
+      reader: Pick<
+        AppStorageAdmission,
+        "address" | "appId" | "memberId" | "membershipVersion"
+      >,
+    ): string[] =>
+      sql
+        .exec(
+          "SELECT DISTINCT key FROM hub_app_storage WHERE address=? AND app_id=? AND (scope='team' OR (member_id=? AND membership_version=?)) ORDER BY key",
+          reader.address,
+          reader.appId,
+          reader.memberId,
+          reader.membershipVersion,
+        )
+        .toArray()
+        .map((row) => Schema.decodeUnknownSync(storedKey)(row).key),
     /** Remove an installation's values and write counters inside its delete transaction. */
     purgeInstallation: (address: string) => {
       purgeAppStorageInCommit(sql, address);

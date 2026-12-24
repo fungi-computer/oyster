@@ -19,6 +19,7 @@ export type AgentImageViewResult =
       bytes: number;
       data: string;
       mimeType: "image/jpeg" | "image/png" | "image/webp";
+      shrunk?: string | undefined;
     }>
   | Readonly<{ kind: "rejected"; code: AgentImageViewRejectionCode }>;
 
@@ -26,7 +27,13 @@ export type AgentImageViewResult =
 export type AgentImageViewInput = Readonly<{ computer: string; path: string }>;
 /** The sandbox receives a reference; only the execution collector holds bytes. */
 export type AgentImageToolResult =
-  | Readonly<{ kind: "viewed"; imageRef: string; path: string; bytes: number }>
+  | Readonly<{
+      kind: "viewed";
+      imageRef: string;
+      path: string;
+      bytes: number;
+      shrunk?: string;
+    }>
   | Readonly<{ kind: "rejected"; code: AgentImageViewRejectionCode }>;
 
 /** A name selects only a Computer already in this Agent's Team projection. */
@@ -41,6 +48,8 @@ const viewOutputSchema = z.discriminatedUnion("kind", [
     imageRef: z.string().min(1).max(64),
     path: z.string().min(1).max(1_024),
     bytes: z.number().int().nonnegative(),
+    /** Present when the image shows less detail than the file. */
+    shrunk: z.string().min(1).max(300).exactOptional(),
   }),
   z.strictObject({
     kind: z.literal("rejected"),
@@ -81,12 +90,15 @@ export function createAgentImageTools(options: {
         path: viewed.path,
         bytes: viewed.bytes,
       });
-      return {
-        kind: "viewed",
+      const shown = {
+        kind: "viewed" as const,
         imageRef,
         path: viewed.path,
         bytes: viewed.bytes,
       };
+      return viewed.shrunk === undefined
+        ? shown
+        : { ...shown, shrunk: viewed.shrunk };
     },
   });
 }
@@ -97,7 +109,7 @@ type ImageTools = ReturnType<typeof createAgentImageTools>;
 export const AGENT_IMAGE_DESCRIPTIONS = {
   module:
     "Look at saved images on attached Computers. Generate images and videos through installed App tools such as Prints, discovered with forage.search/list/describe.",
-  view: "Look at one image ({ computer, path }) on a Computer you are attached to. The image is fitted (at most 512 px and 100 KB) and attached to this execute call's result for you to see; the call returns { imageRef, path, bytes }. At most 8 images per execute call.",
+  view: "Look at one image ({ computer, path }) on a Computer you are attached to. The image is fitted (at most 1024 px and 256 KB) and attached to this execute call's result for you to see; the call returns { imageRef, path, bytes, shrunk? }; shrunk names the original size when the image was made smaller. At most 8 images per execute call.",
 } as const;
 
 function imagesModule(tools: ImageTools) {

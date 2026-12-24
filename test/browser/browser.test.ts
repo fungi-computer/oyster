@@ -1,8 +1,8 @@
+import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createBrowser,
-  CloudBrowserCapacityExceeded,
   CloudBrowserLeaseNotFound,
   CloudBrowserLeasePaused,
   CloudBrowserTimeout,
@@ -170,7 +170,6 @@ function fixture(
       report: (event) => reports.push(event),
     },
     {
-      maxConcurrentPerTeam: 1,
       idleTimeoutMs: 1_000,
       maxLifetimeMs: 3_000,
       now: () => clock,
@@ -275,29 +274,19 @@ describe("the one agent browser", () => {
     expect(f.releasedSessions).toEqual(["provider-1"]);
   });
 
-  it.each([
-    { reason: "idle", at: 1_001, touches: [] },
-    { reason: "lifetime", at: 3_001, touches: [900, 1_800, 2_700] },
-  ])(
-    "reaps an $reason-expired lease and settles its elapsed time",
-    async ({ at, touches }) => {
-      const f = fixture();
-      const leaseId = await open(f);
-      for (const time of touches) {
-        f.now(time);
-        await f.browser.call(owner, { kind: "snapshot", leaseId }, signal);
-      }
-      f.now(at);
-      await expect(
-        f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
-      ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
-      expect(f.order.slice(-2)).toEqual(["session.release", "settle"]);
-      expect(f.releasedSessions).toEqual(["provider-1"]);
-      expect(f.settled).toEqual([
-        { executionId: leaseId, elapsedMs: at, maxMs: 3_000 },
-      ]);
-    },
-  );
+  it("closes an idle lease and settles it until the moment it became idle", async () => {
+    const f = fixture();
+    const leaseId = await open(f);
+    f.now(1_400);
+    await expect(
+      f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
+    ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
+    expect(f.order.slice(-2)).toEqual(["session.release", "settle"]);
+    expect(f.releasedSessions).toEqual(["provider-1"]);
+    expect(f.settled).toEqual([
+      { executionId: leaseId, elapsedMs: 1_000, maxMs: 3_000 },
+    ]);
+  });
 
   it("snapshots without turning page accessibility on, so a loaded page keeps answering", async () => {
     // Measured on miniflare's Chrome 126 with Hello's page: with Accessibility
@@ -308,7 +297,7 @@ describe("the one agent browser", () => {
       f.browser.call(
         owner,
         { kind: "snapshot", leaseId },
-        AbortSignal.timeout(1_000),
+        AbortSignal.timeout(hangLimitMs),
       ),
     ).resolves.toEqual({ leaseId, tree: "", truncated: false });
     expect(f.methods).not.toContain("Accessibility.enable");
@@ -366,21 +355,6 @@ describe("the one agent browser", () => {
     ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
     expect(f.settled).toEqual([]);
     expect(f.releasedSessions).toEqual([]);
-  });
-
-  it("caps concurrent leases per Team, not across Teams", async () => {
-    const f = fixture();
-    await open(f);
-    await expect(
-      open(f, { ...owner, agentId: "second-agent" }),
-    ).rejects.toBeInstanceOf(CloudBrowserCapacityExceeded);
-    expect(f.order).toEqual(["hold", "acquire", "start"]);
-    await open(f, { ...owner, teamId: "other-team" });
-    expect(f.held).toHaveLength(2);
-    expect(f.acquired.map((input) => input.teamId)).toEqual([
-      owner.teamId,
-      "other-team",
-    ]);
   });
 
   it("pauses agent calls for handoff and allows only that Team's member to resume", async () => {

@@ -239,6 +239,8 @@ export type TryEffects = Readonly<{
       key: string;
       packageStoreDirectory: string;
       signal: AbortSignal;
+      /** Awaited once the App is built, before it installs. */
+      beforeInstall?: () => Promise<void>;
       warn: (check: { app: string; reason: string }) => void;
       /** The installed Release's recorded UI check. */
       onUiCheck?: (outcome: UiBootCheckOutcome) => void;
@@ -335,6 +337,8 @@ function firstWranglerError(child: ChildProcess): Promise<string> {
 }
 
 const retryPollMs = 3_000;
+/** A first-run screen check still running after this is worth a line. */
+const slowCheckMs = 2_000;
 class OccupiedTrialPort extends TryError {
   /** Saved data stays with its port, so only an empty Oyster can take another. */
   constructor(port: number, retry: (port: number) => string, hasData = false) {
@@ -1023,16 +1027,41 @@ export async function tryOyster(
     // never waits for the browser download. Each check finishes in the
     // background and an unproven screen is said once, whenever that happens.
     const checksAbort = new AbortController();
+    const unproven = new Set<string>();
+    const firstRunAppName = (installationId: string) =>
+      installationId === "hello" ? "Hello" : "Tourtois";
     const backgroundChecks = new BackgroundUiChecks({
       url,
       key,
       signal: AbortSignal.any([signal, checksAbort.signal]),
       report: (installationId, problem) => {
-        const message = `${installationId === "hello" ? "Hello" : "Tourtois"} is installed, but ${problem}.`;
+        unproven.add(installationId);
+        const message = `${firstRunAppName(installationId)} is installed, but ${problem}.`;
         if (!settledStartup) screenWarnings.push(message);
         else if (!checksAbort.signal.aborted) ui.warn(message, screenHint);
       },
     });
+    /** Says what a check that takes longer is waiting for, then that it passed. */
+    const followChecks = async () => {
+      const stopped = () => checksAbort.signal.aborted;
+      await Promise.race([
+        backgroundChecks.done(),
+        sleep(slowCheckMs, undefined, { signal: checksAbort.signal }).then(
+          () => undefined,
+          () => undefined,
+        ),
+      ]);
+      const slow = backgroundChecks.running();
+      if (slow.length === 0 || stopped()) return;
+      const open = (ids: readonly string[]) =>
+        `${ids.map(firstRunAppName).sort().join(" and ")} ${ids.length === 1 ? "opens" : "open"}.`;
+      ui.info(
+        `Checking in the background that ${open(slow)} The first check on a machine downloads a browser, which can take a few minutes. You can use Oyster meanwhile.`,
+      );
+      await backgroundChecks.done();
+      const passed = slow.filter((id) => !unproven.has(id));
+      if (!stopped() && passed.length > 0) ui.info(`Checked: ${open(passed)}`);
+    };
     stopChecks = async () => {
       checksAbort.abort();
       await backgroundChecks.done();
@@ -1298,6 +1327,7 @@ export async function tryOyster(
         "Press Ctrl-C to stop.",
       ],
     );
+    const checksFollowed = followChecks();
     // Agents answer with a model; say up front, once, what to do when none is.
     if ((await effects.modelSetup({ url, key, signal })) === "missing")
       ui.warn(
@@ -1364,6 +1394,9 @@ export async function tryOyster(
       const settled = await effects
         .installStarter(app, {
           ...trial,
+          // Its install checks its screen at once, with the browser that
+          // the first two checks may still be downloading.
+          beforeInstall: () => backgroundChecks.done(),
           onUiCheck: screenCheck(name, (message) => {
             if (!stopped()) ui.warn(message, screenHint);
           }),
@@ -1475,7 +1508,8 @@ export async function tryOyster(
     } finally {
       stopListener?.[Symbol.dispose]();
       trialAbort.abort();
-      await background;
+      checksAbort.abort();
+      await Promise.all([background, checksFollowed]);
     }
   } catch (cause) {
     if (!isTryCancellation(cause, signal)) {

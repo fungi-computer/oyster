@@ -1,19 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createBrowser,
-  CloudBrowserCapacityExceeded,
+  CloudBrowserBudgetFull,
   CloudBrowserLeaseNotFound,
   CloudBrowserUpstreamError,
   type BrowserMeter,
   type BrowserSessions,
   type LeaseOwner,
 } from "../../src/browser/index.js";
-import {
-  createCdpClient,
-  type CdpSocket,
-  type Json,
-} from "../../src/browser/cdp-client.js";
+import { browserProvider as provider } from "./provider.fixture.js";
 
 const owner: LeaseOwner = {
   teamId: "team-a",
@@ -21,104 +17,13 @@ const owner: LeaseOwner = {
   sessionId: "session-a",
 };
 const signal = new AbortController().signal;
-const commandSchema = z.object({ id: z.number(), method: z.string() });
+afterEach(() => vi.useRealTimers());
 const closeSchema = z.object({
   leaseId: z.string(),
   closed: z.literal(true),
   provider: z.enum(["closed", "closing"]),
 });
 const openSchema = z.object({ leaseId: z.string() });
-
-/** A provider whose DELETE outcomes and closure confirmations are scripted. */
-function provider(
-  script: Readonly<{
-    releases?: readonly ("closed" | "closing" | "refused")[];
-    confirms?: readonly ("confirmed" | "unconfirmed")[];
-    acquireGate?: Promise<void>;
-    connectFails?: boolean;
-  }> = {},
-) {
-  const releases = [...(script.releases ?? [])];
-  const confirms = [...(script.confirms ?? [])];
-  const acquired: string[] = [];
-  const releaseCalls: string[] = [];
-  const confirmCalls: string[] = [];
-  const sessions: BrowserSessions = {
-    create: async () => {
-      await script.acquireGate;
-      const sessionId = `provider-${String(acquired.length + 1)}`;
-      acquired.push(sessionId);
-      return sessionId;
-    },
-    connect: () => {
-      if (script.connectFails === true)
-        return Promise.reject(
-          new CloudBrowserUpstreamError({
-            op: "cdp.connect",
-            status: 502,
-            message: "The browser did not upgrade the CDP connection",
-          }),
-        );
-      const events = new EventTarget();
-      const responses = new Map<string, Json>([
-        [
-          "Target.getTargets",
-          { targetInfos: [{ targetId: "page-1", type: "page" }] },
-        ],
-        ["Target.attachToTarget", { sessionId: "cdp-1" }],
-        ["Page.enable", {}],
-        ["Accessibility.getFullAXTree", { nodes: [] }],
-      ]);
-      const socket: CdpSocket = {
-        send: (data) => {
-          const { id, method } = commandSchema.parse(JSON.parse(data));
-          const result = responses.get(method) ?? {};
-          queueMicrotask(() => {
-            events.dispatchEvent(
-              new MessageEvent("message", {
-                data: JSON.stringify({ id, result }),
-              }),
-            );
-          });
-        },
-        close: () => {
-          events.dispatchEvent(new Event("close"));
-        },
-        addEventListener: (type, listener) => {
-          events.addEventListener(type, listener);
-        },
-      };
-      return Promise.resolve(createCdpClient(socket));
-    },
-    release: (sessionId) => {
-      releaseCalls.push(sessionId);
-      const outcome = releases.shift() ?? "closed";
-      return outcome === "refused"
-        ? Promise.reject(
-            new CloudBrowserUpstreamError({
-              op: "close",
-              status: 503,
-              message: "The browser provider refused to close the session",
-            }),
-          )
-        : Promise.resolve(outcome);
-    },
-    confirmClosed: (sessionId) => {
-      confirmCalls.push(sessionId);
-      return (confirms.shift() ?? "confirmed") === "confirmed"
-        ? Promise.resolve()
-        : Promise.reject(
-            new CloudBrowserUpstreamError({
-              op: "close.confirm",
-              status: null,
-              message:
-                "The browser provider did not confirm the session closed",
-            }),
-          );
-    },
-  };
-  return { sessions, acquired, releaseCalls, confirmCalls };
-}
 
 function settlingMeter() {
   const settled: string[] = [];
@@ -134,16 +39,57 @@ function settlingMeter() {
   return { meter, settled };
 }
 
-function browserOver(
-  sessions: BrowserSessions,
-  meter: BrowserMeter,
-  maxConcurrentPerTeam = 2,
-) {
+function browserOver(sessions: BrowserSessions, meter: BrowserMeter) {
   return createBrowser(
     { sessions, quickReads: null, meter: () => meter, report: () => undefined },
-    { maxConcurrentPerTeam, maxLifetimeMs: 60_000, idleTimeoutMs: 30_000 },
+    { maxLifetimeMs: 60_000, idleTimeoutMs: 30_000 },
   );
 }
+
+it("a funded Team opens ten browsers together, each held before provider creation", async () => {
+  const fake = provider();
+  const held = new Set<string>();
+  const started = new Set<string>();
+  const meter: BrowserMeter = {
+    ...settlingMeter().meter,
+    hold: ({ executionId }) => {
+      held.add(executionId);
+      return Promise.resolve();
+    },
+    start: ({ executionId }) => {
+      started.add(executionId);
+      return Promise.resolve();
+    },
+  };
+  const sessions: BrowserSessions = {
+    ...fake.sessions,
+    create: (...args) => {
+      expect(held.size).toBeGreaterThan(fake.acquired.length);
+      return fake.sessions.create(...args);
+    },
+  };
+  const browser = browserOver(sessions, meter);
+  const opened = await Promise.allSettled(
+    Array.from({ length: 10 }, () =>
+      browser.call(owner, { kind: "open", url: null }, signal),
+    ),
+  );
+  try {
+    expect(
+      opened.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(10);
+    expect(fake.acquired).toHaveLength(10);
+    expect(held.size).toBe(10);
+    expect(started).toEqual(held);
+  } finally {
+    for (const result of opened) {
+      if (result.status === "fulfilled") {
+        const { leaseId } = openSchema.parse(result.value);
+        await browser.call(owner, { kind: "close", leaseId }, signal);
+      }
+    }
+  }
+});
 
 describe("provider teardown stays owned until the provider confirms it", () => {
   describe.each(["handoff", "member"] as const)("expiry through %s", (door) => {
@@ -168,7 +114,6 @@ describe("provider teardown stays owned until the provider confirms it", () => {
             report: () => undefined,
           },
           {
-            maxConcurrentPerTeam: 1,
             maxLifetimeMs: 60_000,
             idleTimeoutMs: 30_000,
             now: () => clock,
@@ -193,7 +138,7 @@ describe("provider teardown stays owned until the provider confirms it", () => {
         ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
         expect(fake.releaseCalls).toEqual(["provider-1"]);
         expect(settled).toEqual([
-          { executionId: leaseId, elapsedMs: 30_001, maxMs: 60_000 },
+          { executionId: leaseId, elapsedMs: 30_000, maxMs: 60_000 },
         ]);
 
         // A later operation retries only the owed provider teardown and can
@@ -265,28 +210,8 @@ describe("provider teardown stays owned until the provider confirms it", () => {
   });
 });
 
-describe("the per-Team cap counts opens still in flight", () => {
-  it("two concurrent opens at cap 1 create one provider session", async () => {
-    let letAcquire: () => void = () => undefined;
-    const acquireGate = new Promise<void>((resolve) => {
-      letAcquire = resolve;
-    });
-    const fake = provider({ acquireGate });
-    const browser = browserOver(fake.sessions, settlingMeter().meter, 1);
-    const first = browser.call(owner, { kind: "open", url: null }, signal);
-    const second = browser.call(owner, { kind: "open", url: null }, signal);
-    letAcquire();
-    const outcomes = await Promise.allSettled([first, second]);
-    expect(outcomes.map((outcome) => outcome.status).sort()).toEqual([
-      "fulfilled",
-      "rejected",
-    ]);
-    const refused = outcomes.find((outcome) => outcome.status === "rejected");
-    expect(refused?.reason).toBeInstanceOf(CloudBrowserCapacityExceeded);
-    expect(fake.acquired).toEqual(["provider-1"]);
-  });
-
-  it("a failed open frees its reserved slot", async () => {
+describe("an open failure stays owned", () => {
+  it("a failed open does not prevent a later funded open", async () => {
     const fake = provider();
     const failing: BrowserMeter = {
       ...settlingMeter().meter,
@@ -307,7 +232,7 @@ describe("the per-Team cap counts opens still in flight", () => {
         meter: () => meter,
         report: () => undefined,
       },
-      { maxConcurrentPerTeam: 1, maxLifetimeMs: 60_000, idleTimeoutMs: 30_000 },
+      { maxLifetimeMs: 60_000, idleTimeoutMs: 30_000 },
     );
     await expect(
       browser.call(owner, { kind: "open", url: null }, signal),
@@ -345,7 +270,6 @@ describe("a lease bills from the provider session request", () => {
         report: () => undefined,
       },
       {
-        maxConcurrentPerTeam: 1,
         maxLifetimeMs: 60_000,
         idleTimeoutMs: 30_000,
         now: () => clock,
@@ -386,4 +310,153 @@ describe("a provider session that never connected is still owned", () => {
     ).rejects.toBeInstanceOf(CloudBrowserUpstreamError);
     expect(fake.releaseCalls.slice(0, 2)).toEqual(["provider-1", "provider-1"]);
   });
+});
+
+it("waits for shared browser capacity without billing the waiting time", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const fake = provider();
+  let providerStartedAt = 0;
+  const create = vi
+    .fn<BrowserSessions["create"]>()
+    .mockRejectedValueOnce(
+      new CloudBrowserBudgetFull({ budget: "account", retryAfterMs: 30_000 }),
+    )
+    .mockImplementation((...args) => {
+      providerStartedAt = Date.now();
+      return fake.sessions.create(...args);
+    });
+  const settled: Parameters<BrowserMeter["settle"]>[0][] = [];
+  const meter: BrowserMeter = {
+    ...settlingMeter().meter,
+    settle: (input) => {
+      settled.push(input);
+      return Promise.resolve();
+    },
+  };
+  const browser = browserOver({ ...fake.sessions, create }, meter);
+  const opening = browser.call(owner, { kind: "open", url: null }, signal).then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  await vi.waitFor(() => {
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  expect(fake.acquired).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(30_000);
+  const outcome = await opening;
+  expect(outcome).not.toHaveProperty("error");
+  if (!("value" in outcome)) throw new Error("Browser did not open");
+  const { leaseId } = openSchema.parse(outcome.value);
+  vi.setSystemTime(providerStartedAt + 5_000);
+  await browser.call(owner, { kind: "close", leaseId }, signal);
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(fake.acquired).toHaveLength(1);
+  expect(settled).toMatchObject([{ elapsedMs: 5_000 }]);
+});
+
+it("bounds account-capacity waits and releases the hold without starting paid work", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const fake = provider();
+  const hold = vi.fn<BrowserMeter["hold"]>().mockResolvedValue();
+  const start = vi.fn<BrowserMeter["start"]>().mockResolvedValue();
+  const release = vi.fn<BrowserMeter["release"]>().mockResolvedValue();
+  const create = vi
+    .fn<BrowserSessions["create"]>()
+    .mockRejectedValue(
+      new CloudBrowserBudgetFull({ budget: "account", retryAfterMs: 30_000 }),
+    );
+  const browser = browserOver(
+    { ...fake.sessions, create },
+    {
+      ...settlingMeter().meter,
+      hold,
+      start,
+      release,
+    },
+  );
+  const result = browser
+    .call(owner, { kind: "open", url: null }, signal)
+    .catch((cause: unknown) => cause);
+  await vi.waitFor(() => {
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  await vi.advanceTimersByTimeAsync(120_000);
+  const cause = await result;
+  expect(cause).toBeInstanceOf(CloudBrowserBudgetFull);
+  expect(cause).toHaveProperty(
+    "message",
+    "All browsers are busy. Try again in a minute.",
+  );
+  expect(create).toHaveBeenCalledTimes(5);
+  expect(hold).toHaveBeenCalledTimes(1);
+  expect(start).not.toHaveBeenCalled();
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(fake.acquired).toHaveLength(0);
+});
+
+it("Stop cancels a capacity wait and releases its hold without a later open", async () => {
+  vi.useFakeTimers();
+  const abort = new AbortController();
+  const fake = provider();
+  const release = vi.fn<BrowserMeter["release"]>().mockResolvedValue();
+  const create = vi
+    .fn<BrowserSessions["create"]>()
+    .mockRejectedValue(
+      new CloudBrowserBudgetFull({ budget: "account", retryAfterMs: 30_000 }),
+    );
+  const browser = browserOver(
+    { ...fake.sessions, create },
+    { ...settlingMeter().meter, release },
+  );
+  const result = browser
+    .call(owner, { kind: "open", url: null }, abort.signal)
+    .catch((cause: unknown) => cause);
+  await vi.waitFor(() => {
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  abort.abort();
+  expect(await result).toBe(abort.signal.reason);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(fake.acquired).toHaveLength(0);
+});
+
+it("closes a browser created after Stop before releasing its unused hold", async () => {
+  const abort = new AbortController();
+  let finish: () => void = () => undefined;
+  const acquireGate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const fake = provider({ acquireGate });
+  const hold = vi.fn<BrowserMeter["hold"]>().mockResolvedValue(undefined);
+  const release = vi.fn<BrowserMeter["release"]>().mockResolvedValue(undefined);
+  const browser = browserOver(
+    {
+      ...fake.sessions,
+      connect: (id, signal) => {
+        signal.throwIfAborted();
+        return fake.sessions.connect(id, signal);
+      },
+      release: (id, signal) => {
+        signal.throwIfAborted();
+        return fake.sessions.release(id, signal);
+      },
+    },
+    { ...settlingMeter().meter, hold, release },
+  );
+  const opening = browser
+    .call(owner, { kind: "open", url: null }, abort.signal)
+    .catch((cause: unknown) => cause);
+  await vi.waitFor(() => {
+    expect(hold).toHaveBeenCalledTimes(1);
+  });
+  abort.abort();
+  finish();
+  expect(await opening).toBe(abort.signal.reason);
+  expect(fake.acquired).toEqual(["provider-1"]);
+  expect(fake.releaseCalls).toEqual(["provider-1"]);
+  expect(release).toHaveBeenCalledTimes(1);
 });

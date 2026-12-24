@@ -46,8 +46,12 @@ import {
   type InstanceId,
 } from "./index.js";
 
-/** One App invocation may hold authority for at most the Hub grant's lifetime. */
-export const APP_INVOCATION_CEILING_MS = 60_000;
+/**
+ * One App invocation may hold authority for at most the Hub grant's lifetime.
+ * Its answer must leave before the proxy in front of a host gives up on a
+ * silent request (Cloudflare: 125 s), and it leaves room for a 90 s command.
+ */
+export const APP_INVOCATION_CEILING_MS = 115_000;
 
 const bindingName = Schema.String.pipe(
   Schema.refine((value): value is AppBackendBindingName =>

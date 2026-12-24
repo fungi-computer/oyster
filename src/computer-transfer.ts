@@ -1,3 +1,4 @@
+import { ComputerFileTooLargeError } from "@fungi.computer/computer-contract";
 import * as Schema from "effect/Schema";
 
 /** Trusted App image delivery policy, not a limit on the general Computer API.
@@ -9,10 +10,14 @@ export const appComputerPolicy = Object.freeze({
   maximumOpenWrites: 2,
 });
 
-/** Count native chunks; stream failure propagates before Workspace clean-EOF commit. */
+/** The most one HTTP upload can carry: Cloudflare refuses a larger request body. */
+export const maximumUploadBytes = 100 * 1024 * 1024;
+
+/** Count native chunks up to `maximumBytes`; stream failure propagates before Workspace clean-EOF commit. */
 export function boundAppComputerBytes(
   source: ReadableStream<unknown>,
   signal?: AbortSignal,
+  maximumBytes: number = appComputerPolicy.maximumFileBytes,
 ): ReadableStream<Uint8Array> {
   const reader = source.getReader();
   let bytes = 0;
@@ -49,9 +54,11 @@ export function boundAppComputerBytes(
           next.value,
         );
         bytes += chunk.byteLength;
-        if (bytes > appComputerPolicy.maximumFileBytes) {
+        if (bytes > maximumBytes) {
           await cancel();
-          throw new RangeError("App image exceeds the 32 MiB transfer limit");
+          throw new ComputerFileTooLargeError(
+            `File exceeds the ${String(maximumBytes / (1024 * 1024))} MiB transfer limit`,
+          );
         }
         // A byte stream's enqueue transfers the chunk's whole ArrayBuffer.
         // celld hands a request body out as 64 KiB views of one shared

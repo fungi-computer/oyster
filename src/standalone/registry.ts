@@ -186,10 +186,7 @@ export abstract class StandaloneRegistry
       },
     });
     // Native hosts own infrastructure capacity. Standalone has no Team quota.
-    this.#computers = createFleetComputers(state.storage, {
-      limit: Number.MAX_SAFE_INTEGER,
-      retryAfterSeconds: 30,
-    });
+    this.#computers = createFleetComputers(state.storage);
     this.#computers.ensure();
   }
 
@@ -344,17 +341,25 @@ export abstract class StandaloneRegistry
             provenance: { actor: memberId },
           },
           input.runtimeId,
+          {
+            withoutSaving: input.withoutSaving,
+            losingFiles: input.losingFiles,
+            losingOthers: input.losingOthers,
+          },
         );
       case "stop":
         if (!this.ownsComputer(input.computerId)) return null;
         return this.#env.COMPUTER.getByName(
           input.computerId,
-        ).stopHostedComputer({
-          computerId: input.computerId,
-          actions: new Set(["stop"]),
-          expiresAt: Date.now() + 60_000,
-          provenance: { actor: memberId },
-        });
+        ).stopHostedComputer(
+          {
+            computerId: input.computerId,
+            actions: new Set(["stop"]),
+            expiresAt: Date.now() + 60_000,
+            provenance: { actor: memberId },
+          },
+          { agreed: input.agreed },
+        );
       case "start":
         if (!this.ownsComputer(input.computerId)) return null;
         return this.#env.COMPUTER.getByName(
@@ -516,6 +521,7 @@ export abstract class StandaloneRegistry
       return tenancy.tenantId === scope.tenantId ? tenancy.owner() : null;
     };
     return {
+      openUrl: scope.origin,
       guildLimiter: {
         limit: ({ key }) => directory().discordApprovalLimit("guild", key),
       },

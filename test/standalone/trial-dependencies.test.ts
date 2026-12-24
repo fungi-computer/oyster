@@ -1,3 +1,4 @@
+import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
@@ -39,7 +40,7 @@ it("links the fetched runtime and runs its real pinned pnpm without installing a
     process.platform === "win32" ? "pnpm.cmd" : "pnpm",
   );
   const result = await exec(command, ["--version"], {
-    timeout: 10_000,
+    timeout: hangLimitMs,
     shell: process.platform === "win32",
   });
   expect(result.stdout.trim()).toBe("11.24.0");

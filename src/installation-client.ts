@@ -45,7 +45,7 @@ export function reportUiCheck(
  */
 export class BackgroundUiChecks {
   readonly #started = new Set<string>();
-  readonly #running = new Set<Promise<void>>();
+  readonly #running = new Map<string, Promise<void>>();
   constructor(
     private readonly input: Readonly<{
       url: string;
@@ -82,9 +82,9 @@ export class BackgroundUiChecks {
         },
       )
       .finally(() => {
-        this.#running.delete(running);
+        this.#running.delete(installationId);
       });
-    this.#running.add(running);
+    this.#running.set(installationId, running);
   }
 
   /** Probe the owner's owed-check door after keeping saved Apps on restart. */
@@ -116,9 +116,14 @@ export class BackgroundUiChecks {
     );
   }
 
+  /** The installations whose check has not finished yet. */
+  running(): readonly string[] {
+    return [...this.#running.keys()];
+  }
+
   /** Resolves once every started check has finished or been aborted. */
   async done(): Promise<void> {
-    while (this.#running.size > 0) await Promise.all(this.#running);
+    while (this.#running.size > 0) await Promise.all(this.#running.values());
   }
 }
 

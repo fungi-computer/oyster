@@ -8,7 +8,7 @@ import {
   LoopProjection,
 } from "@fungi.computer/shiitake-extensions/loop";
 import * as Schema from "effect/Schema";
-import type { agentArchive } from "./agent-archive.js";
+import type { heldSchedules } from "./held-schedules.js";
 
 const schedules = Schema.Array(Schedule);
 const schedule = Schema.NullOr(Schedule);
@@ -17,12 +17,12 @@ const loop = Schema.NullOr(LoopProjection);
 /** Reconcile extension-owned timers via their ordinary commands, not private tables.
  * Durable pause markers are written before the commands, so restart can retry.
  */
-export async function reconcileArchiveSchedules(
+export async function reconcileHeldSchedules(
   owner: SessionAgent,
-  archive: ReturnType<typeof agentArchive>,
-  archived: boolean,
+  held: ReturnType<typeof heldSchedules>,
+  hold: boolean,
 ): Promise<void> {
-  if (archived) {
+  if (hold) {
     let after: string | undefined;
     do {
       const request: Readonly<Record<string, string | number>> =
@@ -32,7 +32,7 @@ export async function reconcileArchiveSchedules(
       );
       for (const item of listed) {
         if (item.state !== "active") continue;
-        archive.suspend("almanac", item.id);
+        held.suspend("almanac", item.id);
         await owner.extensions.call(almanacContract.id, "pause", {
           scheduleId: item.id,
         });
@@ -49,7 +49,7 @@ export async function reconcileArchiveSchedules(
         if (slot?.status !== "running") continue;
         const current = Schema.decodeUnknownSync(loop)(slot.value);
         if (current?.loop.state !== "active") continue;
-        archive.suspend("loop", row.sessionId);
+        held.suspend("loop", row.sessionId);
         await owner
           .session(row.sessionId)
           .extension(loopContract.id)
@@ -61,7 +61,7 @@ export async function reconcileArchiveSchedules(
   }
 
   for (;;) {
-    const batch = archive.suspended();
+    const batch = held.suspended();
     if (batch.length === 0) break;
     for (const item of batch) {
       if (item.kind === "almanac") {
@@ -86,7 +86,7 @@ export async function reconcileArchiveSchedules(
               .call("resume", {});
         }
       }
-      archive.resumed(item.kind, item.id);
+      held.resumed(item.kind, item.id);
     }
   }
 }

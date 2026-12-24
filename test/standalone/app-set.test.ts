@@ -995,7 +995,7 @@ it("warns about each App whose recorded UI check did not pass, and still install
   const warnings = reports.filter((line) => line.startsWith("Warning:")).sort();
   expect(warnings).toEqual([
     "Warning: bonsai is installed, but its screen did not open when Oyster checked it: its script threw an error.",
-    "Warning: grove is installed, but Oyster has not checked that its screen opens: the browser that runs the check stopped before it finished.",
+    "Warning: grove is installed, but Oyster has not checked that its screen opens: the browser that runs the check was not ready, or stopped before it finished.",
   ]);
 });
 

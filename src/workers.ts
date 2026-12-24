@@ -3,6 +3,7 @@ export type {
   DiscordApprovalInput,
   DiscordApprovalResult,
 } from "./channels/discord-approvals.js";
+export type { DiscordButtonRow } from "./channels/discord-interactions.js";
 import type {
   DiscordApprovalHomePort,
   DiscordApprovalInput,
@@ -2472,13 +2473,13 @@ export function serveOysterBootCapability(
 function oysterBootUi(
   env: OysterWorkerEnv,
   scope: TenantScope,
-): (release: Release) => Promise<UiBootCheckOutcome> {
+): OysterHost["bootUi"] {
   const artifacts = r2ArtifactStore(env.RELEASES);
   const capabilities = registryBootCapabilities(env, scope);
   const sessions =
     env.BROWSER === undefined ? null : bindingSessions(env.BROWSER);
   const registry = () => env.REGISTRY.getByName(scope.durableName("registry"));
-  return async (release) => {
+  return async (release, openWithinMs = BOOT_DEADLINE_MS) => {
     const key = {
       tenantId: scope.tenantId,
       origin: scope.origin,
@@ -2489,6 +2490,7 @@ function oysterBootUi(
     const recorded = await registry().bootUiResult({ ...key, kind: "read" });
     if (recorded !== null) return recordedBootOutcome.parse(recorded);
     const outcome = await reportBootPage({
+      openWithinMs,
       origin: scope.origin,
       check:
         sessions === null
