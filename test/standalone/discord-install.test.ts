@@ -177,6 +177,21 @@ describe("Discord installation owner", () => {
       expect(f.send).not.toHaveBeenCalled();
     },
   );
+  it("asks for no owner until the flow's signature holds", async () => {
+    const f = fixture();
+    const { flow } = await f.install.start({ kind: "shared" });
+    const owner = vi.fn(f.options.owner);
+    const other = createDiscordInstall({
+      ...f.options,
+      scope: "team_other",
+      owner,
+    });
+    for (const cookie of [undefined, "forged", flow])
+      await expect(
+        other.finish(new URL(redirectUri), cookie),
+      ).rejects.toMatchObject({ code: "invalid_flow" });
+    expect(owner).not.toHaveBeenCalled();
+  });
   it("refuses ownership loss during provider exchange and revokes the access token", async () => {
     const f = fixture();
     const start = await f.install.start({ kind: "shared" });

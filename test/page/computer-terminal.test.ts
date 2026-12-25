@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { ComputerTerminalHost } from "../../src/computer-terminal.js";
+import { AppError } from "@fungi.computer/agar";
+import {
+  ComputerTerminalHost,
+  terminalRefused,
+} from "../../src/computer-terminal.js";
 
 class Socket extends EventTarget implements WebSocket {
   readonly CONNECTING = 0;
@@ -486,3 +490,312 @@ it("expires unanswered admission and never connects on its late answer", async (
     host[Symbol.dispose]();
   }
 });
+
+const information = {
+  computerName: "Home",
+  teamName: "Team",
+  modelDoor: "Team inference",
+  uptimeSeconds: 1,
+  version: "0.0.0",
+};
+
+/** A host in one browser tab; `tab` outlives it, as a reload keeps storage. */
+function tabHost(
+  tab: Map<string, string>,
+  installationId = "shed",
+  // What the server makes of this page's sign-in after the first connection.
+  server: { refusal?: () => Error | undefined; upgrades?: boolean } = {},
+) {
+  const connections: { session: string }[] = [];
+  const sockets: Socket[] = [];
+  const lifetime = new AbortController();
+  const host = new ComputerTerminalHost({
+    terminalUrl: "wss://computer.test/terminal?expectedRelease=1",
+    computerId: "one",
+    installationId,
+    hostWindow: {
+      setTimeout: (callback, delay) =>
+        Number(globalThis.setTimeout(callback, delay)),
+      clearTimeout: (timer) => {
+        globalThis.clearTimeout(timer);
+      },
+      sessionStorage: {
+        getItem: (key) => tab.get(key) ?? null,
+        setItem: (key, value) => {
+          tab.set(key, value);
+        },
+      },
+    },
+    ensureAccess: () => {
+      const refusal = connections.length === 0 ? undefined : server.refusal?.();
+      return refusal === undefined
+        ? Promise.resolve({
+            computerId: "one",
+            terminalUrl: "wss://computer.test/terminal",
+          })
+        : Promise.reject(refusal);
+    },
+    connect: (_url, input) => {
+      const first = connections.length === 0;
+      connections.push(input);
+      const socket = new Socket();
+      sockets.push(socket);
+      void Promise.resolve().then(() => {
+        if (first || server.upgrades !== false) socket.open();
+        else socket.close();
+      });
+      return socket;
+    },
+    mountSignal: lifetime.signal,
+  });
+  return { host, connections, sockets, lifetime };
+}
+
+it("asks for the same shell after a reload, and a second one for a second window", async () => {
+  vi.stubGlobal("WebSocket", Socket);
+  const tab = new Map<string, string>();
+  const before = tabHost(tab);
+  await before.host.open({ cols: 80, rows: 24 }, "shed");
+  const beside = tabHost(tab);
+  await beside.host.open({ cols: 80, rows: 24 }, "shed");
+  expect(beside.connections[0]?.session).not.toBe(
+    before.connections[0]?.session,
+  );
+  before.lifetime.abort();
+  beside.lifetime.abort();
+
+  const reloaded = tabHost(tab);
+  await reloaded.host.open({ cols: 80, rows: 24 }, "shed");
+  expect(reloaded.connections[0]?.session).toBe(before.connections[0]?.session);
+  reloaded.lifetime.abort();
+  const otherTab = tabHost(new Map());
+  await otherTab.host.open({ cols: 80, rows: 24 }, "shed");
+  expect(otherTab.connections[0]?.session).not.toBe(
+    before.connections[0]?.session,
+  );
+  otherTab.lifetime.abort();
+  const otherApp = tabHost(tab, "another-app");
+  await otherApp.host.open({ cols: 80, rows: 24 }, "shed");
+  expect(otherApp.connections[0]?.session).not.toBe(
+    before.connections[0]?.session,
+  );
+  otherApp.lifetime.abort();
+});
+
+it("shows a reconnect's replay once, and all of a replacement shell", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  const { host, sockets, lifetime } = tabHost(new Map());
+  const terminal = await host.open({ cols: 80, rows: 24 }, "shed");
+  const reader = (await terminal.output()).getReader();
+  let shown = "";
+  const read = (async () => {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) return;
+      shown += new TextDecoder().decode(next.value);
+    }
+  })();
+  const send = (shell: string, replayStart: number, ...output: string[]) => {
+    const socket = sockets.at(-1);
+    socket?.dispatchEvent(
+      new MessageEvent("message", {
+        data: JSON.stringify({
+          type: "ready",
+          shell,
+          replayStart,
+          information,
+        }),
+      }),
+    );
+    for (const text of output)
+      socket?.dispatchEvent(
+        new MessageEvent("message", {
+          data: new TextEncoder().encode(text),
+        }),
+      );
+  };
+  const drop = async () => {
+    sockets.at(-1)?.close();
+    await vi.advanceTimersByTimeAsync(30_000);
+  };
+  send("first", 0, "git push\n", "done\n");
+  await drop();
+  // The replay repeats what arrived and adds what was printed while away.
+  send("first", 0, "git push\ndone\nnext\n");
+  await drop();
+  // The oldest output has left the ring: the replay starts later.
+  send("first", 9, "done\nnext\n", "more\n");
+  await drop();
+  send("second", 0, "new shell\n");
+  lifetime.abort();
+  await read;
+  expect(shown).toBe("git push\ndone\nnext\nmore\nnew shell\n");
+});
+
+it("does not take a shell back from the tab that opened it", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  const { host, sockets } = tabHost(new Map());
+  const terminal = await host.open({ cols: 80, rows: 24 }, "shed");
+  const failed = (await terminal.output())
+    .getReader()
+    .read()
+    .catch((cause: unknown) => cause);
+  sockets[0]?.dispatchEvent(new CloseEvent("close", { code: 4000 }));
+  await expect(failed).resolves.toMatchObject({
+    code: "CONFLICT",
+    retryable: false,
+    message: "This shell was opened in another tab or window.",
+  });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(sockets).toHaveLength(1);
+});
+
+it("shows the Hub's line when a session ends to make room, and does not reconnect", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  const socket = new Socket();
+  const connect = vi.fn(() => {
+    void Promise.resolve().then(() => {
+      socket.open();
+    });
+    return socket;
+  });
+  const host = new ComputerTerminalHost({
+    terminalUrl: "wss://computer.test/terminal",
+    computerId: "one",
+    hostWindow: {
+      setTimeout: (callback, delay) =>
+        Number(globalThis.setTimeout(callback, delay)),
+      clearTimeout: (timer) => {
+        globalThis.clearTimeout(timer);
+      },
+    },
+    ensureAccess: () =>
+      Promise.resolve({
+        computerId: "one",
+        terminalUrl: "wss://computer.test/terminal",
+      }),
+    connect,
+    mountSignal: undefined,
+  });
+  try {
+    const terminal = await host.open({ cols: 80, rows: 24 });
+    const failed = vi.fn();
+    void terminal.information().then(vi.fn(), failed);
+    const line =
+      "A paying Team needed the room on this server. Your Workspace is saved.";
+    socket.readyState = 3;
+    socket.dispatchEvent(new CloseEvent("close", { code: 4409, reason: line }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(failed).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: line, retryable: false }),
+    );
+    expect(connect).toHaveBeenCalledOnce();
+  } finally {
+    host[Symbol.dispose]();
+  }
+});
+
+it.each([
+  ["This key was revoked or has expired.", 1],
+  // No named cause: the lease ran out, so the page asks again.
+  ["terminal authority ended", 2],
+])("ends or reconnects on a 4403 close saying %s", async (reason, opened) => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  const { host, sockets } = tabHost(new Map());
+  const terminal = await host.open({ cols: 80, rows: 24 }, "shed");
+  const failed = (await terminal.output())
+    .getReader()
+    .read()
+    .catch((cause: unknown) => cause);
+  sockets[0]?.dispatchEvent(new CloseEvent("close", { code: 4403, reason }));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(sockets).toHaveLength(opened);
+  if (opened === 1) await expect(failed).resolves.toMatchObject(stated(reason));
+});
+
+const signInEnded = "Your sign-in ended. Sign in again.";
+
+/** The shape App pages print word for word. */
+function stated(sentence: string) {
+  return {
+    code: "COMPUTER_REFUSED",
+    reason: "computer_refused",
+    retryable: false,
+    message: sentence,
+    detail: sentence,
+  };
+}
+
+it("reattaches the same shell when the page holds a newer sign-in", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  const { host, sockets, connections } = tabHost(new Map());
+  const terminal = await host.open({ cols: 80, rows: 24 }, "shed");
+  sockets[0]?.dispatchEvent(
+    new CloseEvent("close", { code: 4403, reason: signInEnded }),
+  );
+  // At once, not after the reconnect delay.
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sockets).toHaveLength(2);
+  expect(connections[1]?.session).toBe(connections[0]?.session);
+  const input = (await terminal.input()).getWriter();
+  await input.write(new Uint8Array([108]));
+  expect(sockets[1]?.send).toHaveBeenCalledOnce();
+});
+
+const lost = "The connection to this Computer was lost.";
+const starting = new AppError("Your Computer is starting.", {
+  code: "COMPUTER_BUSY",
+  retryable: true,
+  reason: "computer_starting",
+});
+
+it.each([
+  [
+    "the server refuses the sign-in",
+    { refusal: () => terminalRefused(signInEnded) },
+    stated(signInEnded),
+    1,
+  ],
+  [
+    "the network drops",
+    { refusal: () => new TypeError("Failed to fetch") },
+    { code: "DISCONNECTED", retryable: true, message: lost },
+    1,
+  ],
+  [
+    "the socket is refused while the Computer is starting",
+    { upgrades: false },
+    { code: "DISCONNECTED", retryable: true, message: lost },
+    2,
+  ],
+  [
+    "the server states its own reason",
+    { refusal: () => starting },
+    { reason: "computer_starting", message: starting.message },
+    1,
+  ],
+])(
+  "says what happened when, after a sign-in ended, %s",
+  async (_case, server, failure, opened) => {
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", Socket);
+    const { host, sockets } = tabHost(new Map(), "shed", server);
+    const terminal = await host.open({ cols: 80, rows: 24 }, "shed");
+    const failed = (await terminal.output())
+      .getReader()
+      .read()
+      .catch((cause: unknown) => cause);
+    sockets[0]?.dispatchEvent(
+      new CloseEvent("close", { code: 4403, reason: signInEnded }),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    // One try, never a loop.
+    expect(sockets).toHaveLength(opened);
+    await expect(failed).resolves.toMatchObject(failure);
+  },
+);

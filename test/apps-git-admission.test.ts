@@ -2,8 +2,8 @@ import { expect, it, vi } from "vitest";
 import * as Schema from "effect/Schema";
 import { appDeclarationSchema } from "@fungi.computer/puffball/app";
 import { createInstallationGitAdmission } from "../src/git.js";
-import { instanceIds } from "../src/index.js";
-import type { Installation } from "../src/apps/installation.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
 import { approvedInstallation } from "../dist/testing/index.js";
 import { release } from "./apps-fixture.js";
 

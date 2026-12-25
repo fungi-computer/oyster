@@ -150,7 +150,8 @@ async function run(
       preference: lease.preference,
       result,
       events,
-      reason: lease.failureReason?.(result),
+      // Without host words the shared run owner says the classified cause.
+      reason: lease.failureReason?.(result) ?? result.errorMessage,
       retryable: lease.retryable(result),
     };
   } finally {
@@ -220,7 +221,7 @@ it.each([401, 403])(
   "directs a rejected saved key to Vault on HTTP %s",
   async (status) => {
     const outcome = await run(status, { savedKey: true });
-    const expected = `The model provider rejected the configured key (${String(status)}). If you added an API key, check it in Settings → Vault.`;
+    const expected = `The model provider rejected the key for this model (${String(status)}). If you added an API key, check it in Settings → Model keys.`;
     expect(outcome.result.errorMessage).toBe(expected);
     expect(outcome.reason).toBe(expected);
     expect(outcome.result.modelFailure?.cause).toEqual({
@@ -238,11 +239,11 @@ it.each([401, 403])(
 it.each([
   [
     401,
-    "The model provider rejected the configured key (401). If you added an API key, check it in Settings → Vault.",
+    "The model provider rejected the key for this model (401). If you added an API key, check it in Settings → Model keys.",
   ],
   [
     403,
-    "The model provider rejected the configured key (403). If you added an API key, check it in Settings → Vault.",
+    "The model provider rejected the key for this model (403). If you added an API key, check it in Settings → Model keys.",
   ],
   [
     429,
@@ -273,6 +274,6 @@ it("keeps a payment refusal distinct from a rejected key", async () => {
 it("keeps retry guidance for a saved key's rate limit", async () => {
   const outcome = await run(429, { savedKey: true });
   expect(outcome.retryable).toBe(true);
-  expect(outcome.result.errorMessage).toContain("Retry the request.");
+  expect(outcome.result.errorMessage).toContain("rate limiting");
   expect(outcome.reason).toBe(outcome.result.errorMessage);
 });

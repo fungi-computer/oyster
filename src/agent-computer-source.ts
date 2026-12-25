@@ -154,6 +154,7 @@ export function createAgentComputerSurface(): CapabilitySource {
   });
 }
 
+export { createComputerWork, type ComputerWork } from "./computer-work.js";
 export {
   computerSkillsEmpty,
   createComputerSkillSource,

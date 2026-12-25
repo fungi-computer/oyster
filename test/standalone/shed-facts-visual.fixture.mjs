@@ -93,13 +93,18 @@ export async function createShedFactsVisual() {
       const page = await context.newPage();
       try {
         await page.goto(`${origin}${prefix}?theme=${colorScheme}`);
-        // Billing stays visible in the host footer at every width.
-        const cost = page
-          .locator(".caps-app-status-bar")
+        // Billing stays visible in the host footer at every width. A narrow
+        // footer keeps the running price alone, so that it is not cut off.
+        const footer = page.locator(".caps-app-status-bar");
+        const cost = footer
           .getByRole("status")
-          .filter({ hasText: "$0.35 today" })
+          .filter({
+            hasText: width === 390 ? "Running · $0.03/h" : "$0.35 today",
+          })
           .locator(".caps-app-status-item-text");
         await cost.waitFor();
+        if (width === 390)
+          assert.equal(await footer.getByText("today").count(), 0);
         const openDetails = async () => {
           await page.getByRole("button", { name: "More", exact: true }).click();
           await page

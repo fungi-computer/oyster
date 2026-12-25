@@ -36,7 +36,7 @@ const { appsFrameMethods, dispatchAppsBuildsBinding } =
   await import("../../src/standalone/app-builds-binding.ts");
 const { createInvocationGate, invocationFactsSchema } =
   await import("../../src/invocation.ts");
-const { instanceIds } = await import("../../src/index.ts");
+const { instanceIds } = await import("@fungi.computer/nacre/app-permissions");
 const Schema = await import("effect/Schema");
 const { standaloneBuildRoutes } =
   await import("../../src/standalone/builds.ts");
@@ -46,8 +46,9 @@ const { normalizeAppPublisherRecipe } =
 const { createOysterAppBuilds } = await import("../../src/app-builds.ts");
 const { approvedInstallation } =
   await import("../../src/testing/installation.ts");
-const { applyInstallationCommand, deriveDeclaredOperations } =
-  await import("../../src/apps/index.ts");
+const { deriveDeclaredOperations } = await import("../../src/apps/index.ts");
+const { applyInstallationCommand } =
+  await import("@fungi.computer/nacre/app-permissions");
 const { sha256, parseRelease } = await import("../../src/release.ts");
 const Result = await import("effect/Result");
 hooks.deregister();
@@ -1473,9 +1474,9 @@ test("repository App registration reads the committed root manifest and replays 
           "Invalid App metadata",
         ]);
         await git("git", ["-C", work, "push", "origin", "HEAD:main"]);
-        assert.deepEqual(await registry.registerRepositoryApp(input), {
-          kind: "invalid_app",
-        });
+        const refused = await registry.registerRepositoryApp(input);
+        assert.equal(refused.kind, "invalid_app");
+        assert.match(refused.reason, /package\.json/u);
       },
     );
   } finally {

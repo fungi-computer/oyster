@@ -20,17 +20,15 @@ import {
 import { parseArtifactRef } from "@fungi.computer/puffball";
 import {
   createAppInstance,
-  instanceIds,
   selectionOf,
   type Backend,
   type Instance,
 } from "../src/index.js";
-import {
-  isCommittedInstallation,
-  type Installation,
-} from "../src/apps/installation.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
+import { type Installation } from "@fungi.computer/nacre/app-permissions";
+import { isCommittedInstallation } from "../src/apps/committed-installation.js";
 import { createInstallationStore } from "../src/installation-store.js";
-import { appPermissionPageSchema } from "../src/apps/permissions.js";
+import { appPermissionPageSchema } from "@fungi.computer/nacre/app-permissions";
 import {
   appUpdateHostConformance,
   type AppUpdateHostHarness,
@@ -123,6 +121,7 @@ async function fixture(
     releaseId: string,
     capabilities: AppDeclaration["capabilities"],
     extra: Pick<AppDeclaration, "displayName" | "calls"> = {},
+    appId = "app_notes",
   ) => {
     const declared = await put(
       createAppBuild(
@@ -135,7 +134,7 @@ async function fixture(
       ),
     );
     const next = Schema.decodeUnknownSync(releaseSchema)({
-      appId: "app_notes",
+      appId,
       releaseId,
       artifact: {
         artifactRef: declared.artifactRef,
@@ -508,6 +507,126 @@ async function fixture(
     },
   };
 }
+
+it.each([
+  { installationId: "grove", granted: ["computer.create"] },
+  { installationId: "my-grove", granted: [] },
+])(
+  "grants setup's starter in $installationId what installing alone asks for",
+  async ({ installationId, granted }) => {
+    const state = await fixture();
+    state.prepareGate.resolve(undefined);
+    state.applyGate.resolve(undefined);
+    try {
+      const release = await state.declaringRelease(
+        "rel_setup",
+        ["computer.create"],
+        {},
+        "app_grove",
+      );
+      const response = await state.app.request("/api/installations", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "setup-install",
+        },
+        body: JSON.stringify({ installationId, release, defaultApp: true }),
+      });
+      expect(response.status).toBe(202);
+      await state.runtime.tick();
+      expect(
+        state.rows
+          .get(installationId)
+          ?.authority.approvedGrants.map((grant) => grant.capability),
+      ).toEqual(granted);
+    } finally {
+      state.database.close();
+    }
+  },
+);
+
+it("setup grants nothing by itself once the owner declined an update to its starter", async () => {
+  const state = await fixture();
+  state.prepareGate.resolve(undefined);
+  state.applyGate.resolve(undefined);
+  const declaring = (releaseId: string, ...asks: "computer.create"[]) =>
+    state.declaringRelease(releaseId, asks, {}, "app_grove");
+  const post = (path: string, key: string, body: string) =>
+    state.app.request(`/api/installations${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Prefer: "respond-async",
+        "Idempotency-Key": key,
+      },
+      body,
+    });
+  const setup = async (
+    key: string,
+    release: Awaited<ReturnType<typeof declaring>>,
+  ) => {
+    const body = JSON.stringify({
+      installationId: "grove",
+      release,
+      defaultApp: true,
+    });
+    expect((await post("", key, body)).status).toBe(202);
+    // The same request sent again while it is pending is the same command.
+    expect((await post("", key, body)).status).toBe(202);
+    await state.runtime.tick();
+    return state.rows.get("grove");
+  };
+  try {
+    await setup("first", await declaring("rel_a"));
+    const asking = await declaring("rel_b", "computer.create");
+    const offered = installOrSelect(
+      state.host,
+      "grove",
+      asking,
+      state.principal,
+      "install-or-select",
+      "workflow",
+      "offer",
+    );
+    while ((await state.operations.load("offer")) === null)
+      await scheduler.yield();
+    await state.runtime.tick();
+    expect((await offered).status).toBe(409);
+    const view = appPermissionPageSchema.parse(
+      await (
+        await state.app.request("/api/installations/grove/grants", {
+          headers: { Accept: "application/json" },
+        })
+      ).json(),
+    );
+    if (view.update === null) throw new Error("Waiting update missing");
+    const declined = await post(
+      "/grove/update",
+      "decline",
+      JSON.stringify({
+        decision: "decline",
+        releaseId: view.update.releaseId,
+        state: view.update.state,
+        asksDigest: view.update.asksDigest,
+        declaredOperationsDigest: view.update.declaredOperationsDigest,
+        storeGeneration: view.storeGeneration,
+        authorityVersion: view.permissions.authority.authorityVersion,
+      }),
+    );
+    expect(declined.status).toBeLessThan(300);
+
+    for (const [key, release] of [
+      ["same", asking],
+      ["newer", await declaring("rel_c", "computer.create")],
+    ] as const) {
+      const row = await setup(key, release);
+      expect(row?.release.releaseId).toBe("rel_a");
+      expect(row?.authority.approvedGrants).toEqual([]);
+    }
+  } finally {
+    state.database.close();
+  }
+});
 
 it("rolls back through the host to the prior activated Release without replacing its Instance", async () => {
   const state = await fixture();
@@ -2475,6 +2594,72 @@ it("retains an accepted offer through activation failure and retries it without 
     });
     expect(state.rows.get("notes")?.authority.approvedGrants).toEqual(grants);
     expect((await page()).update).toBeNull();
+  } finally {
+    state.database.close();
+  }
+});
+
+it("asks normally, and takes no for an answer, when the running Release gained calls", async () => {
+  const state = await fixture();
+  state.prepareGate.resolve(undefined);
+  state.applyGate.resolve(undefined);
+  const post = (path: string, key: string, body: string) =>
+    state.app.request(`/api/installations${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Prefer: "respond-async",
+        "Idempotency-Key": key,
+      },
+      body,
+    });
+  const page = async () =>
+    appPermissionPageSchema.parse(
+      await (
+        await state.app.request("/api/installations/notes/grants", {
+          headers: { Accept: "application/json" },
+        })
+      ).json(),
+    );
+  try {
+    const release = await state.declaringRelease("rel_a", ["agent.list"]);
+    await state.select(release, "first");
+    // The host now offers a call the permission did not have when approved.
+    Object.assign(state.host, {
+      capabilities: [
+        {
+          id: "agent.list",
+          permission: "agent.list",
+          version: 1,
+          base: "/agents",
+          methods: {
+            archived: { kind: "read", method: "GET", path: "/archived" },
+          },
+        },
+      ],
+    });
+    const body = JSON.stringify({ installationId: "notes", release });
+    await post("", "same", body);
+    await state.runtime.tick();
+    const view = await page();
+    if (view.update === null) throw new Error("Waiting update missing");
+    expect(view.update.asks).not.toEqual([]);
+    expect(view.updateNeedsActivation).toBe(false);
+    const declined = await post(
+      "/notes/update",
+      "decline-same",
+      JSON.stringify({
+        decision: "decline",
+        releaseId: view.update.releaseId,
+        state: view.update.state,
+        asksDigest: view.update.asksDigest,
+        declaredOperationsDigest: view.update.declaredOperationsDigest,
+        storeGeneration: view.storeGeneration,
+        authorityVersion: view.permissions.authority.authorityVersion,
+      }),
+    );
+    expect(declined.status).toBeLessThan(300);
+    expect((await page()).update?.state).toBe("declined");
   } finally {
     state.database.close();
   }

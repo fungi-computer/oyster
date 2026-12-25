@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { instanceIds, selectionOf } from "@fungi.computer/oyster";
+import { selectionOf } from "@fungi.computer/oyster";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
   createOyster,
   parseRelease,

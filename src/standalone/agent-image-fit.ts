@@ -43,7 +43,11 @@ export async function fitAgentImageForView(
 }
 
 /** Shrink a large image that a hosted Files read returns, the same way. */
-export function agentImageShrinker(fit: ImageViewFitter): ShrinkImage {
+export function agentImageShrinker(
+  fit: ImageViewFitter,
+): (
+  bytes: Uint8Array,
+) => Promise<NonNullable<Awaited<ReturnType<ShrinkImage>>>> {
   return async (bytes) => {
     const fitted = await fitAgentImageForView(fit, bytes);
     return {

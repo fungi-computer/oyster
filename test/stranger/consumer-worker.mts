@@ -8,19 +8,21 @@ import {
   type OwnerSessions,
 } from "@fungi.computer/oyster/auth";
 import {
-  installationSchema,
-  approvedGrantSchema,
-  type ApprovedGrant,
-  applyInstallationCommand,
   approvedBindingGrants,
   admitMethodMetadata,
   appInvocationCeiling,
   type AppMethodMetadataDecision,
   type GateFacts,
-  type Installation,
   type AppToolPolicy,
   appToolPolicySchema,
 } from "@fungi.computer/oyster/apps";
+import {
+  installationSchema,
+  approvedGrantSchema,
+  type ApprovedGrant,
+  applyInstallationCommand,
+  type Installation,
+} from "@fungi.computer/nacre/app-permissions";
 
 export const captureMethodMetadata = (
   facts: GateFacts,
@@ -80,12 +82,12 @@ import type { CapabilitySource, Grants } from "@fungi.computer/mycelium";
 import {
   AppInstanceError,
   createAppInstance,
-  instanceIds,
   ownerStateSchema,
   type AppInstance,
   type Instance,
   type InstancePorts,
 } from "@fungi.computer/oyster";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 
 const instanceId = instanceIds.instance.generate();
 let stored: Instance | null = null;

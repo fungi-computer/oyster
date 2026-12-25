@@ -74,6 +74,7 @@ import {
 import { agentMail } from "./agent-mail.js";
 import {
   createChannelConversations,
+  createChannelRetention,
   type ChannelPrecheckDenial,
   type ChannelConversation,
   type ChannelConversations,
@@ -137,7 +138,13 @@ import {
   computerSkillsEmpty,
   createComputerSkillSource,
 } from "./computer-skill-source.js";
+import { createComputerWork } from "../computer-work.js";
 import { channelSessionDoor } from "./channel-session-door.js";
+import {
+  createRetentionNotices,
+  createRetentionPeriods,
+  type RetentionPeriods,
+} from "./channel-retention.js";
 import {
   createChannelOperator,
   type AddressedConversation,
@@ -269,7 +276,10 @@ import {
   standaloneBrowserSource,
 } from "./browser.js";
 import { standaloneWebSource } from "./web.js";
-import type { CloudflareShiitakeOptions } from "@fungi.computer/shiitake/cloudflare";
+import type {
+  CloudflareHostWork,
+  CloudflareShiitakeOptions,
+} from "@fungi.computer/shiitake/cloudflare";
 import {
   configuredProviderEgress,
   providerFetch,
@@ -364,11 +374,8 @@ import {
 } from "@fungi.computer/shiitake/fleet";
 import { commandSettlementSchema } from "@fungi.computer/session-wire/client-wire";
 import type { AppSurfaceCache, OysterExtensionCall } from "../mcp.js";
-import {
-  appToolPolicySchema,
-  type AppToolPolicy,
-  type Installation,
-} from "../apps/index.js";
+import { appToolPolicySchema, type AppToolPolicy } from "../apps/index.js";
+import { type Installation } from "@fungi.computer/nacre/app-permissions";
 import type { OysterHost } from "../host.js";
 import {
   AppMethodRefused,
@@ -490,13 +497,13 @@ function observedModels(
         const spendLimit =
           gatewaySpendLimit && rejection?.code === "rate-limit";
         const cause = supplierCause(rejection ?? { code: "request_failed" });
-        const safe = spendLimit
+        // Words only this host can say; every other failure is worded by the
+        // shared run owner from the classified cause, as on Hub.
+        const own = spendLimit
           ? DAILY_LIMIT_COPY
-          : cause.kind === "model_retired" || cause.kind === "auth"
-            ? supplierCauseSentence(cause)
-            : rejection?.code === "usage-limit-reached"
-              ? `${providerDisplayNames.get(model.provider) ?? model.provider} usage limit reached.`
-              : `Model request failed (${rejection?.code ?? "provider_rejected"}). Retry the request.`;
+          : rejection?.code === "usage-limit-reached"
+            ? `${providerDisplayNames.get(model.provider) ?? model.provider} usage limit reached.`
+            : undefined;
         const terminal: AssistantMessage = {
           role: "assistant",
           content: [],
@@ -505,7 +512,7 @@ function observedModels(
           model: message.model,
           usage: message.usage,
           stopReason: message.stopReason,
-          errorMessage: safe,
+          errorMessage: own ?? supplierCauseSentence(cause),
           ...(!spendLimit && {
             modelFailure: {
               provider: model.provider,
@@ -514,7 +521,7 @@ function observedModels(
           }),
           timestamp: message.timestamp,
         };
-        safeFailures.set(terminal, safe);
+        if (own !== undefined) safeFailures.set(terminal, own);
         if (!spendLimit && isRetryableProviderRejection(rejection))
           retryableMessages.add(terminal);
         return terminal;
@@ -527,8 +534,9 @@ function observedModels(
           !signal.aborted &&
           message.stopReason === "error" &&
           retryableMessages.has(message),
-        // The person's own key: they may pay for another try.
-        retryAfterLimit: true,
+        // The cut-off call may still be charged to the owner's provider
+        // account. A second one could charge twice; the person can retry.
+        retryAfterLimit: false,
         failureReason: (message) => safeFailures.get(message),
         stream: (selected, context, options) => {
           const upstream = { ...options, ...defaults };
@@ -935,10 +943,64 @@ export abstract class StandaloneAgentBase<
     const binding = await this.readChannelBinding(bindingId);
     if (binding === null || binding.agentId !== this.ctx.id.name) {
       this.websiteBindings.delete(bindingId);
+      this.retentionPeriods().record(bindingId, undefined);
       return null;
     }
     this.websiteBindings.set(bindingId, binding);
+    this.retentionPeriods().record(bindingId, binding.retentionDays);
     return binding;
+  }
+
+  /** The directory keeps visitor identities; hosts and tests supply it. */
+  protected forgetChannelVisitor(visitorId: string): Promise<void> {
+    return this.discordDirectory().websiteForgetVisitor(visitorId);
+  }
+
+  private retentionPeriodsOwner: RetentionPeriods | undefined;
+  private retentionPeriods(): RetentionPeriods {
+    return (this.retentionPeriodsOwner ??= createRetentionPeriods(
+      this.ctx.storage.sql,
+    ));
+  }
+  private channelRetention() {
+    return createChannelRetention({
+      conversations: () => this.channelConversations(),
+      retentionDays: (bindingId) => this.retentionPeriods().days(bindingId),
+      deleteSession: async (sessionId) => {
+        await (await this.shiitake()).deleteSession(sessionId);
+      },
+      forgetVisitor: (visitorId) => this.forgetChannelVisitor(visitorId),
+      now: () => Date.now(),
+    });
+  }
+  /**
+   * The owner's retention periods on this Agent's alarm; a full option override
+   * must run it. An Agent whose channels keep everything never wakes for it.
+   */
+  protected channelRetentionWork(): CloudflareHostWork {
+    return {
+      pending: () => {
+        const nextWakeAt = this.retentionPeriods().any()
+          ? this.channelRetention().wakeAt()
+          : null;
+        return { due: false, nextWakeAt };
+      },
+      run: async () => {
+        if (!this.retentionPeriods().any() || !this.channelRetention().due())
+          return;
+        // Nothing is deleted on a period the owner has since changed.
+        for (const bindingId of this.retentionPeriods().bindings())
+          await this.loadChannelBinding(bindingId);
+        await this.channelRetention().sweep();
+      },
+    };
+  }
+  /** The owner changed how long one binding keeps conversations. */
+  async channelRetentionChanged(bindingId: string): Promise<void> {
+    return doorOperation("agents.agent.channelRetentionChanged", async () => {
+      if ((await this.loadChannelBinding(bindingId)) !== null)
+        await this.wakeRuntime();
+    });
   }
   /** A web host shares its edge's private assertion key with its Agent. */
   protected channelProofKey(): string | null {
@@ -1168,22 +1230,15 @@ export abstract class StandaloneAgentBase<
       settlement.terminal.outcome === "completed" &&
       settlement.content.trim().length > 0;
     if (!answered) {
-      // The host words a model failure on the run's last assistant message;
-      // the settlement's own diagnostic only names the runtime's reason.
       const { messages } = await session.read({ limit: 20 });
-      const modelFailure = messages
-        .toReversed()
-        .find(
-          ({ value }) =>
-            value.role === "assistant" && value.errorMessage !== undefined,
-        );
       return say(
         discordFailureText({
           outcome: settlement.terminal.outcome,
-          diagnostic:
-            modelFailure?.value.role === "assistant"
-              ? (modelFailure.value.errorMessage ?? null)
-              : settlement.terminal.diagnostic,
+          commandId: accepted.commandId,
+          diagnostic: settlement.terminal.diagnostic,
+          messages,
+          hostCause: (errorMessage) =>
+            errorMessage === DAILY_LIMIT_COPY ? "daily_limit" : undefined,
         }),
         false,
       );
@@ -1451,6 +1506,7 @@ export abstract class StandaloneAgentBase<
   private computerSnapshotGeneration: number | null | undefined;
   private computerSnapshotRevision = 0;
   private readonly computerInvalidations = new Set<() => void>();
+  private readonly computerWork = createComputerWork();
 
   /** Host invalidation drops captured discovery, not just its displayed names. */
   invalidateComputerConnections(): void {
@@ -1497,10 +1553,12 @@ export abstract class StandaloneAgentBase<
     return {
       read: () => this.computerSnapshot,
       connect: (connection: AgentComputerConnection) =>
-        standaloneAgentComputerPorts(
-          this.computerAccess(),
-          connection,
-          this.env.IMAGES,
+        this.computerWork.watch(
+          standaloneAgentComputerPorts(
+            this.computerAccess(),
+            connection,
+            this.env.IMAGES,
+          ),
         ),
     };
   }
@@ -2096,7 +2154,9 @@ export abstract class StandaloneAgentBase<
    * The AGENTS.md on this Agent's Home Computer. The host admits the owner
    * first; `actor` names who the Computer's grant records.
    */
-  async readInstructions(actor: string): Promise<OysterAgentInstructions> {
+  async readInstructions(
+    actor: string,
+  ): Promise<OysterAgentInstructions | Readonly<{ error: "not_text" }>> {
     return doorOperation(
       "agents.agent.readInstructions",
       async () => {
@@ -2107,7 +2167,10 @@ export abstract class StandaloneAgentBase<
           home.computerId,
           actor,
         ).read();
-        return homeInstructions(home.name, content);
+        // The file's text or its absence; the only object is the refusal.
+        return content instanceof Object
+          ? content
+          : homeInstructions(home.name, content);
       },
       { preserve: (cause) => AppFailureCodec.fromRpcError(cause) !== null },
     );
@@ -2437,6 +2500,8 @@ export abstract class StandaloneAgentBase<
       pin.tenantId !== directory.tenantId
     )
       throw new AppInstanceError("revoked");
+    // As on the Hub: an archived Agent's schedules are neither read nor resumed.
+    this.archiveControl().assertOpen();
     return this.shiitake();
   }
 
@@ -2590,6 +2655,7 @@ export abstract class StandaloneAgentBase<
       {
         source: createComputerSkillSource({
           platform: ["debug-fungi", "fungible-computing", "setup-fungi"],
+          work: this.computerWork,
           memberGuidance: async (sessionId, commandId) => {
             try {
               const channel = await this.channelRun(sessionId);
@@ -2609,7 +2675,7 @@ export abstract class StandaloneAgentBase<
           computers: async () => {
             await this.preparedComputerSnapshot();
             return readAgentComputerConnections(this.computerConnections()).map(
-              ({ name, files }) => ({ name, port: files.port }),
+              ({ id, name, files }) => ({ id, name, port: files.port }),
             );
           },
         }),
@@ -2805,6 +2871,7 @@ export abstract class StandaloneAgentBase<
         ...keeping.hostWork,
         this.archiveControl().work,
         this.discordReplyWork(),
+        this.channelRetentionWork(),
       ],
       redaction: this.vaultRedaction(),
     };
@@ -2970,12 +3037,17 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   /** Domain refusals cross the DO RPC boundary as data, not as Error prototypes. */
   async sealModelKey(
     input: ModelKeySealInput,
-  ): Promise<ModelKeyRecord | Readonly<{ error: ModelKeyRefusal }>> {
+  ): Promise<
+    ModelKeyRecord | Readonly<{ error: ModelKeyRefusal; message?: string }>
+  > {
     return doorOperation("agents.directory.sealModelKey", async () => {
       try {
         return await this.modelKeys().seal(input);
       } catch (error) {
-        if (error instanceof ModelKeyRefused) return { error: error.reason };
+        if (error instanceof ModelKeyRefused)
+          return error.explanation === undefined
+            ? { error: error.reason }
+            : { error: error.reason, message: error.explanation };
         throw error;
       }
     });
@@ -3406,6 +3478,7 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
         ? null
         : this.machineFences().family.nextDue(),
       starterWake(this.starterLedger),
+      this.retentionNotices().nextAt(),
     ].filter((due) => due !== null);
     if (dues.length === 0) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.min(...dues));
@@ -3435,6 +3508,7 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
           await this.machineFences().family.deliver();
       } finally {
         await runStarterAgent(this.starterHost());
+        await this.retentionNotices().deliver();
       }
     } finally {
       await this.armAlarm();
@@ -3796,14 +3870,37 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   }
 
   /** Owner-only edit, fenced by the version the owner last read. */
-  websiteUpdate(
+  async websiteUpdate(
     principal: TenantPrincipal,
     bindingId: string,
     input: UpdateWebsiteInput,
-  ): WebsiteBinding | WebsiteRefusal {
+  ): Promise<WebsiteBinding | WebsiteRefusal> {
     if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-    return websiteOutcome(() =>
+    const updated = websiteOutcome(() =>
       this.websites().bindings.update(bindingId, input),
+    );
+    if (!("error" in updated) && input.retentionDays !== undefined)
+      await this.tellRetentionChanged(updated.agentId, bindingId);
+    return updated;
+  }
+
+  private retentionNoticesOwner:
+    ReturnType<typeof createRetentionNotices> | undefined;
+  private retentionNotices() {
+    return (this.retentionNoticesOwner ??= createRetentionNotices({
+      sql: this.ctx.storage.sql,
+      now: () => Date.now(),
+      tell: (agentId, bindingId) =>
+        withDoorFailures(() =>
+          this.env.AGENTS.getByName(agentId).channelRetentionChanged(bindingId),
+        ),
+      report: logRedactedFailure,
+    }));
+  }
+  /** Owed before it is tried, so a failure here is retried from the alarm. */
+  private async tellRetentionChanged(agentId: string, bindingId: string) {
+    await this.retentionNotices().announce(agentId, bindingId, () =>
+      this.armAlarm(),
     );
   }
 
@@ -3911,11 +4008,17 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     const outcome = discordOutcome(() =>
       bindings.update(bindingId, edit, replacement),
     );
-    // Exactly one of the old and the new credential survives the edit.
-    if (replacement !== null)
-      await this.discordVault().remove(
-        "error" in outcome ? replacement : previous,
-      );
+    try {
+      // Exactly one of the old and the new credential survives the edit.
+      if (replacement !== null)
+        await this.discordVault().remove(
+          "error" in outcome ? replacement : previous,
+        );
+    } finally {
+      // The period is saved by now, so the Agent is told even if that failed.
+      if (!("error" in outcome) && edit.retentionDays !== undefined)
+        await this.tellRetentionChanged(outcome.agentId, bindingId);
+    }
     return outcome;
   }
 
@@ -4021,6 +4124,11 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   /** Host-only public lookup: a site key resolves to its site, or to nothing. */
   websiteSite(siteKey: string): WebsiteSite | null {
     return this.websites().site(siteKey);
+  }
+
+  /** Host-only: a swept conversation's visitor can no longer sign back in. */
+  websiteForgetVisitor(visitorId: string): void {
+    this.websites().visitors.forget(visitorId);
   }
 
   websiteMint(bindingId: string, siteKey: string, addressHash: string) {
@@ -5092,6 +5200,7 @@ export function standaloneAgents(
           JSON.stringify(principal),
         ),
       );
+      if ("error" in file) return file;
       if (file.home === null && env.OYSTER_COMPUTER_ID) {
         const status = await withDoorFailures(() =>
           directory().starterStatus(),

@@ -120,12 +120,15 @@ export function SaveQuestion({
 }
 
 /** Where a shell draws its dialogs: above its windows, below its own toasts. */
-const dialogLayer = '[data-maosaico-layer="dialog"], [data-layer="dialog"]';
+export const shellDialogLayer = () =>
+  document.querySelector<HTMLElement>(
+    '[data-maosaico-layer="dialog"], [data-layer="dialog"]',
+  );
 
 /** Ask in the shell that holds the App's window. */
 export const askToSaveInShell: AskToSave = ({ appName, fileName, signal }) =>
   new Promise((resolve) => {
-    const layer = document.querySelector<HTMLElement>(dialogLayer);
+    const layer = shellDialogLayer();
     const element = document.createElement("div");
     document.body.append(element);
     const root = createRoot(element);

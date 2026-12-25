@@ -1,4 +1,4 @@
-// The seven starter Apps install on a fresh Oyster from their published
+// The eight starter Apps install on a fresh Oyster from their published
 // editable sources, each built on the Oyster's own Computer: no App is
 // compiled here and no installed App is needed to build. Then a second
 // distribution of the same Apps (a later commit) fast-forwards each template,
@@ -61,6 +61,7 @@ const expectedStarterIds = [
   "trellis",
   "prints",
   "grove",
+  "settings",
 ];
 assert.deepEqual(
   standaloneAppSet.map((app) => app.installationId),
@@ -192,7 +193,7 @@ try {
       confirm: () => Promise.resolve(true),
     });
     log(
-      `step: ${expected.installed} all seven in ${String(Date.now() - started)}ms`,
+      `step: ${expected.installed} all eight in ${String(Date.now() - started)}ms`,
     );
     assert.deepEqual(failed, []);
     assert.deepEqual(

@@ -17,7 +17,7 @@ import {
   scheduleListInputSchema,
   triggerListInputSchema,
 } from "@fungi.computer/workflows-wire";
-import type { Installation } from "../apps/index.js";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
 import { workflowAttestationSchema } from "@fungi.computer/puffball/app-method-runtime";
 import {
   appEventFactSchema,
@@ -65,6 +65,7 @@ export type WorkflowRunCalls = Pick<
   | "runs"
   | "appWebhookControl"
   | "startedByPush"
+  | "revalidatePublished"
 >;
 export type WorkflowBindingEnv = Readonly<{
   WORKFLOW_RUNS: Readonly<{

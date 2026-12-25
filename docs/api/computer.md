@@ -1319,10 +1319,12 @@ Host transport construction; the shared protocol owns PTY session identity.
 type ComputerTerminalHostOptions = Readonly<{
   terminalUrl: string;
   computerId: string | null;
+  installationId?: string;
   sessionScope?: AbortSignal;
   hostWindow: Readonly<{
     setTimeout: (callback, delayMs) => number;
     clearTimeout: (timer) => void;
+    sessionStorage?: Pick<Storage, "getItem" | "setItem">;
   }>;
   ensureAccess: ComputerTerminalAccess;
   connect: ComputerTerminalConnect;
@@ -1493,14 +1495,6 @@ Computer routes supplied by the host; execution stays in the Computer runtime.
 | `instrumentControl.version`                                 | `number`                       | `computerInstrumentControl.version` |
 | `instrumentControl.base`                                    | `"/computer/"`                 | `"/computer/"`                      |
 | `instrumentControl.methods`                                 | `object`                       | -                                   |
-| `instrumentControl.methods.start`                           | `object`                       | -                                   |
-| `instrumentControl.methods.start.kind`                      | `"json"`                       | `"json"`                            |
-| `instrumentControl.methods.start.method`                    | `"POST"`                       | `"POST"`                            |
-| `instrumentControl.methods.start.path`                      | `"instrument/start"`           | `"instrument/start"`                |
-| `instrumentControl.methods.stop`                            | `object`                       | -                                   |
-| `instrumentControl.methods.stop.kind`                       | `"json"`                       | `"json"`                            |
-| `instrumentControl.methods.stop.method`                     | `"POST"`                       | `"POST"`                            |
-| `instrumentControl.methods.stop.path`                       | `"instrument/stop"`            | `"instrument/stop"`                 |
 | `instrumentControl.methods.setInternetAccess`               | `object`                       | -                                   |
 | `instrumentControl.methods.setInternetAccess.kind`          | `"json"`                       | `"json"`                            |
 | `instrumentControl.methods.setInternetAccess.method`        | `"PUT"`                        | `"PUT"`                             |
@@ -1509,6 +1503,14 @@ Computer routes supplied by the host; execution stays in the Computer runtime.
 | `instrumentControl.methods.detachLocal.kind`                | `"json"`                       | `"json"`                            |
 | `instrumentControl.methods.detachLocal.method`              | `"POST"`                       | `"POST"`                            |
 | `instrumentControl.methods.detachLocal.path`                | `"instrument/detach-local"`    | `"instrument/detach-local"`         |
+| `instrumentControl.methods.start`                           | `object`                       | -                                   |
+| `instrumentControl.methods.start.kind`                      | `"json"`                       | `"json"`                            |
+| `instrumentControl.methods.start.method`                    | `"POST"`                       | `"POST"`                            |
+| `instrumentControl.methods.start.path`                      | `"instrument/start"`           | `"instrument/start"`                |
+| `instrumentControl.methods.stop`                            | `object`                       | -                                   |
+| `instrumentControl.methods.stop.kind`                       | `"json"`                       | `"json"`                            |
+| `instrumentControl.methods.stop.method`                     | `"POST"`                       | `"POST"`                            |
+| `instrumentControl.methods.stop.path`                       | `"instrument/stop"`            | `"instrument/stop"`                 |
 | <a id="property-fleetcreate"></a> `fleetCreate`             | `object`                       | -                                   |
 | `fleetCreate.id`                                            | `string`                       | `computerFleetCreate.id`            |
 | `fleetCreate.version`                                       | `number`                       | `computerFleetCreate.version`       |
@@ -1596,3 +1598,39 @@ Workspace clean-EOF commit.
 #### Returns
 
 `ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\>
+
+---
+
+### isComputerManageMethod()
+
+```ts
+function isComputerManageMethod(
+  method,
+): method is "detachLocal" | "setInternetAccess";
+```
+
+Whether this method of the Computer controls needs `computer.manage`.
+
+#### Parameters
+
+| Parameter | Type     |
+| --------- | -------- |
+| `method`  | `string` |
+
+#### Returns
+
+method is "detachLocal" \| "setInternetAccess"
+
+---
+
+### computerManageRefusal()
+
+```ts
+function computerManageRefusal(): Response;
+```
+
+What a host answers when the App lacks `computer.manage`; Agar words it.
+
+#### Returns
+
+`Response`

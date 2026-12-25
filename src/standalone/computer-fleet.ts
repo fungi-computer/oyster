@@ -127,6 +127,7 @@ export function fleetStatus(
       case "not_enabled":
         return 400;
       case "computer_unresponsive":
+      case "computers_paused":
       case "save_failed":
       case "no_runtime":
       case "no_backend":

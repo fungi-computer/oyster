@@ -47,7 +47,7 @@ it.each([true, false])(
     expect(
       await verifyTurnstileToken(
         { secretKey: "secret", token: "token", remoteIp: "192.0.2.1" },
-        { timeoutMs: 5_000, onError },
+        { timeoutMs: 5_000, onError, onRefusal: vi.fn() },
       ),
     ).toBe(success ? "passed" : "failed");
     expect(fetch).toHaveBeenCalledOnce();
@@ -78,7 +78,7 @@ it("omits an absent address rather than manufacturing a provider field", async (
   vi.stubGlobal("fetch", fetch);
   await verifyTurnstileToken(
     { secretKey: "secret", token: "token" },
-    { timeoutMs: 5_000, onError: vi.fn() },
+    { timeoutMs: 5_000, onError: vi.fn(), onRefusal: vi.fn() },
   );
   expect(fetch.mock.calls[0]?.[1]?.body).toBe(
     JSON.stringify({ secret: "secret", response: "token" }),
@@ -97,7 +97,7 @@ it.each([
     expect(
       await verifyTurnstileToken(
         { secretKey: "secret", token: "token" },
-        { timeoutMs: 5_000, onError: vi.fn() },
+        { timeoutMs: 5_000, onError: vi.fn(), onRefusal: vi.fn() },
       ),
     ).toBe("unavailable");
   },
@@ -117,8 +117,38 @@ it("aborts a stalled provider call using the host's timeout and reports the fail
   expect(
     await verifyTurnstileToken(
       { secretKey: "secret", token: "token" },
-      { timeoutMs: 10, onError },
+      { timeoutMs: 10, onError, onRefusal: vi.fn() },
     ),
   ).toBe("unavailable");
   expect(onError).toHaveBeenCalledOnce();
 });
+
+it.each([
+  [200, "failed"],
+  [500, "unavailable"],
+] as const)(
+  "says what siteverify answered on %i, without the token or address",
+  async (status, verdict) => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        Response.json(
+          {
+            success: false,
+            "error-codes": ["invalid-input-secret"],
+          },
+          { status },
+        ),
+      ),
+    );
+    const onRefusal = vi.fn();
+    expect(
+      await verifyTurnstileToken(
+        { secretKey: "secret", token: "token", remoteIp: "192.0.2.1" },
+        { timeoutMs: 5_000, onError: vi.fn(), onRefusal },
+      ),
+    ).toBe(verdict);
+    expect(onRefusal.mock.calls).toEqual([
+      [{ status, errorCodes: ["invalid-input-secret"] }],
+    ]);
+  },
+);

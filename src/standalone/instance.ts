@@ -1,3 +1,5 @@
+import type { AppGitPushFact } from "@fungi.computer/agar/git";
+import { movesPublishedWorkflows } from "@fungi.computer/workflows-wire";
 import { AppInstanceError } from "../index.js";
 import { instanceSecretSealer } from "./model-key-vault.js";
 import {
@@ -62,6 +64,8 @@ export const standaloneBindings: OysterBindingTable<StandaloneInstanceEnv> = {
    * run on this Oyster's Computer and installations. */
   APPS: {
     methods: { ...appSourceFrameMethods.APPS, ...appsFrameMethods.APPS },
+    // Builds run on the configured Computer, whichever one the caller selected.
+    computerId: (context) => context.env.OYSTER_COMPUTER_ID,
     dispatch: (context, frame, props, method, args) =>
       Object.hasOwn(appSourceFrameMethods.APPS, method)
         ? dispatchAppSourceBinding(
@@ -162,6 +166,15 @@ export abstract class StandaloneInstance<
 > extends OysterGitInstance<Env> {
   protected override readonly bindings: OysterBindingTable<Env> =
     standaloneBindings;
+  protected override async acceptedGitPush(
+    installationId: string,
+    fact: AppGitPushFact,
+  ): Promise<void> {
+    if (movesPublishedWorkflows(fact))
+      await this.env.WORKFLOW_RUNS.getByName(
+        installationId,
+      ).revalidatePublished();
+  }
 }
 
 /**

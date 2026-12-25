@@ -12,6 +12,7 @@ import {
   type SessionInboxChanges,
 } from "@fungi.computer/shiitake/cloudflare";
 import type { StandaloneAgentEnv } from "./agents.js";
+import { agentMemory } from "./agent-memory.js";
 
 /**
  * The engine an Oyster Agent's Durable Object composes. The Durable Object
@@ -54,8 +55,8 @@ export function shiitakeEngine(
       );
       return source._tag === "Success" ? source.success : "host";
     }
-    protected override shiitakeOptions() {
-      return options();
+    protected override async shiitakeOptions() {
+      return { ...(await options()), memory: agentMemory(env) };
     }
   })(ctx, env);
   return {

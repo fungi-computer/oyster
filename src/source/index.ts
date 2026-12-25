@@ -42,6 +42,7 @@ export {
 } from "./template-seed-commit.js";
 export {
   forkAppSource,
+  forkableAppIds,
   AppSourceForkError,
   appSourceForkRefusals,
   type AppSourceForkRefusal,

@@ -568,7 +568,7 @@ export function createStandaloneMachineEnrollment(options: {
                 .toArray().length !== 0;
             if (consumed) {
               // Replay is an ordinary enrollment receipt, not another spend.
-              // The shared owner checks canonical body, member, login and
+              // The shared owner checks canonical body, member and
               // retirement before returning its original directory identities.
               if (
                 options.owner.sql

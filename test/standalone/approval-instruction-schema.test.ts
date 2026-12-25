@@ -24,13 +24,11 @@ function declaration(instructions: string): string {
 
 function contract(instructions: string): string {
   return `
-import type {
-  ApprovalRefusalSchema,
-} from "@fungi.computer/approvals";
+import type { ApprovalApplyResult } from "@fungi.computer/approvals";
 import type { OysterApprovalResult } from "../../src/host.js";
 ${declaration(instructions)}
 type Denied = Extract<OysterApprovalResult, { kind: "denied" }>;
-type Refusal = typeof ApprovalRefusalSchema.Type;
+type Refusal = Extract<ApprovalApplyResult, { kind: "refused" }>;
 // Guidance describes mutable JSON, not the owner's readonly representation.
 type Mutable<T> = T extends object
   ? { -readonly [K in keyof T]: Mutable<T[K]> }

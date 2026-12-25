@@ -25,7 +25,7 @@ const hooks = registerHooks({
 });
 const { createArtifactsGit, OysterBinding } =
   await import("../dist/workers-git.js");
-const { instanceIds } = await import("../dist/index.js");
+const { instanceIds } = await import("@fungi.computer/nacre/app-permissions");
 const { frameBindingPropsSchema } = await import("../dist/cloudflare.js");
 hooks.deregister();
 
@@ -1389,6 +1389,32 @@ test("Oyster fork waits for the asynchronous copy before revoking its initial to
     "fork:notes--source:notes--fork",
     "revoke:notes--fork:initial-notes--fork",
   ]);
+});
+
+test("Git create answers a project that an earlier attempt made, but never a fork", async () => {
+  const provider = asyncForkProvider({
+    existing: [
+      { name: "notes--draft", source: null, status: "ready" },
+      { name: "notes--copy", source: "notes--draft", status: "ready" },
+      { name: "notes--app", source: "templates--app", status: "ready" },
+    ],
+  });
+  const refused = Object.assign(new Error("exists"), {
+    code: "ALREADY_EXISTS",
+  });
+  const git = createArtifactsGit(
+    { ...provider.binding, create: () => Promise.reject(refused) },
+    "notes--",
+    { operations: ["create"] },
+  );
+  assert.equal((await git.create("draft")).name, "draft");
+  await assert.rejects(git.create("copy"), refused);
+  await assert.rejects(git.create("app"), refused);
+  assert.deepEqual(
+    provider.calls,
+    [],
+    "it touches no token and deletes nothing",
+  );
 });
 
 test("Oyster fork answers an existing same-source destination once it is ready", async () => {

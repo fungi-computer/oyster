@@ -1,5 +1,6 @@
 // Real MCP -> Trellis -> Bonsai repository boundary at Oyster's deployed heap.
 import assert from "node:assert/strict";
+import process from "node:process";
 import { test } from "node:test";
 import { URL, fileURLToPath } from "node:url";
 import { buildAppDeclaration } from "@fungi.computer/agar/backend-declaration";
@@ -10,6 +11,7 @@ import {
   nativeAppClient,
   nativeFixtureWorkspace,
   until,
+  runNativeGit,
 } from "./workflow-native.fixture.mjs";
 import { appBackend as trellis } from "../../../../apps/trellis/backend/methods.ts";
 import trellisMetadata from "../../../../apps/trellis/package.json" with { type: "json" };
@@ -81,6 +83,37 @@ try {
   assert.equal(saved.kind, "saved", JSON.stringify(saved));
   const published = await publish(workflowId, saved.revision);
   assert.equal(published.kind, "published");
+  await test("a push to the Workflows library is refused in words git shows, not with a 500", async () => {
+    const owner = ["-c", `http.extraHeader=Authorization: Bearer ${host.key}`];
+    await host.git(
+      ...owner,
+      "clone",
+      "-q",
+      `${host.origin}/git/trellis/trellis.git`,
+      "library",
+    );
+    await host.git(
+      "-C",
+      "library",
+      "-c",
+      "user.name=Owner",
+      "-c",
+      "user.email=owner@test.invalid",
+      "commit",
+      "-qm",
+      "By hand",
+      "--allow-empty",
+    );
+    const pushed = await runNativeGit(
+      [...owner, "-C", "library", "push", "origin", "HEAD:main"],
+      { cwd: work, env: process.env },
+    );
+    assert.notEqual(pushed.status, 0, pushed.stderr);
+    assert.match(
+      pushed.stderr,
+      /remote rejected.*this App does not accept pushes/u,
+    );
+  });
   const created = await globalThis.fetch(`${host.origin}/api/keys`, {
     method: "POST",
     headers: { ...host.auth, "Content-Type": "application/json" },

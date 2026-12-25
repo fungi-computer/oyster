@@ -21,6 +21,7 @@ const readRuntimeStatus = Schema.decodeUnknownOption(
       Schema.Struct({
         kind: Schema.Literal("no_runtime"),
         reason: runtimeReason,
+        detail: Schema.optional(Schema.String),
       }),
     ]),
   ),
@@ -41,10 +42,27 @@ const runtimeMessages = {
     "The Truffle local runtime could not start. Check its installation and local sandbox, then restart oyster try.",
 } satisfies Record<typeof runtimeReason.Type, string>;
 
+/** The sandbox owner words the cause and its fix; Oyster only frames it. */
+function unavailableMessage(
+  reason: typeof runtimeReason.Type,
+  directory: string,
+  detail: string | undefined,
+) {
+  if (detail === undefined) return runtimeMessages[reason];
+  if (reason !== "sandbox-start")
+    return `${runtimeMessages[reason]} Cause: ${detail}`;
+  return `The Computer sandbox was refused by this machine. Fix the cause, then restart oyster try. The exact error is in ${join(directory, ".oyster", "computer.log")}. Cause: ${detail}`;
+}
+
 class TrialComputerUnavailable extends Error {
   readonly code = "no_runtime";
-  constructor(cause: unknown, reason: typeof runtimeReason.Type = "runtime") {
-    super(runtimeMessages[reason], { cause });
+  constructor(
+    cause: unknown,
+    directory: string,
+    reason: typeof runtimeReason.Type = "runtime",
+    detail?: string,
+  ) {
+    super(unavailableMessage(reason, directory, detail), { cause });
     this.name = "TrialComputerUnavailable";
   }
 }
@@ -76,8 +94,14 @@ export async function startTrialComputer(input: {
   );
   const online = Promise.withResolvers<undefined>();
   const closed = Promise.withResolvers<undefined>();
-  const unavailable = (cause: unknown, reason?: typeof runtimeReason.Type) => {
-    online.reject(new TrialComputerUnavailable(cause, reason));
+  const unavailable = (
+    cause: unknown,
+    reason?: typeof runtimeReason.Type,
+    detail?: string,
+  ) => {
+    online.reject(
+      new TrialComputerUnavailable(cause, input.directory, reason, detail),
+    );
   };
   child.once("error", (cause) => {
     unavailable(cause);
@@ -98,6 +122,7 @@ export async function startTrialComputer(input: {
       unavailable(
         { code: "no_runtime", reason: status.value.reason },
         status.value.reason,
+        status.value.detail,
       );
   });
   const abort = () => {

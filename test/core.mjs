@@ -38,9 +38,9 @@ import {
   createAppInstance,
   AppInstanceError,
   appInstanceErrorCodeSchema,
-  instanceIds,
   selectionSchema,
 } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import * as Schema from "effect/Schema";
 import {
   createInvocationGate,

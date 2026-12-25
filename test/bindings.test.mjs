@@ -1,5 +1,6 @@
 import { approvedInstallation } from "../dist/testing/index.js";
 import { approvedBindingGrants, scopedBindings } from "../dist/apps/index.js";
+import { bindingOperationFingerprint } from "../dist/apps/operations.js";
 import {
   appBackendBindingKinds,
   appBackendBindingOperation,
@@ -12,7 +13,8 @@ import { URL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { createAppBuild } from "@fungi.computer/puffball/app";
 import { backendMediaType } from "@fungi.computer/puffball/backend";
-import { instanceIds, appInstanceErrorCodeSchema } from "../dist/index.js";
+import { appInstanceErrorCodeSchema } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { createFrameBindingWire } from "../dist/frame-binding-wire.js";
 import {
   admitClaimedOrigin,
@@ -164,10 +166,26 @@ async function instanceFixture(
       },
     ]),
   );
+  const computerRow =
+    providers.readFromComputer === undefined
+      ? {}
+      : {
+          // A Computer read row that would reach the Computer once admitted.
+          COMPUTER: {
+            methods: {
+              read: {
+                decodeArgs: (raw) => raw,
+                decodeResult: (value) => value,
+                requiredOperations: () => ["read"],
+              },
+            },
+            dispatch: () => providers.readFromComputer(),
+          },
+        };
   class FixtureInstance extends OysterGitInstance {
     bindings =
       providers.sendFromApp === undefined
-        ? observed
+        ? { ...observed, ...computerRow }
         : {
             ...observed,
             // An Agent send row that would reach its provider once admitted.
@@ -401,7 +419,7 @@ async function instanceFixture(
           tenant: tenant?.tenantId ?? defaultTenant,
         },
         actor: { kind: "member", memberId: "owner" },
-        computerId: null,
+        computerId: method?.computerId ?? null,
         role: "owner",
       },
       approvedBindingGrants(installed, verified.declaration),
@@ -656,6 +674,48 @@ test("an entered frame loses narrowed approval before the next provider operatio
     return null;
   });
   assert.equal(creates, 1);
+});
+
+test("a Computer permission limited to other Computers refuses the binding call", async (t) => {
+  let reads = 0;
+  const run = await instanceFixture(t, {
+    readFromComputer: async () => {
+      reads += 1;
+      return { read: true };
+    },
+  });
+  const limit = (id) =>
+    run.replaceGrants([
+      {
+        capability: "computer.readFile",
+        capabilityApproved: true,
+        operations: ["binding:COMPUTER:read"],
+        fingerprints: {
+          "binding:COMPUTER:read": bindingOperationFingerprint(
+            "COMPUTER",
+            "read",
+          ),
+        },
+        resources: [{ kind: "computer", id }],
+      },
+    ]);
+  // The fixture's row has no guest-side reply decoder, so an admitted call is
+  // observed at the provider, not by what the guest gets back.
+  const seen = [];
+  await run(
+    [{ name: "COMPUTER", operations: ["read"] }],
+    async ({ COMPUTER }) => {
+      const read = () => COMPUTER.read({}).catch((cause) => cause.code);
+      limit("amber");
+      await read();
+      seen.push(reads);
+      limit("birch");
+      seen.push(await read(), reads);
+      return null;
+    },
+    { effect: "read", requires: ["computer.readFile"], computerId: "amber" },
+  );
+  assert.deepEqual(seen, [1, "binding_not_granted", 1]);
 });
 
 test("revoking event capability approval closes an entered frame before another delivery", async (t) => {
@@ -1040,6 +1100,28 @@ test("an App method crash states backend_error with a ref and keeps only its cau
     ok: false,
     code: "failed",
     causeClass: "RangeError",
+    reason: "backend_error",
+    ref: result.ref,
+  });
+});
+
+test("an App method can't state a failure of ours: a forged approval is its own crash", async (t) => {
+  const run = await instanceFixture(t);
+  const result = await run(
+    [],
+    async () => {
+      throw Object.assign(new Error("Approve me"), {
+        code: "HOST_FAILURE",
+        retryable: true,
+        reason: "approval_required",
+      });
+    },
+    { effect: "read", requires: [] },
+  );
+  assert.deepEqual(result, {
+    ok: false,
+    code: "failed",
+    causeClass: "Error",
     reason: "backend_error",
     ref: result.ref,
   });

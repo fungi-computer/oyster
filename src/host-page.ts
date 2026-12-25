@@ -16,9 +16,12 @@ import { fungiFaviconHref } from "@fungi.computer/sigils/favicon";
 import {
   permissionScreen,
   type AppPermissionsViewData,
-} from "./apps/permissions.js";
-import { permissionCatalog } from "./apps/catalog.js";
-import { quotedAppName } from "./apps/held-updates.js";
+} from "@fungi.computer/nacre/app-permissions";
+import {
+  permissionCatalog,
+  permissionsIntro,
+} from "@fungi.computer/nacre/app-permissions";
+import { quotedAppName } from "@fungi.computer/nacre/app-permissions";
 import {
   portPreviewReferrerPolicy,
   portPreviewRefusalMessage,
@@ -51,7 +54,7 @@ const copy = {
   permissions: [
     "Choose what this App can do.",
     "Oyster · App permissions",
-    "Review the requested access. To decline, return to Apps without saving or confirming a change.",
+    permissionsIntro({}),
   ],
   root: [
     "Your Apps, all together.",
@@ -883,7 +886,9 @@ export async function hostPage(options: HostPageOptions): Promise<Response> {
         ? "Your desktop needs approval before it can open."
         : options.desktopInstalling !== undefined
           ? "Your desktop is being installed. It will open here when it is ready."
-          : baseDescription;
+          : state === "permissions" && options.permissions
+            ? permissionsIntro(options.permissions.config)
+            : baseDescription;
   const heading =
     state === "preview"
       ? (options.preview?.appName ?? "Opening preview…")

@@ -4,7 +4,10 @@ import { workbenchComputerDirectorySchema } from "@fungi.computer/nacre/workbenc
 import type { OysterHost } from "../host.js";
 import { oysterPrincipalIsOwner } from "../authorization.js";
 import type { OysterAgents } from "../agents.js";
-import type { ResourceOption } from "../apps/permissions.js";
+import {
+  agentOptions,
+  type ResourceOption,
+} from "@fungi.computer/nacre/app-permissions";
 import type { StandaloneRegistryRpc } from "./registry.js";
 
 /** The existing owner picker includes its configured Computer as well as the fleet. */
@@ -15,11 +18,12 @@ export function standalonePermissionResources(
   return async (principal) => {
     if (!oysterPrincipalIsOwner(principal))
       throw new HTTPException(403, { message: "Owner only" });
-    const resources: ResourceOption[] = (await agents.list()).map((agent) => ({
-      kind: "agent",
-      id: agent.agentId,
-      label: agent.name,
-    }));
+    const resources: ResourceOption[] = [
+      ...agentOptions(
+        await agents.list(),
+        await agents.list({ archived: true }),
+      ),
+    ];
     // Follow the native picker cursor, as inventory.ids() does for inventory.
     // A transport failure refuses the read; it is never an empty directory.
     resources.push(

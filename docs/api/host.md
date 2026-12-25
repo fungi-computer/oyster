@@ -134,30 +134,6 @@ pending notice.
 
 ---
 
-### CapabilityMethodKind
-
-```ts
-type CapabilityMethodKind = Schema.Schema.Type<
-  typeof capabilityMethodKindSchema
->;
-```
-
-The four supported capability method kinds.
-
----
-
-### CapabilityDescriptor
-
-```ts
-type CapabilityDescriptor = Schema.Schema.Type<
-  typeof capabilityDescriptorSchema
->;
-```
-
-A page descriptor carries routing, never the authority to use a capability.
-
----
-
 ### CauseClass
 
 ```ts
@@ -431,7 +407,9 @@ type CapabilityAdmission = Readonly<{
   principal: TenantPrincipal;
   installation: Installation;
   grant: ApprovedGrant;
+  grantForCall: (capability, call) => ApprovedGrant | null;
   stillAdmitted: () => Promise<boolean>;
+  accessRefusal: () => Promise<TerminalRefusal | null>;
 }>;
 ```
 
@@ -534,6 +512,7 @@ type OysterHost = Readonly<{
      }>;
    }
     | null>;
+  installationRemoved?: (installationId) => Promise<void>;
   computerControl?: (principal) => ComputerControlPort | null;
   permissionResources?: (principal) => Promise<readonly ResourceOption[]>;
   auth: OysterAuth;
@@ -790,37 +769,27 @@ type InstallationOperations = Readonly<{
       }
         | null;
      installation:   | {
-        installationId: string;
-        instanceId: InstanceId | null;
-        appId: AppId;
-        release: {
-           releaseId: Schema.refine<ReleaseId, Schema.String>;
-           appId: Schema.refine<AppId, Schema.String>;
-           artifact: Schema.Struct<{
-              artifactRef: Schema.refine<..., ...>;
-              artifactDigest: Schema.refine<..., ...>;
-              provenance: Schema.Struct<...>;
-           }>;
-        };
-        releasePin: "pinned" | "floating";
-        authority: {
-           authorityVersion: number;
-           declaredOperationsDigest: Sha256Digest;
-           approvedGrants: readonly Readonly<{
-              capability: ...;
-              capabilityApproved: ...;
-              operations: ...;
-              fingerprints: ...;
-              resources: ...;
-           }>[];
-           approval:   | Readonly<{
-              by: ...;
-              at: ...;
-              authorityVersion: ...;
-            }>
-              | null;
-        };
-        status: "disabled" | "enabled" | "deleted";
+        installationId: z.ZodLazy<z.ZodString>;
+        instanceId: z.ZodNullable<z.ZodPipe<z.ZodUnknown, z.ZodTransform<InstanceId, unknown>>>;
+        appId: z.ZodPipe<z.ZodUnknown, z.ZodTransform<AppId, unknown>>;
+        release: z.ZodPipe<z.ZodUnknown, z.ZodTransform<{
+           releaseId: ReleaseId;
+           appId: AppId;
+           artifact: {
+              artifactRef: ...;
+              artifactDigest: ...;
+              provenance: ...;
+           };
+        }, unknown>>;
+        releasePin: z.ZodLiteral<"pinned" | "floating">;
+        authority: z.ZodObject<{
+           authorityVersion: z.ZodLazy<z.ZodNumber>;
+           declaredOperationsDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<..., ...>>;
+           approvedGrants: z.ZodLazy<z.ZodReadonly<...>>;
+           approval: z.ZodNullable<z.ZodLazy<...>>;
+           byHand: z.ZodOptional<z.ZodLazy<...>>;
+        }, z.core.$strict>;
+        status: z.ZodLiteral<"disabled" | "enabled" | "deleted">;
       }
         | null;
    }
@@ -842,12 +811,12 @@ type InstallationOperations = Readonly<{
         }>;
      };
      state: "pending";
-     phase?:   | "queued"
+     phase?:   | "done"
+        | "queued"
         | "downloading"
         | "checking"
         | "preparing"
-        | "activating"
-        | "done";
+        | "activating";
   }>;
   read: Promise<
      | {
@@ -961,37 +930,27 @@ type InstallationOperations = Readonly<{
       }
         | null;
      installation:   | {
-        installationId: string;
-        instanceId: InstanceId | null;
-        appId: AppId;
-        release: {
-           releaseId: Schema.refine<ReleaseId, Schema.String>;
-           appId: Schema.refine<AppId, Schema.String>;
-           artifact: Schema.Struct<{
-              artifactRef: Schema.refine<..., ...>;
-              artifactDigest: Schema.refine<..., ...>;
-              provenance: Schema.Struct<...>;
-           }>;
-        };
-        releasePin: "pinned" | "floating";
-        authority: {
-           authorityVersion: number;
-           declaredOperationsDigest: Sha256Digest;
-           approvedGrants: readonly Readonly<{
-              capability: ...;
-              capabilityApproved: ...;
-              operations: ...;
-              fingerprints: ...;
-              resources: ...;
-           }>[];
-           approval:   | Readonly<{
-              by: ...;
-              at: ...;
-              authorityVersion: ...;
-            }>
-              | null;
-        };
-        status: "disabled" | "enabled" | "deleted";
+        installationId: z.ZodLazy<z.ZodString>;
+        instanceId: z.ZodNullable<z.ZodPipe<z.ZodUnknown, z.ZodTransform<InstanceId, unknown>>>;
+        appId: z.ZodPipe<z.ZodUnknown, z.ZodTransform<AppId, unknown>>;
+        release: z.ZodPipe<z.ZodUnknown, z.ZodTransform<{
+           releaseId: ReleaseId;
+           appId: AppId;
+           artifact: {
+              artifactRef: ...;
+              artifactDigest: ...;
+              provenance: ...;
+           };
+        }, unknown>>;
+        releasePin: z.ZodLiteral<"pinned" | "floating">;
+        authority: z.ZodObject<{
+           authorityVersion: z.ZodLazy<z.ZodNumber>;
+           declaredOperationsDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<..., ...>>;
+           approvedGrants: z.ZodLazy<z.ZodReadonly<...>>;
+           approval: z.ZodNullable<z.ZodLazy<...>>;
+           byHand: z.ZodOptional<z.ZodLazy<...>>;
+        }, z.core.$strict>;
+        status: z.ZodLiteral<"disabled" | "enabled" | "deleted">;
       }
         | null;
    }
@@ -1013,12 +972,12 @@ type InstallationOperations = Readonly<{
         }>;
      };
      state: "pending";
-     phase?:   | "queued"
+     phase?:   | "done"
+        | "queued"
         | "downloading"
         | "checking"
         | "preparing"
-        | "activating"
-        | "done";
+        | "activating";
    }
     | null>;
   awaitSettled: Promise<
@@ -1133,37 +1092,27 @@ type InstallationOperations = Readonly<{
       }
         | null;
      installation:   | {
-        installationId: string;
-        instanceId: InstanceId | null;
-        appId: AppId;
-        release: {
-           releaseId: Schema.refine<ReleaseId, Schema.String>;
-           appId: Schema.refine<AppId, Schema.String>;
-           artifact: Schema.Struct<{
-              artifactRef: Schema.refine<..., ...>;
-              artifactDigest: Schema.refine<..., ...>;
-              provenance: Schema.Struct<...>;
-           }>;
-        };
-        releasePin: "pinned" | "floating";
-        authority: {
-           authorityVersion: number;
-           declaredOperationsDigest: Sha256Digest;
-           approvedGrants: readonly Readonly<{
-              capability: ...;
-              capabilityApproved: ...;
-              operations: ...;
-              fingerprints: ...;
-              resources: ...;
-           }>[];
-           approval:   | Readonly<{
-              by: ...;
-              at: ...;
-              authorityVersion: ...;
-            }>
-              | null;
-        };
-        status: "disabled" | "enabled" | "deleted";
+        installationId: z.ZodLazy<z.ZodString>;
+        instanceId: z.ZodNullable<z.ZodPipe<z.ZodUnknown, z.ZodTransform<InstanceId, unknown>>>;
+        appId: z.ZodPipe<z.ZodUnknown, z.ZodTransform<AppId, unknown>>;
+        release: z.ZodPipe<z.ZodUnknown, z.ZodTransform<{
+           releaseId: ReleaseId;
+           appId: AppId;
+           artifact: {
+              artifactRef: ...;
+              artifactDigest: ...;
+              provenance: ...;
+           };
+        }, unknown>>;
+        releasePin: z.ZodLiteral<"pinned" | "floating">;
+        authority: z.ZodObject<{
+           authorityVersion: z.ZodLazy<z.ZodNumber>;
+           declaredOperationsDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<..., ...>>;
+           approvedGrants: z.ZodLazy<z.ZodReadonly<...>>;
+           approval: z.ZodNullable<z.ZodLazy<...>>;
+           byHand: z.ZodOptional<z.ZodLazy<...>>;
+        }, z.core.$strict>;
+        status: z.ZodLiteral<"disabled" | "enabled" | "deleted">;
       }
         | null;
    }
@@ -1185,12 +1134,12 @@ type InstallationOperations = Readonly<{
         }>;
      };
      state: "pending";
-     phase?:   | "queued"
+     phase?:   | "done"
+        | "queued"
         | "downloading"
         | "checking"
         | "preparing"
-        | "activating"
-        | "done";
+        | "activating";
    }
     | null>;
   load: Promise<
@@ -1221,6 +1170,8 @@ type InstallationOperations = Readonly<{
          };
         intent: "install-or-select" | "install-or-remint" | "create-only";
         firstRunUiCheck?: boolean;
+        defaultApp?: boolean;
+        addBack?: true;
         origin: "workflow" | "owner-direct";
       }
         | {
@@ -1253,10 +1204,10 @@ type InstallationOperations = Readonly<{
         };
       }
         | {
-        releaseId: string;
-        state: "declined" | "waiting";
-        declaredOperationsDigest: Sha256Digest;
-        asksDigest: Sha256Digest;
+        releaseId: z.ZodString;
+        state: z.ZodLiteral<"waiting" | "declined">;
+        declaredOperationsDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<Sha256Digest, unknown>>;
+        asksDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<Sha256Digest, unknown>>;
         authorityVersion: number;
         storeGeneration: string;
         requestId: string;
@@ -1293,63 +1244,50 @@ type InstallationOperations = Readonly<{
      instanceId: InstanceId;
      generation: string;
      baseline:   | {
-        installationId: string;
-        instanceId: InstanceId | null;
-        appId: AppId;
-        release: {
-           releaseId: Schema.refine<ReleaseId, Schema.String>;
-           appId: Schema.refine<AppId, Schema.String>;
-           artifact: Schema.Struct<{
-              artifactRef: Schema.refine<..., ...>;
-              artifactDigest: Schema.refine<..., ...>;
-              provenance: Schema.Struct<...>;
-           }>;
-        };
-        releasePin: "pinned" | "floating";
-        authority: {
-           authorityVersion: number;
-           declaredOperationsDigest: Sha256Digest;
-           approvedGrants: readonly Readonly<{
-              capability: ...;
-              capabilityApproved: ...;
-              operations: ...;
-              fingerprints: ...;
-              resources: ...;
-           }>[];
-           approval:   | Readonly<{
-              by: ...;
-              at: ...;
-              authorityVersion: ...;
-            }>
-              | null;
-        };
-        status: "disabled" | "enabled" | "deleted";
+        installationId: z.ZodLazy<z.ZodString>;
+        instanceId: z.ZodNullable<z.ZodPipe<z.ZodUnknown, z.ZodTransform<InstanceId, unknown>>>;
+        appId: z.ZodPipe<z.ZodUnknown, z.ZodTransform<AppId, unknown>>;
+        release: z.ZodPipe<z.ZodUnknown, z.ZodTransform<{
+           releaseId: ReleaseId;
+           appId: AppId;
+           artifact: {
+              artifactRef: ...;
+              artifactDigest: ...;
+              provenance: ...;
+           };
+        }, unknown>>;
+        releasePin: z.ZodLiteral<"pinned" | "floating">;
+        authority: z.ZodObject<{
+           authorityVersion: z.ZodLazy<z.ZodNumber>;
+           declaredOperationsDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<..., ...>>;
+           approvedGrants: z.ZodLazy<z.ZodReadonly<...>>;
+           approval: z.ZodNullable<z.ZodLazy<...>>;
+           byHand: z.ZodOptional<z.ZodLazy<...>>;
+        }, z.core.$strict>;
+        status: z.ZodLiteral<"disabled" | "enabled" | "deleted">;
       }
         | null;
      acceptedAt: number;
      creation: "fresh" | "replacement" | "reminted";
      plan:   | {
         installation: {
-           installationId: string;
-           instanceId: InstanceId | null;
-           appId: AppId;
-           release: {
-              releaseId: Schema.refine<ReleaseId, Schema.String>;
-              appId: Schema.refine<AppId, Schema.String>;
-              artifact: Schema.Struct<{
-                 artifactRef: ...;
-                 artifactDigest: ...;
-                 provenance: ...;
-              }>;
-           };
-           releasePin: "pinned" | "floating";
-           authority: {
-              authorityVersion: number;
-              declaredOperationsDigest: Sha256Digest;
-              approvedGrants: readonly Readonly<...>[];
-              approval: Readonly<...> | null;
-           };
-           status: "disabled" | "enabled" | "deleted";
+           installationId: z.ZodLazy<z.ZodString>;
+           instanceId: z.ZodNullable<z.ZodPipe<z.ZodUnknown, z.ZodTransform<..., ...>>>;
+           appId: z.ZodPipe<z.ZodUnknown, z.ZodTransform<AppId, unknown>>;
+           release: z.ZodPipe<z.ZodUnknown, z.ZodTransform<{
+              releaseId: ...;
+              appId: ...;
+              artifact: ...;
+           }, unknown>>;
+           releasePin: z.ZodLiteral<"pinned" | "floating">;
+           authority: z.ZodObject<{
+              authorityVersion: z.ZodLazy<...>;
+              declaredOperationsDigest: z.ZodPipe<..., ...>;
+              approvedGrants: z.ZodLazy<...>;
+              approval: z.ZodNullable<...>;
+              byHand: z.ZodOptional<...>;
+           }, z.core.$strict>;
+           status: z.ZodLiteral<"disabled" | "enabled" | "deleted">;
         };
         hasBackend: boolean;
         prepared: boolean;
@@ -1407,12 +1345,12 @@ type InstallationOperations = Readonly<{
            }>;
         };
         state: "pending";
-        phase?:   | "queued"
+        phase?:   | "done"
+           | "queued"
            | "downloading"
            | "checking"
            | "preparing"
-           | "activating"
-           | "done";
+           | "activating";
      };
    }
     | null>;
@@ -1434,6 +1372,7 @@ type InstallationOperations = Readonly<{
      state: "declined" | "waiting";
    }
     | null>;
+  hasDeclined: Promise<boolean>;
   progress: Promise<void>;
   declineUpdate: Promise<void>;
   hold: Promise<{
@@ -1483,6 +1422,8 @@ type InstallationOperations = Readonly<{
          };
         intent: "install-or-select" | "install-or-remint" | "create-only";
         firstRunUiCheck?: boolean;
+        defaultApp?: boolean;
+        addBack?: true;
         origin: "workflow" | "owner-direct";
       }
         | {
@@ -1519,10 +1460,10 @@ type InstallationOperations = Readonly<{
         };
       }
         | {
-        releaseId: string;
-        state: "declined" | "waiting";
-        declaredOperationsDigest: Sha256Digest;
-        asksDigest: Sha256Digest;
+        releaseId: z.ZodString;
+        state: z.ZodLiteral<"waiting" | "declined">;
+        declaredOperationsDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<Sha256Digest, unknown>>;
+        asksDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<Sha256Digest, unknown>>;
         authorityVersion: number;
         storeGeneration: string;
         requestId: string;
@@ -1563,113 +1504,58 @@ type InstallationOperations = Readonly<{
      instanceId: InstanceId;
      generation: string;
      baseline:   | {
-        installationId: string;
-        instanceId: InstanceId | null;
-        appId: AppId;
-        release: {
-           releaseId: Schema.refine<ReleaseId, Schema.String>;
-           appId: Schema.refine<AppId, Schema.String>;
-           artifact: Schema.Struct<{
-              artifactRef: Schema.refine<ArtifactRef, Schema.String>;
-              artifactDigest: Schema.refine<Sha256Digest, Schema.String>;
-              provenance: Schema.Struct<{
+        installationId: z.ZodLazy<z.ZodString>;
+        instanceId: z.ZodNullable<z.ZodPipe<z.ZodUnknown, z.ZodTransform<InstanceId, unknown>>>;
+        appId: z.ZodPipe<z.ZodUnknown, z.ZodTransform<AppId, unknown>>;
+        release: z.ZodPipe<z.ZodUnknown, z.ZodTransform<{
+           releaseId: ReleaseId;
+           appId: AppId;
+           artifact: {
+              artifactRef: ArtifactRef;
+              artifactDigest: Sha256Digest;
+              provenance: {
                  sourceRevision: ...;
                  sourceTreeDigest: ...;
                  buildRecipeDigest: ...;
-              }>;
-           }>;
-        };
-        releasePin: "pinned" | "floating";
-        authority: {
-           authorityVersion: number;
-           declaredOperationsDigest: Sha256Digest;
-           approvedGrants: readonly Readonly<{
-              capability:   | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...
-                 | ...;
-              capabilityApproved: true;
-              operations: readonly ...[];
-              fingerprints: Readonly<...>;
-              resources: ... | ...;
-           }>[];
-           approval:   | Readonly<{
-              by: ... | ... | ...;
-              at: number;
-              authorityVersion: number;
-            }>
-              | null;
-        };
-        status: "disabled" | "enabled" | "deleted";
+              };
+           };
+        }, unknown>>;
+        releasePin: z.ZodLiteral<"pinned" | "floating">;
+        authority: z.ZodObject<{
+           authorityVersion: z.ZodLazy<z.ZodNumber>;
+           declaredOperationsDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<Sha256Digest, unknown>>;
+           approvedGrants: z.ZodLazy<z.ZodReadonly<z.ZodArray<...>>>;
+           approval: z.ZodNullable<z.ZodLazy<z.ZodReadonly<...>>>;
+           byHand: z.ZodOptional<z.ZodLazy<z.ZodReadonly<...>>>;
+        }, z.core.$strict>;
+        status: z.ZodLiteral<"disabled" | "enabled" | "deleted">;
       }
         | null;
      acceptedAt: number;
      creation: "fresh" | "replacement" | "reminted";
      plan:   | {
         installation: {
-           installationId: string;
-           instanceId: InstanceId | null;
-           appId: AppId;
-           release: {
-              releaseId: Schema.refine<ReleaseId, Schema.String>;
-              appId: Schema.refine<AppId, Schema.String>;
-              artifact: Schema.Struct<{
-                 artifactRef: Schema.refine<..., ...>;
-                 artifactDigest: Schema.refine<..., ...>;
-                 provenance: Schema.Struct<...>;
-              }>;
-           };
-           releasePin: "pinned" | "floating";
-           authority: {
-              authorityVersion: number;
-              declaredOperationsDigest: Sha256Digest;
-              approvedGrants: readonly Readonly<{
-                 capability: ...;
-                 capabilityApproved: ...;
-                 operations: ...;
-                 fingerprints: ...;
-                 resources: ...;
-              }>[];
-              approval:   | Readonly<{
-                 by: ...;
-                 at: ...;
-                 authorityVersion: ...;
-               }>
-                 | null;
-           };
-           status: "disabled" | "enabled" | "deleted";
+           installationId: z.ZodLazy<z.ZodString>;
+           instanceId: z.ZodNullable<z.ZodPipe<z.ZodUnknown, z.ZodTransform<InstanceId, unknown>>>;
+           appId: z.ZodPipe<z.ZodUnknown, z.ZodTransform<AppId, unknown>>;
+           release: z.ZodPipe<z.ZodUnknown, z.ZodTransform<{
+              releaseId: ReleaseId;
+              appId: AppId;
+              artifact: {
+                 artifactRef: ...;
+                 artifactDigest: ...;
+                 provenance: ...;
+              };
+           }, unknown>>;
+           releasePin: z.ZodLiteral<"pinned" | "floating">;
+           authority: z.ZodObject<{
+              authorityVersion: z.ZodLazy<z.ZodNumber>;
+              declaredOperationsDigest: z.ZodPipe<z.ZodUnknown, z.ZodTransform<..., ...>>;
+              approvedGrants: z.ZodLazy<z.ZodReadonly<...>>;
+              approval: z.ZodNullable<z.ZodLazy<...>>;
+              byHand: z.ZodOptional<z.ZodLazy<...>>;
+           }, z.core.$strict>;
+           status: z.ZodLiteral<"disabled" | "enabled" | "deleted">;
         };
         hasBackend: boolean;
         prepared: boolean;
@@ -1727,12 +1613,12 @@ type InstallationOperations = Readonly<{
            }>;
         };
         state: "pending";
-        phase?:   | "queued"
+        phase?:   | "done"
+           | "queued"
            | "downloading"
            | "checking"
            | "preparing"
-           | "activating"
-           | "done";
+           | "activating";
      };
   }>;
   commit: Promise<InstallationCommit>;
@@ -1853,6 +1739,17 @@ Copies of verified artifacts near the reader, keyed by content digest. An entry
 holds only bytes that already matched its digest, so a hit is served without
 another store read or hash.
 
+---
+
+### TerminalRefusal
+
+```ts
+type TerminalRefusal =
+  "signed_out" | "key_revoked" | "key_scope" | "app_access";
+```
+
+Why a signed-in caller's open terminal is no longer allowed.
+
 ## Variables
 
 ### appTestCopyAuthoritySchema
@@ -1916,106 +1813,6 @@ const appTestCopySchema: ZodObject<
 ```
 
 Host-owned identity and fixed deadline of one disposable App-data sibling.
-
----
-
-### capabilityMethodKindSchema
-
-```ts
-const capabilityMethodKindSchema: Literals<
-  readonly ["json", "transport", "read", "write"]
->;
-```
-
-How an admitted capability method is exposed to the App.
-
----
-
-### capabilityMethodSchema
-
-```ts
-const capabilityMethodSchema: Union<
-  readonly [
-    Struct<{
-      kind: Literal<"transport">;
-      method: Literals<
-        readonly [
-          "GET",
-          "POST",
-          "PUT",
-          "DELETE",
-          "PATCH",
-          "HEAD",
-          "OPTIONS",
-          "ANY",
-        ]
-      >;
-      path: String;
-    }>,
-    Struct<{
-      kind: Literals<readonly ["json", "read", "write"]>;
-      method: Literals<
-        readonly ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]
-      >;
-      path: String;
-    }>,
-  ]
->;
-```
-
-The HTTP operation exposed by one capability method on an Oyster page.
-
----
-
-### capabilityDescriptorSchema
-
-```ts
-const capabilityDescriptorSchema: Struct<{
-  id: String;
-  version: Number;
-  base: String;
-  methods: $Record<
-    String,
-    Union<
-      readonly [
-        Struct<{
-          kind: Literal<"transport">;
-          method: Literals<
-            readonly [
-              "GET",
-              "POST",
-              "PUT",
-              "DELETE",
-              "PATCH",
-              "HEAD",
-              "OPTIONS",
-              "ANY",
-            ]
-          >;
-          path: String;
-        }>,
-        Struct<{
-          kind: Literals<readonly ["json", "read", "write"]>;
-          method: Literals<
-            readonly [
-              "GET",
-              "POST",
-              "PUT",
-              "DELETE",
-              "PATCH",
-              "HEAD",
-              "OPTIONS",
-            ]
-          >;
-          path: String;
-        }>,
-      ]
-    >
-  >;
-}>;
-```
-
-The serializable part of a capability admitted to an installation's page.
 
 ---
 
@@ -2172,7 +1969,8 @@ function verifyRelease(
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
-           | "apps.call"
+           | "team.shell"
+           | "team.settings"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -2186,15 +1984,17 @@ function verifyRelease(
            | "agent.read"
            | "agent.send"
            | "computer.create"
+           | "computer.manage"
            | "llm.generation"
            | "media.generation"
            | "media.share"
            | "games:servers"
            | "git.repository"
            | "apps.open"
+           | "apps.fork"
+           | "apps.call"
            | "app.storage"
            | "app.events.emit"
-           | "team.shell"
            | "marketplace.browse"
            | "marketplace.purchase"
            | "workflow.run"
@@ -2203,14 +2003,25 @@ function verifyRelease(
            | "world"
            | "channels.read"
            | "channels.personal.manage"
-          | "billing.read")[];
+           | "billing.read"
+           | "pages.read"
+          | "pages.manage")[];
         repositoryScopedKeys?: true;
         calls?: readonly Readonly<...>[];
         guidance?: string;
         handlers: readonly "file.open"[];
         receives?: readonly "git.push"[];
+        runsBeside?: readonly "git.push"[];
         icon?: string;
-        roles: readonly ("files" | "shell" | "inbox" | "media" | "sessions" | "terminal")[];
+        roles: readonly (
+           | "files"
+           | "settings"
+           | "shell"
+           | "inbox"
+           | "media"
+           | "sessions"
+           | "terminal"
+          | "pages")[];
         storage?: readonly Readonly<...>[];
         commands?: readonly Readonly<...>[];
         gills?: readonly AppDeclaredGill[];
@@ -2248,7 +2059,8 @@ function verifyRelease(
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
-           | "apps.call"
+           | "team.shell"
+           | "team.settings"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -2262,15 +2074,17 @@ function verifyRelease(
            | "agent.read"
            | "agent.send"
            | "computer.create"
+           | "computer.manage"
            | "llm.generation"
            | "media.generation"
            | "media.share"
            | "games:servers"
            | "git.repository"
            | "apps.open"
+           | "apps.fork"
+           | "apps.call"
            | "app.storage"
            | "app.events.emit"
-           | "team.shell"
            | "marketplace.browse"
            | "marketplace.purchase"
            | "workflow.run"
@@ -2279,14 +2093,25 @@ function verifyRelease(
            | "world"
            | "channels.read"
            | "channels.personal.manage"
-          | "billing.read")[];
+           | "billing.read"
+           | "pages.read"
+          | "pages.manage")[];
         repositoryScopedKeys?: true;
         calls?: readonly Readonly<...>[];
         guidance?: string;
         handlers: readonly "file.open"[];
         receives?: readonly "git.push"[];
+        runsBeside?: readonly "git.push"[];
         icon?: string;
-        roles: readonly ("files" | "shell" | "inbox" | "media" | "sessions" | "terminal")[];
+        roles: readonly (
+           | "files"
+           | "settings"
+           | "shell"
+           | "inbox"
+           | "media"
+           | "sessions"
+           | "terminal"
+          | "pages")[];
         storage?: readonly Readonly<...>[];
         commands?: readonly Readonly<...>[];
         gills?: readonly AppDeclaredGill[];
@@ -2317,7 +2142,8 @@ function verifyRelease(
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
-           | "apps.call"
+           | "team.shell"
+           | "team.settings"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -2331,15 +2157,17 @@ function verifyRelease(
            | "agent.read"
            | "agent.send"
            | "computer.create"
+           | "computer.manage"
            | "llm.generation"
            | "media.generation"
            | "media.share"
            | "games:servers"
            | "git.repository"
            | "apps.open"
+           | "apps.fork"
+           | "apps.call"
            | "app.storage"
            | "app.events.emit"
-           | "team.shell"
            | "marketplace.browse"
            | "marketplace.purchase"
            | "workflow.run"
@@ -2348,14 +2176,25 @@ function verifyRelease(
            | "world"
            | "channels.read"
            | "channels.personal.manage"
-          | "billing.read")[];
+           | "billing.read"
+           | "pages.read"
+          | "pages.manage")[];
         repositoryScopedKeys?: true;
         calls?: readonly Readonly<...>[];
         guidance?: string;
         handlers: readonly "file.open"[];
         receives?: readonly "git.push"[];
+        runsBeside?: readonly "git.push"[];
         icon?: string;
-        roles: readonly ("files" | "shell" | "inbox" | "media" | "sessions" | "terminal")[];
+        roles: readonly (
+           | "files"
+           | "settings"
+           | "shell"
+           | "inbox"
+           | "media"
+           | "sessions"
+           | "terminal"
+          | "pages")[];
         storage?: readonly Readonly<...>[];
         commands?: readonly Readonly<...>[];
         gills?: readonly AppDeclaredGill[];
@@ -2389,6 +2228,7 @@ function verifyRelease(
         label?: ... | ...;
         precheck?: ... | ...;
         firstRead?: ... | ...;
+        runsBeside?: ... | ...;
         present?: ... | ...;
      }>>>;
      toolFamily?: Readonly<{
@@ -2414,7 +2254,8 @@ function verifyRelease(
         | "computer.readFile"
         | "computer.writeFile"
         | "computer.execute"
-        | "apps.call"
+        | "team.shell"
+        | "team.settings"
         | "approvals"
         | "team.issue-index.read"
         | "agent.list"
@@ -2428,15 +2269,17 @@ function verifyRelease(
         | "agent.read"
         | "agent.send"
         | "computer.create"
+        | "computer.manage"
         | "llm.generation"
         | "media.generation"
         | "media.share"
         | "games:servers"
         | "git.repository"
         | "apps.open"
+        | "apps.fork"
+        | "apps.call"
         | "app.storage"
         | "app.events.emit"
-        | "team.shell"
         | "marketplace.browse"
         | "marketplace.purchase"
         | "workflow.run"
@@ -2445,7 +2288,9 @@ function verifyRelease(
         | "world"
         | "channels.read"
         | "channels.personal.manage"
-       | "billing.read")[];
+        | "billing.read"
+        | "pages.read"
+       | "pages.manage")[];
      repositoryScopedKeys?: true;
      calls?: readonly Readonly<{
         appId: string;
@@ -2454,8 +2299,17 @@ function verifyRelease(
      guidance?: string;
      handlers: readonly "file.open"[];
      receives?: readonly "git.push"[];
+     runsBeside?: readonly "git.push"[];
      icon?: string;
-     roles: readonly ("files" | "shell" | "inbox" | "media" | "sessions" | "terminal")[];
+     roles: readonly (
+        | "files"
+        | "settings"
+        | "shell"
+        | "inbox"
+        | "media"
+        | "sessions"
+        | "terminal"
+       | "pages")[];
      storage?: readonly Readonly<{
         key: string;
         scopes: readonly ...[];
@@ -2522,111 +2376,122 @@ standalone HTML.
 `Readonly`\<\{ `api?`: `Readonly`\<\{ `methods`: ...; `toolFamily?`: ...;
 `events?`: ...; \}\>; `displayName?`: `string`; `capabilities`: readonly ( \|
 `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \|
-`"computer.execute"` \| `"apps.call"` \| `"approvals"` \|
+`"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \|
 `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
 `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
 `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
-`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
-`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`)[];
-`repositoryScopedKeys?`: `true`; `calls?`: readonly `Readonly`\<...\>[];
-`guidance?`: `string`; `handlers`: readonly `"file.open"`[]; `receives?`:
-readonly `"git.push"`[]; `icon?`: `string`; `roles`: readonly (`"files"` \|
-`"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \| `"terminal"`)[];
-`storage?`: readonly `Readonly`\<...\>[]; `commands?`: readonly
-`Readonly`\<...\>[]; `gills?`: readonly `AppDeclaredGill`[]; `backend?`:
-`Readonly`\<\{ `bindings`: ...; `sync?`: ...; \}\>; \}\>; `format`:
-`"fungi-app-v1"`; `ui`: \{ `mediaType`: `"text/html; charset=utf-8"` \|
-`"application/vnd.fungi.app-assets+json"`; `artifactRef`: `ArtifactRef`;
-`digest`: `Sha256Digest`; `version`: `string`; `byteLength`: `number`; \};
-`backend`: \{ `mediaType`: `"application/vnd.fungi.app-backend+json"`;
+\| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
+`"pages.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`: readonly
+`Readonly`\<...\>[]; `guidance?`: `string`; `handlers`: readonly
+`"file.open"`[]; `receives?`: readonly `"git.push"`[]; `runsBeside?`: readonly
+`"git.push"`[]; `icon?`: `string`; `roles`: readonly ( \| `"files"` \|
+`"settings"` \| `"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \|
+`"terminal"` \| `"pages"`)[]; `storage?`: readonly `Readonly`\<...\>[];
+`commands?`: readonly `Readonly`\<...\>[]; `gills?`: readonly
+`AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...; `sync?`: ...;
+\}\>; \}\>; `format`: `"fungi-app-v1"`; `ui`: \{ `mediaType`:
+`"text/html; charset=utf-8"` \| `"application/vnd.fungi.app-assets+json"`;
 `artifactRef`: `ArtifactRef`; `digest`: `Sha256Digest`; `version`: `string`;
-`byteLength`: `number`; \}; \} \| \{ `declaration?`: `Readonly`\<\{ `api?`:
-`Readonly`\<\{ `methods`: ...; `toolFamily?`: ...; `events?`: ...; \}\>;
-`displayName?`: `string`; `capabilities`: readonly ( \| `"computer.list"` \|
-`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
-`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
+`byteLength`: `number`; \}; `backend`: \{ `mediaType`:
+`"application/vnd.fungi.app-backend+json"`; `artifactRef`: `ArtifactRef`;
+`digest`: `Sha256Digest`; `version`: `string`; `byteLength`: `number`; \}; \} \|
+\{ `declaration?`: `Readonly`\<\{ `api?`: `Readonly`\<\{ `methods`: ...;
+`toolFamily?`: ...; `events?`: ...; \}\>; `displayName?`: `string`;
+`capabilities`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \|
+`"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \|
+`"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \|
+`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
 `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
 `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
-`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`)[]; `repositoryScopedKeys?`:
-`true`; `calls?`: readonly `Readonly`\<...\>[]; `guidance?`: `string`;
-`handlers`: readonly `"file.open"`[]; `receives?`: readonly `"git.push"`[];
-`icon?`: `string`; `roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \|
-`"media"` \| `"sessions"` \| `"terminal"`)[]; `storage?`: readonly
-`Readonly`\<...\>[]; `commands?`: readonly `Readonly`\<...\>[]; `gills?`:
-readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...;
-`sync?`: ...; \}\>; \}\>; `format`: `"fungi-app-v1"`; `ui`: \{ `mediaType`:
+`"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \|
+`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
+`"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
+`"pages.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`: readonly
+`Readonly`\<...\>[]; `guidance?`: `string`; `handlers`: readonly
+`"file.open"`[]; `receives?`: readonly `"git.push"`[]; `runsBeside?`: readonly
+`"git.push"`[]; `icon?`: `string`; `roles`: readonly ( \| `"files"` \|
+`"settings"` \| `"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \|
+`"terminal"` \| `"pages"`)[]; `storage?`: readonly `Readonly`\<...\>[];
+`commands?`: readonly `Readonly`\<...\>[]; `gills?`: readonly
+`AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...; `sync?`: ...;
+\}\>; \}\>; `format`: `"fungi-app-v1"`; `ui`: \{ `mediaType`:
 `"text/html; charset=utf-8"` \| `"application/vnd.fungi.app-assets+json"`;
 `artifactRef`: `ArtifactRef`; `digest`: `Sha256Digest`; `version`: `string`;
 `byteLength`: `number`; \}; \} \| \{ `declaration?`: `Readonly`\<\{ `api?`:
 `Readonly`\<\{ `methods`: ...; `toolFamily?`: ...; `events?`: ...; \}\>;
 `displayName?`: `string`; `capabilities`: readonly ( \| `"computer.list"` \|
 `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
-`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"team.shell"` \| `"team.settings"` \| `"approvals"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
 `"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`)[]; `repositoryScopedKeys?`:
-`true`; `calls?`: readonly `Readonly`\<...\>[]; `guidance?`: `string`;
-`handlers`: readonly `"file.open"`[]; `receives?`: readonly `"git.push"`[];
-`icon?`: `string`; `roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \|
-`"media"` \| `"sessions"` \| `"terminal"`)[]; `storage?`: readonly
-`Readonly`\<...\>[]; `commands?`: readonly `Readonly`\<...\>[]; `gills?`:
-readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...;
-`sync?`: ...; \}\>; \}\>; `format`: `"fungi-app-v1"`; `backend`: \{ `mediaType`:
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
+`"pages.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`: readonly
+`Readonly`\<...\>[]; `guidance?`: `string`; `handlers`: readonly
+`"file.open"`[]; `receives?`: readonly `"git.push"`[]; `runsBeside?`: readonly
+`"git.push"`[]; `icon?`: `string`; `roles`: readonly ( \| `"files"` \|
+`"settings"` \| `"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \|
+`"terminal"` \| `"pages"`)[]; `storage?`: readonly `Readonly`\<...\>[];
+`commands?`: readonly `Readonly`\<...\>[]; `gills?`: readonly
+`AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: ...; `sync?`: ...;
+\}\>; \}\>; `format`: `"fungi-app-v1"`; `backend`: \{ `mediaType`:
 `"application/vnd.fungi.app-backend+json"`; `artifactRef`: `ArtifactRef`;
 `digest`: `Sha256Digest`; `version`: `string`; `byteLength`: `number`; \}; \};
 `api`: \| `Readonly`\<\{ `methods`: `Readonly`\<`Record`\<`string`,
 `Readonly`\<\{ `description`: `string`; `input`: \{ \[`key`: ...\]: ...; \};
 `output`: \{ \[`key`: ...\]: ...; \}; `effect`: ... \| ... \| ...; `requires`:
 readonly ...; `pending?`: ... \| ...; `hidden?`: ... \| ...; `label?`: ... \|
-...; `precheck?`: ... \| ...; `firstRead?`: ... \| ...; `present?`: ... \| ...;
-\}\>\>\>; `toolFamily?`: `Readonly`\<\{ `name`: `string`; `list`: `string`;
-`call`: `string`; \}\>; `events?`: `Readonly`\<`Record`\<`string`,
-`Readonly`\<\{ `description`: ...; `payload`: ...; \}\>\>\>; \}\> \| `null`;
-`declaration`: \| `Readonly`\<\{ `api?`: `Readonly`\<\{ `methods`:
-`Readonly`\<`Record`\<..., ...\>\>; `toolFamily?`: `Readonly`\<...\>; `events?`:
-`Readonly`\<...\>; \}\>; `displayName?`: `string`; `capabilities`: readonly ( \|
-`"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \|
-`"computer.execute"` \| `"apps.call"` \| `"approvals"` \|
-`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
-`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
-`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
-`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`)[];
-`repositoryScopedKeys?`: `true`; `calls?`: readonly `Readonly`\<\{ `appId`:
-`string`; `methods`: readonly ...[]; \}\>[]; `guidance?`: `string`; `handlers`:
-readonly `"file.open"`[]; `receives?`: readonly `"git.push"`[]; `icon?`:
-`string`; `roles`: readonly (`"files"` \| `"shell"` \| `"inbox"` \| `"media"` \|
-`"sessions"` \| `"terminal"`)[]; `storage?`: readonly `Readonly`\<\{ `key`:
-`string`; `scopes`: readonly ...[]; `maxBytes`: `number`; \}\>[]; `commands?`:
-readonly `Readonly`\<\{ `id`: `string`; `title`: `string`; `category`: `string`;
-`description?`: ... \| ...; `sigil?`: ... \| ...; `projections?`: ... \| ...;
-\}\>[]; `gills?`: readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{
-`bindings`: readonly `Readonly`\<...\>[]; `sync?`: `Readonly`\<...\>; \}\>; \}\>
-\| `null`; `ui`: \| `Readonly`\<\{ `kind`: `"html"`; `artifactRef`:
-`ArtifactRef`; `digest`: `Sha256Digest`; \}\> \| `Readonly`\<\{ `kind`:
-`"assets"`; `build`: \{ `format`: `"fungi-assets-v1"`; `base`: `string`;
-`assets`: readonly `object`[]; \}; \}\> \| `null`; `backend`: \| `Readonly`\<\{
-`artifactRef`: `ArtifactRef`; `digest`: `Sha256Digest`; \}\> \| `null`; \}\>\>
+...; `precheck?`: ... \| ...; `firstRead?`: ... \| ...; `runsBeside?`: ... \|
+...; `present?`: ... \| ...; \}\>\>\>; `toolFamily?`: `Readonly`\<\{ `name`:
+`string`; `list`: `string`; `call`: `string`; \}\>; `events?`:
+`Readonly`\<`Record`\<`string`, `Readonly`\<\{ `description`: ...; `payload`:
+...; \}\>\>\>; \}\> \| `null`; `declaration`: \| `Readonly`\<\{ `api?`:
+`Readonly`\<\{ `methods`: `Readonly`\<`Record`\<..., ...\>\>; `toolFamily?`:
+`Readonly`\<...\>; `events?`: `Readonly`\<...\>; \}\>; `displayName?`: `string`;
+`capabilities`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \|
+`"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \|
+`"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \|
+`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
+`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
+`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \|
+`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
+`"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
+`"pages.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`: readonly
+`Readonly`\<\{ `appId`: `string`; `methods`: readonly ...[]; \}\>[];
+`guidance?`: `string`; `handlers`: readonly `"file.open"`[]; `receives?`:
+readonly `"git.push"`[]; `runsBeside?`: readonly `"git.push"`[]; `icon?`:
+`string`; `roles`: readonly ( \| `"files"` \| `"settings"` \| `"shell"` \|
+`"inbox"` \| `"media"` \| `"sessions"` \| `"terminal"` \| `"pages"`)[];
+`storage?`: readonly `Readonly`\<\{ `key`: `string`; `scopes`: readonly ...[];
+`maxBytes`: `number`; \}\>[]; `commands?`: readonly `Readonly`\<\{ `id`:
+`string`; `title`: `string`; `category`: `string`; `description?`: ... \| ...;
+`sigil?`: ... \| ...; `projections?`: ... \| ...; \}\>[]; `gills?`: readonly
+`AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: readonly
+`Readonly`\<...\>[]; `sync?`: `Readonly`\<...\>; \}\>; \}\> \| `null`; `ui`: \|
+`Readonly`\<\{ `kind`: `"html"`; `artifactRef`: `ArtifactRef`; `digest`:
+`Sha256Digest`; \}\> \| `Readonly`\<\{ `kind`: `"assets"`; `build`: \{ `format`:
+`"fungi-assets-v1"`; `base`: `string`; `assets`: readonly `object`[]; \}; \}\>
+\| `null`; `backend`: \| `Readonly`\<\{ `artifactRef`: `ArtifactRef`; `digest`:
+`Sha256Digest`; \}\> \| `null`; \}\>\>
 
 ---
 
@@ -2649,7 +2514,8 @@ function resolveBackend(store, release): Promise<
         | "computer.readFile"
         | "computer.writeFile"
         | "computer.execute"
-        | "apps.call"
+        | "team.shell"
+        | "team.settings"
         | "approvals"
         | "team.issue-index.read"
         | "agent.list"
@@ -2663,15 +2529,17 @@ function resolveBackend(store, release): Promise<
         | "agent.read"
         | "agent.send"
         | "computer.create"
+        | "computer.manage"
         | "llm.generation"
         | "media.generation"
         | "media.share"
         | "games:servers"
         | "git.repository"
         | "apps.open"
+        | "apps.fork"
+        | "apps.call"
         | "app.storage"
         | "app.events.emit"
-        | "team.shell"
         | "marketplace.browse"
         | "marketplace.purchase"
         | "workflow.run"
@@ -2680,7 +2548,9 @@ function resolveBackend(store, release): Promise<
         | "world"
         | "channels.read"
         | "channels.personal.manage"
-       | "billing.read")[];
+        | "billing.read"
+        | "pages.read"
+       | "pages.manage")[];
      repositoryScopedKeys?: true;
      calls?: readonly Readonly<{
         appId: ...;
@@ -2689,8 +2559,17 @@ function resolveBackend(store, release): Promise<
      guidance?: string;
      handlers: readonly "file.open"[];
      receives?: readonly "git.push"[];
+     runsBeside?: readonly "git.push"[];
      icon?: string;
-     roles: readonly ("files" | "shell" | "inbox" | "media" | "sessions" | "terminal")[];
+     roles: readonly (
+        | "files"
+        | "settings"
+        | "shell"
+        | "inbox"
+        | "media"
+        | "sessions"
+        | "terminal"
+       | "pages")[];
      storage?: readonly Readonly<{
         key: ...;
         scopes: ...;
@@ -2732,26 +2611,28 @@ root artifact, then the backend descriptor it names.
 `methods`: `Readonly`\<...\>; `toolFamily?`: ... \| ...; `events?`: ... \| ...;
 \}\>; `displayName?`: `string`; `capabilities`: readonly ( \| `"computer.list"`
 \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
-`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"team.shell"` \| `"team.settings"` \| `"approvals"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
 `"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`)[]; `repositoryScopedKeys?`:
-`true`; `calls?`: readonly `Readonly`\<\{ `appId`: ...; `methods`: ...; \}\>[];
-`guidance?`: `string`; `handlers`: readonly `"file.open"`[]; `receives?`:
-readonly `"git.push"`[]; `icon?`: `string`; `roles`: readonly (`"files"` \|
-`"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \| `"terminal"`)[];
-`storage?`: readonly `Readonly`\<\{ `key`: ...; `scopes`: ...; `maxBytes`: ...;
-\}\>[]; `commands?`: readonly `Readonly`\<\{ `id`: ...; `title`: ...;
-`category`: ...; `description?`: ...; `sigil?`: ...; `projections?`: ...;
-\}\>[]; `gills?`: readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{
-`bindings`: readonly ...[]; `sync?`: ... \| ...; \}\>; \}\> \| `null`; \}\> \|
-`null`\>
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
+`"pages.manage"`)[]; `repositoryScopedKeys?`: `true`; `calls?`: readonly
+`Readonly`\<\{ `appId`: ...; `methods`: ...; \}\>[]; `guidance?`: `string`;
+`handlers`: readonly `"file.open"`[]; `receives?`: readonly `"git.push"`[];
+`runsBeside?`: readonly `"git.push"`[]; `icon?`: `string`; `roles`: readonly (
+\| `"files"` \| `"settings"` \| `"shell"` \| `"inbox"` \| `"media"` \|
+`"sessions"` \| `"terminal"` \| `"pages"`)[]; `storage?`: readonly
+`Readonly`\<\{ `key`: ...; `scopes`: ...; `maxBytes`: ...; \}\>[]; `commands?`:
+readonly `Readonly`\<\{ `id`: ...; `title`: ...; `category`: ...;
+`description?`: ...; `sigil?`: ...; `projections?`: ...; \}\>[]; `gills?`:
+readonly `AppDeclaredGill`[]; `backend?`: `Readonly`\<\{ `bindings`: readonly
+...[]; `sync?`: ... \| ...; \}\>; \}\> \| `null`; \}\> \| `null`\>
 
 ## References
 

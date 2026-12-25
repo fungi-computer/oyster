@@ -20,6 +20,7 @@ import {
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 
+import { appAnswer } from "./app-answer.fixture.mjs";
 import { grantDeclaredAppCapabilities } from "./owner-grants.fixture.mjs";
 import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 import {
@@ -574,7 +575,7 @@ try {
       `The host wake never synced the saved edit: ${JSON.stringify(synced)}`,
     );
     await delay(250);
-    synced = await call("bonsai", "files.read", {
+    synced = await appAnswer(call, "bonsai", "files.read", {
       repo: "pond",
       ref: "main",
       path: "hello.txt",
@@ -583,7 +584,10 @@ try {
   assert.equal(synced.text, "hello from Inkcap\n");
   assert.equal(synced.version, saved.revision);
   const landed = commitDetail.parse(
-    await call("bonsai", "commits.get", { repo: "pond", hash: synced.commit }),
+    await appAnswer(call, "bonsai", "commits.get", {
+      repo: "pond",
+      hash: synced.commit,
+    }),
   );
   assert.deepEqual(
     landed.commit.parents,

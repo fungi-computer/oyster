@@ -5,7 +5,7 @@ import { deriveDeclaredOperations } from "../src/apps/operations.js";
 import {
   applyGrantCommand,
   applyInstallationCommand,
-} from "../src/apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 import { declaration, descriptors, release } from "./apps-fixture.js";
 
 it("member install grants only app.storage and owner install grants the declared ordinary capabilities", async () => {
@@ -198,7 +198,7 @@ it("pre-grants the declared Shell only when the host attests its built-in instal
       declaredOperations: snapshot,
       now: 1000,
       identity: { installationId: "tourtois", instanceId: null },
-      builtInShell: true,
+      builtInAccess: "team.shell",
     },
   );
   if (Result.isFailure(outcome)) throw new Error(outcome.failure.code);
@@ -290,7 +290,7 @@ import { appDeclarationSchema } from "@fungi.computer/puffball/app";
 import type {
   InstallationContext,
   Installation,
-} from "../src/apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 async function installed(grants: "none" | "declared" = "declared") {
   const snapshot = await deriveDeclaredOperations(

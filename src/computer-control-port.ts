@@ -9,7 +9,7 @@ import type {
   computerStateSchema,
   LocalBackendAttachInput,
 } from "@fungi.computer/computer/fleet/wire";
-import type { teamComputerDirectorySchema } from "@fungi.computer/nacre/workbench";
+import type { teamComputerListingSchema } from "@fungi.computer/nacre/workbench";
 import type { InvocationContext } from "@fungi.computer/mycelium";
 
 /** Host policy stays outside this family: Hub admits funded slots, standalone
@@ -20,7 +20,7 @@ export type ComputerControlPort = Readonly<{
   list(
     page: z.output<typeof computerPageSchema>,
     context: InvocationContext,
-  ): Promise<z.output<typeof teamComputerDirectorySchema>>;
+  ): Promise<z.output<typeof teamComputerListingSchema>>;
   /** Read liveness without waking the Computer. */
   state(
     computerId: string,

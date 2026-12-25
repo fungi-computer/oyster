@@ -15,9 +15,10 @@
  *   host's storage owner, bumps the key's revision and is published to
  *   `appStorage.watch` subscribers, exactly like a write from the App's UI.
  *   A push that writes a key therefore refreshes every open UI watching it.
- * - **Same limits.** Declared keys, scopes, per-key size and quotas, and
- *   `basedOn` compare-and-set apply unchanged; rejections use Agar's
- *   `AppStorageError` codes.
+ * - **Same limits.** Declared keys, scopes, per-key size and `basedOn`
+ *   compare-and-set apply unchanged; rejections use Agar's `AppStorageError`
+ *   codes. A Team without credit has an allowance per App and per Team; one
+ *   with credit has none.
  */
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
@@ -111,6 +112,7 @@ export const appStorageSchemaStatements = [
     address TEXT NOT NULL, app_id TEXT NOT NULL, key TEXT NOT NULL,
     scope TEXT NOT NULL CHECK(scope IN ('team','member')), member_id TEXT NOT NULL, membership_version INTEGER NOT NULL,
     value TEXT NOT NULL, revision INTEGER NOT NULL, bytes INTEGER NOT NULL,
+    write_id TEXT, write_member TEXT,
     PRIMARY KEY(address,app_id,key,scope,member_id,membership_version),
     CHECK((scope='team' AND member_id='' AND membership_version=0) OR (scope='member' AND member_id<>'' AND membership_version>0))) STRICT`,
   `CREATE INDEX IF NOT EXISTS hub_app_storage_member ON hub_app_storage(member_id) WHERE scope='member'`,
@@ -118,6 +120,17 @@ export const appStorageSchemaStatements = [
   `INSERT OR IGNORE INTO hub_app_storage_clock VALUES(1,0)`,
   `CREATE TABLE IF NOT EXISTS hub_app_storage_writes (address TEXT NOT NULL, member_id TEXT NOT NULL, membership_version INTEGER NOT NULL, started_at INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(address,member_id,membership_version)) STRICT`,
 ] as const;
+
+/**
+ * Stores made before writes were named gain the two columns, empty: their rows
+ * stay as they are, and nothing can follow them until they are next written.
+ */
+function addWriteNameColumns(sql: WatchdogSqliteOwner["sql"]) {
+  const columns = sql.exec("PRAGMA table_info(hub_app_storage)").toArray();
+  for (const column of ["write_id", "write_member"])
+    if (!columns.some(({ name }) => name === column))
+      sql.exec(`ALTER TABLE hub_app_storage ADD COLUMN ${column} TEXT`);
+}
 
 /**
  * Values and their quota charges share one SQLite statement, including
@@ -200,6 +213,8 @@ const storedLayer = Schema.Struct({
   value: Schema.fromJsonString(Schema.Json),
   revision,
   bytes: Schema.Int,
+  write_id: Schema.NullOr(Schema.String),
+  write_member: Schema.NullOr(Schema.String),
 });
 const storedKey = Schema.Struct({ key: Schema.String });
 const usageSchema = Schema.Struct({ bytes: Schema.Int, app_bytes: Schema.Int });
@@ -676,16 +691,68 @@ function withinDepth(value: Schema.Json, depth = 0): boolean {
   return Object.values(value).every((child) => withinDepth(child, depth + 1));
 }
 
+/** Saves one person may make in one App within a minute without credit. */
+const freeSavesPerMinute = 60;
+/** More than a person makes by hand; reported, never refused. */
+const manySavesPerMinute = 600;
+
+/** The refusal credit lifts; every other one stands whatever the funding. */
+class FreeAllowanceUsed extends AppStorageError {}
+/** The refusal of a 61st save; a loop meets it again and again. */
+class FreeSavesUsed extends FreeAllowanceUsed {}
+/** How long "no credit" stands for that loop before Billing is asked again. */
+const noCreditMs = 5_000;
+
+const shownSize = (bytes: number) =>
+  bytes % (1024 * 1024) === 0
+    ? `${String(bytes / (1024 * 1024))} MiB`
+    : `${String(Math.ceil(bytes / 1024))} KiB`;
+
+/**
+ * Refuse a save past what a Team without credit may keep. A save that adds
+ * nothing always passes, so a Team whose credit ended can still change and
+ * shrink all it has.
+ */
+function requireFreeAllowance(
+  usage: typeof usageSchema.Type,
+  added: number,
+): void {
+  if (added <= 0) return;
+  const { appBytes, teamBytes } = appStorageLimits;
+  const appFull = usage.app_bytes + added > appBytes;
+  if (!appFull && usage.bytes + added <= teamBytes) return;
+  const [who, used, limit] = appFull
+    ? ["This App has", usage.app_bytes, appBytes]
+    : ["This Team's Apps have", usage.bytes, teamBytes];
+  throw new FreeAllowanceUsed("quota_exceeded", {
+    message: `${who} ${shownSize(used)} saved, and this change adds ${shownSize(added)}. Without credit the most is ${shownSize(limit)}. A Team owner can add credit for more space.`,
+  });
+}
+
 /** One SQLite owner for scoped App values; its views bind the admitted member. */
 export function createAppStorage(options: {
   /** The SQLite connection shared with installation and membership changes. */
   sql: WatchdogSqliteOwner["sql"];
-  /** Millisecond clock used for the existing per-principal write-rate limit. */
+  /**
+   * The Team's funding, asked only when a save would pass the free allowance:
+   * its bytes, or 60 saves a minute for one person in one App. Credit lifts
+   * both. A host that bills nobody leaves it out: no byte allowance, and the
+   * 60 saves stay.
+   */
+  fundingClass?: () => Promise<"funded" | "unfunded">;
+  /**
+   * Told once a minute when one person's saves in one App reach 600, which
+   * looks like a loop. Called inside the save's transaction, so it only notes
+   * the fact and never throws.
+   */
+  onManySaves?: (saves: Readonly<{ address: string; appId: string }>) => void;
+  /** Millisecond clock used for the count of saves per person and minute. */
   now?: () => number;
   /** Commit the supplied mutation atomically before publishing its invalidation. */
   commit: <A>(body: () => A) => Effect.Effect<A, Error>;
 }) {
   const { sql } = options;
+  const clock = () => (options.now ?? Date.now)();
   type Notice = AppStorageEvent &
     Readonly<{ address: string; memberId: string }>;
   const listeners = new Set<(notice: Notice) => void>();
@@ -705,11 +772,12 @@ export function createAppStorage(options: {
     for (const listener of listeners) listener(notice);
   };
   for (const statement of appStorageSchemaStatements) sql.exec(statement);
+  addWriteNameColumns(sql);
   initializeStorageUsage(sql);
   const layers = (admission: MutationAdmission, key: string) =>
     sql
       .exec(
-        "SELECT scope,value,revision,bytes FROM hub_app_storage WHERE address=? AND app_id=? AND key=? AND (scope='team' OR (member_id=? AND membership_version=?))",
+        "SELECT scope,value,revision,bytes,write_id,write_member FROM hub_app_storage WHERE address=? AND app_id=? AND key=? AND (scope='team' OR (member_id=? AND membership_version=?))",
         admission.address,
         admission.appId,
         key,
@@ -731,8 +799,11 @@ export function createAppStorage(options: {
       .toArray()[0];
     return Schema.decodeUnknownSync(clockSchema)(row).revision;
   };
-  const consumeWrite = (admission: MutationAdmission) => {
-    const now = (options.now ?? Date.now)();
+  const consumeWrite = (
+    admission: MutationAdmission,
+    fundingClass: "funded" | "unfunded",
+  ) => {
+    const now = clock();
     const row = sql
       .exec(
         "SELECT started_at,count FROM hub_app_storage_writes WHERE address=? AND member_id=? AND membership_version=?",
@@ -748,16 +819,30 @@ export function createAppStorage(options: {
             Schema.Struct({ started_at: Schema.Int, count: Schema.Int }),
           )(row);
     const current = saved !== null && now < saved.started_at + 60000;
-    if (current && saved.count >= 60)
-      throw new AppStorageError("quota_exceeded");
+    const count = current ? saved.count + 1 : 1;
+    // Only credit takes a count past the limit, so a higher count says that
+    // this minute's credit was read: a busy App asks Billing once a minute.
+    if (
+      count === freeSavesPerMinute + 1 &&
+      (fundingClass === "unfunded" || options.fundingClass === undefined)
+    )
+      throw new FreeSavesUsed("quota_exceeded", {
+        message:
+          "This App saved 60 times within a minute, the most for one person. Try again in a minute.",
+      });
     sql.exec(
       "INSERT INTO hub_app_storage_writes(address,member_id,membership_version,started_at,count) VALUES(?,?,?,?,?) ON CONFLICT(address,member_id,membership_version) DO UPDATE SET started_at=excluded.started_at,count=excluded.count",
       admission.address,
       writerIdentity(admission).memberId,
       writerIdentity(admission).membershipVersion,
       current ? saved.started_at : now,
-      current ? saved.count + 1 : 1,
+      count,
     );
+    if (count === manySavesPerMinute)
+      options.onManySaves?.({
+        address: admission.address,
+        appId: admission.appId,
+      });
   };
   const requireWritable = (
     admission: MutationAdmission,
@@ -776,8 +861,9 @@ export function createAppStorage(options: {
   };
   const mutate = (
     admission: MutationAdmission,
-    input: AppStorageReset,
+    input: AppStorageReset & Pick<AppStorageWrite, "writeId" | "follows">,
     value: Schema.Json | undefined,
+    fundingClass: "funded" | "unfunded",
   ) => {
     requireWritable(admission, input.scope);
     const declared = declare(admission, input.key);
@@ -786,7 +872,14 @@ export function createAppStorage(options: {
     const current = layers(admission, input.key).find(
       (row) => row.scope === input.scope,
     );
-    if ((current?.revision ?? null) !== input.basedOn)
+    // The compare-and-set: the revision the writer saw, or the writer's own
+    // earlier write, still unanswered when this one was sent.
+    const writer = writerIdentity(admission).memberId;
+    const follows =
+      input.follows !== undefined &&
+      current?.write_id === input.follows &&
+      current.write_member === writer;
+    if ((current?.revision ?? null) !== input.basedOn && !follows)
       throw new AppStorageError("conflict");
     const memberId =
       input.scope === "member" ? writerIdentity(admission).memberId : "";
@@ -795,7 +888,7 @@ export function createAppStorage(options: {
         ? writerIdentity(admission).membershipVersion
         : 0;
     if (value === undefined) {
-      consumeWrite(admission);
+      consumeWrite(admission, fundingClass);
       sql.exec(
         "DELETE FROM hub_app_storage WHERE address=? AND app_id=? AND key=? AND scope=? AND member_id=? AND membership_version=?",
         admission.address,
@@ -822,16 +915,12 @@ export function createAppStorage(options: {
         )
         .toArray()[0],
     );
-    const delta = bytes - (current?.bytes ?? 0);
-    if (
-      usage.bytes + delta > appStorageLimits.teamBytes ||
-      usage.app_bytes + delta > appStorageLimits.appBytes
-    )
-      throw new AppStorageError("quota_exceeded");
-    consumeWrite(admission);
+    if (fundingClass === "unfunded")
+      requireFreeAllowance(usage, bytes - (current?.bytes ?? 0));
+    consumeWrite(admission, fundingClass);
     const revision = nextRevision();
     sql.exec(
-      "INSERT INTO hub_app_storage(address,app_id,key,scope,member_id,membership_version,value,revision,bytes) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(address,app_id,key,scope,member_id,membership_version) DO UPDATE SET value=excluded.value,revision=excluded.revision,bytes=excluded.bytes",
+      "INSERT INTO hub_app_storage(address,app_id,key,scope,member_id,membership_version,value,revision,bytes,write_id,write_member) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(address,app_id,key,scope,member_id,membership_version) DO UPDATE SET value=excluded.value,revision=excluded.revision,bytes=excluded.bytes,write_id=excluded.write_id,write_member=excluded.write_member",
       admission.address,
       admission.appId,
       input.key,
@@ -841,6 +930,8 @@ export function createAppStorage(options: {
       encoded,
       revision,
       bytes,
+      input.writeId ?? null,
+      writer,
     );
     return { revision };
   };
@@ -883,6 +974,7 @@ export function createAppStorage(options: {
   const claimLayer = (
     admission: MutationAdmission,
     input: AppStorageClaim,
+    fundingClass: "funded" | "unfunded",
   ): AppStorageClaimed => {
     requireWritable(admission, input.scope);
     const declared = declare(admission, input.key);
@@ -901,25 +993,55 @@ export function createAppStorage(options: {
       admission,
       { key: input.key, scope: input.scope, basedOn: null },
       input.value,
+      fundingClass,
     );
     return { value: input.value, revision, claimed: true };
   };
+  let noCreditUntil = 0;
+  /**
+   * Commit within the free allowance. Only a save past it waits for the Team's
+   * funding, and commits again without the allowance when there is credit.
+   * A Team without credit that keeps saving past 60 a minute gets its refusal
+   * from memory for a few seconds, so its loop never reaches Billing each time.
+   */
+  const commitFunded = <A>(
+    body: (fundingClass: "funded" | "unfunded") => A,
+  ): Effect.Effect<A, Error> => {
+    const { fundingClass } = options;
+    if (fundingClass === undefined) return options.commit(() => body("funded"));
+    return options
+      .commit(() => body("unfunded"))
+      .pipe(
+        Effect.catch((refusal) =>
+          refusal instanceof FreeAllowanceUsed &&
+          !(refusal instanceof FreeSavesUsed && clock() < noCreditUntil)
+            ? Effect.tryPromise({ try: fundingClass, catch: unavailable }).pipe(
+                Effect.flatMap((funding) => {
+                  if (funding === "funded")
+                    return options.commit(() => body("funded"));
+                  if (refusal instanceof FreeSavesUsed)
+                    noCreditUntil = clock() + noCreditMs;
+                  return Effect.fail(refusal);
+                }),
+              )
+            : Effect.fail(refusal),
+        ),
+      );
+  };
   const commitClaim = (admission: MutationAdmission, input: AppStorageClaim) =>
     Effect.uninterruptible(
-      options
-        .commit(() => claimLayer(admission, input))
-        .pipe(
-          Effect.tap((result) =>
-            Effect.sync(() => {
-              if (result.claimed)
-                publish(
-                  admission,
-                  { key: input.key, scope: input.scope, basedOn: null },
-                  result,
-                );
-            }),
-          ),
+      commitFunded((funding) => claimLayer(admission, input, funding)).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            if (result.claimed)
+              publish(
+                admission,
+                { key: input.key, scope: input.scope, basedOn: null },
+                result,
+              );
+          }),
         ),
+      ),
     );
   const commitMutation = (
     admission: MutationAdmission,
@@ -927,15 +1049,13 @@ export function createAppStorage(options: {
     value: Schema.Json | undefined,
   ) =>
     Effect.uninterruptible(
-      options
-        .commit(() => mutate(admission, input, value))
-        .pipe(
-          Effect.tap((result) =>
-            Effect.sync(() => {
-              publish(admission, input, result);
-            }),
-          ),
+      commitFunded((funding) => mutate(admission, input, value, funding)).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            publish(admission, input, result);
+          }),
         ),
+      ),
     );
   return {
     /** The keys an App has something saved under, for the Team or this member. */

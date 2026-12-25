@@ -42,10 +42,11 @@ import {
   installationCommandSchema,
   installationSchema,
   type Installation,
-} from "../../src/apps/installation.js";
-import { appPermissionPageSchema } from "../../src/apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
+import { appPermissionPageSchema } from "@fungi.computer/nacre/app-permissions";
 import {
   installStandaloneAppSet,
+  selectStarterApps,
   type StarterAppReview,
   type StarterAppSource,
 } from "../../src/standalone/app-set.js";
@@ -58,7 +59,7 @@ import {
   InstallationObservationError,
 } from "../../src/installation-client.js";
 import type { UiBootCheckOutcome } from "../../src/boot-gate.js";
-import { instanceIds } from "../../src/instance-id.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
   olderOysterStoreCode,
   olderOysterStoreMessage,
@@ -143,7 +144,7 @@ it("admits the installer's current Grove asset recipe through the canonical buil
   expect(normalized.recipe.assetBase).toBe("./");
 });
 
-it("lists the seven standalone starter Apps, with Tourtois first", () => {
+it("lists the eight standalone starter Apps, with Tourtois first", () => {
   expect(standaloneAppSet.map((app) => app.installationId)).toEqual([
     "tourtois",
     "bonsai",
@@ -152,6 +153,7 @@ it("lists the seven standalone starter Apps, with Tourtois first", () => {
     "trellis",
     "prints",
     "grove",
+    "settings",
   ]);
 });
 
@@ -282,8 +284,10 @@ function starterRegistry(
         declaration: defaultDeclaration,
         declaredOperations: operations,
         now: 1,
-        builtInShell:
-          command.kind === "install" && installationId === "tourtois",
+        builtInAccess:
+          command.kind === "install" && installationId === "tourtois"
+            ? "team.shell"
+            : null,
         identity: {
           installationId,
           instanceId: current?.instanceId ?? instanceIds.instance.generate(),
@@ -959,6 +963,22 @@ it("installs only the named Apps, in starter order, and nothing else", async () 
   ).toHaveLength(2);
 });
 
+it("takes an App by its own name, or by the slot it is installed in", () => {
+  expect(selectStarterApps(["terrarium"])).toEqual(
+    selectStarterApps(["settings"]),
+  );
+  expect(selectStarterApps(["terrarium"])).toMatchObject([
+    { installationId: "settings", displayName: "Settings" },
+  ]);
+});
+
+it("updates the desktop together with its Settings App", () => {
+  expect(
+    selectStarterApps(["tourtois"]).map(({ installationId }) => installationId),
+  ).toEqual(["tourtois", "settings"]);
+  expect(selectStarterApps(["grove"])).toHaveLength(1);
+});
+
 it("refuses an unknown App name before building anything", async () => {
   const calls = oyster();
   await expect(
@@ -1256,14 +1276,12 @@ it("reports the App, current step and elapsed time even during a stalled status 
       }
       return Promise.resolve(registry.route(url, init));
     });
-    await install([], 1, undefined, (line) => messages.push(line), [
-      "tourtois",
-    ]);
+    await install([], 1, undefined, (line) => messages.push(line), ["grove"]);
     vi.advanceTimersByTime(30_000);
     expect(timeout).toHaveBeenCalledWith(20 * 60_000);
     expect(messages.filter((line) => line.includes("elapsed"))).toEqual([
-      "tourtois building on the Computer (30s elapsed)",
-      "tourtois — Connection lost. Waiting for the build's own report. (60s elapsed)",
+      "grove building on the Computer (30s elapsed)",
+      "grove — Connection lost. Waiting for the build's own report. (60s elapsed)",
     ]);
     expect(messages.at(-1)).toContain(
       "The Computer stopped responding during the build.",
@@ -1497,6 +1515,7 @@ it("clones each App's own repository and roots its recipe there", async () => {
     expect(entries).toEqual([
       "index.html",
       "web/index.html",
+      "index.html",
       "index.html",
       "index.html",
       "index.html",

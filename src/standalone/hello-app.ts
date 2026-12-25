@@ -35,6 +35,8 @@ const exists = (path: string) =>
     () => false,
   );
 
+// This commit is Oyster's own: the person's signing and hooks would stop it
+// (stdin is closed) or ask them about a commit they did not make.
 const git = async (
   directory: string,
   args: readonly string[],
@@ -48,6 +50,10 @@ const git = async (
           "user.name=Oyster",
           "-c",
           "user.email=oyster@example.invalid",
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "core.hooksPath=/dev/null",
           ...args,
         ],
         directory,

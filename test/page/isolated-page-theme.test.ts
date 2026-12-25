@@ -8,27 +8,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("keeps framed permissions in their shell's theme, including later changes", async () => {
-  const shell = document.createElement("div");
-  shell.dataset.theme = "mocha";
-  const appearance = new EventTarget();
-  vi.stubGlobal("matchMedia", () =>
-    Object.assign(appearance, { matches: false }),
-  );
-  bootstrapIsolatedPageTheme(shell);
-  expect(document.documentElement.dataset.theme).toBe("mocha");
-  appearance.dispatchEvent(new Event("change"));
-  expect(document.documentElement.dataset.theme).toBe("mocha");
-  shell.dataset.theme = "latte";
-  await vi.waitFor(() => {
-    expect(document.documentElement.dataset.theme).toBe("latte");
-  });
-  window.dispatchEvent(new Event("pagehide"));
-  shell.dataset.theme = "mocha";
-  await Promise.resolve();
-  expect(document.documentElement.dataset.theme).toBe("latte");
-});
-
 it("follows the OS for a standalone page and stops listening on pagehide", () => {
   const appearance = Object.assign(new EventTarget(), { matches: false });
   vi.stubGlobal("matchMedia", () => appearance);

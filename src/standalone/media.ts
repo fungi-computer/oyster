@@ -407,6 +407,7 @@ function standaloneMediaService(
     voices: openVoiceLibrary(voiceNamespace, env.MEDIA_OPERATION),
     provider,
     gatewayUnavailableHelp: "Set AI_GATEWAY_ID in your Oyster's configuration.",
+    ownerPaysModel: true,
     destination: admittedDestination,
   };
   if (limit === undefined)

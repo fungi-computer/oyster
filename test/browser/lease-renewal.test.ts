@@ -192,6 +192,21 @@ describe("a browser lives as long as its Team has credit", () => {
     );
   });
 
+  it("does nothing to another Team's lease that is due, however it is asked", async () => {
+    const f = fixture();
+    const leaseId = await f.open();
+    await f.work(leaseId, 25);
+    vi.clearAllTimers();
+    vi.setSystemTime(40 * minute);
+    await expect(
+      f.browser.member("team-b", leaseId, { kind: "resume" }, signal),
+    ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
+    // No renewal, settlement or close happened in the owner's name.
+    expect(f.team.holds.size).toBe(1);
+    expect(f.team.used()).toBe(0);
+    expect(f.provider.releaseCalls).toEqual([]);
+  });
+
   it("renews on the next call when the timer was lost, without an unbilled gap", async () => {
     const f = fixture();
     const leaseId = await f.open();

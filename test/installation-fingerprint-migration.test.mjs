@@ -20,7 +20,7 @@ const hooks = registerHooks({
 const { OysterRegistry } = await import("../src/workers.ts");
 hooks.deregister();
 const { applyGrantCommand, unstampedFingerprint } =
-  await import("../src/apps/installation.ts");
+  await import("@fungi.computer/nacre/app-permissions");
 const { deriveDeclaredOperations } = await import("../src/apps/operations.ts");
 const { declaration, descriptors, release } = await import("./apps-fixture.ts");
 
@@ -262,9 +262,8 @@ test("reopening a shipped shell preserves its stored consent and retained comman
 
 test("an Oyster 0.18 desktop upgrades its stored selection and consent without losing its data", async () => {
   const { sha256, resolveBackend } = await import("../src/release.ts");
-  const { instanceIds } = await import("../src/instance-id.ts");
-  const { applyInstallationCommand } =
-    await import("../src/apps/installation.ts");
+  const { applyInstallationCommand, instanceIds } =
+    await import("@fungi.computer/nacre/app-permissions");
   const oldRoot = new TextEncoder().encode(
     JSON.stringify({
       format: "fungi-app-v1",
@@ -341,7 +340,7 @@ test("an Oyster 0.18 desktop upgrades its stored selection and consent without l
     JSON.stringify(legacy),
   );
   db.prepare(
-    "INSERT INTO hub_app_storage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO hub_app_storage(address,app_id,key,scope,member_id,membership_version,value,revision,bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     "installation:tourtois",
     release.appId,
@@ -442,7 +441,8 @@ for (const [name, bytes] of [
     const { sha256, ReleaseError } = await import("../src/release.ts");
     const { approvedInstallation } =
       await import("../src/testing/installation.ts");
-    const { instanceIds } = await import("../src/instance-id.ts");
+    const { instanceIds } =
+      await import("@fungi.computer/nacre/app-permissions");
     const badRelease = {
       ...release,
       artifact: {

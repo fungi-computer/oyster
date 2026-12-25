@@ -73,13 +73,15 @@ when the Release declares it, because it reaches only the App's own data; it
 records no approver. Every other capability waits for an owner or admin.
 Selecting a Release intersects existing approvals with the new derived
 operations by name and fingerprint, and by itself never adds an operation.
-`updateAsks` names what the new Release asks for that the running one did not. A
-host holds such an update (`createHeldUpdates`: one table and its transitions,
-used by both hosts' stores) and runs the selection with `accepts` only for the
-person's answer, or for Hub's own platform default follow. The host supplies
-`accepts`; no App, manifest or command field can. `external` App methods always
-return `approval_required`. Method inputs retain the Hub's 64 KiB bound. Oyster
-admits no anonymous caller.
+`updateAsks` names what nobody was asked yet: a capability the running Release
+did not declare, or an operation an approved capability does not cover and no
+person left off, including one the host added since the approval. A host holds
+such an update (`createHeldUpdates`: one table and its transitions, used by both
+hosts' stores) and runs the selection with `accepts` only for the person's
+answer, or for a default App the host updates itself (`defaultAppUpdate`). The
+host supplies `accepts`; no App, manifest or command field can. `external` App
+methods always return `approval_required`. Method inputs retain the Hub's 64 KiB
+bound. Oyster admits no anonymous caller.
 
 S2 invocation grants retain the existing `{binding, operations}` shape,
 validated with Puffball's registry. The host passes admitted grants into its
@@ -105,11 +107,11 @@ edits against fresh facts for review; an unconfirmed write requires a fresh read
 rather than blindly repeating it. Saved resource identities missing from a
 directory remain visible and removable.
 
-`src/page/app-permissions-port.ts` binds the standalone view to the existing
-owner-direct `/api/installations/:id/grants` routes inside Oyster's own page; it
-is not a package entry. The `oyster/apps/permissions-view` browser entry is
-separate from the pure `oyster/apps` entry so Worker consumers need no DOM UI.
-It is host implementation, not a published-App dependency.
+`src/page/app-permissions-port.ts` binds the editor to the existing owner-direct
+`/api/installations/:id/grants` routes inside Oyster's own page; it is not a
+package entry. The permission catalog, the approval rules and the editor itself
+live in `@fungi.computer/nacre/app-permissions` (and its `/view` entry for DOM
+UI), so a published App can show them without building Oyster.
 
 On a fresh owner-direct installation, the host may attest its configured
 built-in Shell identity. Only then does install pre-grant the verified

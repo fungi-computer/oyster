@@ -16,7 +16,7 @@ import {
 } from "@fungi.computer/puffball/background-replay";
 import { z } from "zod";
 import { admits, grantsFor, type InvocationGrants } from "../apps/gate.js";
-import type { Installation } from "../apps/installation.js";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
 import { deriveDeclaredOperations } from "../apps/operations.js";
 import { backgroundWakeKey } from "../git-journal.js";
 import { guestLimits } from "../guest-policy.js";
@@ -24,6 +24,7 @@ import type { OysterHost } from "../host.js";
 import { selectionOf } from "../index.js";
 import {
   APP_INVOCATION_CEILING_MS,
+  gitPushSubject,
   invocationAuthorityOf,
   invocationCallerContext,
   invocationFacts,
@@ -91,11 +92,7 @@ function deliverAdmittedGitPush(
     .onGitPush(
       {
         ...invocationAuthorityOf(installation, release),
-        subject: {
-          kind: "lifecycle",
-          name: "onGitPush",
-          eventId: fact.eventId,
-        },
+        subject: gitPushSubject(release.declaration, fact.eventId),
         deadlineAt: Date.now() + APP_INVOCATION_CEILING_MS,
       },
       fact,

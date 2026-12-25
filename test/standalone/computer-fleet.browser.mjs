@@ -19,6 +19,10 @@ import {
   nativeWorkflowRoot,
   until,
 } from "./workflow-native.fixture.mjs";
+import {
+  installSettingsApp,
+  openSettingsPage,
+} from "./settings-app.fixture.mjs";
 import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -67,21 +71,9 @@ async function state(computerId) {
   return runState.parse(await response.json()).state;
 }
 
-async function openComputers(page, width) {
-  await page.getByRole("button", { name: "Team and account menu" }).click();
-  await page.getByRole("menuitem", { name: /System Settings/ }).click();
-  const dialog = page.getByRole("dialog", { name: "System Settings" });
-  await dialog.waitFor();
-  if (width === 390)
-    await dialog
-      .getByRole("combobox", { name: "Settings category" })
-      .selectOption({ label: "Computers" });
-  else
-    await dialog
-      .getByRole("navigation", { name: "Settings categories" })
-      .getByRole("button", { name: "Computers", exact: true })
-      .click();
-  const view = dialog.getByRole("region", { name: "Computers" });
+async function openComputers(page) {
+  const app = await openSettingsPage(page, "Computers");
+  const view = app.getByRole("region", { name: "Computers" });
   await view.waitFor();
   return view;
 }
@@ -125,6 +117,7 @@ try {
   await nativeAppClient(host.origin, host.auth, { key: host.key }).approve(
     "tourtois",
   );
+  await installSettingsApp({ repository, url: host.origin, key: host.key });
   const configPath = `${host.work}/wrangler.json`;
   const config = JSON.parse(await readFile(configPath, "utf8"));
   config.vars.OYSTER_HOME_INSTALLATION = "tourtois";
@@ -143,7 +136,7 @@ try {
     await page.getByLabel("Owner key").fill(host.key);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.goto(host.origin);
-    let view = await openComputers(page, width);
+    let view = await openComputers(page);
 
     // Create A and B through the form; the list holds each exactly once.
     const before = await listed();
@@ -199,7 +192,7 @@ try {
     // A restart keeps both identities and the chosen default.
     await host.restart();
     await page.reload();
-    view = await openComputers(page, width);
+    view = await openComputers(page);
     // The restarted host stopped both; each row reads its state and its
     // settings again.
     for (const name of [nameA, nameB]) {

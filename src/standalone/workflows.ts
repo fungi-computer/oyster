@@ -1,3 +1,4 @@
+import { GitGrantRefused } from "../git-admission.js";
 import type { OysterJson } from "../host.js";
 import type { GraphStartRequest } from "@fungi.computer/braid/runtime";
 import { createCodemodeSandbox } from "@fungi.computer/mycelium/workers";
@@ -334,6 +335,24 @@ export abstract class StandaloneWorkflowRunsBase<
           schedules,
           webhooks,
           events: createStandaloneWorkflowEvents<InvocationFacts>(controls),
+          /** Look every armed commit up again under the library's own grant. */
+          async revalidatePublished() {
+            const installation = await host.installations.get(libraryId);
+            if (installation?.status !== "enabled") return;
+            try {
+              await triggers.triggers.revalidatePublished(
+                libraryId,
+                (await host.git.git(installation)).binding(null),
+              );
+            } catch (cause) {
+              // Without its Git grant the library publishes nothing to check,
+              // and a trigger's own admission refuses it when it fires.
+              if (!(cause instanceof GitGrantRefused)) throw cause;
+            }
+          },
+          invalidate: () => {
+            triggers.triggers.invalidateInstallation(libraryId);
+          },
         };
       };
       let library: ReturnType<typeof triggersFor> | null = null;
@@ -637,6 +656,20 @@ export abstract class StandaloneWorkflowRunsBase<
     return {
       runs: owner.store.list(filter).map(wireRunRow),
     };
+  }
+  /** An accepted push moved this library's published Workflows. */
+  async revalidatePublished(): Promise<void> {
+    const { libraryTriggers } = await this.composed;
+    const libraryId = this.libraryId();
+    // A library that never armed anything has nothing to look up.
+    if (libraryId !== null)
+      await libraryTriggers(libraryId).revalidatePublished();
+  }
+  /** This library was uninstalled; none of its armed triggers outlives it. */
+  async invalidateInstallation(): Promise<void> {
+    const { libraryTriggers } = await this.composed;
+    const libraryId = this.libraryId();
+    if (libraryId !== null) libraryTriggers(libraryId).invalidate();
   }
   /** Native alarm delivery: fire every due schedule of this library. */
   override async alarm(): Promise<void> {

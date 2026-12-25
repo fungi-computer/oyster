@@ -54,8 +54,9 @@ it("keeps an admitted Workers AI choice outside the default shortlist and lets i
     expect(sent).toHaveBeenCalledOnce();
     expect(lease.model.id).toBe("@cf/ibm-granite/granite-4.0-h-micro");
     expect(result.stopReason).toBe("error");
-    expect(lease.failureReason?.(result)).toBe(
-      "Model request failed (provider_rejected). Retry the request.",
+    expect(lease.failureReason?.(result)).toBeUndefined();
+    expect(result.errorMessage).toBe(
+      "The model provider rejected the request (400).",
     );
     expect(lease.retryable(result)).toBe(false);
     expect(result.content).toEqual([]);

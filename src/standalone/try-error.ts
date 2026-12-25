@@ -12,6 +12,7 @@ export type TryErrorCode =
   | "worker_missing"
   | "server_start_failed"
   | "unsupported_node"
+  | "unsupported_platform"
   | "git_unavailable"
   | "project_occupied"
   | "project_missing"

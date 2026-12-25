@@ -21,6 +21,7 @@ import {
   createAdmittedGit,
   createInstallationGitAdmission,
 } from "./git-admission.js";
+import { keyIdFor } from "./key-id.js";
 import { resolveBackend } from "./release.js";
 /**
  * Cloudflare adapters for git Apps on a standalone Oyster: the GIT binding
@@ -305,12 +306,12 @@ function artifactsGit(
     } while (cursor !== undefined);
     return "missing";
   };
-  const whenReady = async (name: string): Promise<GitRepositoryInfo> => {
+  const whenReady = async (name: string): Promise<ProviderInfo> => {
     const deadline = Date.now() + READY_TIMEOUT_MS;
     while (Date.now() < deadline) {
       if ((await status(name)) === "ready") {
         try {
-          return toInfo(await (await binding.get(name)).info());
+          return await (await binding.get(name)).info();
         } catch (error) {
           const code = error instanceof Error ? errorCode(error) : null;
           if (code !== "FORK_IN_PROGRESS" && code !== "IMPORT_IN_PROGRESS")
@@ -482,11 +483,29 @@ function artifactsGit(
     async create(name, opts) {
       requireOperation("create");
       const target = provider(name);
-      const created = await binding.create(target, {
-        description: opts?.description ?? "",
-        readOnly: false,
-        setDefaultBranch: opts?.defaultBranch ?? "main",
-      });
+      let created: Awaited<ReturnType<typeof binding.create>>;
+      try {
+        created = await binding.create(target, {
+          description: opts?.description ?? "",
+          readOnly: false,
+          setDefaultBranch: opts?.defaultBranch ?? "main",
+        });
+      } catch (createCause) {
+        if (
+          !(createCause instanceof Error) ||
+          errorCode(createCause) !== "ALREADY_EXISTS"
+        )
+          throw createCause;
+        // An earlier attempt may have created it and then broken off, so the
+        // same request answers it, as on the Hub. A fork is another request.
+        const existing = await whenReady(target);
+        // Read as the provider names it: `toInfo` hides a source elsewhere.
+        if ((existing.source ?? null) !== null) throw createCause;
+        console.warn("Artifacts repository already exists", {
+          repository: target,
+        });
+        return toInfo(existing);
+      }
       await finishCreated(target, created.token);
       return toInfo(created);
     },
@@ -507,7 +526,7 @@ function artifactsGit(
         // created it before failing) answers once ready; its `source` tells
         // the caller whether it is the fork it asked for.
         if ((await status(destination)) === "missing") throw forkCause;
-        const existing = await whenReady(destination);
+        const existing = toInfo(await whenReady(destination));
         console.warn("Artifacts fork destination already exists", {
           repository: destination,
           source: existing.source,
@@ -517,7 +536,7 @@ function artifactsGit(
       }
       // Artifacts forks asynchronously: the destination refuses token and
       // read operations until the copy is ready, so wait before cleanup.
-      const ready = await whenReady(destination);
+      const ready = toInfo(await whenReady(destination));
       await finishCreated(destination, created.token);
       return ready;
     },
@@ -628,10 +647,11 @@ export class OysterKeys extends DurableObject<OysterKeysEnv> {
   }
 
   /**
-   * Issue a key named `name`, its id too. Refuses `conflict` once a name has
-   * been used, including by a now-revoked key: a name is never reused.
+   * Issue a key named `name`, as typed; its id is made from the name. Refuses
+   * `conflict` once a name has been used, including by a now-revoked key: a
+   * name is never reused.
    */
-  issue(
+  async issue(
     owner: string,
     input: Readonly<{
       name: string;
@@ -641,7 +661,7 @@ export class OysterKeys extends DurableObject<OysterKeysEnv> {
   ): ReturnType<KeyStore<OysterKeyCapability>["issue"]> {
     return this.#store.issue(owner, {
       name: input.name,
-      keyId: input.name,
+      keyId: await keyIdFor(input.name),
       grants: input.grants,
       expiresAt: input.expiresAt,
     });
@@ -1073,6 +1093,12 @@ export class OysterWebhooks<
       .toArray()
       .map(toSubscription);
   }
+  /** An uninstalled App keeps no subscription; a reinstall starts with none. */
+  unsubscribeInstallation(installationId: string): void {
+    for (const subscription of this.subscriptions())
+      if (subscription.installationId === installationId)
+        this.unsubscribe(subscription.id);
+  }
   /** Remove a subscription and its deliveries. */
   unsubscribe(id: string): boolean {
     const removed =
@@ -1425,7 +1451,6 @@ const subscribeSchema = Schema.Struct({
   types: Schema.optional(Schema.Array(Schema.String)),
   secret: Schema.optional(Schema.String.check(Schema.isMinLength(16))),
 });
-const keyNamePattern = /^[a-z0-9][a-z0-9-]{0,39}$/u;
 const keysWire = keyWire(oysterKeyVocabulary);
 
 /** Owner routes for keys and webhooks; `createOyster` mounts them owner-only. */
@@ -1447,23 +1472,25 @@ export function gitAdminRoutes(
     const body = keysWire.issue.safeParse(await context.req.json());
     if (!body.success)
       return Response.json({ error: "Invalid key" }, { status: 400 });
-    // Named identities and rate policy belong to this host, not the wire grammar.
-    if (
-      !keyNamePattern.test(body.data.name) ||
-      body.data.keyId !== undefined ||
-      body.data.rateLimit !== undefined
-    )
-      return Response.json({ error: "Invalid key name" }, { status: 400 });
+    // Ids and rate policy belong to this host, not the wire grammar.
+    if (body.data.keyId !== undefined || body.data.rateLimit !== undefined)
+      return Response.json({ error: "Invalid key" }, { status: 400 });
     const issued = await keys().issue(principal.actor.memberId, {
       name: body.data.name,
       grants: body.data.grants,
       expiresAt: body.data.expiresAt,
     });
-    if (issued.kind === "error")
+    // A key's id is its name, so a conflict is a name used before.
+    if (issued.kind === "error" && issued.error.code === "conflict")
       return Response.json(
-        { error: issued.error.code },
-        { status: issued.error.code === "conflict" ? 409 : 400 },
+        {
+          error: "conflict",
+          message: "A key already has or had that name. Choose another.",
+        },
+        { status: 409 },
       );
+    if (issued.kind === "error")
+      return Response.json({ error: issued.error.code }, { status: 400 });
     return Response.json(
       {
         plaintext: issued.value.key,
@@ -1604,6 +1631,8 @@ export type OysterGitWorkerOptions<Env extends OysterGitWorkerEnv> = Readonly<{
     env: Env,
     host: OysterGitWorkerHost,
   ) => NonNullable<OysterHost["workflows"]>;
+  /** What this root's other owners drop when an App is uninstalled. */
+  installationRemoved?: (env: Env, installationId: string) => Promise<void>;
   /** Resolve one host-selected tenant before authentication; unknown origins refuse.
    * A single-owner root passes `ownerOrKeyTenancy`. */
   tenancy: (env: Env) => OysterTenancy;
@@ -2196,6 +2225,15 @@ export async function oysterGitWorkerHost<Env extends OysterGitWorkerEnv>(
     host = { ...host, workflows: options.workflows(env, host) };
   if (options.computerControl !== undefined)
     host = { ...host, computerControl: options.computerControl(env, scope) };
+  host = {
+    ...host,
+    installationRemoved: async (installationId) => {
+      await env.WEBHOOKS.getByName(
+        scope.durableName("webhooks"),
+      ).unsubscribeInstallation(installationId);
+      await options.installationRemoved?.(env, installationId);
+    },
+  };
   if (options.homeInstallationId !== undefined)
     host = { ...host, homeInstallationId: options.homeInstallationId(env) };
   if (options.permissionResources !== undefined)

@@ -12,8 +12,8 @@ import {
   type InstallationOutcome,
   type InstallationAdmission,
 } from "../src/installation-operations.js";
-import type { Installation } from "../src/apps/installation.js";
-import { installationSchema } from "../src/apps/installation.js";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
+import { installationSchema } from "@fungi.computer/nacre/app-permissions";
 import { defaultTenant } from "../src/tenant.js";
 import { declaration, descriptors, release } from "./apps-fixture.js";
 import { parseRelease } from "../src/release.js";

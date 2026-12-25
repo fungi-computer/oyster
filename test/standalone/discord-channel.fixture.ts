@@ -162,7 +162,13 @@ export class DiscordFixtureAgent extends StandaloneAgentBase {
         ? {
             ...fauxAssistantMessage(""),
             stopReason: "error",
-            errorMessage: `Model request failed (${reply.slice(5)}). Retry the request.`,
+            // What the Hub leaves on a refused run: its code, and the typed cause.
+            errorMessage: "insufficient_balance",
+            modelFailure: {
+              provider: "fungi",
+              // SAFETY: failedRun is only given real cause codes by the tests.
+              cause: { code: reply.slice(5) as "insufficient_credit" },
+            },
           }
         : fauxAssistantMessage(reply);
     },

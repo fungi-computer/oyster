@@ -23,7 +23,7 @@ import * as Stream from "effect/Stream";
 import { Mycelium } from "@fungi.computer/mycelium";
 import { forageDiscoveryInstructions } from "@fungi.computer/mycelium/effect";
 import { directSandbox } from "@fungi.computer/mycelium/testing";
-import { instanceIds } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
   appApprovalInstructions,
   appSurfaceCache,

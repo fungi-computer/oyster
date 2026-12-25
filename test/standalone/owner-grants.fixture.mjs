@@ -3,7 +3,7 @@ import {
   appPermissionPageSchema,
   grantCommandSchema,
   installationSchema,
-} from "@fungi.computer/oyster/apps";
+} from "@fungi.computer/nacre/app-permissions";
 
 /** The fixture owner explicitly consents after a fresh install. This uses the
  * ordinary owner door and its live CAS pins, never an installation exemption.

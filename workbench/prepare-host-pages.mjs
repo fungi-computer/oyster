@@ -4,7 +4,7 @@ import { fileURLToPath, URL } from "node:url";
 import { hostPage, hostPageAsset, previewStyles } from "../dist/host-page.js";
 import { hostPageAssets } from "#host-page-assets";
 import { createOyster } from "../dist/host.js";
-import { appPermissionPageSchema } from "../dist/apps/permissions.js";
+import { appPermissionPageSchema } from "@fungi.computer/nacre/app-permissions";
 import { computerHost } from "../test/computer-host.fixture.mjs";
 
 import { hostPageCases } from "./host-page-cases.mjs";

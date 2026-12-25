@@ -1,7 +1,7 @@
 import { installationStore } from "./native-approval-host.fixture.mjs";
 import { approvedInstallation } from "../dist/testing/index.js";
 import { verifyRelease } from "../dist/release.js";
-import { instanceIds } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { sha256 } from "../dist/release.js";
 
 export async function computerHost(

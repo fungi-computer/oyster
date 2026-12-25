@@ -208,8 +208,8 @@ export function createDiscordInstall(
       return { flow, url: url.href };
     },
     async finish(url: URL, cookie: string | undefined) {
-      const owner = await options.owner();
       let flow: z.infer<typeof flowSchema>;
+      let owner: Awaited<ReturnType<typeof options.owner>>;
       let parameters: URLSearchParams;
       try {
         if (
@@ -230,6 +230,9 @@ export function createDiscordInstall(
           },
         );
         flow = flowSchema.parse(verified.payload);
+        // Asked only for a flow this scope signed: the caller may have chosen
+        // the scope from the unverified cookie.
+        owner = await options.owner();
         if (
           flow.sub !== owner.userId ||
           flow.sessionId !== owner.sessionId ||

@@ -184,10 +184,11 @@ await test("selected Local Agent becomes one ordinary Team identity, stable over
       enrollment.enroll({ ...member, memberId: "outsider" }, input),
       { message: "not_member" },
     );
-    await assert.rejects(
-      enrollment.enroll({ ...member, loginId: "another-login" }, input),
-      { reason: "request_conflict" },
-    );
+    // The same person's next sign-in moves the same device to that login.
+    const next = { ...member, clientId: "next", loginId: "another-login" };
+    assert.deepEqual(await enrollment.enroll(next, input), first);
+    assert.equal(enrollment.device(first.deviceId)?.clientId, "next");
+    assert.equal(enrollment.device(first.deviceId)?.loginId, "another-login");
     await assert.rejects(
       enrollment.enroll(member, { ...input, machineLabel: "Changed intent" }),
       { reason: "request_conflict" },
@@ -198,6 +199,10 @@ await test("selected Local Agent becomes one ordinary Team identity, stable over
     await assert.rejects(enrollment.enroll(member, input), {
       reason: "device_revoked",
     });
+    await assert.rejects(
+      enrollment.enroll({ ...member, loginId: "third-login" }, input),
+      { reason: "device_revoked" },
+    );
   } finally {
     database.close();
     await rm(work, { recursive: true, force: true });

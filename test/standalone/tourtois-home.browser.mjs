@@ -1,3 +1,7 @@
+import {
+  installSettingsApp,
+  openSettingsPage,
+} from "./settings-app.fixture.mjs";
 import { committedAppRecipe } from "./committed-app-recipe.fixture.mjs";
 // Real standalone root, immutable captured Tourtois composed as the trusted
 // top-level shell, and each child App's sandboxed frame inside its window.
@@ -629,12 +633,16 @@ const windowSample = (page, name) =>
     name,
   );
 
-/** Which window owns the topmost element at a point, by its title. */
+/**
+ * Which window is seen at a point, by its title. The resize zones around a
+ * window reach 2px into it and show nothing, so they are looked through.
+ */
 const windowAt = (page, x, y) =>
   page.evaluate(
     ([px, py]) =>
       globalThis.document
-        .elementFromPoint(px, py)
+        .elementsFromPoint(px, py)
+        .find((element) => element.closest(".tourtois-resize-zones") === null)
         ?.closest(".tourtois-app-pane")
         ?.getAttribute("aria-label") ?? null,
     [x, y],
@@ -1039,6 +1047,7 @@ try {
     await assert.rejects(access(`${root}.botanical/app-set`));
   } else {
     await installShell("tourtois", releaseDirectory, true);
+    await installSettingsApp({ repository, url: origin, key });
     await installChild("proof", "Proof App");
     await installChild("second", "Second App");
     if (gillProof) {
@@ -1224,54 +1233,35 @@ try {
       });
     }
     await page.screenshot({ path: `${shots}/after-oyster-home-${shot}.png` });
-    await desktop
-      .getByRole("button", { name: "Team and account menu", exact: true })
-      .click();
-    await desktop.getByRole("menuitem", { name: /System Settings/ }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(page.getByRole("dialog")).toContainText("App permissions");
-    // Connectors and Keys are standalone ports; Hub's Team sections are not.
-    for (const label of ["Members", "Billing", "Selling"])
+    const settings = await openSettingsPage(page, "App permissions");
+    // Connections and API keys are standalone pages; Hub's Team sections are not.
+    for (const label of ["Team", "Billing", "Selling"])
       await expect(
-        page.getByRole("button", { name: label, exact: true }),
+        settings.getByRole("button", { name: label, exact: true }),
       ).toHaveCount(0);
-    await expect(page.getByRole("dialog")).not.toContainText("app_tourtois");
-    if (width === 390) {
-      await page
-        .getByRole("combobox", { name: "Settings category" })
-        .selectOption({ label: "Tourtois" });
-    } else {
-      await page
-        .getByRole("navigation", { name: "Settings categories" })
-        .getByRole("button", { name: "Tourtois", exact: true })
+    await expect(settings.locator("body")).not.toContainText("app_tourtois");
+    const openApp = async (name) => {
+      await settings
+        .getByRole("list", { name: "Apps to review" })
+        .getByRole("button", { name, exact: true })
         .click();
-    }
-    await expect(
-      page.getByRole("heading", { name: "Tourtois", exact: true }),
-    ).toBeVisible();
+      await expect(
+        settings.getByRole("heading", { name, exact: true }),
+      ).toBeVisible();
+    };
+    await openApp("Tourtois");
     await page.screenshot({
       path: `${shots}/after-oyster-settings-${shot}.png`,
     });
     if (gillProof) {
-      if (width === 390)
-        await page
-          .getByRole("combobox", { name: "Settings category" })
-          .selectOption({ label: "App permissions" });
-      else
-        await page
-          .getByRole("navigation", { name: "Settings categories" })
-          .getByRole("button", { name: "App permissions", exact: true })
-          .click();
-      await page
-        .getByLabel("Apps to review")
-        .getByRole("button", { name: "Proof App", exact: true })
-        .click();
-      await page.getByRole("tab", { name: "Desktop", exact: true }).click();
-      const add = page.getByRole("button", {
+      await openSettingsPage(page, "App permissions");
+      await openApp("Proof App");
+      await settings.getByRole("tab", { name: "Desktop", exact: true }).click();
+      const add = settings.getByRole("button", {
         name: "Add to desktop",
         exact: true,
       });
-      const remove = page.getByRole("button", {
+      const remove = settings.getByRole("button", {
         name: "Remove from desktop",
         exact: true,
       });
@@ -1286,14 +1276,25 @@ try {
         .toBe(true);
       if (!(await remove.count())) {
         await add.click();
-        // Keep the consent receiver alive until the accepted mutation and its
-        // canonical layout refresh have completed, before closing Settings.
+        // The desktop's own layout has it before Settings says so.
         await expect(remove).toBeVisible();
         await expect(remove).toBeEnabled();
       }
     }
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // A phone keeps a window's commands in one menu.
+    if (width === 390) {
+      await page
+        .getByRole("button", { name: "More for Settings", exact: true })
+        .click();
+      await page
+        .getByRole("menuitem", { name: "Close window", exact: true })
+        .click();
+    } else
+      await page
+        .getByRole("button", { name: /^Close Settings/u })
+        .first()
+        .click();
+    await expect(page.locator('iframe[title="Settings"]')).toHaveCount(0);
     if (gillProof) {
       await expect(
         desktop.getByText("Saved App data", { exact: true }),

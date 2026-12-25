@@ -15,6 +15,7 @@ const next = Schema.decodeUnknownSync(oysterAppConfigSchema)({
   shellModuleUrl: "/shell-next.js",
   storage: true,
   appsOpen: false,
+  appsFork: false,
   computerId: null,
   authorityVersion: 2,
   commands: [],

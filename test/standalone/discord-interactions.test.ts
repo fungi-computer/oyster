@@ -3,6 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import type { ModelFailure } from "@fungi.computer/mule/effect";
 
 import {
   discordPlaceAllowed,
@@ -79,7 +81,8 @@ describe("the Discord interactions door", () => {
           type: 4,
           data: {
             flags: 64,
-            content: "You have reached today's limit. Try again tomorrow.",
+            content:
+              "You've asked this Agent as much as one person can in 24 hours. You can ask again as your earlier questions pass 24 hours old.",
             allowed_mentions: { parse: [] },
           },
         },
@@ -314,7 +317,10 @@ describe("the Discord interactions door", () => {
     const refused = await w.interact(ask("2234567890123456784", "hi"));
     expect(await refused.json()).toMatchObject({
       type: 4,
-      data: { content: "This Agent is paused.", flags: 64 },
+      data: {
+        content: "This Agent is switched off here. Ask its owner.",
+        flags: 64,
+      },
     });
     await w.settle();
     expect(w.discordCalls).toEqual([]);
@@ -707,39 +713,77 @@ describe("a long answer in Discord", () => {
 });
 
 describe("a failed answer in Discord", () => {
+  const text = (
+    outcome: "failed" | "cancelled" | "interrupted" | "completed",
+    failed: Partial<{
+      errorMessage: string;
+      code: ModelFailure["cause"]["code"];
+      diagnostic: string;
+    }> = {},
+  ) =>
+    discordFailureText({
+      outcome,
+      commandId: "command",
+      diagnostic: failed.diagnostic ?? null,
+      messages: [
+        {
+          commandId: "command",
+          value: {
+            ...fauxAssistantMessage(""),
+            errorMessage: failed.errorMessage ?? "boom sk-secret",
+            ...(failed.code !== undefined && {
+              modelFailure: {
+                provider: "fungi",
+                // SAFETY: the words are chosen by the code alone.
+                cause: { code: failed.code as "request_failed" },
+              },
+            }),
+          },
+        },
+      ],
+      hostCause: (message) =>
+        message === "host_refusal" ? "daily_limit" : undefined,
+    });
+
   it("says why and what to do, in words a member can act on", () => {
-    const text = (
-      outcome: "failed" | "cancelled" | "interrupted" | "completed",
-      code?: string,
-    ) =>
-      discordFailureText({
-        outcome,
-        diagnostic:
-          code === undefined
-            ? null
-            : `Model request failed (${code}). Retry the request.`,
-      });
-    expect(text("failed", "setup_required")).toContain("No model is connected");
-    expect(text("failed", "usage-limit-reached")).toContain("credit");
-    for (const code of ["rate-limit", "overloaded", "provider_unavailable"])
-      expect(text("failed", code)).toContain("Try again in a minute");
-    expect(text("failed", "provider_rejected")).toContain("refused");
-    expect(text("failed", "tools_unsupported")).toContain("another model");
-    expect(text("failed", "something-new")).toContain("went wrong");
-    expect(text("failed")).toContain("went wrong");
-    expect(text("cancelled")).toContain("cancelled");
-    expect(text("interrupted")).toContain("interrupted");
+    const said = (code: ModelFailure["cause"]["code"]) =>
+      text("failed", { code });
+    expect(said("insufficient_credit")).toContain("out of credit");
+    expect(said("setup_required")).toContain("No model is connected");
+    expect(said("usage-limit-reached")).toContain("usage limit");
+    for (const code of [
+      "rate-limit",
+      "overloaded",
+      "provider_unavailable",
+    ] as const)
+      expect(said(code)).toContain("Try again in a minute");
+    expect(said("provider_rejected")).toContain("refused");
+    expect(said("model_retired")).toContain("retired");
+    expect(said("tools_unsupported")).toContain("another model");
+    expect(said("supplier_timeout")).toContain("cut off");
+    expect(text("failed", { errorMessage: "host_refusal" })).toContain(
+      "spending limit",
+    );
+    expect(
+      text("failed", { diagnostic: "tools:unavailable: lease-failed" }),
+    ).toContain("tools couldn't load");
+    expect(text("failed")).toContain("stopped before it could answer");
+    expect(text("failed")).not.toContain("sk-secret");
+    expect(text("cancelled")).toContain("stopped");
+    expect(text("interrupted")).toContain("cut off");
     expect(text("completed")).toContain("without a reply");
   });
 
   it("is what the member reads when the run fails, with no Reply button", async () => {
-    const w = await world([failedRun("setup_required")]);
+    const w = await world([failedRun("insufficient_credit")]);
     await w.interact(ask("9234567890123456781", "Is my fern fine?"));
     await w.settle();
     expect(w.discordCalls).toHaveLength(1);
-    expect(bodyText(w.discordCalls[0])).toContain("No model is connected");
+    // A public channel reads this, so nothing may travel with the sentence.
+    expect(bodyText(w.discordCalls[0])).toBe(
+      "This Agent's Team is out of credit, so it can't answer. Its owner can add credit, then ask again.",
+    );
     expect(w.discordCalls[0]?.body).toMatchObject({ components: [] });
-    expect(JSON.stringify(w.discordCalls)).not.toContain("Retry the request");
   });
 
   it("lists replies that never reached Discord for the owner, by name", async () => {

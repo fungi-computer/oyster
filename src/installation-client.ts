@@ -202,6 +202,10 @@ export async function installOnOyster(
     key: string;
     /** The trial CLI requests this only for its first-run Hello and Tourtois. */
     firstRunUiCheck?: boolean;
+    /** Setup installs one of its starter Apps; the Oyster checks which. */
+    defaultApp?: boolean;
+    /** Switch the App on again when the owner had removed it. */
+    addBack?: boolean;
     installationId: string;
     release: Release;
     /** Once, after the owner supplies a correlated record, even after a lost ack. */
@@ -258,6 +262,8 @@ export async function installOnOyster(
         body: JSON.stringify({
           installationId: input.installationId,
           ...(input.firstRunUiCheck === true && { firstRunUiCheck: true }),
+          ...(input.defaultApp === true && { defaultApp: true }),
+          ...(input.addBack === true && { addBack: true }),
           release: Schema.encodeUnknownSync(releaseSchema)(input.release),
         }),
       });

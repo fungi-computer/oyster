@@ -8,6 +8,7 @@ const config: OysterAppConfig = {
   shellModuleUrl: null,
   storage: false,
   appsOpen: false,
+  appsFork: false,
   computerId: null,
   authorityVersion: 1,
   commands: [],

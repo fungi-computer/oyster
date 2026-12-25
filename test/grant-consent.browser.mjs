@@ -62,73 +62,6 @@ async function shellPage(t, approved, shellCode) {
   return { app, page, imports };
 }
 
-test("framed grants keep the owner editor, omit Back, and report dirty and accepted state to their same-origin parent", async (t) => {
-  const { page } = await shellPage(
-    t,
-    true,
-    `
-      export const mountShell = async (root) => {
-        globalThis.permissionMessages = [];
-        const frame = document.createElement("iframe");
-        frame.id = "permissions-frame";
-        frame.style.width = "100%";
-        frame.style.height = "640px";
-        const receive = (event) => {
-          if (event.origin === location.origin && event.source === frame.contentWindow)
-            globalThis.permissionMessages.push(event.data);
-        };
-        window.addEventListener("message", receive);
-        frame.src = "/api/installations/desktop/grants";
-        root.append(frame);
-        return () => {
-          window.removeEventListener("message", receive);
-          frame.remove();
-        };
-      };
-    `,
-  );
-  await page.goto("http://localhost/apps/desktop/");
-  const frame = page.frameLocator("#permissions-frame");
-  await frame.getByRole("button", { name: "Revoke", exact: true }).waitFor();
-  assert.equal(await frame.locator(".caps-centered-card-stage").count(), 0);
-  assert.equal(
-    await frame.getByRole("heading", { name: "“desktop” permissions" }).count(),
-    0,
-    "The framed editor does not repeat its parent's App heading",
-  );
-  assert.equal(
-    await frame.getByRole("link", { name: "Back to Apps" }).count(),
-    0,
-  );
-  const shell = frame.getByLabel("Shell permissions", { exact: true });
-  await shell.getByRole("button", { name: "Revoke", exact: true }).click();
-  await page.waitForFunction(() =>
-    globalThis.permissionMessages.some(
-      (message) =>
-        message.type === "oyster.permissions" &&
-        message.event === "state" &&
-        message.state === "dirty",
-    ),
-  );
-  await shell
-    .getByRole("button", { name: "Confirm revoke", exact: true })
-    .click();
-  await frame
-    .locator("[data-sonner-toast]")
-    .filter({ hasText: "Permissions saved" })
-    .waitFor();
-  const messages = await page.evaluate(() => globalThis.permissionMessages);
-  assert.deepEqual(
-    messages.filter((message) => message.event === "accepted"),
-    [{ type: "oyster.permissions", event: "accepted", state: "clean" }],
-  );
-  assert.deepEqual(messages.at(-1), {
-    type: "oyster.permissions",
-    event: "state",
-    state: "clean",
-  });
-});
-
 async function assertShellRefused(page, imports) {
   await page.waitForLoadState("networkidle");
   assert.equal(await page.locator("#shell-probe-mounted").count(), 0);
@@ -381,10 +314,9 @@ test("owner consent submits explicit Release-bound approvals through the install
           name: "This App: Send events",
         });
         assert.equal(await send.isChecked(), false);
-        await page.getByRole("button", { name: /^Other permissions/u }).click();
         await page
           .getByRole("switch", {
-            name: "An App that isn't installed yet: Issues count",
+            name: "App not installed: Issues count",
           })
           .waitFor();
         assert.deepEqual(
@@ -413,7 +345,6 @@ test("owner consent submits explicit Release-bound approvals through the install
           fullPage: true,
         });
         await send.check();
-        await page.getByRole("button", { name: "Save permissions" }).click();
         await page
           .locator("[data-sonner-toast]")
           .filter({ hasText: "Permissions saved" })

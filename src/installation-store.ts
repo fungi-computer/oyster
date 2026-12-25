@@ -1,8 +1,12 @@
 import * as z from "zod";
 import type { Release } from "@fungi.computer/puffball";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
-import { createHeldUpdates, type AnsweredUpdate } from "./apps/held-updates.js";
-import { installationSchema, type Installation } from "./apps/installation.js";
+import { type AnsweredUpdate } from "@fungi.computer/nacre/app-permissions";
+import { createHeldUpdates } from "./apps/held-updates.js";
+import {
+  installationSchema,
+  type Installation,
+} from "@fungi.computer/nacre/app-permissions";
 import type { InstallationCommit } from "./host.js";
 import { migrateInstallationRows } from "./installation-migration.js";
 import type { TenantId } from "./tenant.js";

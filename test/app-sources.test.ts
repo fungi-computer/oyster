@@ -14,6 +14,7 @@ import type { Artifacts, ArtifactsForkResult } from "@fungi.computer/burrow";
 import { normalizeAppPublisherRecipe } from "@fungi.computer/oyster/build-contract";
 import {
   forkAppSource,
+  forkableAppIds,
   createAppSourceForkRequests,
   appSourceForkSchemaStatements,
   readAppSourceForkParent,
@@ -305,6 +306,40 @@ it("source sharing belongs to the publisher Team and private source is a visible
     expect(await f.registry.read(parseAppId("app_privatecopy"))).toEqual({
       kind: "absent",
     });
+  } finally {
+    f.database.close();
+  }
+});
+
+it("offers Fork exactly where the source owner would accept the copy", async () => {
+  const f = fixture();
+  try {
+    await seedPlatform(f);
+    const own = parseAppId("app_owncopy");
+    expect(
+      await forkAppSource(
+        { teamId, platformAppId, appId: own, repository: own },
+        f,
+      ),
+    ).toMatchObject({ kind: "forked" });
+    const appIds = [platformAppId, own, "app_neverregistered", platformAppId];
+    // The Team's copy is private to others, yet the Team may copy it again.
+    expect(await forkableAppIds({ teamId, appIds }, f.registry)).toEqual([
+      platformAppId,
+      own,
+    ]);
+    expect(
+      await forkableAppIds({ teamId: "another-team", appIds }, f.registry),
+    ).toEqual([platformAppId]);
+    await f.registry.setSourceSharing(platformAppId, teamId, {
+      kind: "private",
+    });
+    expect(
+      await forkableAppIds(
+        { teamId: "another-team", appIds: [platformAppId] },
+        f.registry,
+      ),
+    ).toEqual([]);
   } finally {
     f.database.close();
   }

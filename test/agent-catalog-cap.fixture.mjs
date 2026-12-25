@@ -10,7 +10,7 @@ import { appJsonSchema } from "@fungi.computer/forage";
 import { backgroundOriginKey } from "@fungi.computer/puffball/background-replay";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
 import { deriveDeclaredOperations } from "../dist/apps/index.js";
-import { instanceIds } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { appSurfaceCache, oysterAppMethods } from "../dist/mcp.js";
 import { sha256, verifyRelease } from "../dist/release.js";
 

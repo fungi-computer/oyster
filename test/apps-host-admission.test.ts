@@ -23,6 +23,9 @@ import {
   backgroundOriginKey,
   admitClaimedOrigin,
 } from "@fungi.computer/puffball/background-replay";
+import * as Effect from "effect/Effect";
+import * as z from "zod";
+import { createOysterRootData } from "../src/root-data.js";
 import * as Schema from "effect/Schema";
 import type { AppMethodReply } from "@fungi.computer/agar/backend";
 import {
@@ -41,14 +44,25 @@ import {
   type InstanceResult,
 } from "../src/host.js";
 import type { TenantPrincipal } from "@fungi.computer/oyster/tenant";
-import { parseRelease, sha256 } from "@fungi.computer/oyster/host";
+import {
+  parseRelease,
+  sha256,
+  verifyRelease,
+} from "@fungi.computer/oyster/host";
 import { fileCapabilities } from "../src/files.js";
-import { installationSchema } from "../src/apps/installation.js";
+import { settingsCapability } from "../src/settings-rail/index.js";
+import * as offered from "../src/settings-rail/offered.js";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { cloudflareAccess } from "../src/tenancy/cloudflare-access.js";
+import { createTenancy } from "../src/tenancy/index.js";
+import { memoryRegistry } from "../src/tenancy/registry.js";
+import { hosts } from "../src/tenancy/resolve.js";
+import { installationSchema } from "@fungi.computer/nacre/app-permissions";
 import {
   appPermissionPageSchema,
   appPermissionsWireSchema,
   pendingCapabilities,
-} from "../src/apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
 import type { AppToolPolicy } from "../src/apps/tools.js";
 import type { InvocationFacts } from "../src/invocation.js";
 import type { UiBootCheckOutcome } from "../src/boot-gate.js";
@@ -61,13 +75,58 @@ afterEach(() => {
   for (const database of databases.splice(0).reverse()) database.close();
 });
 
+/** The real Cloudflare Access sign-in, over keys made here, for the one owner. */
+async function accessSignIn() {
+  const teamDomain = "team.cloudflareaccess.com";
+  const audience = "a".repeat(64);
+  const provider = `https://${teamDomain}`;
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const keys = [
+    { ...(await exportJWK(publicKey)), kid: "current", alg: "RS256" },
+  ];
+  const registry = memoryRegistry();
+  const tenant = await registry.create({
+    handle: "aa",
+    origin: "https://oyster.test",
+    // The fixture asks at localhost and Oyster asks itself at its own address.
+    domains: ["oyster.test", "localhost"],
+    owner: { provider, subject: "access-owner" },
+  });
+  const tenancy = createTenancy({
+    registry,
+    resolve: hosts(registry),
+    auth: [
+      cloudflareAccess({
+        teamDomain,
+        audience,
+        fetch: () => Promise.resolve(Response.json({ keys })),
+      }),
+      {
+        id: "terminal",
+        authenticate: () => Promise.resolve({ kind: "refused", status: 401 }),
+      },
+    ],
+  });
+  const authenticate: OysterHost["auth"]["authenticate"] = (request) =>
+    tenancy.authenticate(request, tenant);
+  const assertion = await new SignJWT({ type: "app" })
+    .setProtectedHeader({ alg: "RS256", kid: "current" })
+    .setIssuer(provider)
+    .setAudience([audience])
+    .setSubject("access-owner")
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(privateKey);
+  return { authenticate, assertion };
+}
+
 /** HTTP/domain proof with the real retained owner and executor, not a native alarm proof. */
 async function fixture(
   withMethods = false,
   withSync = false,
   twoOrigins = false,
   ungrantedOrigin = false,
-  shell = false,
+  ownerAccess: "team.shell" | "team.settings" | null = null,
   legacyRoot = false,
 ) {
   const ui = new TextEncoder().encode("<!doctype html><title>Notes</title>");
@@ -77,10 +136,13 @@ async function fixture(
     capabilities: [
       "computer.readFile",
       ...(ungrantedOrigin ? ["computer.writeFile"] : []),
-      ...(shell ? ["team.shell"] : []),
+      ...(ownerAccess === null ? [] : [ownerAccess]),
     ],
     handlers: [],
-    roles: shell ? ["shell"] : [],
+    roles:
+      ownerAccess === null
+        ? []
+        : [ownerAccess === "team.shell" ? "shell" : "settings"],
     commands: [],
     gills: [],
   });
@@ -266,6 +328,7 @@ async function fixture(
     actor: { kind: "member", memberId: "owner" },
     role: "owner",
   };
+  let signIn: OysterHost["auth"]["authenticate"] | undefined;
   let toolPolicy: AppToolPolicy | null = null;
   let toolPolicyCalls = 0;
   let resolvedPrincipal: TenantPrincipal | null = principal;
@@ -320,7 +383,8 @@ async function fixture(
           actor.kind === "member" ? resolvedPrincipal : null,
         );
       },
-      authenticate: () =>
+      authenticate: (request) =>
+        signIn?.(request) ??
         Promise.resolve(
           principal === null
             ? { kind: "refused", status: 401 }
@@ -409,6 +473,22 @@ async function fixture(
   });
   const database = new DatabaseSync(":memory:");
   databases.push(database);
+  if (ownerAccess === "team.settings") {
+    const root = createOysterRootData({
+      installations: host.installations,
+      artifacts: host.artifacts,
+      resolveRelease: (value) => verifyRelease(host.artifacts, value),
+      sql: fromNodeSqlite(database).sql,
+      commit: (body) => Effect.sync(body),
+    });
+    Object.assign(host, {
+      capabilities: [
+        ...capabilities,
+        settingsCapability(() => Promise.resolve(app)),
+      ],
+      workbench: { directory: root.directory.bind(root) },
+    });
+  }
   let requestedWakes = 0;
   const selectionAdmissions = new Map<
     string,
@@ -457,6 +537,7 @@ async function fixture(
     installationId = "notes",
     candidate = release,
     firstRunUiCheck = false,
+    addBack = false,
   ) {
     requestedWakes = 0;
     const requestId = installationCommandIds.request.generate();
@@ -470,6 +551,7 @@ async function fixture(
         installationId,
         release: candidate,
         firstRunUiCheck,
+        ...(addBack && { addBack }),
       }),
     });
     expect(response.status).toBe(202);
@@ -719,6 +801,10 @@ async function fixture(
     setPrincipal: (value: TenantPrincipal | null) => {
       principal = value;
     },
+    /** Sign every request in with this, in place of the fixture's person. */
+    setSignIn: (value: OysterHost["auth"]["authenticate"]) => {
+      signIn = value;
+    },
     setToolPolicy: (value: AppToolPolicy | null) => {
       toolPolicy = value;
     },
@@ -759,7 +845,7 @@ it("reserves build-log artifact refs from owner uploads without blocking opaque 
 });
 
 it("installs and resolves a stored Release root written before Gill views existed", async () => {
-  const f = await fixture(true, false, false, false, false, true);
+  const f = await fixture(true, false, false, false, null, true);
   const rootBytes = await f.host.artifacts.get(f.release.artifact.artifactRef);
   if (rootBytes === null) throw new Error("Seeded root missing");
   const stored = new TextDecoder().decode(rootBytes);
@@ -812,6 +898,7 @@ it("previews what a fresh install asks for without installing anything", async (
   expect(await response.json()).toEqual({
     name: release.appId,
     capabilities: ["computer.readFile"],
+    builtInAccess: null,
     update: null,
   });
   expect((await preview({})).status).toBe(400);
@@ -834,6 +921,124 @@ it("previews an update as keeping its grants, naming what newly waits for approv
     // The name its owner knows, not the App id.
     name: "Field Notes",
     update: { installationId: "notes", needsApproval: ["computer.writeFile"] },
+  });
+});
+
+it("removes an App with its data and approvals kept, and adds the same one back", async () => {
+  const f = await fixture();
+  await f.install();
+  const before = f.records.get("notes");
+  const put = (status: string) =>
+    f.app.request("/api/installations/notes/status", {
+      method: "PUT",
+      body: JSON.stringify({ status }),
+    });
+  expect((await put("deleted")).status).toBe(400);
+  expect((await put("disabled")).status).toBe(200);
+  // Asked twice, it is still one removal.
+  expect((await put("disabled")).status).toBe(200);
+  const removed = f.records.get("notes");
+  expect(removed).toMatchObject({
+    status: "disabled",
+    instanceId: before?.instanceId,
+    authority: { authorityVersion: 2 },
+  });
+  expect((await put("enabled")).status).toBe(200);
+  expect(f.records.get("notes")).toMatchObject({
+    status: "enabled",
+    instanceId: before?.instanceId,
+    authority: {
+      approvedGrants: before?.authority.approvedGrants,
+    },
+  });
+});
+
+it("keeps the App that is the desktop until another one is chosen", async () => {
+  const f = await fixture(false, false, false, false, "team.shell");
+  const installed = await f.install();
+  const approved = await f.app.request("/api/installations/notes/grants", {
+    method: "PUT",
+    body: JSON.stringify({
+      storeGeneration: "fixture-generation",
+      authorityVersion: installed.authority.authorityVersion,
+      artifactDigest: installed.release.artifact.artifactDigest,
+      declaredOperationsDigest: await liveOperationsDigest(f.app, "notes"),
+      command: {
+        kind: "change-grants",
+        changes: [
+          {
+            capability: "team.shell",
+            grant: { operations: [], resources: "tenant-scope" },
+          },
+        ],
+      },
+    }),
+  });
+  expect(approved.status).toBe(200);
+  const { sql } = fromNodeSqlite(f.database);
+  const root = createOysterRootData({
+    installations: f.host.installations,
+    artifacts: f.host.artifacts,
+    sql,
+    commit: (body) => Effect.sync(body),
+    resolveRelease: (release) =>
+      hostModule.verifyRelease(f.host.artifacts, release),
+  });
+  Object.assign(f.host, { workbench: { directory: () => root.directory() } });
+  const response = await f.app.request("/api/installations/notes/status", {
+    method: "PUT",
+    body: JSON.stringify({ status: "disabled" }),
+  });
+  expect(response.status).toBe(409);
+  expect(await response.text()).toContain(
+    "This App is your desktop. Choose another desktop first.",
+  );
+  expect(f.records.get("notes")?.status).toBe("enabled");
+});
+
+it("lists a removed App with what it may do again until it is back", async () => {
+  const f = await fixture();
+  await f.install();
+  const removed = async () =>
+    z
+      .object({ apps: z.array(z.json()) })
+      .parse(await (await f.app.request("/api/installations/removed")).json())
+      .apps;
+  const switchTo = (status: "enabled" | "disabled") =>
+    f.app.request("/api/installations/notes/status", {
+      method: "PUT",
+      body: JSON.stringify({ status }),
+    });
+  expect(await removed()).toEqual([]);
+  expect((await switchTo("disabled")).status).toBe(200);
+  expect(await removed()).toEqual([
+    {
+      installationId: "notes",
+      name: "notes",
+      icon: null,
+      approved: f.records
+        .get("notes")
+        ?.authority.approvedGrants.map(({ capability }) => capability),
+    },
+  ]);
+  expect((await switchTo("enabled")).status).toBe(200);
+  expect(await removed()).toEqual([]);
+});
+
+it("brings a removed App back when its owner installs it, and leaves it off for a starter set", async () => {
+  const f = await fixture();
+  await f.install();
+  const instanceId = f.records.get("notes")?.instanceId;
+  await f.app.request("/api/installations/notes/status", {
+    method: "PUT",
+    body: JSON.stringify({ status: "disabled" }),
+  });
+  await f.completePost("notes", f.release);
+  expect(f.records.get("notes")?.status).toBe("disabled");
+  await f.completePost("notes", f.release, false, true);
+  expect(f.records.get("notes")).toMatchObject({
+    status: "enabled",
+    instanceId,
   });
 });
 
@@ -877,7 +1082,7 @@ it("ordinary destinations, including the Tourtois name, require pinned owner app
     false,
     false,
     false,
-    true,
+    "team.shell",
   );
   for (const installationId of ["third-party", "tourtois"]) {
     const installed = await install(installationId, release);
@@ -2472,4 +2677,268 @@ describe("POST /api/installations/:id/ui-check", () => {
       cause: "browser closed",
     });
   });
+});
+
+describe("Settings answered to an App", () => {
+  /** An Oyster with a Settings App its owner has not allowed yet. */
+  async function settingsFixture(given?: Awaited<ReturnType<typeof fixture>>) {
+    const f =
+      given ?? (await fixture(false, false, false, false, "team.settings"));
+    await f.install("settings");
+    await f.install("notes");
+    const page = async (id: string) =>
+      appPermissionPageSchema.parse(
+        await (
+          await f.app.request(`/api/installations/${id}/grants`, {
+            headers: { Accept: "application/json" },
+          })
+        ).json(),
+      );
+    const pins = async (id: string) => {
+      const { storeGeneration, artifactDigest, permissions } = await page(id);
+      return {
+        storeGeneration,
+        artifactDigest,
+        authorityVersion: permissions.authority.authorityVersion,
+        declaredOperationsDigest: permissions.declaredOperations.digest,
+      };
+    };
+    const settingsGrant = async (id: string) => {
+      const { permissions } = await page(id);
+      const declared = permissions.declaredOperations.capabilities.find(
+        ({ capability }) => capability === "team.settings",
+      );
+      if (declared === undefined) throw new Error("Settings is not declared");
+      return {
+        capability: "team.settings",
+        grant: { operations: declared.operations, resources: "tenant-scope" },
+      } as const;
+    };
+    const perform = async (
+      action: string,
+      input: Schema.Json = {},
+      headers: Record<string, string> = {},
+    ) => {
+      const response = await f.app.request("/settings/perform", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Oyster-Installation": "settings",
+          ...headers,
+        },
+        body: JSON.stringify({ action, input }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const allow = async () => {
+      const response = await f.app.request(
+        "/api/installations/settings/grants",
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            ...(await pins("settings")),
+            command: {
+              kind: "change-grants",
+              changes: [await settingsGrant("settings")],
+            },
+          }),
+        },
+      );
+      expect(response.status).toBe(200);
+    };
+    const granted = (id: string) =>
+      f.records
+        .get(id)
+        ?.authority.approvedGrants.map(({ capability }) => capability);
+    return {
+      pins,
+      perform,
+      allow,
+      granted,
+      settingsGrant,
+      setSignIn: f.setSignIn,
+    };
+  }
+
+  it("answers an owner who signs in with nothing but Cloudflare Access", async () => {
+    const { perform, allow, pins, granted, setSignIn } =
+      await settingsFixture();
+    await allow();
+    const notes = await pins("notes");
+    const access = await accessSignIn();
+    setSignIn(access.authenticate);
+    const headers = { "Cf-Access-Jwt-Assertion": access.assertion };
+    expect((await perform("settings.describe")).status).toBe(401);
+    const listed = await perform("apps.list", {}, headers);
+    expect(listed).toMatchObject({ status: 200, body: { ok: true } });
+    expect(listed).toHaveProperty("body.output.apps", expect.any(Array));
+    // No listed action, read or change, meets a signed-out Oyster inside.
+    for (const name of offered.answers.keys())
+      expect(await perform(name, {}, headers), name).not.toMatchObject({
+        body: { status: 401 },
+      });
+    expect(
+      await perform(
+        "apps.save-permissions",
+        {
+          appKey: "installation:notes",
+          pins: notes,
+          changes: [{ capability: "computer.readFile", grant: null }],
+        },
+        headers,
+      ),
+    ).toMatchObject({ body: { ok: true, output: { result: "accepted" } } });
+    expect(granted("notes")).not.toContain("computer.readFile");
+  });
+
+  it("lists a removed App for adding back, and never lets Settings itself go", async () => {
+    const f = await fixture(false, false, false, false, "team.settings");
+    const { perform, allow } = await settingsFixture(f);
+    await allow();
+    const remove = (id: string) =>
+      f.app.request(`/api/installations/${id}/status`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "disabled" }),
+      });
+    const refused = await remove("settings");
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      error: "This App shows your Oyster's settings, so it can't be removed.",
+    });
+    expect(f.records.get("settings")?.status).toBe("enabled");
+    expect((await remove("notes")).status).toBe(200);
+    expect(await perform("apps.list-removed")).toMatchObject({
+      body: {
+        ok: true,
+        output: {
+          apps: [
+            {
+              appKey: "installation:notes",
+              name: "notes",
+              icon: null,
+              stoppingPayment: false,
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it("keeps a Cloudflare Access owner signed in on the shared live stream", async () => {
+    const f = await fixture();
+    const access = await accessSignIn();
+    f.setSignIn(access.authenticate);
+    const watch = encodeURIComponent(
+      JSON.stringify({ url: "/files/changes/events", installation: "notes" }),
+    );
+    const response = await f.app.request(
+      `/api/workbench/stream-mux?watch=${watch}`,
+      { headers: { "Cf-Access-Jwt-Assertion": access.assertion } },
+      {},
+      {
+        waitUntil: () => undefined,
+        passThroughOnException: () => undefined,
+        props: {},
+      },
+    );
+    const text = await response.text();
+    // Signed in: what refuses is the App's own permission, not a 401.
+    expect(text).toContain('"status":403');
+    expect(text).toContain("Capability permission denied");
+  });
+
+  it("answers nothing until the owner allows it, then only what it lists", async () => {
+    const { perform, allow } = await settingsFixture();
+    expect((await perform("settings.describe")).status).toBe(403);
+    await allow();
+    const described = await perform("settings.describe");
+    expect(described).toMatchObject({
+      status: 200,
+      body: {
+        ok: true,
+        output: { identity: { name: "Oyster", scope: "oyster", role: null } },
+      },
+    });
+    expect(described).toHaveProperty(
+      "body.output.actions",
+      expect.arrayContaining([
+        "apps.list",
+        "computers.list",
+        "channels.list",
+        "vault.read",
+        "keys.list",
+      ]),
+    );
+    expect(await perform("team.close")).toMatchObject({
+      body: { ok: false, status: 404 },
+    });
+    // What takes a value or gives more access is asked, never just done.
+    expect(await perform("vault.add-secret")).toMatchObject({
+      body: { ok: false, status: 404 },
+    });
+  });
+
+  it("changes another App's ordinary permission through the owner's own route", async () => {
+    const { perform, allow, pins, granted } = await settingsFixture();
+    await allow();
+    expect(await perform("apps.list")).toMatchObject({
+      body: { ok: true, changed: false },
+    });
+    expect(granted("notes")).toContain("computer.readFile");
+    const input = {
+      appKey: "installation:notes",
+      pins: await pins("notes"),
+      changes: [{ capability: "computer.readFile", grant: null }],
+    };
+    expect(await perform("apps.save-permissions", input)).toMatchObject({
+      body: { ok: true, changed: true, output: { result: "accepted" } },
+    });
+    expect(granted("notes")).not.toContain("computer.readFile");
+    // The page it was read from is out of date now.
+    expect(await perform("apps.save-permissions", input)).toMatchObject({
+      body: { ok: true, output: { result: "stale" } },
+    });
+  });
+
+  it("leaves its own access, and Settings access of any App, to Oyster's window", async () => {
+    const { perform, allow, pins, granted, settingsGrant } =
+      await settingsFixture();
+    await allow();
+    expect(
+      await perform("apps.save-permissions", {
+        appKey: "installation:settings",
+        pins: await pins("settings"),
+        changes: [{ capability: "computer.readFile", grant: null }],
+      }),
+    ).toMatchObject({ body: { ok: false, status: 403, code: "own-access" } });
+    expect(granted("settings")).toContain("computer.readFile");
+    expect(
+      await perform("apps.save-permissions", {
+        appKey: "installation:notes",
+        pins: await pins("notes"),
+        changes: [await settingsGrant("notes")],
+      }),
+    ).toMatchObject({
+      body: { ok: false, status: 403, code: "host-approved" },
+    });
+    expect(granted("notes")).not.toContain("team.settings");
+  });
+});
+
+it("drops what other owners keep for an uninstalled App, also on a repeat", async () => {
+  const f = await fixture();
+  await f.install();
+  const removed: string[] = [];
+  const app = createOyster({
+    ...f.host,
+    installationRemoved: (installationId) => {
+      removed.push(installationId);
+      return Promise.resolve();
+    },
+  });
+  const uninstall = () =>
+    app.request("/api/installations/notes", { method: "DELETE" });
+  expect((await uninstall()).status).toBe(204);
+  expect((await uninstall()).status).toBe(404);
+  expect(removed).toEqual(["notes", "notes"]);
 });

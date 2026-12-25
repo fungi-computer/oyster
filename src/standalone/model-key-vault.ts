@@ -12,12 +12,14 @@ import {
   modelKeyAuthenticated,
   modelKeyForwardedHeaders,
   modelKeyBaseUrl,
+  modelKeyRefusalSentence,
   modelKeyTarget,
   modelKeyValidationRequest,
   modelKeyValidationResult,
 } from "@fungi.computer/veil/model-keys";
 import {
   isStandaloneModelKeyProvider,
+  modelKeyProviderChoices,
   type StandaloneModelKeyProvider,
 } from "./model-key-providers.js";
 
@@ -39,7 +41,11 @@ export type ModelKeyRefusal =
   | "limit";
 
 export class ModelKeyRefused extends Error {
-  constructor(readonly reason: ModelKeyRefusal) {
+  constructor(
+    readonly reason: ModelKeyRefusal,
+    /** The provider's own answer to a new key, in words for its owner. */
+    readonly explanation?: string,
+  ) {
     super(reason);
     this.name = "ModelKeyRefused";
   }
@@ -293,6 +299,15 @@ export function createModelKeyVault(options: {
           AbortSignal.timeout(15_000),
         );
       }
+      const refused = (reason: ModelKeyRefusal, answer: number | null) =>
+        new ModelKeyRefused(
+          reason,
+          modelKeyRefusalSentence(
+            modelKeyProviderChoices.find(({ id }) => id === provider)?.label ??
+              provider,
+            answer,
+          ),
+        );
       let status: number;
       try {
         const response = await send(
@@ -304,12 +319,12 @@ export function createModelKeyVault(options: {
         await response.body?.cancel();
       } catch {
         // Transport text can echo request headers; surface only the typed cause.
-        throw new ModelKeyRefused("provider_unavailable");
+        throw refused("provider_unavailable", null);
       }
       const verdict = modelKeyValidationResult(status);
-      if (verdict === "rejected") throw new ModelKeyRefused("key_rejected");
+      if (verdict === "rejected") throw refused("key_rejected", status);
       if (verdict === "unavailable")
-        throw new ModelKeyRefused("provider_unavailable");
+        throw refused("provider_unavailable", status);
       return publicRecord(
         await custody(() =>
           credentials.put({ kind: kindOf(provider), label, secret }),

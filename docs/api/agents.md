@@ -309,7 +309,7 @@ type OysterAgents = Readonly<{
      limit: number;
    }>>
      | Readonly<{
-     error: "not_found" | "not_granted";
+     error: "not_found" | "not_granted" | "not_text";
   }>>;
   setInstructions: Promise<
      | Readonly<object & Readonly<{
@@ -424,6 +424,7 @@ type OysterAgents = Readonly<{
    }>
      | Readonly<{
      error: ModelKeyRefusal;
+     message?: string;
   }>>;
   removeModelKey: Promise<"deleted" | "absent">;
   vault: Promise<VaultResult>;

@@ -13,7 +13,10 @@ import type { AppSourceSharing } from "@fungi.computer/puffball/publisher";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { appCapabilityIdSchema } from "@fungi.computer/puffball/app";
+import {
+  appCapabilityIdSchema,
+  ownerApprovedCapabilities,
+} from "@fungi.computer/puffball/app";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
 import {
   installOnOyster,
@@ -291,7 +294,13 @@ async function uploadRelease(
 
 const releasePreviewSchema = Schema.Struct({
   name: Schema.String,
+  /** What installing it as a starter grants besides what installing grants. */
+  defaults: Schema.optional(Schema.Array(appCapabilityIdSchema)),
   capabilities: Schema.Array(appCapabilityIdSchema),
+  /** Full access a built-in App comes with; older Oysters do not say. */
+  builtInAccess: Schema.optionalKey(
+    Schema.NullOr(Schema.Literals(ownerApprovedCapabilities)),
+  ),
   /** Set when this Release would update an existing installation. */
   update: Schema.NullOr(
     Schema.Struct({
@@ -311,6 +320,8 @@ export async function previewBuiltRelease(
     key: string;
     release: UploadedRelease;
     installationId?: string | undefined;
+    /** Setup installs one of its starter Apps. */
+    defaultApp?: boolean;
     signal?: AbortSignal | undefined;
   }>,
 ) {
@@ -323,6 +334,7 @@ export async function previewBuiltRelease(
     body: JSON.stringify({
       release: input.release,
       installationId: input.installationId,
+      ...(input.defaultApp === true && { defaultApp: true }),
     }),
   };
   if (input.signal !== undefined) init.signal = input.signal;
@@ -374,7 +386,12 @@ export async function installRelease(
     key: string;
     /** The trial CLI requests this only for its first-run Hello and Tourtois. */
     firstRunUiCheck?: boolean;
+    /** Setup installs one of its starter Apps; the Oyster checks which. */
+    defaultApp?: boolean;
     installationId?: string;
+    /** The owner asked for this App by name: switch it on again if they had
+     * removed it. Without it a removed App takes the Release and stays off. */
+    addBack?: true;
     /** The Release `previewRelease` already read and uploaded; skips both. */
     uploaded?: UploadedRelease;
     /** Report owner-correlated admission without shortening the completion wait. */
@@ -395,8 +412,11 @@ export async function installRelease(
     installationId: input.installationId ?? release.appId.replaceAll("_", "-"),
     signal,
   };
+  if (input.addBack === true) installation = { ...installation, addBack: true };
   if (input.firstRunUiCheck === true)
     installation = { ...installation, firstRunUiCheck: true };
+  if (input.defaultApp === true)
+    installation = { ...installation, defaultApp: true };
   if (input.onAdmitted !== undefined)
     installation = { ...installation, onAdmitted: input.onAdmitted };
   const operation = await installOnOyster(installation);

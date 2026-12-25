@@ -12,8 +12,8 @@ import {
 } from "@fungi.computer/puffball/app";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { instanceIds } from "@fungi.computer/oyster";
-import type { Installation } from "@fungi.computer/oyster/apps";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
 import type { AppStorageAdmission } from "@fungi.computer/oyster/app-storage";
 import { createOysterRootData } from "../src/root-data.js";
 import {
@@ -503,6 +503,8 @@ await describe("standalone Oyster workbench data", async () => {
           media: { surfaceId: null, chosen: false },
           sessions: { surfaceId: null, chosen: false },
           terminal: { surfaceId: null, chosen: false },
+          pages: { surfaceId: null, chosen: false },
+          settings: { surfaceId: null, chosen: false },
         },
       });
     } finally {
@@ -510,7 +512,7 @@ await describe("standalone Oyster workbench data", async () => {
     }
   });
 
-  await it("reads live status, excludes deletions and uses canonical installation paths", async () => {
+  await it("reads live status, excludes removed Apps and uses canonical installation paths", async () => {
     const { root, database, installations, replace } = await fixture();
     try {
       const original = installations()[0];
@@ -519,12 +521,12 @@ await describe("standalone Oyster workbench data", async () => {
         {
           ...original,
           installationId: "notes-one",
-          status: "disabled",
           authority: {
             ...original.authority,
             authorityVersion: 2,
           },
         },
+        { ...original, installationId: "removed", status: "disabled" },
         { ...original, installationId: "deleted", status: "deleted" },
       ]);
       const directory = await root.directory();
@@ -533,8 +535,7 @@ await describe("standalone Oyster workbench data", async () => {
         installationId: "notes-one",
         surfaceId: "installation:notes-one",
         authorityVersion: 2,
-        availability: "unavailable",
-        surface: null,
+        availability: "available",
         surfacePath: "/apps/notes-one/",
       });
       replace([

@@ -2,11 +2,13 @@ import { resultRows } from "@fungi.computer/agar/method-presentation";
 import * as Result from "effect/Result";
 import { memoryOwnerSessions } from "../owner-sessions.fixture.js";
 import {
-  applyInstallationCommand,
   deriveDeclaredOperations,
   approvedBindingGrants,
-  type Installation,
 } from "@fungi.computer/oyster/apps";
+import {
+  applyInstallationCommand,
+  type Installation,
+} from "@fungi.computer/nacre/app-permissions";
 import {
   graphStartRequestSchema,
   wireRunRow,
@@ -16,6 +18,10 @@ import {
   createTeamWorkflowTriggers,
   createTriggerPlans,
 } from "@fungi.computer/braid/runtime";
+import type { WorkflowStep } from "cloudflare:workers";
+import type { GraphParams } from "@fungi.computer/braid";
+// The node program itself, which the package exports only inside its engine.
+import { runGraphWorkflow } from "../../../braid/src/cloudflare/graph-program.js";
 import * as S from "effect/Schema";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
@@ -26,12 +32,15 @@ import { directSandbox } from "@fungi.computer/mycelium/testing";
 import {
   createWorkflowPublishedDefinitionPort,
   readPublishedWorkflow,
+  movesPublishedWorkflows,
   runReply,
 } from "@fungi.computer/workflows-wire";
 import { appSurfaceCache, oysterAppMethods } from "../../src/mcp.js";
 import { workflowAgentAuthority } from "../../src/workflow-agent-authority.js";
 import { createStandaloneWorkflowSchedules } from "../../src/standalone/workflow-schedules.js";
 import { standaloneTriggerErrors } from "../../src/standalone/workflow-trigger-host.js";
+import { StandaloneInstance } from "../../src/standalone/instance.js";
+import { appGitPushFactSchema } from "@fungi.computer/agar/git";
 import { triggerArmTargetSchema } from "../../src/standalone/workflow-binding.js";
 import type { AppToolPolicy } from "../../src/apps/index.js";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
@@ -70,7 +79,8 @@ import {
 } from "../../src/host.js";
 import type { AppMethodReply } from "@fungi.computer/agar/backend";
 import { admittedCallerFacts } from "@fungi.computer/oyster/invocation";
-import { instanceIds, type AppInstanceErrorCode } from "@fungi.computer/oyster";
+import { type AppInstanceErrorCode } from "@fungi.computer/oyster";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { ownerKeyAuth } from "../../src/auth.js";
 import { createInstallationStoreGeneration } from "../../src/installation-store-generation.js";
 import { OysterApprovalHome } from "../../src/approval-home.js";
@@ -936,6 +946,16 @@ it.each([
       });
       expect(binding.computerId).toBe("storyboard-computer");
       expect(binding.commit).toBe(publication.commit);
+      // The push re-check keeps a commit that main still holds, and refuses it
+      // once main no longer does.
+      const library = (await git.git(f.installation)).binding(null);
+      await triggers.revalidatePublished(binding.installationId, library);
+      expect(triggers.refusal(binding)).toBeNull();
+      await triggers.revalidatePublished(binding.installationId, {
+        ...library,
+        refs: () => Promise.resolve([]),
+      });
+      expect(triggers.refusal(binding)).toBe("commit no longer published");
     } finally {
       f.close();
     }
@@ -1656,19 +1676,48 @@ it("preserves the App's domain refusal reason in the failed Workflow node", asyn
     });
     if (!("runId" in result) || result.runId === undefined)
       throw new Error("Run not created");
+    const { runId, planDigest } = result;
+    await expect(f.dispatch(runId)).resolves.toEqual({
+      kind: "failed",
+      message,
+    });
+    const engine = {
+      do<T>(
+        _name: string,
+        _config: Readonly<{ retries: Readonly<{ limit: number }> }>,
+        body: (context: Readonly<{ attempt: number }>) => Promise<T>,
+      ): Promise<T> {
+        return body({ attempt: 1 });
+      },
+    };
+    // The node program puts that sentence on the node and still fails the run.
     await expect(
-      f.owner.dispatch({
-        teamId: "library",
-        runId: result.runId,
-        nodeId: "done",
-        iteration: "0",
-        installationId: "probe",
-        method: "counts",
-        methodSpec: f.method,
-        input: {},
-        idempotencyKey: "opaque-key",
-      }),
-    ).rejects.toMatchObject({ message });
+      runGraphWorkflow(
+        // SAFETY: an App step reaches only `do`; this engine tries it once.
+        engine as WorkflowStep,
+        { kind: "run", teamId: "library", runId, planDigest },
+        runId,
+        // SAFETY: only a Map step starts child instances; this plan has none.
+        {} as Workflow<GraphParams>,
+        {
+          loadRun: (teamId, id) => f.owner.loadRun(teamId, id),
+          // Admission has its own laws; this fixture has no authority catalog.
+          beforeNode: () => Promise.resolve({ kind: "admitted" }),
+          dispatch: (call) => f.owner.dispatch(call),
+          recordEvent: (event) => {
+            f.owner.store.recordEvent(event);
+            return Promise.resolve();
+          },
+          openReview: () => Promise.reject(new Error("No review here")),
+        },
+      ),
+    ).rejects.toThrow(message);
+    expect(
+      f.owner.store
+        .events(runId)
+        .filter(({ state }) => state === "failed")
+        .map(({ nodeId, errorMessage }) => [nodeId, errorMessage]),
+    ).toEqual([["done", message]]);
   } finally {
     f.close();
   }
@@ -2246,4 +2295,56 @@ it("dispatches real Prints through an older Workflow pin when the platform adds 
     f.close();
     prints.close();
   }
+});
+
+it("looks armed commits up again only when the library's main moves", () => {
+  const moved = (repository: string, ref: string) =>
+    movesPublishedWorkflows({ repository, updates: [{ ref }] });
+  expect(moved("trellis", "refs/heads/main")).toBe(true);
+  expect(moved("trellis", "refs/tags/v1")).toBe(false);
+  expect(moved("pond", "refs/heads/main")).toBe(false);
+});
+
+/** The hook the push journal calls, which only a subclass may reach. */
+abstract class AcceptingInstance extends StandaloneInstance {
+  accept(library: string, repository: string): Promise<void> {
+    return this.acceptedGitPush(
+      library,
+      appGitPushFactSchema.parse({
+        repository,
+        writer: { kind: "actor", actor: { kind: "member", memberId: "owner" } },
+        updates: [
+          {
+            ref: "refs/heads/main",
+            before: "a".repeat(40),
+            after: "b".repeat(40),
+          },
+        ],
+        eventId: "library-push",
+      }),
+    );
+  }
+}
+
+it("hands an accepted push on the library's main to that library's re-check", async () => {
+  const rechecked: string[] = [];
+  const instance = Object.assign(
+    // SAFETY: only the hook under test runs, and it reads nothing but env.
+    Object.create(AcceptingInstance.prototype) as AcceptingInstance,
+    {
+      env: {
+        WORKFLOW_RUNS: {
+          getByName: (library: string) => ({
+            revalidatePublished: () => {
+              rechecked.push(library);
+              return Promise.resolve();
+            },
+          }),
+        },
+      },
+    },
+  );
+  await instance.accept("notes", "pond");
+  await instance.accept("trellis", "trellis");
+  expect(rechecked).toEqual(["trellis"]);
 });

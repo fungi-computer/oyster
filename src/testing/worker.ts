@@ -12,7 +12,8 @@ import {
   invocationFactsSchema,
   APP_INVOCATION_CEILING_MS,
 } from "../invocation.js";
-import { selectionSchema, instanceIdSchema } from "../index.js";
+import { selectionSchema } from "../index.js";
+import { instanceIdSchema } from "@fungi.computer/nacre/app-permissions";
 
 export type Env = {
   LOADER: WorkerLoader;

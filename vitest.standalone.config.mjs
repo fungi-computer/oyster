@@ -10,6 +10,11 @@ export default defineConfig({
         "./test/standalone/cloudflare-workers.fixture.ts",
         import.meta.url,
       ).pathname,
+      // Lets Node import the Workflow node program for its failure law.
+      "cloudflare:workflows": new URL(
+        "./src/testing/workers-runtime.ts",
+        import.meta.url,
+      ).pathname,
     },
   },
   test: {

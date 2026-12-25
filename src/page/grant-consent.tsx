@@ -1,11 +1,8 @@
-import { z } from "zod";
 import { createRoot } from "react-dom/client";
 import { Button } from "@fungi.computer/caps/components/button";
-import { appPermissionPageSchema } from "../apps/permissions.js";
-import {
-  AppPermissionsView,
-  type PermissionLeaveState,
-} from "./app-permissions.js";
+import { CopyField } from "@fungi.computer/caps/components/copy-field";
+import { appPermissionPageSchema } from "@fungi.computer/nacre/app-permissions";
+import { AppPermissionsView } from "@fungi.computer/nacre/app-permissions/view";
 import { createOysterAppPermissionsPort } from "./app-permissions-port.js";
 import { bootstrapIsolatedPageTheme } from "./isolated-page-theme.js";
 
@@ -18,78 +15,51 @@ const config = appPermissionPageSchema.parse(JSON.parse(element.textContent));
 const styles = document.createElement("style");
 styles.textContent = OYSTER_SHELL_STYLES;
 document.head.append(styles);
+bootstrapIsolatedPageTheme();
+
+/**
+ * A desktop from before Settings became an App shows this page in a frame of
+ * its own Settings. It can't be used there any more, so say what to do.
+ */
+function OlderDesktop({ page }: { page: string }) {
+  return (
+    <div className="grid gap-sm p-sm text-sm">
+      <p>
+        This desktop is older than your Oyster, so App permissions can&apos;t be
+        changed here. Update your desktop and its Settings App:
+      </p>
+      <CopyField
+        label="Copy command"
+        value={`OYSTER_URL=${window.location.origin} npx @fungi.computer/oyster install-apps --only tourtois,terrarium`}
+      />
+      <p>
+        Until then, you can{" "}
+        <a className="link" href={page} target="_blank" rel="noreferrer">
+          change them on their own page
+        </a>
+        .
+      </p>
+    </div>
+  );
+}
+
+// The page's own intro, above these controls, follows what they show.
+const intro = document.querySelector("#page-heading + .description");
+const showIntro = (text: string) => {
+  if (intro !== null) intro.textContent = text;
+};
+
 const framed = window.parent !== window;
-// This route permits only same-origin framing. Settings owns its theme.
-bootstrapIsolatedPageTheme(
-  framed ? window.parent.document.documentElement : undefined,
-);
 if (framed) {
-  // The standalone host composition is not repeated inside Settings.
+  // The frame grows with this body, so it must not fill the frame itself.
   document.body.replaceChildren(root);
-  // The embedding Settings section owns page padding and scrolling.
   document.documentElement.style.minHeight = "0";
   document.body.style.minHeight = "0";
 }
-function notify(event: "accepted" | "state", state: PermissionLeaveState) {
-  if (framed)
-    window.parent.postMessage(
-      { type: "oyster.permissions", event, state },
-      window.location.origin,
-    );
-}
-
-const retryRead = () => {
-  window.location.reload();
-};
-let retryUpdate: () => void = retryRead;
-const retryMessage = z.strictObject({ type: z.literal("oyster.update-retry") });
-if (framed)
-  window.addEventListener("message", (event: MessageEvent) => {
-    if (
-      event.source === window.parent &&
-      event.origin === window.location.origin &&
-      retryMessage.safeParse(event.data).success
-    )
-      retryUpdate();
-  });
-function updateNotice(
-  notice: Readonly<{
-    kind: "success" | "failure";
-    appName: string;
-    message: string;
-    retry?: () => void;
-  }>,
-) {
-  retryUpdate = notice.retry ?? retryRead;
-  window.parent.postMessage(
-    {
-      type: "oyster.app-update",
-      event: notice.kind,
-      installationId: config.installationId,
-      appName: notice.appName,
-      message: notice.message,
-    },
-    window.location.origin,
-  );
-}
-const editor = (
-  <AppPermissionsView
-    port={createOysterAppPermissionsPort()}
-    appKey={config.installationId}
-    {...(framed && { onUpdateNotice: updateNotice })}
-    onAccepted={() => {
-      notify("accepted", "clean");
-      return Promise.resolve();
-    }}
-    onStateChange={(state) => {
-      notify("state", state);
-    }}
-  />
-);
 
 createRoot(root).render(
   framed ? (
-    <main style={{ display: "flow-root" }}>{editor}</main>
+    <OlderDesktop page={window.location.pathname} />
   ) : (
     <div
       style={{
@@ -100,7 +70,11 @@ createRoot(root).render(
         marginInline: "auto",
       }}
     >
-      {editor}
+      <AppPermissionsView
+        port={createOysterAppPermissionsPort()}
+        appKey={config.installationId}
+        onIntro={showIntro}
+      />
       <Button asChild variant="outline" style={{ justifySelf: "start" }}>
         <a href="/">Back to Apps</a>
       </Button>

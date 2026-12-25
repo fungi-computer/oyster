@@ -1,3 +1,8 @@
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { failureMessage } from "@fungi.computer/agar/errors";
+import { reportCatchFailure } from "@fungi.computer/agar/host-contract";
+import { Toaster, toast } from "@fungi.computer/caps/components/toaster";
 import type {
   AppPermissionOutcome,
   AppPermissionRequest,
@@ -10,7 +15,7 @@ import type { WorkbenchDirectory } from "@fungi.computer/nacre/workbench-directo
 import {
   grantRequestFor,
   appPermissionPageSchema,
-} from "../apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 /** The families beyond Agents and Computers, which the sheet lists in words. */
 function otherFamilies(input: AppPermissionRequest): AppPermissionRequest {
@@ -51,6 +56,40 @@ function refusedSave(status: number): Error {
   }
 }
 
+const toasterId = "oyster-app-access-notices";
+let mounted = false;
+
+/** Why an ask was declined; asking again for the same App replaces it. */
+function sayDeclined(installationId: string, message: string): void {
+  if (!mounted) {
+    mounted = true;
+    const root = document.createElement("div");
+    document.body.append(root);
+    createRoot(root).render(createElement(Toaster, { id: toasterId }));
+  }
+  toast.error(message, {
+    id: `app-access:${installationId}`,
+    toasterId,
+    closeButton: true,
+  });
+}
+
+/** The installation's permissions as Oyster holds them now. */
+async function loadPermissions(path: string) {
+  const response = await fetch(path, {
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (response.ok) return appPermissionPageSchema.parse(await response.json());
+  throw [401, 403, 404].includes(response.status)
+    ? refusedSave(response.status)
+    : new Error(
+        `Oyster answered with error ${String(response.status)}. Try again in a moment`,
+      );
+}
+
 export type AppAccessDialog = Parameters<RequestShellAppAccess>[2];
 
 /**
@@ -71,14 +110,17 @@ export async function requestAppAccess(
   // An empty request is the App asking to open its permissions.
   if (installationId === null || !asksForAnything(input)) return customize();
   const path = `/api/installations/${encodeURIComponent(installationId)}/grants`;
-  const response = await fetch(path, {
-    headers: { Accept: "application/json" },
-    credentials: "same-origin",
-    cache: "no-store",
-    redirect: "error",
-  });
-  if (!response.ok) return "declined";
-  const view = appPermissionPageSchema.parse(await response.json());
+  let view;
+  try {
+    view = await loadPermissions(path);
+  } catch (cause) {
+    reportCatchFailure("app-access.load", cause);
+    sayDeclined(
+      installationId,
+      failureMessage("This App's permissions couldn't be loaded", cause),
+    );
+    return "declined";
+  }
   const { permissions } = view;
   const decision = grantRequestFor(
     permissions.authority,
@@ -95,22 +137,16 @@ export async function requestAppAccess(
   );
   if (decision.kind === "covered") return "granted";
   if (decision.kind === "refused") {
-    if (decision.code !== "window_scope_unavailable") return "declined";
-    const outcome = await dialog.ask({
-      appName: view.appName,
-      agents: input.agents ?? [],
-      computers: input.computers ?? [],
-      others: otherFamilies(input),
-      refusal: {
-        code: decision.code,
-        message:
-          "Allow for this window is unavailable on this Oyster. No access was changed. Use Customize to review Computer permissions explicitly.",
-      },
-      allow: () => Promise.resolve(false),
-    });
-    return outcome === "customize" ? customize() : outcome;
+    // No Approve can give what the App never declared, and no App may open
+    // its permissions by asking for it.
+    sayDeclined(
+      installationId,
+      `${view.appName} asked for something it never said it needs, so it was declined.`,
+    );
+    return "declined";
   }
-  if (decision.kind === "customize") return customize();
+  // Whatever one Approve can't give, the editor answers.
+  if (decision.kind !== "ask") return customize();
   const outcome = await dialog.ask({
     appName: view.appName,
     agents: input.agents ?? [],

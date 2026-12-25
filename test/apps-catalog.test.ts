@@ -12,8 +12,8 @@ import {
 } from "@fungi.computer/nacre/app-directory";
 import { admits, fillableRoles, type GateFacts } from "../src/apps/gate.js";
 import { deriveDeclaredOperations } from "../src/apps/operations.js";
-import { applyInstallationCommand } from "../src/apps/installation.js";
-import { instanceIds } from "../src/index.js";
+import { applyInstallationCommand } from "@fungi.computer/nacre/app-permissions";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { descriptors, release } from "./apps-fixture.js";
 
 it("catalog requires explicit full-access approval and its manifest capability", async () => {

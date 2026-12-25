@@ -3,7 +3,7 @@ import { TextDecoder, TextEncoder } from "node:util";
 import { createAppBuild } from "@fungi.computer/puffball/app";
 import { sha256 } from "../dist/release.js";
 import { approvedInstallation } from "../dist/testing/index.js";
-import { instanceIds } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { oysterMcpCatalogLoad } from "../dist/mcp.js";
 import { computerHost } from "./computer-host.fixture.mjs";
 import { homePageFixture } from "./home-page.fixture.mjs";
@@ -135,7 +135,7 @@ export async function skippedAppsFixture(
       // Old saved data is real input. Reads, not a reset/reinstall, must retain it.
       const saved = JSON.stringify({ notes: ["My earlier notes"] });
       storage.sql.exec(
-        "INSERT INTO hub_app_storage VALUES(?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO hub_app_storage(address,app_id,key,scope,member_id,membership_version,value,revision,bytes) VALUES (?,?,?,?,?,?,?,?,?)",
         "installation:old-notes",
         "app_oldnotes",
         "saved-notes",

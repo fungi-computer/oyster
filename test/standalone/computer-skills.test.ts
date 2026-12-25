@@ -10,6 +10,7 @@ import {
   unavailable,
 } from "./agent-do-state.fixture.js";
 import { cloudflareStorageFixture } from "./cloudflare-storage.fixture.js";
+import { createComputerWork } from "../../src/computer-work.js";
 import {
   computerSkillsEmpty,
   createComputerSkillSource,
@@ -18,6 +19,9 @@ import {
 } from "../../src/standalone/computer-skill-source.js";
 
 const signal = new AbortController().signal;
+
+const missing = (path: string) =>
+  Object.assign(new Error(`ENOENT ${path}`), { code: "ENOENT" });
 
 /**
  * An in-memory Computer: the Files port answers the way the real workspace
@@ -33,8 +37,7 @@ function computer(
   const port: FilesPort = {
     read: (input) => {
       const text = files[absolute(input.path).slice(1)];
-      if (text === undefined)
-        return Promise.reject(new Error(`ENOENT ${input.path}`));
+      if (text === undefined) return Promise.reject(missing(input.path));
       const bytes = encoder.encode(text);
       const page = bytes.subarray(input.offset, input.offset + input.limit);
       const next = input.offset + page.byteLength;
@@ -60,7 +63,7 @@ function computer(
         found.length === 0 &&
         !Object.keys(files).some((p) => p.startsWith(root))
       )
-        return Promise.reject(new Error(`ENOENT ${input.path}`));
+        return Promise.reject(missing(input.path));
       return Promise.resolve({
         path: input.path,
         results: found
@@ -73,13 +76,14 @@ function computer(
     grep: () => Promise.reject(new Error("not used")),
     replace: () => Promise.reject(new Error("not used")),
   };
-  return { name, port };
+  return { id: name, name, port };
 }
 
 const skill = (name: string, description: string, body = "Do the thing.") =>
   `---\nname: ${name}\ndescription: ${description}\n---\n${body}\n`;
 const source = (...computers: SkillComputer[]) =>
   createComputerSkillSource({
+    work: createComputerWork(),
     computers: () => Promise.resolve(computers),
     platform: [],
     memberGuidance: () => Promise.resolve(false),
@@ -298,6 +302,7 @@ const withPlatform = (
   ...computers: SkillComputer[]
 ) =>
   createComputerSkillSource({
+    work: createComputerWork(),
     computers: () => Promise.resolve(computers),
     platform,
     memberGuidance: () => Promise.resolve(false),
@@ -485,6 +490,7 @@ describe("member setup guidance", () => {
     "offers built-in setup only to $label when appropriate",
     async ({ requester, member, allowed }) => {
       const skills = createComputerSkillSource({
+        work: createComputerWork(),
         computers: () => Promise.resolve([]),
         platform: ["setup-fungi"],
         memberGuidance: () => Promise.resolve(member),
@@ -513,6 +519,7 @@ describe("member setup guidance", () => {
 
   it("refuses a direct outside setup load even without prior discovery", async () => {
     const skills = createComputerSkillSource({
+      work: createComputerWork(),
       computers: () => Promise.resolve([]),
       platform: ["setup-fungi"],
       memberGuidance: () => Promise.resolve(false),
@@ -531,6 +538,7 @@ describe("member setup guidance", () => {
   it("rechecks before handing out setup text after member work becomes outside", async () => {
     let reads = 0;
     const skills = createComputerSkillSource({
+      work: createComputerWork(),
       computers: () => Promise.resolve([]),
       platform: ["setup-fungi"],
       memberGuidance: () => Promise.resolve(++reads === 1),
@@ -544,5 +552,144 @@ describe("member setup guidance", () => {
         file: undefined,
       }),
     ).rejects.toThrow("Unknown or hidden skill: setup-fungi");
+  });
+});
+
+describe("one search for each run", () => {
+  const context = { executionId: "exec", deadlineAt: null, signal } as const;
+  const run = (commandId: string) => ({
+    sessionId: "session",
+    signal,
+    requester: { kind: "work", commandId } as const,
+  });
+  /** One Computer whose Files calls are counted, as the Agent and the search reach it. */
+  function counted(files: Record<string, string>) {
+    const work = createComputerWork();
+    const calls: string[] = [];
+    let offline = false;
+    const studio = computer("studio", files);
+    const { files: port, computer: shell } = work.watch({
+      files: {
+        ...studio.port,
+        glob: (input, invocation) => {
+          calls.push(`glob ${input.path}`);
+          return offline
+            ? Promise.reject(new Error("The Computer is starting"))
+            : studio.port.glob(input, invocation);
+        },
+        read: (input, invocation) => {
+          calls.push(`read ${input.path}`);
+          return studio.port.read(input, invocation);
+        },
+        replace: ({ path, content }) => {
+          files[path] = content;
+          return Promise.resolve({ path, bytes: content.length });
+        },
+      },
+      computer: {
+        getCapabilities: () => Promise.resolve({}),
+        call: () => {
+          files[".agents/skills/shell/SKILL.md"] = skill("shell", "By command");
+          return Promise.resolve(null);
+        },
+      },
+    });
+    const skills = createComputerSkillSource({
+      work,
+      computers: () => Promise.resolve([{ ...studio, port }]),
+      platform: [],
+      memberGuidance: () => Promise.resolve(false),
+    });
+    return {
+      port,
+      shell,
+      calls,
+      skills,
+      add: (path: string, text: string) => {
+        files[path] = text;
+      },
+      setOffline: (value: boolean) => {
+        offline = value;
+      },
+      names: async (commandId: string) =>
+        (await skills.catalog(run(commandId))).skills.map(({ name }) => name),
+    };
+  }
+  const watering = {
+    ".agents/skills/watering/SKILL.md": skill("watering", "Water the ferns"),
+  };
+
+  it("searches the folders once, however often the run asks its model", async () => {
+    const { calls, names } = counted({ ...watering });
+    for (let request = 0; request < 5; request += 1)
+      expect(await names("run-1")).toEqual(["watering"]);
+    expect(calls).toHaveLength(3);
+    await names("run-2");
+    expect(calls).toHaveLength(6);
+  });
+
+  it("finds a skill the Agent has just written, by an edit or by a command", async () => {
+    const { names, port, shell } = counted({ ...watering });
+    expect(await names("run-1")).toEqual(["watering"]);
+    await port.replace(
+      {
+        path: ".agents/skills/edit/SKILL.md",
+        expectedContent: "",
+        content: skill("edit", "By an edit"),
+      },
+      context,
+    );
+    expect(await names("run-1")).toEqual(["edit", "watering"]);
+    await shell.call("exec", {}, context);
+    expect(await names("run-1")).toEqual(["edit", "shell", "watering"]);
+  });
+
+  it("loads a skill that somebody else added during the run", async () => {
+    const { add, names, skills } = counted({ ...watering });
+    await names("run-1");
+    add(".agents/skills/pruning/SKILL.md", skill("pruning", "By a person"));
+    await expect(
+      skills.read({ ...run("run-1"), name: "pruning", file: undefined }),
+    ).resolves.toMatchObject({ name: "pruning" });
+  });
+
+  it("loads a skill found earlier through the Computer's present connection", async () => {
+    const studio = computer("studio", { ...watering });
+    let connection = 1;
+    /** A port works only for the attachment version it was made for. */
+    const connect = (): SkillComputer => {
+      const made = connection;
+      const live = <Result>(call: () => Promise<Result>) =>
+        made === connection
+          ? call()
+          : Promise.reject(new Error("This connection has ended"));
+      return {
+        ...studio,
+        port: {
+          ...studio.port,
+          glob: (...input) => live(() => studio.port.glob(...input)),
+          read: (...input) => live(() => studio.port.read(...input)),
+        },
+      };
+    };
+    const skills = createComputerSkillSource({
+      work: createComputerWork(),
+      computers: () => Promise.resolve([connect()]),
+      platform: [],
+      memberGuidance: () => Promise.resolve(false),
+    });
+    await skills.catalog(run("run-1"));
+    connection = 2;
+    await expect(
+      skills.read({ ...run("run-1"), name: "watering", file: undefined }),
+    ).resolves.toMatchObject({ name: "watering" });
+  });
+
+  it("asks again when the Computer did not answer", async () => {
+    const { names, setOffline } = counted({ ...watering });
+    setOffline(true);
+    expect(await names("run-1")).toEqual([]);
+    setOffline(false);
+    expect(await names("run-1")).toEqual(["watering"]);
   });
 });

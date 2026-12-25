@@ -154,7 +154,9 @@ async function showApp(page, desktop, name) {
       continue;
     }
     try {
+      // The icon only: a window restored meanwhile has buttons of that name.
       await desktop
+        .getByRole("listitem")
         .getByRole("button", { name, exact: true })
         .click({ timeout: 5_000 });
     } catch (cause) {
@@ -388,9 +390,23 @@ async function runProof() {
         const line = `Edited in Inkcap run ${String(run)}`;
         await editor.press("ControlOrMeta+End");
         await page.keyboard.insertText(`\n${line}\n`);
-        // A repository file saves from the More menu, as Inkcap's own
-        // repository proof does (apps/inkcap/test/repository.browser.mjs).
-        await chooseFileMenuItem(inkcap, inkcap, "Save");
+        // Wide windows save with the shortcut, the caret still in the text;
+        // narrow ones from the More menu.
+        const byShortcut = width === 1440;
+        const answered = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname.endsWith(
+              "/calls/app_bonsai/files.save",
+            ),
+          { timeout: 30_000 },
+        );
+        const [saveAnswer] = await Promise.all([
+          answered,
+          byShortcut
+            ? page.keyboard.press("ControlOrMeta+s")
+            : chooseFileMenuItem(inkcap, inkcap, "Save"),
+        ]);
+        assert.equal(saveAnswer.status(), 200, "Bonsai takes the saved file");
         await dirtyDot(inkcap).waitFor({ state: "detached", timeout: 30_000 });
         await page.screenshot({
           path: `${shots}/inkcap-saved-${width}-${theme}.png`,
@@ -399,7 +415,16 @@ async function runProof() {
         // click above, before any window exists) — its own window title bar
         // now also matches a plain "Bonsai" button, same ambiguity
         // restoreApp already exists to resolve.
-        await restoreApp(page, "Bonsai");
+        if (byShortcut) {
+          await page.reload();
+          // The desktop brings back the last visit's windows.
+          await expect(paneOf(page, "Bonsai")).toBeVisible({ timeout: 30_000 });
+          await openRepositorySection(page, "Code");
+          await bonsai
+            .getByRole("link", { name: "README.md", exact: true })
+            .first()
+            .click();
+        } else await restoreApp(page, "Bonsai");
         await expect(bonsai.getByText(line).first()).toBeVisible({
           timeout: 30_000,
         });

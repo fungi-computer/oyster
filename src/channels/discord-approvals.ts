@@ -87,6 +87,22 @@ export type DiscordApprovalHomePort = Pick<
 /** Recording a decision and dispatching its effect are separate facts. */
 export type DiscordApprovalResult =
   | ApprovalRefusal
+  /**
+   * The request changed after the pressed message was posted. Nothing ran, and
+   * both forms of the message name the request as it is now.
+   */
+  | Readonly<{
+      kind: "refused";
+      reason: "stale-revision";
+      card: Readonly<{
+        content: string;
+        components: readonly DiscordButtonRow[];
+      }>;
+      review: Readonly<{
+        content: string;
+        components: readonly DiscordButtonRow[];
+      }>;
+    }>
   | DiscordApprovalRateRefusal
   /** The request in full, for the linked owner's eyes only. */
   | Readonly<{
@@ -156,7 +172,7 @@ export async function answerDiscordApproval(
   if (current.kind === "refused") return current;
   if (action.kind === "review") return reviewMessage(current, ports.openUrl);
   if (current.fingerprint !== action.fingerprint)
-    return { kind: "refused", reason: "stale-revision" };
+    return changedRequest(current, ports.openUrl);
   const decided = await ledger.answer(
     {
       recordId: action.recordId,
@@ -166,6 +182,12 @@ export async function answerDiscordApproval(
     },
     actor,
   );
+  if (decided.kind === "refused" && decided.reason === "stale-revision") {
+    const latest = await ledger.review(action.recordId, actor);
+    return latest.kind === "refused"
+      ? latest
+      : changedRequest(latest, ports.openUrl);
+  }
   if (decided.kind === "refused") return decided;
   try {
     await ports.wake(record.recordId);
@@ -276,9 +298,11 @@ function wantsWords(
 function reviewMessage(
   { record, inputJson, fingerprint }: ApprovalReviewCopy,
   openUrl: string,
+  notice?: string,
 ): Extract<DiscordApprovalResult, { kind: "review" }> {
   const { subject, summary, source, fields } = record.description;
   const asks = [
+    ...(notice === undefined ? [] : [notice]),
     `${reviewLine(record.requester.displayName, 200)} ${wantsWords(record, subject, (text) => reviewLine(text, 200))}`,
     // The label is the App's own words; this line is ours.
     `-# Operation: ${reviewLine(record.operation, 200)}`,
@@ -326,6 +350,29 @@ function reviewMessage(
   };
 }
 
+const changedNotice =
+  "This request changed, so nothing ran. Check it and press again.";
+/** The public card names no input, so it says where the request can be read. */
+const changedCardNotice =
+  "This request changed, so nothing ran. Press Show all to check it, then press again.";
+
+function changedRequest(
+  current: ApprovalReviewCopy,
+  openUrl: string,
+): Extract<DiscordApprovalResult, Readonly<{ card: unknown }>> {
+  const card = discordApprovalCard(current.record, current.fingerprint);
+  const review = reviewMessage(current, openUrl, changedNotice);
+  return {
+    kind: "refused",
+    reason: "stale-revision",
+    card: {
+      content: `${changedCardNotice}\n${card.content}`,
+      components: card.components,
+    },
+    review: { content: review.content, components: review.components },
+  };
+}
+
 /** Public rooms receive only the Agent and operation label. Input and detailed fields stay in Fungi. */
 export function discordApprovalCard(
   record: ApprovalRecord,
@@ -358,7 +405,7 @@ const refusalText = {
   "not-found":
     "This request no longer exists. Open Fungi for the current requests.",
   "not-eligible":
-    "Only the linked current owner can answer this request. Check the owner’s Discord identity and review the request in Fungi.",
+    "Only the Team’s owner can answer this. Owners: link your Discord account in Fungi.",
   "already-answered": "This request has already been answered.",
   "stale-revision":
     "This card is out of date. Nothing ran. Open Fungi to see the current request.",
@@ -368,7 +415,7 @@ const refusalText = {
   "not-granted":
     "This operation is no longer allowed. Review its permissions in Fungi.",
   "read-only": "This operation is read-only and cannot be approved here.",
-  "not-executed": "This operation did not run. Open Fungi for the cause.",
+  "not-executed": "It didn't run. Open Fungi to see why.",
   pending: "This request is still waiting for a decision.",
   "in-flight": "This request is already being processed.",
   "outcome-unknown":
@@ -388,7 +435,8 @@ const retryable: ReadonlySet<string> = new Set([
 ]);
 /**
  * A decision replaces the message it was made on and takes its buttons away.
- * Everything else is answered privately and leaves the public card as it is:
+ * A request that changed replaces it with the current one, buttons and all, so
+ * the owner's next press answers it. Everything else is answered privately and leaves the public card as it is:
  * anyone in the room can press its buttons, and a refusal is only for them.
  */
 export function discordApprovalResponse(
@@ -402,10 +450,26 @@ export function discordApprovalResponse(
       data: { ...response.data, components: result.components },
     };
   }
-  if (result.kind === "refused")
+  if (result.kind === "refused" && "card" in result) {
+    const next = from === "public-card" ? result.card : result.review;
+    const response = updateMessageResponse(next.content);
+    return {
+      ...response,
+      data: { ...response.data, components: next.components },
+    };
+  }
+  if (result.kind === "refused") {
+    const stands = "stands" in result ? result.stands : undefined;
+    const said =
+      stands === "withdrawn"
+        ? "This request was withdrawn because the work that asked for it ended or restarted. Nothing ran."
+        : stands !== undefined
+          ? `Already ${stands}, from another tab or person. That decision stands.`
+          : refusalText[result.reason];
     return from === "private-review" && !retryable.has(result.reason)
-      ? updateMessageResponse(refusalText[result.reason])
-      : ephemeralResponse(refusalText[result.reason]);
+      ? updateMessageResponse(said)
+      : ephemeralResponse(said);
+  }
   const content =
     result.decision === "deny"
       ? "Denied. Nothing ran."

@@ -22,8 +22,8 @@ import {
   deriveDeclaredOperations,
   approvedBindingGrants,
   grantsFor,
-  type Installation,
 } from "../apps/index.js";
+import { type Installation } from "@fungi.computer/nacre/app-permissions";
 import {
   pendingSchema,
   presentMethodName,
@@ -81,6 +81,9 @@ import { Validator } from "@cfworker/json-schema";
 // node/vitest tests); apps/hub/src/app-workflow-broker.ts duplicates the
 // same literal for the same reason.
 const MAX_APP_REPLY_BYTES = 240 * 1024;
+
+/** What an owner must still approve for a stored trigger to fire. */
+type TriggerCapability = "workflow.arm" | "git.repository";
 
 export type StandaloneWorkflowHost = Pick<
   OysterHost,
@@ -340,8 +343,10 @@ export function createStandaloneWorkflowHost(
     );
     return { installation, verified };
   };
-  const publisherGranted = async (
+  /** Whether the owner's live approval covers `capability`. */
+  const granted = async (
     selected: Awaited<ReturnType<typeof admitted>>,
+    capability: "workflow.publish" | "workflow.run" | TriggerCapability,
   ) => {
     const declaration = selected.verified.declaration;
     if (declaration === null) return false;
@@ -359,30 +364,15 @@ export function createStandaloneWorkflowHost(
         },
         declaration,
         snapshot,
-        "workflow.publish",
+        capability,
       ) !== null
     );
   };
+  const publisherGranted = (selected: Awaited<ReturnType<typeof admitted>>) =>
+    granted(selected, "workflow.publish");
   const runGranted = async (selected: Awaited<ReturnType<typeof admitted>>) => {
     const declaration = selected.verified.declaration;
-    if (declaration === null) return false;
-    const snapshot = await deriveDeclaredOperations(
-      selected.installation.release,
-      declaration,
-      host.capabilities ?? [],
-    );
-    if (
-      grantsFor(
-        {
-          status: selected.installation.status,
-          authority: selected.installation.authority,
-          artifactDigest: selected.installation.release.artifact.artifactDigest,
-        },
-        declaration,
-        snapshot,
-        "workflow.run",
-      ) === null
-    )
+    if (declaration === null || !(await granted(selected, "workflow.run")))
       return false;
     return approvedBindingGrants(selected.installation, declaration).some(
       (binding) =>
@@ -492,7 +482,11 @@ export function createStandaloneWorkflowHost(
     };
     return { ...selected, context };
   };
-  /** A trigger's live library pin; any missing grant is a typed revocation. */
+  /**
+   * A trigger's live library pin; any missing grant is a typed revocation.
+   * Every arm and firing comes through here, so a withdrawn approval stops the
+   * trigger at its next firing.
+   */
   const triggerAuthority = async (installationId: string) => {
     const installation = await host.installations.get(installationId);
     if (installation?.status !== "enabled")
@@ -500,7 +494,8 @@ export function createStandaloneWorkflowHost(
     const selected = await admitted(installationId);
     if (
       !(await runGranted(selected)) ||
-      !selected.verified.declaration?.capabilities.includes("git.repository")
+      !(await granted(selected, "workflow.arm")) ||
+      !(await granted(selected, "git.repository"))
     )
       throw new AppInstanceError("revoked");
     const current = invocationAuthorityOf(
@@ -1201,6 +1196,7 @@ export function createStandaloneWorkflowHost(
           case "boot_browser_capacity_full":
           case "binding_unavailable":
           case "git_unavailable":
+          case "push_deferred":
           case "reentrant":
           case "conflicting_owner_state":
           case "invalid_owner_state":
@@ -1219,7 +1215,10 @@ export function createStandaloneWorkflowHost(
       // The engine's closed refusal vocabulary names host decisions; an App's
       // own domain refusal already supplies the caller-facing cause.
       if (result.value.kind === "refused")
-        throw new Error(result.value.message);
+        return {
+          kind: "failed",
+          message: result.value.message.slice(0, 1024),
+        };
       const value = result.value.value;
       const pending =
         pinned.pending === true ? pendingSchema.safeParse(value) : null;

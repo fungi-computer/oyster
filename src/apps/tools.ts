@@ -1,6 +1,9 @@
 import * as Schema from "effect/Schema";
 import type { AppApi, AppDeclaration } from "@fungi.computer/puffball/app";
-import type { Installation, DeclaredOperations } from "./installation.js";
+import type {
+  Installation,
+  DeclaredOperations,
+} from "@fungi.computer/nacre/app-permissions";
 
 /**
  * One App-tool access level, with its own freshness pin. An Agent's comes

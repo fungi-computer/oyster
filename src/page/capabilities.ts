@@ -2,17 +2,26 @@ import {
   AgentPageTransport,
   type AgentPagePort,
 } from "@fungi.computer/agar/host";
+import {
+  computerManageRefusal,
+  computerSlots,
+  isComputerManageMethod,
+} from "../computer.js";
 import type { ComputerRequest } from "../computer-handles.js";
 import { RpcTarget } from "@fungi.computer/capnweb";
 import { compile, parse, pathToRegexp } from "path-to-regexp";
 import * as Schema from "effect/Schema";
-import { AppError, type CapabilityContract } from "@fungi.computer/agar";
+import {
+  AppError,
+  readHostRefusal,
+  type CapabilityContract,
+} from "@fungi.computer/agar";
 import type {
   ComputerReadFilePort,
   AppHostLaunch,
 } from "@fungi.computer/agar/host";
 import { parseJsonValue } from "@fungi.computer/whistle/wire";
-import type { CapabilityDescriptor } from "../capability-descriptor.js";
+import type { CapabilityDescriptor } from "@fungi.computer/nacre/app-permissions";
 import { computerTargetUrl } from "../computer-target.js";
 import { muxUrlAllowed, type MuxWatch } from "../stream-mux-wire.js";
 import { InboxChanges, inboxEventsPath } from "./inbox-changes.js";
@@ -64,19 +73,37 @@ function query(input: CapabilityInput): string {
   return params.size === 0 ? "" : `?${params.toString()}`;
 }
 
-function check(response: Response): void {
-  if (response.ok) return;
-  throw new AppError("Capability request failed", {
+/** Words for the statuses an Oyster route answers with a bare code. */
+const oysterStatusWords = new Map([
+  [404, "Oyster found nothing at that path."],
+  [409, "That changed or already exists. Reload and try again."],
+  [413, "That file is too large."],
+]);
+
+/** An Oyster route's own `{ error }` answer, which names no closed reason. */
+function oysterUnstated(
+  status: number,
+  stated: string | undefined,
+): AppError | undefined {
+  // A sentence is shown as it is; a bare code is worded by its status.
+  const message = stated?.includes(" ")
+    ? stated
+    : oysterStatusWords.get(status);
+  if (message === undefined) return undefined;
+  return new AppError(message, {
     code:
-      response.status === 401 || response.status === 403
-        ? "CAPABILITY_DENIED"
-        : response.status === 413
-          ? "FILE_TOO_LARGE"
-          : response.status === 404
-            ? "INVALID_ARGUMENT"
-            : "HOST_FAILURE",
-    retryable: response.status >= 500,
+      status === 413
+        ? "FILE_TOO_LARGE"
+        : status === 404
+          ? "INVALID_ARGUMENT"
+          : "HOST_FAILURE",
+    retryable: status >= 500,
   });
+}
+
+async function check(response: Response): Promise<void> {
+  if (!response.ok)
+    throw await readHostRefusal(response, "Oyster", oysterUnstated);
 }
 
 // Chromium can expose an empty stream for bodyless HTTP responses. Cap'n Web
@@ -256,7 +283,7 @@ function capabilityRequest(
 
 async function jsonReply(url: string, init: RequestInit) {
   const response = await fetch(url, init);
-  check(response);
+  await check(response);
   if (response.status === 204) return undefined;
   return parseJsonValue(await response.json());
 }
@@ -361,6 +388,12 @@ function capabilityNativeRequest(
 ): ComputerRequest {
   return async (method, input, options) => {
     const route = descriptor.methods[method];
+    if (
+      route === undefined &&
+      descriptor.id === computerSlots.instrumentControl.id &&
+      isComputerManageMethod(method)
+    )
+      return computerManageRefusal();
     if (route === undefined || route.kind === "transport")
       throw new AppError(
         `${descriptor.id} operation ${method} is unavailable`,

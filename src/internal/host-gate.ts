@@ -3,7 +3,7 @@ import type { TenantPrincipal } from "../tenant.js";
 import type { Release } from "@fungi.computer/puffball";
 import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
 import type { GateFacts } from "../apps/gate.js";
-import type { Installation } from "../apps/installation.js";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
 import { deriveDeclaredOperations } from "../apps/operations.js";
 import type { OysterHost } from "../host.js";
 import {

@@ -27,6 +27,9 @@ import {
 import { spawn, type ChildProcess } from "node:child_process";
 import {
   claimTrialPort,
+  forgetTrialServer,
+  leftoverTrialServer,
+  recordTrialServer,
   createTrialProjectFiles,
   linkTrialSettings,
   quote,
@@ -105,6 +108,7 @@ import {
   localStarterInstalled,
   type DesktopReadiness,
   localModelSetup,
+  StarterSourceError,
 } from "./local-desktop.js";
 import {
   standaloneAppSet,
@@ -396,6 +400,16 @@ async function waitUntilReady(
   return signal.aborted ? "exited" : "timeout";
 }
 
+const stopCommand = (pid: number) =>
+  process.platform === "win32"
+    ? `taskkill /PID ${String(pid)} /T /F`
+    : `kill ${String(pid)}`;
+
+/** A write to a terminal that is gone has nobody to tell. */
+const ignoreLostTerminal = (cause: unknown) => {
+  reportCatchFailure("trial.terminal.lost", cause);
+};
+
 const warnedCredentialFiles = new Set<string>();
 
 /** Convert native dotenv input once, after private custody has retained the key. */
@@ -677,6 +691,7 @@ function startWrangler(
           try {
             await stopProcessGroup(child);
             await exited;
+            await forgetTrialServer(input.directory, launchId);
           } finally {
             abortListener[Symbol.dispose]();
             logStream.end();
@@ -702,6 +717,9 @@ function startWrangler(
         spawnError,
       ]);
       input.signal.throwIfAborted();
+      // Lets a later start name this server if this one never stops it.
+      if (readiness === "ready" && child.pid !== undefined)
+        await recordTrialServer(input.directory, { pid: child.pid, launchId });
       if (readiness === "occupied")
         throw new OccupiedTrialPort(input.port, (port) =>
           retryCommand(input.directory, port),
@@ -864,8 +882,16 @@ export async function tryOyster(
   const interrupt = () => {
     cancellation.abort();
   };
+  // A closed terminal or lost SSH session: nothing can be printed any more,
+  // and a failed write must not end the process before cleanup.
+  const hangUp = () => {
+    for (const stream of [process.stdout, process.stderr])
+      stream.on("error", ignoreLostTerminal);
+    interrupt();
+  };
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", interrupt);
+  process.on("SIGHUP", hangUp);
   let acquiredServer:
     Awaited<ReturnType<TryEffects["startServer"]>> | undefined;
   let closeComputer: (() => Promise<void>) | undefined;
@@ -936,8 +962,18 @@ export async function tryOyster(
     if (!fresh) await claimPort();
     const available = await effects.portFree(port);
     signal.throwIfAborted();
-    if (!available)
+    if (!available) {
+      const leftover = fresh
+        ? undefined
+        : await leftoverTrialServer(directory, port);
+      if (leftover !== undefined)
+        throw new TryError(
+          "port_unavailable",
+          `An earlier \`oyster try\` of this folder is still running on port ${String(port)}.`,
+          `If its terminal is still open, use that one. Otherwise stop it with \`${stopCommand(leftover)}\`, then run \`${retry}\`.`,
+        );
       throw new OccupiedTrialPort(port, retryAtPort, savedPort !== undefined);
+    }
     let key: string;
     if (fresh) {
       key = await task(`Creating ${basename(directory)}`, () =>
@@ -1320,12 +1356,20 @@ export async function tryOyster(
       ],
     );
     const checksFollowed = followChecks();
-    // Agents answer with a model; say up front, once, what to do when none is.
-    if ((await effects.modelSetup({ url, key, signal })) === "missing")
+    // Agents answer with a model; say once what to do when none is, and only
+    // when the place to add its key is there.
+    const reportModel = async (settingsReady: boolean) => {
+      if ((await effects.modelSetup({ url, key, signal })) !== "missing")
+        return;
       ui.warn(
         "No model is connected yet, so Agents can't answer.",
-        `Open Oyster, choose System Settings, then Vault, and add a model key. Guide: ${modelKeyGuideUrl}`,
+        `${
+          settingsReady
+            ? "Open Oyster, choose Settings, then Model keys, and add a model key."
+            : "Add a model key in Settings once it is installed."
+        } Guide: ${modelKeyGuideUrl}`,
       );
+    };
     // The rest of the starter Apps build here, two at a time, while the desktop
     // is already usable. Each reports one line; a failure never stops the rest.
     const starters = trialStarterOrder.map((id) => {
@@ -1366,6 +1410,11 @@ export async function tryOyster(
       return publishing;
     };
     const failureReason = (cause: unknown) => {
+      if (cause instanceof StarterSourceError)
+        return {
+          code: "network" as const,
+          message: "its source couldn't be downloaded.",
+        };
       const failure = innermostError(cause);
       return {
         code: isNetworkFailure(failure)
@@ -1374,6 +1423,9 @@ export async function tryOyster(
         message: failure.message.slice(0, 200) || "The build failed.",
       };
     };
+    // The other Apps may build once Settings is built, and go in after it.
+    const settingsBuilt = Promise.withResolvers<undefined>();
+    const settingsSettled = Promise.withResolvers<undefined>();
     const installOne = async (app: StarterApp) => {
       const name = app.installationId;
       pending.set(name, {
@@ -1388,7 +1440,11 @@ export async function tryOyster(
           ...trial,
           // Its install checks its screen at once, with the browser that
           // the first two checks may still be downloading.
-          beforeInstall: () => backgroundChecks.done(),
+          beforeInstall: async () => {
+            if (name === "settings") settingsBuilt.resolve(undefined);
+            else await settingsSettled.promise;
+            await backgroundChecks.done();
+          },
           onUiCheck: screenCheck(name, (message) => {
             if (!stopped()) ui.warn(message, screenHint);
           }),
@@ -1448,6 +1504,7 @@ export async function tryOyster(
             });
           await publish();
           let next = 0;
+          const settings = starters[next++];
           const installNext = async () => {
             while (!stopped()) {
               const app = starters[next++];
@@ -1455,9 +1512,22 @@ export async function tryOyster(
               await installOne(app);
             }
           };
+          const installSettings = async () => {
+            try {
+              if (settings !== undefined) await installOne(settings);
+            } finally {
+              settingsBuilt.resolve(undefined);
+              settingsSettled.resolve(undefined);
+            }
+            if (stopped()) return;
+            await reportModel(
+              settings !== undefined && !pending.has(settings.installationId),
+            );
+            await installNext();
+          };
           const installs = await Promise.allSettled([
-            installNext(),
-            installNext(),
+            installSettings(),
+            settingsBuilt.promise.then(installNext),
           ]);
           for (const result of installs)
             if (result.status === "rejected") throw result.reason;
@@ -1481,7 +1551,7 @@ export async function tryOyster(
             }
           }
         })()
-      : Promise.resolve().then(reportUnchecked);
+      : reportModel(false).then(reportUnchecked);
     let stopListener: ReturnType<typeof addAbortListener> | undefined;
     try {
       const requested = new Promise<void>((done) => {
@@ -1552,6 +1622,7 @@ export async function tryOyster(
     } finally {
       process.off("SIGINT", interrupt);
       process.off("SIGTERM", interrupt);
+      process.off("SIGHUP", hangUp);
     }
   }
   ui.outro(`Stopped. Restart with ${retry}`);

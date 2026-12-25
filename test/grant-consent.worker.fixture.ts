@@ -27,7 +27,7 @@ export class OysterRegistry extends Registry {
     if (current === null || "kind" in current)
       throw new Error("Expected installed proof");
     this.ctx.storage.sql.exec(
-      "INSERT INTO hub_app_storage VALUES(?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO hub_app_storage(address,app_id,key,scope,member_id,membership_version,value,revision,bytes) VALUES (?,?,?,?,?,?,?,?,?)",
       `installation:${installationId}`,
       current.release.appId,
       "saved",

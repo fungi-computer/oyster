@@ -220,11 +220,10 @@ raw bytes; past 2 MiB it keeps the head and tail and reports
 These routes are owner-direct: they refuse App-origin requests, and Agents and
 keys cannot use them.
 
-**Agents.** `GET /agents` lists active Agents and `GET /agents?archived=true`
-lists archived ones. `POST /agents/:agentId/archive` keeps existing Sessions and
-reads but refuses new work with `contract/archived`, and pauses the Agent's
-schedules; `POST /agents/:agentId/unarchive` resumes only the schedules archive
-paused.
+**Agents.** `GET /agents` lists active Agents and `GET /archived-agents` lists
+archived ones. `POST /agents/:agentId/archive` keeps existing Sessions and reads
+but refuses new work with `contract/archived`, and pauses the Agent's schedules;
+`POST /agents/:agentId/unarchive` resumes only the schedules archive paused.
 
 **Agent App tools.** An App with `agent.manage` can create Agents and request
 tool-policy changes; those requests stay pending until the owner approves. Read
@@ -267,9 +266,9 @@ returns 409.
 
 **App permissions.** After selecting a new Release, open **App access** beside
 the App, or `/api/installations/<installationId>/grants`, review the requested
-capabilities and choose **Save permissions**. The page sends a `PUT` carrying
-the captured `storeGeneration`, `authorityVersion`, Release `artifactDigest` and
-the displayed `declaredOperationsDigest` with a
+capabilities and switch each on or off. Every change sends a `PUT` carrying the
+captured `storeGeneration`, `authorityVersion`, Release `artifactDigest` and the
+displayed `declaredOperationsDigest` with a
 `{kind:"change-grants",changes:[{capability,grant}]}` command; `null` revokes a
 capability. A replaced store, stale Release, changed host operations or
 concurrent approval returns `409`, and the page refreshes and rebases your
@@ -363,13 +362,15 @@ flowchart LR
   tenant), so an installation reaches only its own repositories.
 - **The App's push policy** answers `authorizeGitPush` for every ref update
   before any bytes reach the provider. One refusal rejects the whole push with
-  git's native `ng` report. Unsupported receive-pack commands, including signed
-  push certificates, fail closed.
+  git's native `ng` report. An App without that handler refuses every outside
+  push this way. Unsupported receive-pack commands, including signed push
+  certificates, fail closed.
 - **Burrow** owns the provider and the repository. The host's Artifacts adapter
   mints short-lived credentials through it and forwards the admitted smart-HTTP
   exchange, up to 64 MiB per request. The App never sees a credential or remote.
 - **App events** start from the accepted-ref journal. Delivery calls the
-  Instance's `onGitPush` when the Release declares `receives: ["git.push"]`. The
+  Instance's `onGitPush` when the Release declares `receives: ["git.push"]`. It
+  runs alone unless the Release also declares `runsBeside: ["git.push"]`. The
   App emits typed events through `env.EVENTS`, which Oyster delivers as signed
   Standard Webhooks and as Workflow triggers on hosts with Workflows.
   `POST /api/webhooks/:id/rotate` returns a new signing secret once; for 24
@@ -828,10 +829,10 @@ import * as Schema from "effect/Schema";
 import {
   AppInstanceError,
   createAppInstance,
-  instanceIds,
   ownerStateSchema,
   type Instance,
 } from "@fungi.computer/oyster";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
   APP_INVOCATION_CEILING_MS,
   createInvocationGate,

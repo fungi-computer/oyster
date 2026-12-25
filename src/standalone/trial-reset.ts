@@ -16,7 +16,10 @@ function parseResetArguments(args: readonly string[]) {
   try {
     const parsed = parseArgs({
       args: [...args],
-      options: { yes: { type: "boolean", short: "y" } },
+      options: {
+        yes: { type: "boolean", short: "y" },
+        help: { type: "boolean", short: "h" },
+      },
       allowPositionals: true,
       strict: true,
     });
@@ -38,6 +41,10 @@ export async function resetLocalOyster(
   ui: Cli,
 ): Promise<void> {
   const { values, positionals } = parseResetArguments(args);
+  if (values.help === true) {
+    ui.info(resetUsage);
+    return;
+  }
   const here = await exists(join(process.cwd(), trialOwnerFile));
   const directory = resolve(positionals[0] ?? (here ? "." : "my-oyster"));
   if (!(await exists(join(directory, trialOwnerFile))))

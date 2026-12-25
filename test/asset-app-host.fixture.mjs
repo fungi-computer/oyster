@@ -5,7 +5,7 @@ import {
 import { assetBuildMediaType } from "@fungi.computer/puffball/assets";
 import { sha256 } from "../dist/release.js";
 import { approvedInstallation } from "../dist/testing/index.js";
-import { instanceIds } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { createOyster } from "../dist/host.js";
 
 /** A real Oyster host with one installed App whose UI is an asset build. */

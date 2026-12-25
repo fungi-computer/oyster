@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { once } from "node:events";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import process from "node:process";
@@ -26,7 +26,7 @@ const shots = resolve(
 
 async function tourtoisModule() {
   const root = new globalThis.URL("../../../", import.meta.url).pathname;
-  // Real Tourtois shell and Settings. Its backend/storage use the maintained
+  // Real Tourtois shell and its notices. Its backend/storage use the maintained
   // workbench fixture ports; permissions and held updates use real SQLite.
   const result = await build({
     stdin: {
@@ -145,7 +145,7 @@ async function inkcapUpdate({ host, artifacts, installations }) {
 }
 
 test(
-  "the update toast reviews Inkcap inside Tourtois at its update decision",
+  "the update toast still leads to its decision on an Oyster without the Settings App",
   { timeout: 120000 },
   async () => {
     await mkdir(shots, { recursive: true });
@@ -194,7 +194,6 @@ test(
     await once(server, "listening");
     const { port } = z.object({ port: z.number() }).parse(server.address());
     origin = `http://127.0.0.1:${port}`;
-    const results = [];
     let browser;
     try {
       browser = await launchIsolatedChromium(chromium, portsOf(origin));
@@ -209,10 +208,6 @@ test(
             const page = await context.newPage();
             const errors = [];
             page.on("pageerror", (error) => errors.push(error.message));
-            let popup;
-            page.on("popup", (opened) => {
-              popup = opened;
-            });
             await page.goto(`${origin}/`);
             await page.locator("[data-tourtois-shell]").waitFor();
             const notice = page.locator("[data-sonner-toast]").filter({
@@ -226,20 +221,20 @@ test(
             await notice
               .getByRole("button", { name: "Review", exact: true })
               .click();
-            const dialog = page.getByRole("dialog", {
-              name: "System Settings",
-              exact: true,
+            // This Oyster has no Settings App: the notice says how to get it, and
+            // links the host's own page, where the update is still decided.
+            const missing = page.locator("[data-sonner-toast]").filter({
+              hasText: "Settings isn't ready on this Oyster.",
             });
-            await expect
-              .poll(
-                async () => popup !== undefined || (await dialog.isVisible()),
-              )
-              .toBe(true);
-            const target = popup ?? page;
-            if (popup)
-              await popup.waitForURL("**/api/installations/inkcap/grants");
-            const editor =
-              popup ?? page.frameLocator('iframe[title="App permissions"]');
+            await expect(missing).toContainText(
+              "npx @fungi.computer/oyster install-apps --only terrarium",
+            );
+            const opened = page.waitForEvent("popup");
+            await missing
+              .getByRole("link", { name: "App permissions" })
+              .click();
+            const editor = await opened;
+            await editor.waitForURL("**/api/installations/inkcap/grants");
             const accept = editor.getByRole("button", {
               name: "Update and allow",
               exact: true,
@@ -250,48 +245,19 @@ test(
             });
             await expect(accept).toBeVisible();
             await expect(keep).toBeVisible();
-            await expect(
-              page.locator('[data-sonner-toast][data-type="error"]'),
-            ).toHaveCount(0);
-            await target.evaluate(() => document.fonts.ready);
-            await target.screenshot({
+            await editor.evaluate(() => document.fonts.ready);
+            await editor.screenshot({
               path: resolve(shots, `review-${width}-${colorScheme}.png`),
               fullPage: true,
             });
-            const acceptBox = await accept.boundingBox();
-            const keepBox = await keep.boundingBox();
-            const dialogBox = (await dialog.isVisible())
-              ? await dialog.boundingBox()
-              : null;
-            results.push({
-              width,
-              colorScheme,
-              pages: context.pages().length,
-              inSettings: await dialog.isVisible(),
-              decisionInView:
-                !!dialogBox &&
-                [acceptBox, keepBox].every(
-                  (box) =>
-                    box &&
-                    box.y >= dialogBox.y &&
-                    box.y + box.height <= dialogBox.y + dialogBox.height,
-                ),
-              errors,
-            });
+            // Playwright counts the part of a button inside the window.
+            await expect(accept).toBeInViewport({ ratio: 1 });
+            await expect(keep).toBeInViewport({ ratio: 1 });
+            assert.deepEqual(errors, []);
           } finally {
             await context.close();
           }
         }
-      await writeFile(
-        resolve(shots, "results.json"),
-        JSON.stringify(results, null, 2),
-      );
-      for (const result of results) {
-        assert.equal(result.pages, 1, JSON.stringify(result));
-        assert.equal(result.inSettings, true, JSON.stringify(result));
-        assert.equal(result.decisionInView, true, JSON.stringify(result));
-        assert.deepEqual(result.errors, []);
-      }
       assert.deepEqual(
         writes,
         [],

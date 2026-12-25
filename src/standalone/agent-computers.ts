@@ -1,4 +1,5 @@
 import type { TenantPrincipal } from "../tenant.js";
+import { withComputerRefusal } from "./computer-refusal.js";
 import { createComputerFilesPort } from "@fungi.computer/computer";
 import {
   checkComputerGrant,
@@ -183,7 +184,9 @@ export function standaloneAgentComputerPorts(
         const grant = await access.admit(connection);
         context.signal.throwIfAborted();
         return computerValueSchema.parse(
-          await access.computer(computerId).tool(grant, capabilityId, input),
+          await withComputerRefusal(capabilityId, async () =>
+            access.computer(computerId).tool(grant, capabilityId, input),
+          ),
         );
       },
     },

@@ -17,6 +17,10 @@ import {
   nativeAppClient,
   nativeWorkflowRoot,
 } from "./workflow-native.fixture.mjs";
+import {
+  installSettingsApp,
+  openSettingsPage,
+} from "./settings-app.fixture.mjs";
 import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -58,22 +62,6 @@ async function internetAccess(id, enabled) {
   return setting.parse(await response.json()).enabled;
 }
 
-async function openComputers(page, width) {
-  await page.getByRole("button", { name: "Team and account menu" }).click();
-  await page.getByRole("menuitem", { name: /System Settings/ }).click();
-  const dialog = page.getByRole("dialog", { name: "System Settings" });
-  await dialog.waitFor();
-  if (width === 390)
-    await dialog
-      .getByRole("combobox", { name: "Settings category" })
-      .selectOption({ label: "Computers" });
-  else
-    await dialog
-      .getByRole("navigation", { name: "Settings categories" })
-      .getByRole("button", { name: "Computers", exact: true })
-      .click();
-}
-
 try {
   await host.ready();
   const directory = await starterRelease({
@@ -92,6 +80,7 @@ try {
   await nativeAppClient(host.origin, host.auth, { key: host.key }).approve(
     "tourtois",
   );
+  await installSettingsApp({ repository, url: host.origin, key: host.key });
   const configPath = `${host.work}/wrangler.json`;
   const config = JSON.parse(await readFile(configPath, "utf8"));
   config.vars.OYSTER_HOME_INSTALLATION = "tourtois";
@@ -112,32 +101,42 @@ try {
     await page.getByLabel("Owner key").fill(host.key);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.goto(host.origin);
-    await openComputers(page, width);
-    const toggleA = page.getByRole("switch", {
+    const app = await openSettingsPage(page, "Computers");
+    const toggleA = app.getByRole("switch", {
       name: "Internet access for Egress A",
     });
-    const toggleB = page.getByRole("switch", {
+    const toggleB = app.getByRole("switch", {
       name: "Internet access for Egress B",
     });
     await expect(toggleA).not.toBeChecked();
     await expect(toggleB).toBeChecked();
 
     // The owner cannot enable this refused Computer; the guest must still be refused.
-    await page.route(
-      `${host.origin}${settingPath(a)}`,
-      (route) =>
-        route.fulfill({
+    let refusals = 0;
+    await page.route(/\/settings\/perform(?:\?|$)/u, (route) => {
+      const asked = route.request().postDataJSON();
+      if (
+        refusals > 0 ||
+        asked.action !== "computers.set-internet-access" ||
+        asked.input.computerId !== a
+      )
+        return route.fallback();
+      refusals += 1;
+      return route.fulfill({
+        json: {
+          ok: false,
           status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ error: "proof_owned_refusal" }),
-        }),
-      { times: 1 },
-    );
+          message: "proof_owned_refusal",
+          cause: "Unavailable (503).",
+        },
+      });
+    });
     await toggleA.click();
-    await page
-      .getByRole("alert")
-      .filter({ hasText: "Could not save Internet access for Egress A." })
+    await app
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: "Internet access for Egress A could not be saved" })
       .waitFor();
+    assert.equal(refusals, 1);
     await expect(toggleA).not.toBeChecked();
     await expect(toggleA).toBeEnabled();
     assert.equal(await internetAccess(a), false);
@@ -151,7 +150,7 @@ try {
 
     await host.restart();
     await page.reload();
-    await openComputers(page, width);
+    await openSettingsPage(page, "Computers");
     await expect(toggleA).toBeChecked();
     await expect(toggleB).toBeChecked();
     assert.equal(await internetAccess(a), true);

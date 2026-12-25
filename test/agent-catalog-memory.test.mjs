@@ -20,7 +20,7 @@ import { invokeModuleOperation } from "@fungi.computer/mycelium/remote";
 import { backgroundOriginKey } from "@fungi.computer/puffball/background-replay";
 import { appJsonSchema } from "@fungi.computer/forage";
 import { deriveDeclaredOperations } from "../dist/apps/index.js";
-import { instanceIds } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { appSurfaceCache, oysterAppMethods } from "../dist/mcp.js";
 import { sha256, verifyRelease } from "../dist/release.js";
 

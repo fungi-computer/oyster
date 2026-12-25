@@ -1,4 +1,3 @@
-import type { TeamRole } from "@fungi.computer/cairn/team-role";
 import { AppInstanceError } from "../index.js";
 import { appMethodSchemas } from "@fungi.computer/forage";
 import {
@@ -17,7 +16,7 @@ import {
   type AppApi,
   type AppDeclaration,
   type AppRole,
-  type HostActor,
+  type OwnerApprovedCapability,
 } from "@fungi.computer/puffball/app";
 import { appToolAccessSchema, type AppToolAccess } from "./tools.js";
 import {
@@ -25,17 +24,14 @@ import {
   resourceRefSchema,
   type ResourceRef,
   type DeclaredOperations,
+  type HostPrincipal,
   type Installation,
   type ApprovedGrant,
   carryGrant,
   unstampedFingerprint,
-} from "./installation.js";
+  permissionCatalog,
+} from "@fungi.computer/nacre/app-permissions";
 
-/** Attested by the host, never authenticated by decoding request JSON. */
-export type HostPrincipal = Readonly<{
-  actor: HostActor;
-  role: TeamRole | null;
-}>;
 const bindingNameSchema = ownerCodec(
   Schema.Literals(
     Object.values(appBackendBindingKinds).map((kind) => kind.name),
@@ -155,6 +151,20 @@ function grantsResource(
           (ref) => ref.kind === resource.kind && ref.id === resource.id,
         ))
   );
+}
+
+/** The resource a call on one Computer is checked against. A permission the owner
+ * limited to named Computers covers only those; other permissions name none. */
+export function computerTarget(
+  capabilities: readonly ApprovedGrant["capability"][],
+  computerId: string | null | undefined,
+): ResourceRef | "any" {
+  return computerId &&
+    capabilities.some(
+      (capability) => permissionCatalog[capability].scope === "computer",
+    )
+    ? { kind: "computer", id: computerId }
+    : "any";
 }
 
 /** Intersect stored approvals with the current verified Release without widening resource selectors. */
@@ -520,12 +530,21 @@ export function admits(
   }
 }
 
-/** A shell role is fillable only while its full-access capability is approved. */
+/** The full-access capability a role needs before an App may fill it. */
+const roleCapabilities: ReadonlyMap<AppRole, OwnerApprovedCapability> = new Map(
+  [
+    ["shell", "team.shell"],
+    ["settings", "team.settings"],
+  ],
+);
+
+/** A full-access role is fillable only while its capability is approved. */
 export function fillableRoles(
   declaration: Pick<AppDeclaration, "roles">,
-  allows: (capability: "team.shell") => boolean,
+  allows: (capability: OwnerApprovedCapability) => boolean,
 ): readonly AppRole[] {
-  return declaration.roles.filter(
-    (role) => role !== "shell" || allows("team.shell"),
-  );
+  return declaration.roles.filter((role) => {
+    const capability = roleCapabilities.get(role);
+    return capability === undefined || allows(capability);
+  });
 }

@@ -26,9 +26,10 @@ Fungi monorepo: the whole host the demo runs (`src/standalone`), its example
 Worker (`examples/standalone`) and the Notes example App (`examples/notes-app`).
 Its `@fungi.computer` dependencies are their own repositories under
 [github.com/fungi-computer](https://github.com/fungi-computer), and so is each
-App: Bonsai, Tourtois, Shed, Inkcap, Workflows, Prints and Grove.
-`npx @fungi.computer/oyster install-apps` builds all seven on your own Oyster's
-Computer; the README's quick start walks through it.
+App: Tourtois, Bonsai, Shed, Inkcap, Trellis, Prints, Grove and Settings (its
+repository is called `terrarium`). `npx @fungi.computer/oyster install-apps`
+builds them all on your own Oyster's Computer; the README's quick start walks
+through it.
 
 ## Built by many agents at once
 

@@ -5,9 +5,9 @@ import * as Effect from "effect/Effect";
 import {
   AppInstanceError,
   createAppInstance,
-  instanceIds,
   type Instance,
 } from "../src/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
   createInvocationGate,
   type InvocationFacts,
@@ -1256,4 +1256,129 @@ await test("the frame boundary refuses an Agent policy on a team-key actor", () 
       },
     }),
   );
+});
+
+/** One App's gate, with calls that stay inside until the test lets them out. */
+function heldGate() {
+  const instanceId = instanceIds.instance.generate();
+  let stops = 0;
+  const gate = createInvocationGate({
+    abortGuest: () => {
+      stops += 1;
+      return Promise.resolve();
+    },
+    close: () => Promise.resolve(),
+  });
+  const inside: string[] = [];
+  const enter = (name: string, subject: InvocationFacts["subject"]) => {
+    const leave = Promise.withResolvers<undefined>();
+    const facts = Schema.decodeUnknownSync(invocationFactsSchema)({
+      ...agentPolicyFrame(),
+      instanceId,
+      selection: { ...agentPolicyFrame().selection, instanceId },
+      subject,
+    });
+    const ended = gate.run(facts, {}, async () => {
+      inside.push(name);
+      await leave.promise;
+    });
+    return {
+      ended,
+      finish: () => {
+        leave.resolve(undefined);
+        return ended;
+      },
+    };
+  };
+  return { gate, inside, enter, stops: () => stops };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+const memberCall = (effect: "read" | "write") => ({
+  kind: "call" as const,
+  context: {
+    scope: { kind: "standalone" as const, tenant: "default" },
+    computerId: null,
+    actor: { kind: "member" as const, memberId: "member_one" },
+  },
+  method: { name: "notes", effect },
+});
+const beside = { runsBeside: ["git.push" as const] };
+
+await test("pushes of a Release that promises it run beside each other and beside reads", async () => {
+  const { inside, enter } = heldGate();
+  const one = enter("one", Invocation.gitPushSubject(beside, "push_one"));
+  const two = enter("two", Invocation.gitPushSubject(beside, "push_two"));
+  const read = enter("read", memberCall("read"));
+  const write = enter("write", memberCall("write"));
+  await settle();
+  assert.deepEqual(inside, ["one", "two", "read"]);
+  await one.finish();
+  await read.finish();
+  await settle();
+  assert.deepEqual(inside, ["one", "two", "read"], "a write waits for all");
+  await two.finish();
+  await settle();
+  assert.deepEqual(inside, ["one", "two", "read", "write"]);
+  await write.finish();
+});
+
+await test("a write runs beside others only where its method says so, and otherwise alone", async () => {
+  const { inside, enter } = heldGate();
+  const write = (runsBeside?: true) => ({
+    ...memberCall("write"),
+    method: Invocation.methodFacts("notes", { effect: "write", runsBeside }),
+  });
+  const one = enter("one", write(true));
+  const two = enter("two", write(true));
+  const push = enter("push", Invocation.gitPushSubject(beside, "push_one"));
+  const alone = enter("alone", write());
+  await settle();
+  assert.deepEqual(inside, ["one", "two", "push"]);
+  await Promise.all([one.finish(), two.finish(), push.finish()]);
+  await settle();
+  assert.deepEqual(inside, ["one", "two", "push", "alone"]);
+  const after = enter("after", write(true));
+  await settle();
+  assert.equal(inside.includes("after"), false, "it waits for a lone write");
+  await alone.finish();
+  await after.finish();
+});
+
+for (const [name, declaration] of [
+  ["says nothing", null],
+  ["declares other things", {}],
+  ["declares an empty list", { runsBeside: [] }],
+] as const)
+  await test(`a push still runs alone when its Release ${name}`, async () => {
+    const { inside, enter } = heldGate();
+    const read = enter("read", memberCall("read"));
+    const one = enter("one", Invocation.gitPushSubject(declaration, "one"));
+    const two = enter("two", Invocation.gitPushSubject(declaration, "two"));
+    for (const [call, entered] of [
+      [read, ["read"]],
+      [one, ["read", "one"]],
+      [two, ["read", "one", "two"]],
+    ] as const) {
+      await settle();
+      assert.deepEqual(inside, entered);
+      await call.finish();
+    }
+  });
+
+await test("a revoke stops three pushes that run together before it answers", async () => {
+  const { gate, inside, enter, stops } = heldGate();
+  const pushes = ["one", "two", "three"].map((id) =>
+    enter(id, Invocation.gitPushSubject(beside, id)),
+  );
+  const ends = Promise.allSettled(pushes.map(({ ended }) => ended));
+  await settle();
+  assert.equal(inside.length, 3);
+  await gate.revoke(new AppInstanceError("disabled"));
+  assert.equal(stops(), 1, "the App's code is gone, not only its answers");
+  for (const end of await ends) {
+    assert.equal(end.status, "rejected");
+    const reason: unknown = end.reason;
+    assert.ok(reason instanceof AppInstanceError);
+    assert.equal(reason.code, "disabled");
+  }
 });

@@ -541,6 +541,7 @@ const directOwnerPaths = [
   /^\/api\/workbench\/(?:directory|computers|stream-mux)$/u,
   /^\/api\/workbench\/agents\//u,
   /^\/api\/agents\/:agentId\/computers\//u,
+  /^\/api\/apps\/(?:forks|forkable)$/u,
   /^\/api\/keys(?:\/|$)/u,
   /^\/api\/webhooks(?:\/|$)/u,
   /^\/api\/installations\/:installationId\/(?:grants|status)$/u,
@@ -810,6 +811,8 @@ test("every host /api route's owner reach is classified", async () => {
     "POST /api/webhooks/:id/rotate direct",
     "POST /api/webhooks/deliveries/:id/redeliver direct",
     "DELETE /api/webhooks/:id direct",
+    "GET /api/apps/forkable direct",
+    "POST /api/apps/forks direct",
     "GET|POST /api/apps/:appId/source.git/:suffix{info/refs|git-upload-pack|git-receive-pack} direct-or-app",
     "PUT /api/apps/:appId/source direct-or-app",
     "GET /api/build-backend direct",
@@ -887,6 +890,7 @@ test("every host /api route's owner reach is classified", async () => {
     "GET /api/workbench/stream-mux direct",
     "ALL /api/workbench/storage/:installationId/:operation direct-or-app",
     "GET /api/installations direct-or-app",
+    "GET /api/installations/removed direct",
     "PUT /api/artifacts/:artifactRef direct-or-app",
     "POST /api/installations/preview direct",
     "POST /api/installations direct-or-app",
@@ -900,6 +904,7 @@ test("every host /api route's owner reach is classified", async () => {
     "POST /api/installations/:installationId/ui-check direct",
     "PUT /api/installations/:installationId/release direct-or-app",
     "DELETE /api/installations/:installationId direct-or-app",
+    "PUT /api/installations/:installationId/status direct",
   ]);
 });
 

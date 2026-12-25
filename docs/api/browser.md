@@ -531,8 +531,8 @@ No backend is configured (credentials absent, or the feature is paused).
 
 #### Extends
 
-- `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `reason`:
-  `"unconfigured"` \| `"paused"`; \}\>
+- `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `reason`: `"paused"` \|
+  `"unconfigured"`; \}\>
 
 #### Constructors
 
@@ -546,8 +546,8 @@ new CloudBrowserUnavailable(args): CloudBrowserUnavailable;
 
 | Parameter     | Type                                            |
 | ------------- | ----------------------------------------------- |
-| `args`        | \{ `reason`: `"unconfigured"` \| `"paused"`; \} |
-| `args.reason` | `"unconfigured"` \| `"paused"`                  |
+| `args`        | \{ `reason`: `"paused"` \| `"unconfigured"`; \} |
+| `args.reason` | `"paused"` \| `"unconfigured"`                  |
 
 ###### Returns
 
@@ -568,7 +568,7 @@ Data.TaggedError(
 ##### reason
 
 ```ts
-readonly reason: "unconfigured" | "paused";
+readonly reason: "paused" | "unconfigured";
 ```
 
 ###### Inherited from
@@ -767,14 +767,18 @@ The agent-facing slice of `Browser`, possibly behind a host RPC hop.
 
 ```ts
 type BrowserHandoffPorts = Readonly<{
-  channel: ((sessionId, reason) => boolean) | null;
+  channel: Readonly<{
+    isChannelSession: (sessionId) => boolean;
+    request: (sessionId, reason) => void;
+  }> | null;
   viewPath: (owner, leaseId) => string;
 }>;
 ```
 
-How a host hands a paused lease to a person. A channel Session (a website
-visitor) takes the conversation handoff; every other Session gets the live view
-and asks the person itself.
+How a host brings a person in. A channel Session (a website visitor) has nobody
+to show the live view to, so its browser is closed and the conversation is
+handed off; every other Session's lease is paused, and the Session gets the live
+view and asks the person itself.
 
 ---
 
@@ -1270,7 +1274,7 @@ const CLOUD_BROWSER_DESCRIPTIONS: Readonly<{
   scroll: "Scroll an open session's page by a pixel delta.";
   screenshot: "Capture a PNG screenshot of an open session's page and save it to a Computer path; returns the saved byte count, never the bytes.";
   pdf: "Render an open session's page to PDF and save it to a Computer path; returns the saved byte count, never the bytes.";
-  handoff: "Pause an open session so the person can take over for a login or captcha. In a channel conversation the owner is notified and takes over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that.";
+  handoff: "Pause an open session so the person can take over for a login or captcha. In a channel conversation the browser is closed and the owner is notified to take the conversation over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that.";
   close: "End a driven session and release its lease.";
 }>;
 ```

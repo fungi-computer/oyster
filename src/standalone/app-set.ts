@@ -32,23 +32,41 @@ import {
   InstallationObservationError,
 } from "../installation-client.js";
 
-import { standaloneAppSet, type StarterApp } from "../starter-apps.js";
+import {
+  standaloneAppSet,
+  starterName,
+  type StarterApp,
+} from "../starter-apps.js";
+
+/** The desktop needs its Settings App, so asking for one updates both. */
+const comesWith = (app: StarterApp, only: readonly string[]) =>
+  app.installationId === "settings" && only.includes("tourtois");
 
 /**
- * The starter Apps to install: all of them, or only the named installation ids,
- * in the starter order. An unknown name is refused with the valid names.
+ * The starter Apps to install: all of them, or only the named ones, in the
+ * starter order. An App goes by its own name, or the slot it is installed in.
+ * An unknown name is refused with the valid names.
  */
 export function selectStarterApps(
   only?: readonly string[],
 ): readonly StarterApp[] {
   if (only === undefined) return standaloneAppSet;
-  const known = standaloneAppSet.map((app) => app.installationId);
-  const unknown = only.filter((name) => !known.includes(name));
+  const known = standaloneAppSet.map(starterName);
+  const named = (app: StarterApp) =>
+    only.includes(starterName(app)) ||
+    only.includes(app.installationId) ||
+    comesWith(app, only);
+  const unknown = only.filter(
+    (name) =>
+      !standaloneAppSet.some(
+        (app) => starterName(app) === name || app.installationId === name,
+      ),
+  );
   if (unknown.length > 0 || only.length === 0)
     throw new Error(
       `Unknown starter App ${unknown.join(", ") || "(none named)"}. Choose from: ${known.join(", ")}.`,
     );
-  return standaloneAppSet.filter((app) => only.includes(app.installationId));
+  return standaloneAppSet.filter(named);
 }
 
 /** The host's refusal of a store written by Oyster 0.2 or earlier. */
@@ -257,7 +275,7 @@ export async function installStandaloneAppSet(
       release: Schema.Schema.Type<typeof releaseSchema>,
       installationId: string,
     ) => Promise<Awaited<ReturnType<typeof previewBuiltRelease>>>;
-    /** Install only these starter installation ids; every starter by default. */
+    /** Install only these starter Apps, by name; every starter by default. */
     only?: readonly string[];
     /** Publishes one App's source; the real installer uses `publishSource`. */
     publish?: (
@@ -476,6 +494,7 @@ export async function installStandaloneAppSet(
     installationId: string,
   ) =>
     previewBuiltRelease({
+      defaultApp: true,
       url: options.url,
       key: options.key,
       release,
@@ -600,6 +619,7 @@ export async function installStandaloneAppSet(
       key: options.key,
       release,
       installationId: name,
+      defaultApp: true,
       signal: AbortSignal.timeout(options.waitMs ?? appBuildWaitMs),
     });
     if (operation.state === "unconfirmed")

@@ -1,4 +1,5 @@
-import { installationDeadlineMs } from "./installation-progress.js";
+import { builtInAccessOf, isStarterInstallation } from "./starter-apps.js";
+import { installationDeadlineMs } from "@fungi.computer/nacre/app-permissions";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -9,8 +10,10 @@ import {
 } from "@fungi.computer/puffball/app";
 import {
   applyInstallationCommand,
-  isCommittedInstallation,
-} from "./apps/installation.js";
+  defaultAppUpdate,
+  handDecisions,
+} from "@fungi.computer/nacre/app-permissions";
+import { isCommittedInstallation } from "./apps/committed-installation.js";
 import { deriveDeclaredOperations } from "./apps/operations.js";
 import { BootGateError, defersFirstRunUiCheck } from "./boot-gate.js";
 import { failureDiagnostic } from "./cause-class.js";
@@ -173,7 +176,29 @@ export async function executeInstallation(
     // The owner's answer covers what their card listed and nothing else.
     if (answer !== null && (update === null || !answersUpdate(answer, update)))
       return refused(409, "stale_authority");
-    if (answer === null && update !== null && update.asks.length > 0) {
+    const defaultApp =
+      command.admission.origin === "owner-direct" &&
+      "defaultApp" in command.admission &&
+      command.admission.defaultApp === true &&
+      isStarterInstallation(
+        command.installationId,
+        command.admission.release.appId,
+      ) &&
+      !(await operations.hasDeclined(command.installationId));
+    // Setup updates its own starter without a card for what a default holds.
+    const platform =
+      defaultApp && update !== null
+        ? defaultAppUpdate(update.running, declaration, (capability) =>
+            handDecisions(baseline?.authority ?? null, declaration).some(
+              (item) => item.capability === capability,
+            ),
+          )
+        : undefined;
+    if (
+      answer === null &&
+      update !== null &&
+      !update.asks.every((ask) => platform?.accepts(ask) === true)
+    ) {
       try {
         await operations.hold(command.admission.requestId);
       } catch (cause) {
@@ -198,6 +223,8 @@ export async function executeInstallation(
             kind: "select-release",
             release: command.admission.release,
             releasePin: "pinned",
+            ...("addBack" in command.admission &&
+              command.admission.addBack === true && { addBack: true }),
           },
       {
         by: principal.actor,
@@ -206,17 +233,23 @@ export async function executeInstallation(
         declaration,
         declaredOperations,
         now: command.acceptedAt,
+        defaultApp,
+        byHand: answer !== null,
         identity: {
           installationId: command.installationId,
           instanceId: command.instanceId,
         },
-        // Only a fresh owner-direct install in the configured home
-        // slot receives the ordinary persisted Shell grant. App/workflow
-        // requests cannot opt in; selection only intersects existing grants.
-        builtInShell:
-          baseline === null &&
-          command.admission.origin === "owner-direct" &&
-          command.installationId === host.homeInstallationId,
+        // Only a fresh owner-direct install in a built-in slot receives the
+        // ordinary persisted full-access grant. App/workflow requests cannot
+        // opt in; selection only intersects existing grants.
+        builtInAccess:
+          baseline === null && command.admission.origin === "owner-direct"
+            ? builtInAccessOf(host, {
+                installationId: command.installationId,
+                appId: verified.release.appId,
+              })
+            : null,
+        ...(platform !== undefined && { accepts: platform }),
         ...(answer !== null &&
           update !== null && {
             accepts: { running: update.running, accepts: () => true },

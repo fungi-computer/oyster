@@ -1,10 +1,10 @@
 /* global fetch, AbortSignal, console, Headers, URL */
 // A page on a separate loopback origin embeds a self-hosted Oyster's website
-// chat. The owner adds the website in Oyster's own Settings and copies its
+// chat. The owner adds the website in the Settings App and copies its
 // snippet from there; a visitor chats with the Agent through the real edge and
 // website Agent in local workerd; the owner then reads the transcript.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -162,25 +162,66 @@ try {
   });
   console.log("directory", directory.status, await directory.text());
 
-  // The owner's Settings is the production entry, bundled from source.
+  // The Settings App's own page over Oyster's own answers. Without a desktop
+  // around it the App calls those answers here, in place of the App's rail.
+  const styles = execFileSync(
+    "pnpm",
+    ["exec", "tailwindcss", "-i", "../../apps/settings/src/settings.css"],
+    { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+  );
+  await writeFile(`${work}/settings.css`, styles);
   const bundle = await build({
     stdin: {
       contents: `
-        import { mountPlatformControls } from "./apps/tourtois/src/oyster-platform-controls.tsx";
-        import { keyWire } from "./packages/ear-tag/src/keys.ts";
-        import { oysterKeyVocabulary } from "./packages/oyster/src/keys.ts";
-        const mounted = await mountPlatformControls(document.getElementById("controls"), {
-          teamId: "fixture",
-          keysWire: keyWire(oysterKeyVocabulary),
-          requestAppAccess: () => Promise.resolve("declined"),
-        });
+        import { createQueryClient } from "@fungi.computer/agar/query";
+        import { createSettingsClient } from "@fungi.computer/agar/settings";
+        import "@fungi.computer/caps/fonts.css";
+        import { Toaster } from "@fungi.computer/caps/components/toaster";
+        import { WORKBENCH_NOTICES } from "../tourtois/dist/WebsiteChannels.js";
+        import { QueryClientProvider } from "@tanstack/react-query";
+        import { createElement as h } from "react";
+        import { createRoot } from "react-dom/client";
+        import { ChannelsPage } from "./src/pages/channels/channels-page.tsx";
+        import ${JSON.stringify(`${work}/settings.css`)};
+        import { SettingsProvider } from "./src/settings.tsx";
+        import { channelsAnswers } from "../../packages/oyster/src/settings-rail/channels.ts";
+        import { ownerCalls } from "../../packages/oyster/src/page/owner-calls.ts";
+        // The worker below serves websites only.
+        const answers = new Map(
+          channelsAnswers
+            .filter(({ action }) => !action.name.includes("discord"))
+            .map((entry) => [entry.action.name, entry]),
+        );
+        const client = createSettingsClient(() => ({
+          perform: async ({ action, input, requestId = crypto.randomUUID() }) => ({
+            ok: true,
+            output: await answers.get(action).run({
+              input,
+              requestId,
+              oyster: ownerCalls(requestId),
+              caller: { installationId: "settings" },
+            }),
+          }),
+          ask: () => Promise.reject(new Error("Nothing asks here")),
+        }));
+        const description = {
+          identity: { name: "Oyster", scope: "oyster", role: "Owner" },
+          actions: [...answers.keys()],
+          questions: [],
+        };
         globalThis.openChannels = () =>
-          mounted.controls.openSettings({ category: "channels" });
+          createRoot(document.getElementById("controls")).render(
+            h(QueryClientProvider, { client: createQueryClient() },
+              h(SettingsProvider, { client, description },
+                h("div", { className: "tourtois-settings-surface" }, h(ChannelsPage)),
+                h(Toaster, { id: WORKBENCH_NOTICES }))),
+          );
         document.documentElement.dataset.ready = "true";
       `,
-      resolveDir: repository,
+      resolveDir: `${repository}apps/settings`,
       loader: "js",
     },
+    jsx: "automatic",
     bundle: true,
     format: "esm",
     write: false,
@@ -307,7 +348,7 @@ try {
       });
       await owner
         .getByRole("heading", { name: "Add it to your website" })
-        .or(owner.getByRole("heading", { name: "3. Install and test chat" }))
+        .or(owner.getByRole("heading", { name: "Install and test chat" }))
         .scrollIntoViewIfNeeded();
     };
     for (const scheme of ["light", "dark"]) {
@@ -352,6 +393,27 @@ try {
         });
         await context.close();
       }
+    }
+
+    // A short phone: the whole panel stays on the screen.
+    {
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 640 },
+        hasTouch: true,
+        isMobile: true,
+      });
+      const page = await context.newPage();
+      failurePages.push(page);
+      await page.goto(siteOrigin);
+      // The launcher's root is closed, so the panel is reached from its frame.
+      const frame = await openChat(page);
+      const panel = await (await frame.frameElement()).boundingBox();
+      assert.ok(panel, "the visitor's panel is shown");
+      assert.ok(panel.x >= 0 && panel.y >= 0, JSON.stringify(panel));
+      assert.ok(panel.x + panel.width <= 390, JSON.stringify(panel));
+      assert.ok(panel.y + panel.height <= 640, JSON.stringify(panel));
+      await page.screenshot({ path: `${shots}/visitor-390x640.png` });
+      await context.close();
     }
 
     // The owner reads what the visitors said, from the same Settings.

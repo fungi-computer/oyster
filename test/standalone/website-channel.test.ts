@@ -265,7 +265,7 @@ describe("the public website surface", () => {
     );
     const wrong = await call(`/embed/v1/s/${channelIds.site.generate()}`);
     expect(wrong.status).toBe(404);
-    const rotated = directory.websiteUpdate(owner, binding.bindingId, {
+    const rotated = await directory.websiteUpdate(owner, binding.bindingId, {
       expectedVersion: binding.authorityVersion,
       rotateSiteKey: true,
     });
@@ -294,7 +294,7 @@ describe("the public website surface", () => {
   it("refuses new visitors of a suspended site and of a rotated key", async () => {
     const { post, binding, directory } = fixture();
     expect((await post(binding, "/visitors", null)).status).toBe(201);
-    const paused = directory.websiteUpdate(owner, binding.bindingId, {
+    const paused = await directory.websiteUpdate(owner, binding.bindingId, {
       expectedVersion: binding.authorityVersion,
       lifecycle: "suspended",
     });
@@ -302,7 +302,7 @@ describe("the public website surface", () => {
     const refused = await post(binding, "/visitors", null);
     expect(refused.status).toBe(403);
     expect(await refused.json()).toEqual({ error: "suspended" });
-    const resumed = directory.websiteUpdate(owner, binding.bindingId, {
+    const resumed = await directory.websiteUpdate(owner, binding.bindingId, {
       expectedVersion: paused.authorityVersion,
       lifecycle: "active",
       rotateSiteKey: true,
@@ -350,10 +350,14 @@ describe("the public website surface", () => {
 
   it("requires Turnstile only where the owner asked for it", async () => {
     const f = fixture();
-    const secured = f.directory.websiteUpdate(owner, f.binding.bindingId, {
-      expectedVersion: f.binding.authorityVersion,
-      turnstile: true,
-    });
+    const secured = await f.directory.websiteUpdate(
+      owner,
+      f.binding.bindingId,
+      {
+        expectedVersion: f.binding.authorityVersion,
+        turnstile: true,
+      },
+    );
     if ("error" in secured) throw new Error(secured.error);
     Object.defineProperty(f.env, "TURNSTILE_SITE_KEY", {
       value: "1x".padEnd(24, "0"),
@@ -529,7 +533,7 @@ describe("the Agent a website runs on", () => {
     };
     expect(await denied("visitor-session")).not.toContain(true);
     expect(await denied("owner-session")).not.toContain(true);
-    const paused = f.directory.websiteUpdate(owner, f.binding.bindingId, {
+    const paused = await f.directory.websiteUpdate(owner, f.binding.bindingId, {
       expectedVersion: f.binding.authorityVersion,
       lifecycle: "suspended",
     });
@@ -859,12 +863,16 @@ describe("the owner's website controls", () => {
     expect(calls).toEqual(["read"]);
   });
 
-  it("lets only the owner principal change a binding", () => {
+  it("lets only the owner principal change a binding", async () => {
     const f = fixture();
-    const denied = f.directory.websiteUpdate(stranger, f.binding.bindingId, {
-      expectedVersion: f.binding.authorityVersion,
-      lifecycle: "suspended",
-    });
+    const denied = await f.directory.websiteUpdate(
+      stranger,
+      f.binding.bindingId,
+      {
+        expectedVersion: f.binding.authorityVersion,
+        lifecycle: "suspended",
+      },
+    );
     expect(denied).toEqual({ error: "not_granted" });
     expect(f.directory.websiteList(stranger)).toEqual({ error: "not_granted" });
     expect(f.directory.websiteList(owner)).toEqual([f.binding]);

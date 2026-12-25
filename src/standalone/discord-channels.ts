@@ -415,7 +415,7 @@ export function standaloneDiscordApp() {
       }
       if (admission.kind === "pong") return context.json(pongResponse);
       if (binding.lifecycle !== "active")
-        return context.json(ephemeralResponse("This Agent is paused."));
+        return context.json(ephemeralResponse(discordDenial.suspended));
       if (admission.kind === "ephemeral")
         return context.json(ephemeralResponse(admission.text));
       const { interaction, userId, guildId, channelId } = admission;

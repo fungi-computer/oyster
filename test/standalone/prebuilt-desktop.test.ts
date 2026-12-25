@@ -12,7 +12,7 @@ import {
   starterReleaseTag,
 } from "../../src/standalone/local-desktop.js";
 import { approvedInstallation } from "../../src/testing/installation.js";
-import { instanceIds } from "../../src/instance-id.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { parseAppId } from "@fungi.computer/puffball";
 import { declaration, release } from "../apps-fixture.js";
 
@@ -134,6 +134,7 @@ it("installs the versioned prebuilt desktop after Oyster is ready without a loca
       expect(await incoming.json()).toEqual({
         release: tourtoisRelease,
         installationId: "tourtois",
+        defaultApp: true,
       });
       requestId = incoming.headers.get("idempotency-key");
       return Response.json(

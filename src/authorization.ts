@@ -23,7 +23,7 @@ import type {
   AppMethodCallContext,
   AppDeclaration,
 } from "@fungi.computer/puffball/app";
-import type { ApprovedGrant } from "./apps/installation.js";
+import type { ApprovedGrant } from "@fungi.computer/nacre/app-permissions";
 import type { AppToolPolicy } from "./apps/tools.js";
 import { oysterKeyVocabulary, type LiveOysterKey } from "./keys.js";
 import type { CapabilityEnv, OysterAuthResult, OysterHost } from "./host.js";
@@ -448,7 +448,8 @@ export function agentCeiling(
       );
 }
 
-function withinCeiling(ceiling: AgentCeiling, agentId: string): boolean {
+/** Whether a ceiling holds this Agent. */
+export function withinCeiling(ceiling: AgentCeiling, agentId: string): boolean {
   return ceiling === "all" || ceiling.has(agentId);
 }
 
@@ -591,6 +592,9 @@ export type OwnerAdmission = Readonly<{
  * The owner only. `direct` also refuses an App-mediated request (one the
  * page bridge sends with `X-Oyster-Installation`, and every request a
  * capability table serves): consent and secrets never ride an App.
+ * The one App-asked path in is Settings: `settings-rail/offered.ts` lists the
+ * actions that call `direct` routes as the owner, after its own access checks.
+ * Add nothing there that takes a secret or gives an App more access.
  */
 export function owner(
   via: "direct" | "direct-or-app",

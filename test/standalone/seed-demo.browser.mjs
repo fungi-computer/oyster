@@ -577,9 +577,13 @@ async function runProof() {
         enokiDirectory,
         agentKeys.enoki,
       );
+      // Nothing has tried this head against main yet, and the box says so.
       await expect(readinessOf(liveApp)).toContainText(
-        "No conflicts with main",
+        "Conflicts are checked when you merge",
         { timeout: 15_000 },
+      );
+      await expect(readinessOf(liveApp)).not.toContainText(
+        "Conflicts with main",
       );
       await expect(mergeButton(liveApp)).toBeEnabled({ timeout: 15_000 });
       await mergeButton(liveApp).click();

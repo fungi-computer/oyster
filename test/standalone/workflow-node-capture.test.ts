@@ -14,17 +14,15 @@ import {
   type DurableBackend,
 } from "@fungi.computer/puffball/backend";
 import { catalogMethods } from "@fungi.computer/braid";
-import {
-  applyInstallationCommand,
-  deriveDeclaredOperations,
-} from "@fungi.computer/oyster/apps";
+import { deriveDeclaredOperations } from "@fungi.computer/oyster/apps";
+import { applyInstallationCommand } from "@fungi.computer/nacre/app-permissions";
 import {
   parseRelease,
   sha256,
   type ArtifactStore,
   type OysterHost,
 } from "@fungi.computer/oyster/host";
-import { instanceIds } from "@fungi.computer/oyster";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { approvedInstallation } from "@fungi.computer/oyster/testing";
 import { createTenancy } from "@fungi.computer/oyster/tenancy";
 import { memoryRegistry } from "@fungi.computer/oyster/tenancy/registry";

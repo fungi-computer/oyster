@@ -21,7 +21,7 @@ import { parseArgs } from "node:util";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
 import { z } from "zod";
 import { installRelease, packRelease } from "../dist/pack.js";
-import { installationSchema } from "../dist/apps/installation.js";
+import { installationSchema } from "@fungi.computer/nacre/app-permissions";
 import { installationOperationSchema } from "../dist/installation-operations.js";
 import { observeInstallation } from "../dist/installation-client.js";
 import { proveMcp } from "./mcp.native.mjs";

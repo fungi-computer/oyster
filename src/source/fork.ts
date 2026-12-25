@@ -55,6 +55,25 @@ function sharingOf(source: TeamAppPublisherRegistration, teamId: string) {
   return source.sourceSharing;
 }
 
+/** Which of a Team's installed Apps `forkAppSource` would accept by its sharing
+ * rule: their maker shares the source, or they are the Team's own copies. */
+export async function forkableAppIds(
+  input: Readonly<{ teamId: string; appIds: readonly string[] }>,
+  registry: Pick<TeamAppPublisherRegistry, "read">,
+): Promise<string[]> {
+  const read = await Promise.all(
+    [...new Set(input.appIds)].map(async (appId) => {
+      const found = await registry.read(parseAppId(appId));
+      return found.kind === "found" &&
+        found.registration.source.provider === "artifacts" &&
+        sharingOf(found.registration, input.teamId).kind === "forkable"
+        ? [appId]
+        : [];
+    }),
+  );
+  return read.flat();
+}
+
 /** Copy one installed App's licensed source into a distinct Team-owned App.
  * Builder provenance and immediate fork provenance are separate; neither grants App permissions.
  * Artifacts owns native Git copying, recovery, readiness and token cleanup. */

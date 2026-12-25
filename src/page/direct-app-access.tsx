@@ -16,12 +16,12 @@ import {
 } from "@fungi.computer/caps/components/dialog";
 import type { AskToSave } from "@fungi.computer/nacre";
 import { endsAppAccessRequest } from "@fungi.computer/nacre/shell-module";
-import { permissionCatalog } from "../apps/catalog.js";
+import { permissionCatalog } from "@fungi.computer/nacre/app-permissions";
 import { requestAppAccess, type AppAccessDialog } from "./app-access.js";
 import {
   AppPermissionsView,
   type PermissionLeaveState,
-} from "./app-permissions.js";
+} from "@fungi.computer/nacre/app-permissions/view";
 import { createOysterAppPermissionsPort } from "./app-permissions-port.js";
 import { SaveQuestion, useApproveReady } from "./save-question.js";
 
@@ -65,9 +65,6 @@ function AppAccessSheet({
             <li key={right}>{permissionCatalog[right].description}</li>
           ))}
         </ul>
-        {request.refusal === undefined ? null : (
-          <p role="alert">{request.refusal.message}</p>
-        )}
         <DialogFooter>
           <Button
             variant="ghost"
@@ -89,7 +86,7 @@ function AppAccessSheet({
             Not now
           </Button>
           <Button
-            disabled={!ready || saving || request.refusal !== undefined}
+            disabled={!ready || saving}
             onClick={() => {
               setSaving(true);
               request.allow().then(
@@ -103,8 +100,10 @@ function AppAccessSheet({
                 },
               );
             }}
+            loading={saving}
+            loadingLabel="Approving…"
           >
-            {saving ? "Approving…" : "Approve"}
+            Approve
           </Button>
         </DialogFooter>
       </DialogContent>

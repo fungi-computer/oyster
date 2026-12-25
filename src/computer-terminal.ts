@@ -1,4 +1,6 @@
+import { terminalRefusalReasons } from "./terminal-access.js";
 import { AppError } from "@fungi.computer/agar";
+import { reportCatchFailure } from "@fungi.computer/agar/host-contract";
 import type {
   AppComputerTerminal,
   ComputerTerminalSize,
@@ -8,6 +10,7 @@ import {
   type computerTerminal,
   computerTerminalInformationSchema,
 } from "@fungi.computer/agar/computer";
+import { computerMadeRoomCloseCode } from "@fungi.computer/agar/computer-contracts";
 import { LONG, nanoid } from "@fungi.computer/cairn";
 import { RpcTarget } from "@fungi.computer/capnweb";
 import type * as z from "zod";
@@ -40,6 +43,8 @@ export type ComputerTerminalConnect = (
 export type ComputerTerminalHostOptions = Readonly<{
   terminalUrl: string;
   computerId: string | null;
+  /** Which installed App this is, where every App has the same terminal URL. */
+  installationId?: string | undefined;
   /** Trusted App-window lifetime, retained across host reconfiguration. */
   sessionScope?: AbortSignal | undefined;
   hostWindow: Readonly<{
@@ -47,6 +52,8 @@ export type ComputerTerminalHostOptions = Readonly<{
     setTimeout: (callback: () => void, delayMs: number) => number;
     /** Cancel a pending reconnect or admission lease check. */
     clearTimeout: (timer: number) => void;
+    /** The tab's storage, so a reload comes back to the same shells. */
+    sessionStorage?: Pick<Storage, "getItem" | "setItem">;
   }>;
   ensureAccess: ComputerTerminalAccess;
   connect: ComputerTerminalConnect;
@@ -57,6 +64,9 @@ const terminalControlEventSchema = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("ready"),
     information: computerTerminalInformationSchema,
+    // Which shell answered, and the output offset its replay starts at.
+    shell: Schema.optionalKey(Schema.String),
+    replayStart: Schema.optionalKey(Schema.Number),
   }),
   Schema.Struct({ type: Schema.Literal("exit") }),
   Schema.Struct({ type: Schema.Literal("error"), message: Schema.String }),
@@ -106,6 +116,32 @@ function terminalFailure(
     cause: error,
   });
 }
+const namedRefusals: ReadonlySet<string> = new Set(
+  Object.values(terminalRefusalReasons),
+);
+
+/**
+ * Why the host ended a terminal. It takes the shape of a Computer's own
+ * sentence, which pages print word for word.
+ */
+export function terminalRefused(sentence: string): AppError {
+  return new AppError(sentence, {
+    code: "COMPUTER_REFUSED",
+    reason: "computer_refused",
+    retryable: false,
+    detail: sentence,
+  });
+}
+
+/** The one try after a sign-in ended got no answer at all. */
+function connectionLost(cause?: unknown): AppError {
+  return new AppError("The connection to this Computer was lost.", {
+    code: "DISCONNECTED",
+    retryable: true,
+    cause,
+  });
+}
+
 /** The App window or its owner ended this terminal: a disconnect, not a refusal. */
 function terminalClosed(): AppError {
   return new AppError("Computer terminal is closed", {
@@ -143,6 +179,43 @@ const terminalReadyTimeoutMs = 10_000;
 // larger limit bounds admission and a handshake that never opens, independently
 // of the guest's ready-message deadline after the upgrade.
 const terminalConnectionTimeoutMs = 90_000;
+
+// The Computer's code for a socket another one took the same shell from.
+const attachedElsewhereCode = 4000;
+// Shells held by an App window in this page. Two windows never share one.
+const heldSessionIds = new Set<string>();
+
+/**
+ * The first half of this window's shell ids. It is kept for the browser tab, so
+ * a reload asks for the shells it had. A host that cannot keep it starts new ones.
+ */
+function tabNamespace(options: ComputerTerminalHostOptions): string {
+  // The Hub's terminal URL names the App; on an Oyster the installation does.
+  const key = [
+    "fungi.computer.terminal",
+    options.computerId,
+    options.installationId,
+    options.terminalUrl.split("?")[0],
+  ].join(":");
+  try {
+    const storage = options.hostWindow.sessionStorage;
+    const kept = storage?.getItem(key);
+    if (kept != null) return decodeTerminalKey(kept);
+    const namespace = nanoid(LONG);
+    storage?.setItem(key, namespace);
+    return namespace;
+  } catch (cause) {
+    reportCatchFailure("computer.terminal.tab-storage", cause);
+    return nanoid(LONG);
+  }
+}
+
+function paneSessionId(namespace: string, pane: string): string {
+  let shell = `${namespace}.${pane}`;
+  for (let window = 2; heldSessionIds.has(shell); window += 1)
+    shell = `${namespace}.${pane}.${String(window)}`;
+  return shell;
+}
 
 const terminalScopes = new WeakMap<
   AbortSignal,
@@ -190,7 +263,7 @@ class ComputerTerminalHostImplementation
       new AbortController().signal;
     let state = terminalScopes.get(scope);
     if (state === undefined) {
-      state = { namespace: nanoid(LONG), panes: new Map() };
+      state = { namespace: tabNamespace(options), panes: new Map() };
       terminalScopes.set(scope, state);
     }
     this.#namespace = state.namespace;
@@ -218,7 +291,7 @@ class ComputerTerminalHostImplementation
       sessionId:
         pane === undefined
           ? (this.#unreadySessions.shift() ?? nanoid(LONG))
-          : `${this.#namespace}.${pane}`,
+          : paneSessionId(this.#namespace, pane),
       retainUnready:
         pane === undefined
           ? (sessionId) => this.#unreadySessions.push(sessionId)
@@ -290,8 +363,15 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   // A refused peer session must never extend this session's admitted lease.
   #leaseExpiresAt: number | null | undefined;
   #attempt = 0;
+  // The shell that last answered and how much of its output has arrived, so a
+  // reconnect's replay is not shown twice.
+  #shell: string | undefined;
+  #received = 0;
+  #replayed = 0;
   #closed = false;
   #failure: Error | undefined;
+  // True while the page tries its own sign-in after the socket's one ended.
+  #rejoining = false;
   #outputDone = false;
   #information: ComputerTerminalInformation | undefined;
   #informationWait: Promise<ComputerTerminalInformation> | undefined;
@@ -308,6 +388,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   ) {
     super();
     this.#sessionId = options.sessionId;
+    heldSessionIds.add(this.#sessionId);
     this.#retainUnready = options.retainUnready;
     this.#terminalUrl = options.terminalUrl;
     this.#computerId = options.computerId;
@@ -472,6 +553,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     await new Promise<void>((resolve, reject) => {
       const onOpen = () => {
         this.#attempt = 0;
+        this.#rejoining = false;
         socket.removeEventListener("open", onOpen);
         socket.removeEventListener("close", onClose);
         resolve();
@@ -484,10 +566,12 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
         // Computer did not answer, and asking again later is right.
         reject(
           this.#failure ??
-            new AppError("Computer terminal connection closed", {
-              code: "HOST_FAILURE",
-              retryable: true,
-            }),
+            (this.#rejoining
+              ? connectionLost()
+              : new AppError("Computer terminal connection closed", {
+                  code: "HOST_FAILURE",
+                  retryable: true,
+                })),
         );
       };
       socket.addEventListener("open", onOpen, { once: true });
@@ -503,6 +587,8 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
             this.#hostWindow.clearTimeout(this.#informationTimer);
           this.#informationTimer = undefined;
           this.#information = frame.information;
+          if (frame.shell !== undefined)
+            this.#resume(frame.shell, frame.replayStart ?? 0);
           this.#resolveInformation?.(frame.information);
           this.#resolveInformation = undefined;
           this.#rejectInformation = undefined;
@@ -526,7 +612,11 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
         case "exit":
           // Named panes can reopen the same ID: the guest has already removed
           // the exited PTY. Anonymous handles retain their fresh-ID behaviour.
-          if (this.#retainUnready !== undefined) this.#sessionId = nanoid(LONG);
+          if (this.#retainUnready !== undefined) {
+            heldSessionIds.delete(this.#sessionId);
+            this.#sessionId = nanoid(LONG);
+            heldSessionIds.add(this.#sessionId);
+          }
           return;
       }
     }
@@ -536,15 +626,65 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
       bytes = new Uint8Array(await frame.arrayBuffer());
     else bytes = frame;
     if (this.#closed) return;
-    this.#outputController?.enqueue(bytes);
+    const seen = Math.min(this.#replayed, bytes.byteLength);
+    this.#replayed -= seen;
+    if (seen === bytes.byteLength) return;
+    this.#received += bytes.byteLength - seen;
+    this.#outputController?.enqueue(bytes.subarray(seen));
+  }
+
+  #resume(shell: string, replayStart: number): void {
+    if (shell !== this.#shell) {
+      this.#shell = shell;
+      this.#received = replayStart;
+    }
+    this.#replayed = Math.max(0, this.#received - replayStart);
+    this.#received = Math.max(this.#received, replayStart);
   }
 
   #socketClosed(socket: WebSocket, event: CloseEvent): void {
     if (this.#closed || socket !== this.#socket) return;
     this.#socket = undefined;
+    if (event.code === computerMadeRoomCloseCode) {
+      // Reconnecting would start the Computer again; its owner asks for that.
+      this.#shutdown(
+        new AppError(event.reason, {
+          code: "COMPUTER_REFUSED",
+          reason: "computer_refused",
+          retryable: false,
+          detail: event.reason,
+        }),
+      );
+      return;
+    }
+    if (event.code === attachedElsewhereCode) {
+      // Reconnecting would take it straight back, and the two would take turns.
+      this.#shutdown(
+        new AppError("This shell was opened in another tab or window.", {
+          code: "CONFLICT",
+          retryable: false,
+          detail: "This shell was opened in another tab or window.",
+        }),
+      );
+      return;
+    }
     if (event.code === 4403) {
-      this.#leaseExpiresAt = 0;
-      this.#ensureAccess.invalidate?.();
+      // The socket carried the sign-in it opened with, and the page may hold a
+      // newer one: try once, and say what that try met if it does not open.
+      if (event.reason === terminalRefusalReasons.signed_out) {
+        this.#rejoining = true;
+        this.#forgetAdmission();
+        void this.#connect().catch((error: unknown) => {
+          this.#shutdown(terminalFailure(error, this.#windowClosed()));
+        });
+        return;
+      }
+      // Any other named cause is final: a reconnect would be refused unread.
+      if (namedRefusals.has(event.reason)) {
+        this.#shutdown(terminalRefused(event.reason));
+        return;
+      }
+      this.#forgetAdmission();
     }
     // Spread windows within the existing reconnect bound, including the cap.
     const delay =
@@ -556,6 +696,11 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
         this.#shutdown(terminalFailure(error, this.#windowClosed()));
       });
     }, delay);
+  }
+
+  #forgetAdmission(): void {
+    this.#leaseExpiresAt = 0;
+    this.#ensureAccess.invalidate?.();
   }
 
   async #ensureLease(): Promise<void> {
@@ -588,7 +733,10 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
     try {
       configuration = await this.#ensureAccess(this.#controller.signal);
     } catch (error) {
-      const failure = terminalFailure(error, this.#windowClosed());
+      const failure =
+        this.#rejoining && error instanceof TypeError
+          ? connectionLost(error)
+          : terminalFailure(error, this.#windowClosed());
       this.#shutdown(failure);
       throw failure;
     }
@@ -648,6 +796,7 @@ class ComputerTerminalSession extends RpcTarget implements AppComputerTerminal {
   #shutdown(error?: Error): void {
     if (this.#closed) return;
     this.#closed = true;
+    heldSessionIds.delete(this.#sessionId);
     // Unnamed callers cannot identify a pane, but an unacknowledged shell is
     // still theirs to retry. Named panes derive their own stable session ID.
     if (

@@ -124,6 +124,71 @@ test("local App authoring captures saved files without changing customer Git his
   }
 });
 
+test("a lockfile that lacks a package names that package", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "oyster-lockfile-"));
+  try {
+    const dependencies = { "left-out": "file:./left-out" };
+    await mkdir(join(directory, "left-out"));
+    await writeFile(
+      join(directory, "left-out/package.json"),
+      JSON.stringify({ name: "left-out", version: "1.0.0" }),
+    );
+    await writeFile(
+      join(directory, "package.json"),
+      JSON.stringify({ name: "my-app", version: "1.0.0", dependencies }),
+    );
+    await writeFile(
+      join(directory, "package-lock.json"),
+      JSON.stringify({
+        name: "my-app",
+        version: "1.0.0",
+        lockfileVersion: 3,
+        packages: { "": { name: "my-app", version: "1.0.0" } },
+      }),
+    );
+    await writeFile(join(directory, "index.html"), "<!doctype html>");
+    const { recipe } = normalizeAppPublisherRecipe({
+      appId: "app_starter",
+      recipe: {
+        kind: "source-html",
+        entry: "index.html",
+        assetBase: "./",
+        assets: {
+          maxManifestBytes: 1024,
+          maxObjects: 2,
+          maxObjectBytes: 1024,
+          maxTotalBytes: 1048576,
+        },
+        maxOutputBytes: 1048576,
+        backend: null,
+      },
+    });
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const source = yield* build
+              .createLocalDirectorySourceCapture(directory)
+              .capture();
+            return yield* build
+              .createLocalBuildExecutor()
+              .build(source, recipe);
+          }),
+        ),
+      ),
+    );
+    assert.equal(failure.code, "EUSAGE");
+    // The name must survive a 200-character diagnostic.
+    assert.match(
+      failure.message.slice(0, 200),
+      /npm error Missing: left-out@1\.0\.0 from lock file/u,
+    );
+    assert.match(failure.message, /package-lock\.json/u);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("an npm App builds with Oyster's own npm, whatever npm the person has", async () => {
   const directory = await mkdtemp(join(tmpdir(), "oyster-own-npm-"));
   const path = process.env.PATH;

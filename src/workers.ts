@@ -50,10 +50,8 @@ import {
   type BootCapabilityStore,
 } from "./boot-capability.js";
 import { serveBootCapability } from "./boot-capability-route.js";
-import {
-  isCommittedInstallation,
-  type Installation,
-} from "./apps/installation.js";
+import { type Installation } from "@fungi.computer/nacre/app-permissions";
+import { isCommittedInstallation } from "./apps/committed-installation.js";
 import {
   BOOT_DEADLINE_MS,
   BOOT_TRANSPORT_GRACE_MS,
@@ -74,7 +72,13 @@ import {
 } from "./installation-operations.js";
 import { installationWorkerEntrypoint } from "./installation-execution.js";
 export { installationWorkerEntrypoint };
-import { admits, approvedBindingGrants, scopedBindings } from "./apps/gate.js";
+import { appBackendBindingOperation } from "@fungi.computer/puffball/app";
+import {
+  admits,
+  approvedBindingGrants,
+  computerTarget,
+  scopedBindings,
+} from "./apps/gate.js";
 import { appMethodReplySchema } from "@fungi.computer/agar/backend";
 import type { StorageWatch } from "./storage-watch-wire.js";
 import { storageWatchStream } from "./storage-watch-stream.js";
@@ -742,7 +746,7 @@ export class OysterRegistry<
     return Effect.runPromise(
       Effect.match(program, {
         onSuccess: (value) => ({ kind: "accepted" as const, value }),
-        onFailure: (error) => ({ kind: "rejected" as const, code: error.code }),
+        onFailure: (error) => error.rejection,
       }),
     );
   }
@@ -1040,6 +1044,8 @@ export type OysterBindingContext<Env> = Readonly<{
  */
 export type OysterBindingRow<Env> = Readonly<{
   methods: Readonly<Record<string, FrameBindingMethod<OysterBindingResult>>>;
+  /** The Computer this row's methods act on, when that is not the caller's. */
+  computerId?(context: OysterBindingContext<Env>): string;
   /**
    * Serve one decoded packet; the Instance has already admitted its frame and
    * grant. `admitted` is the installation that packet's one Registry read
@@ -1429,17 +1435,23 @@ export class OysterInstance<
     this.gitJournal = ctx.blockConcurrencyWhile(() =>
       createGitPushJournal({
         owner: ctx.storage,
-        deliver: (installationId, fact) =>
-          deliverGitPush(
-            {
-              artifacts: r2ArtifactStore(env.RELEASES),
-              installations: registryInstallations(env, this.scope()),
-              guestLimits: this.limits,
-              instances,
-            },
-            installationId,
-            fact,
-          ),
+        deliver: async (installationId, fact) => {
+          // Side by side, so neither one's failure holds back the other; a
+          // rejection retries both.
+          await Promise.all([
+            this.acceptedGitPush?.(installationId, fact),
+            deliverGitPush(
+              {
+                artifacts: r2ArtifactStore(env.RELEASES),
+                installations: registryInstallations(env, this.scope()),
+                guestLimits: this.limits,
+                instances,
+              },
+              installationId,
+              fact,
+            ),
+          ]);
+        },
         deliverSync: async (wake) => {
           const host = await this.backgroundHost();
           if (host === null) return "refused";
@@ -1786,12 +1798,28 @@ export class OysterInstance<
     const required = descriptor.requiredOperations(args);
     if (!required.every((operation) => granted.includes(operation)))
       throw new AppInstanceError("binding_not_granted");
-    if (descriptor.requestedResource !== undefined) {
+    // The call's own target, and the Computer it acts on: a permission limited
+    // to other resources does not reach either.
+    const { subject } = frame.facts;
+    const targets: ReturnType<typeof computerTarget>[] = [
+      descriptor.requestedResource?.(args) ?? "any",
+      computerTarget(
+        required.flatMap(
+          (operation) =>
+            appBackendBindingOperation(props.binding, operation)?.requires ??
+            [],
+        ),
+        row.computerId?.(this.#bindingContext) ??
+          (subject.kind === "call" ? subject.context.computerId : null),
+      ),
+    ];
+    for (const target of targets) {
+      if (target === "any") continue;
       const selected =
         approvedBindingGrants(
           current,
           frame.host.declaration ?? emptyAppDeclaration,
-          descriptor.requestedResource(args),
+          target,
         ).find((grant) => grant.binding === props.binding)?.operations ?? [];
       if (!required.every((operation) => selected.includes(operation)))
         throw new AppInstanceError("binding_not_granted");
@@ -1838,6 +1866,14 @@ export class OysterInstance<
       throw new AppInstanceError("instance_owner_mismatch");
     return (await this.gitJournal).accept(installationId, fact);
   }
+  /**
+   * What the host itself does about an accepted push, apart from delivering it
+   * to the App. It runs inside the retained delivery, so a failure is retried.
+   */
+  protected acceptedGitPush?(
+    installationId: string,
+    fact: AppGitPushFact,
+  ): Promise<void>;
   /** Carrier owns retries, dead letters and retained delivery receipts. */
   async alarm(): Promise<void> {
     await this.region.alarm();

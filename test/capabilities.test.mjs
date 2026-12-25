@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agent, computer, owner, routes } from "../dist/authorization.js";
+import { agentCapabilities } from "../dist/agents.js";
 import { capabilityFixture as fixture } from "../dist/testing/index.js";
 import { computerSlots } from "../dist/computer.js";
 
@@ -63,6 +64,62 @@ test("the terminal contract is admitted by the Release's execute permission", as
   await host.removeDeclaration();
   assert.equal((await request()).status, 403);
   assert.match(await (await host.page()).text(), /"capabilities":\[\]/u);
+});
+
+test("two grants of one capability reach the page as one, and each covers only its own methods", async () => {
+  const { instrumentControl } = computerSlots;
+  const { start, stop, ...manage } = instrumentControl.methods;
+  const table = routes()
+    .post("/instrument/stop", computer(), (context) => context.json({}))
+    .put("/instrument/internet-access", computer(), (context) =>
+      context.json({}),
+    );
+  const adapters = [
+    {
+      ...instrumentControl,
+      methods: { start, stop },
+      permission: "computer.execute",
+      routes: table,
+    },
+    {
+      ...instrumentControl,
+      methods: manage,
+      permission: "computer.manage",
+      routes: table,
+    },
+  ];
+  const status = async (host, method, path) =>
+    (
+      await host.app.request(
+        `https://oyster.test/computer/instrument/${path}`,
+        {
+          method,
+          headers: {
+            Origin: "https://oyster.test",
+            "X-Oyster-Installation": "capability-fixture",
+          },
+        },
+      )
+    ).status;
+  const both = await fixture({
+    capabilities: ["computer.execute", "computer.manage"],
+    adapters,
+  });
+  const page = await (await both.page()).text();
+  assert.equal(page.split('"id":"computer.instrument.control"').length - 1, 1);
+  assert.match(page, /"stop":/u);
+  assert.match(page, /"setInternetAccess":/u);
+  assert.equal(await status(both, "PUT", "internet-access"), 200);
+  const running = await fixture({
+    capabilities: ["computer.execute"],
+    adapters,
+  });
+  assert.equal(await status(running, "POST", "stop"), 200);
+  assert.equal(await status(running, "PUT", "internet-access"), 403);
+  assert.doesNotMatch(
+    await (await running.page()).text(),
+    /"setInternetAccess":/u,
+  );
 });
 
 test("ANY transport templates admit real HTTP methods and still recheck the Release", async () => {
@@ -168,6 +225,126 @@ test("overlapping Agent routes use an admitted capability without widening read 
     });
   assert.equal((await request("GET")).status, 200);
   assert.equal((await request("POST")).status, 403);
+});
+
+/** Oyster's own Agent capabilities over a host that records what reached it. */
+async function agentHost(capabilities) {
+  const reached = [];
+  const agents = new Proxy(
+    {},
+    {
+      get: (_target, name) => () => {
+        reached.push(name);
+        return Promise.resolve({ archived: true, revision: 1 });
+      },
+    },
+  );
+  const host = await fixture({
+    capabilities,
+    adapters: agentCapabilities(agents),
+  });
+  return {
+    reached,
+    request: (method, path) =>
+      host.app.request(`https://oyster.test/${path}`, {
+        method,
+        headers: { "X-Oyster-Installation": "capability-fixture" },
+      }),
+  };
+}
+
+test("an App's Agent transport never carries a call another capability declares", async () => {
+  const own = ["agent.read", "agent.send"];
+  const host = await agentHost(own);
+  const calls = agentCapabilities({}).flatMap((capability) =>
+    own.includes(capability.id)
+      ? []
+      : Object.values(capability.methods).filter(({ kind }) => kind === "json"),
+  );
+  assert.ok(calls.some(({ path }) => path === "agents/:agentId/archive"));
+  for (const { method, path } of calls) {
+    const address = path.replaceAll(/:\w+/gu, "amber");
+    const response = await host.request(method, address);
+    assert.equal(response.status, 403, `${method} ${address}`);
+  }
+  assert.deepEqual(host.reached, []);
+});
+
+test("an encoded path is the call it decodes to", async () => {
+  const host = await agentHost(["agent.send"]);
+  for (const path of [
+    "agents/amber/%61rchive",
+    "agents/amber/unarchiv%65",
+    "%61gents/amber/archive",
+    "agents/amber/archive/",
+    "agents/amber//archive",
+  ])
+    assert.notEqual((await host.request("POST", path)).status, 200, path);
+  assert.deepEqual(
+    host.reached.filter((name) => name === "setArchived"),
+    [],
+  );
+});
+
+test("an App that manages Agents archives and restores them", async () => {
+  const host = await agentHost(["agent.manage"]);
+  for (const operation of ["archive", "unarchive"])
+    assert.equal(
+      (await host.request("POST", `agents/amber/${operation}`)).status,
+      200,
+    );
+  assert.deepEqual(host.reached, ["setArchived", "setArchived"]);
+});
+
+test("the Agent list offers Archive only where the App may manage the Agent", async () => {
+  const listed = [
+    { agentId: "amber", name: "Amber" },
+    { agentId: "birch", name: "Birch" },
+  ];
+  const offers = async (capabilities, selected, path = "agents") => {
+    const host = await fixture({
+      capabilities,
+      selected,
+      adapters: agentCapabilities({
+        offerStarter: () => Promise.resolve(),
+        list: () => Promise.resolve(listed),
+      }),
+    });
+    const response = await host.app.request(`https://oyster.test/${path}`, {
+      headers: { "X-Oyster-Installation": "capability-fixture" },
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).map((item) => item.mayArchive);
+  };
+  const both = ["agent.list", "agent.manage"];
+  const amber = { "agent.manage": [{ kind: "agent", id: "amber" }] };
+  for (const path of ["agents", "archived-agents"]) {
+    assert.deepEqual(await offers(["agent.list"], {}, path), [false, false]);
+    assert.deepEqual(await offers(both, amber, path), [true, false]);
+    assert.deepEqual(await offers(both, {}, path), [true, true]);
+  }
+});
+
+test("an App approved only to list Agents cannot read the archived ones", async () => {
+  const views = [];
+  const host = await fixture({
+    capabilities: ["agent.list"],
+    operations: { "agent.list": ["route:agent.list:list"] },
+    adapters: agentCapabilities({
+      offerStarter: () => Promise.resolve(),
+      list: (options) => {
+        views.push(options.archived);
+        return Promise.resolve([]);
+      },
+    }),
+  });
+  const read = (path) =>
+    host.app.request(`https://oyster.test/${path}`, {
+      headers: { "X-Oyster-Installation": "capability-fixture" },
+    });
+  assert.equal((await read("archived-agents")).status, 403);
+  assert.equal((await read("agents?archived=true")).status, 200);
+  assert.deepEqual(views, [false]);
 });
 
 test("capability routes recheck the installation's current Release declaration", async () => {
@@ -312,4 +489,14 @@ test("a file change stream ends once the App, the key or its Computer access is 
       grants: keyGrants.filter((grant) => grant.capability !== "computer.use"),
     }),
   );
+});
+
+test("a Computer permission limited to other Computers does not reach this one", async () => {
+  const limited = (computerId) =>
+    fixture({
+      computerId,
+      selected: { "computer.list": [{ kind: "computer", id: "amber" }] },
+    });
+  assert.equal((await (await limited("amber")).request()).status, 200);
+  assert.equal((await (await limited("birch")).request()).status, 403);
 });

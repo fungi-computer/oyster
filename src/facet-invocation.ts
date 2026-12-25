@@ -1,4 +1,12 @@
-const backendMethodResolver = `// Only the App's own class chain is callable; platform and Object members never are.
+const backendMethodResolver = `// A Git handler the App never wrote refuses; it is not a fault.
+const unwritten = {
+  authorizeGitRepository: () => false,
+  authorizeGitPush: (question) => ({
+    allowed: false,
+    refused: question.updates.map(({ref}) => ({ref, message: "this App does not accept pushes"})),
+  }),
+};
+// Only the App's own class chain is callable; platform and Object members never are.
 function methodOf(method) {
   for (
     let prototype = Backend.prototype;
@@ -13,6 +21,7 @@ function methodOf(method) {
       break;
     return descriptor.value;
   }
+  if (Object.hasOwn(unwritten, method)) return unwritten[method];
   throw new Error("App method unavailable");
 }
 `;

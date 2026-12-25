@@ -1,6 +1,8 @@
 import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import semver from "semver";
+import * as z from "zod";
+import { reportCatchFailure } from "@fungi.computer/agar/host-contract";
 import {
   prepareTrialRuntime,
   readTrialOwnManifest,
@@ -132,6 +134,69 @@ export async function claimTrialPort(
   await mkdir(join(directory, ".oyster"), { recursive: true });
   await writeFile(originFile(directory), `${trialOrigin(port)}\n`);
   return trialOrigin(port);
+}
+
+/** Which server this folder's last start left serving. */
+const serverFile = (directory: string) =>
+  join(directory, ".oyster", "server.json");
+const serverSchema = z.strictObject({
+  pid: z.number().int().min(2),
+  launchId: z.string().min(1),
+});
+export type TrialServer = z.infer<typeof serverSchema>;
+
+async function readTrialServer(
+  directory: string,
+): Promise<TrialServer | undefined> {
+  if (!(await exists(serverFile(directory)))) return undefined;
+  const text = await readFile(serverFile(directory), "utf8");
+  try {
+    return serverSchema.parse(JSON.parse(text));
+  } catch (cause) {
+    // A half-written record proves nothing about any process.
+    reportCatchFailure("trial.server-record.read", cause);
+    return undefined;
+  }
+}
+
+export async function recordTrialServer(
+  directory: string,
+  server: TrialServer,
+): Promise<void> {
+  await writeFile(serverFile(directory), `${JSON.stringify(server)}\n`);
+}
+
+/** Forget a stopped server, unless a later start has recorded its own. */
+export async function forgetTrialServer(
+  directory: string,
+  launchId: string,
+): Promise<void> {
+  if ((await readTrialServer(directory))?.launchId === launchId)
+    await rm(serverFile(directory), { force: true });
+}
+
+/**
+ * The process id of an earlier start of this folder that still holds the port.
+ * Only the answer on the port proves it: a saved process id alone may belong to
+ * another program by now.
+ */
+export async function leftoverTrialServer(
+  directory: string,
+  port: number,
+): Promise<number | undefined> {
+  const server = await readTrialServer(directory);
+  if (server === undefined) return undefined;
+  const response = await fetch(`${trialOrigin(port)}/login`, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(2_000),
+  }).catch((cause: unknown) => {
+    reportCatchFailure("trial.server-record.probe", cause);
+    return undefined;
+  });
+  await response?.body?.cancel();
+  return response?.headers.get("X-Oyster-Launch") === server.launchId
+    ? server.pid
+    : undefined;
 }
 
 /** Refuse work on saved data that a running Oyster may be writing. */

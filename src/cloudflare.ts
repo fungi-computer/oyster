@@ -26,6 +26,7 @@ import { appBackendFailure } from "./instance-failure.js";
 import { loadPatternRedactor } from "@fungi.computer/veil/redaction";
 import {
   appGitPushFactSchema,
+  appGitPushOutcomeSchema,
   gitPushVerdictSchema,
 } from "@fungi.computer/agar/git";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -69,7 +70,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { z } from "zod";
-import type { ResourceRef } from "./apps/installation.js";
+import type { ResourceRef } from "@fungi.computer/nacre/app-permissions";
 import type { Release, AppApi } from "@fungi.computer/puffball";
 import {
   BACKEND_CONSTRUCTION_FACET,
@@ -103,7 +104,6 @@ import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import {
   createAppInstance,
   AppInstanceError,
-  instanceIdSchema,
   instanceSchema,
   appInstanceErrorCodeSchema,
   type AppInstance,
@@ -111,6 +111,7 @@ import {
   type Instance,
   type InstancePorts,
 } from "./index.js";
+import { instanceIdSchema } from "@fungi.computer/nacre/app-permissions";
 
 const bindingWire = createFrameBindingWire(appInstanceErrorCodeSchema.literals);
 // What the guest says it threw: logged as its claim, never as the host's code.
@@ -118,6 +119,13 @@ const reportedInstanceCode = z.object({
   name: z.literal("AppInstanceError"),
   code: z.enum(appInstanceErrorCodeSchema.literals),
 });
+
+/** App-written text for the host's log; withheld where the rules cannot load. */
+const maskedAppText = (text: string): Promise<string> =>
+  loadPatternRedactor().then(
+    (redactor) => redactor.redact(text).text,
+    () => redactionWithheld,
+  );
 
 /**
  * Logs a recycled-guest failure with its message masked by Veil's pattern
@@ -137,10 +145,7 @@ async function logAppInstanceFailure(
       ? rest
       : {
           ...rest,
-          message: await loadPatternRedactor().then(
-            (redactor) => redactor.redact(message).text,
-            () => redactionWithheld,
-          ),
+          message: await maskedAppText(message),
         };
   console.error("AppInstance failure", {
     stage,
@@ -1180,7 +1185,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
           onGitPush: (fact) =>
             Effect.tryPromise({
               try: async () => {
-                z.void().parse(
+                const outcome = appGitPushOutcomeSchema.parse(
                   await stub.invoke(
                     "onGitPush",
                     [appGitPushFactSchema.parse(fact)],
@@ -1188,6 +1193,15 @@ export function createCloudflareAppInstance<FacetClass, Host>(
                   ),
                 );
                 if (frame.signal.aborted) throw new AppInstanceError("revoked");
+                // An answer, not a fault: the guest and the calls in it stay.
+                if (outcome !== undefined) {
+                  console.warn("AppInstance push deferred", {
+                    eventId: fact.eventId,
+                    // The App wrote it, so it is masked like its error texts.
+                    reason: await maskedAppText(outcome.reason),
+                  });
+                  throw new AppInstanceError("push_deferred");
+                }
               },
               catch: (cause) => facetFailure(frame, "git_push", cause),
             }),

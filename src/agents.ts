@@ -41,14 +41,18 @@ import {
 import {
   agent,
   agents as agentCollection,
+  agentCeiling,
   owner,
   routes,
   type OwnerAdmission,
   type OwnerPrincipal,
   type Routes,
+  withinCeiling,
+  type AgentCollectionAdmission,
+  type Handler,
 } from "./authorization.js";
 import type { AppToolPolicy } from "./apps/tools.js";
-import { installationIdSchema } from "./apps/installation.js";
+import { installationIdSchema } from "@fungi.computer/nacre/app-permissions";
 import * as Schema from "effect/Schema";
 import { agentNameSchema } from "@fungi.computer/agar/agents";
 import { z } from "zod";
@@ -321,7 +325,7 @@ export type OysterAgents = Readonly<{
     principal: TenantPrincipal,
   ): Promise<
     | Readonly<{ agentId: string } & OysterAgentInstructions>
-    | Readonly<{ error: "not_found" | "not_granted" }>
+    | Readonly<{ error: "not_found" | "not_granted" | "not_text" }>
   >;
   /**
    * Owner-only replacement of it. `expectedContent` is what the owner last read;
@@ -420,7 +424,9 @@ export type OysterAgents = Readonly<{
   /** Validate with the provider, then seal one key; or an explicit refusal. */
   sealModelKey(
     input: ModelKeySealInput,
-  ): Promise<ModelKeyRecord | Readonly<{ error: ModelKeyRefusal }>>;
+  ): Promise<
+    ModelKeyRecord | Readonly<{ error: ModelKeyRefusal; message?: string }>
+  >;
   /** Remove one key; Agents that chose it then fail with `key_removed`. */
   removeModelKey(keyId: string): Promise<"deleted" | "absent">;
   /** The Vault page's one owner door: every stored credential, write-only. */
@@ -509,7 +515,10 @@ export function agentCapabilities(
       id: "agent.list",
       permission: "agent.list",
       version: agentList.version,
-      methods: { list: { kind: "json", method: "GET", path: "agents" } },
+      methods: {
+        list: { kind: "json", method: "GET", path: "agents" },
+        archived: { kind: "json", method: "GET", path: "archived-agents" },
+      },
     },
     {
       ...shared,
@@ -528,6 +537,16 @@ export function agentCapabilities(
           path: "agent-computers/:agentId",
         },
         open: { kind: "transport", method: "ANY", path: "agents/:agentId" },
+        archive: {
+          kind: "json",
+          method: "POST",
+          path: "agents/:agentId/archive",
+        },
+        restore: {
+          kind: "json",
+          method: "POST",
+          path: "agents/:agentId/unarchive",
+        },
       },
     },
     {
@@ -701,6 +720,37 @@ function ownerAgentRoutes<E extends Env>(
     );
 }
 
+/** The Agents this caller reaches: the ones in use, or the archived ones. */
+function listAgents(
+  agents: OysterAgents,
+  archived: boolean,
+): Handler<CapabilityEnv, string, AgentCollectionAdmission> {
+  return async (context, { reaches, everyAgent, authority }) => {
+    // The owner's own directory read is the starter Agent's one trigger.
+    if (everyAgent && authority.kind === "owner" && !archived)
+      await agents.offerStarter(authority.principal);
+    const listed = await agents.list({ archived });
+    const reached: OysterAgent[] = [];
+    for (const item of listed)
+      if (await reaches(item.agentId)) reached.push(item);
+    // Only the owner archives here, so only the owner hears they may, and
+    // only for the Agents this App may archive for them.
+    if (authority.kind !== "owner") return Response.json(reached);
+    const manage = context.env.grantForCall(
+      "agent.manage",
+      archived ? "restore" : "archive",
+    );
+    return Response.json(
+      reached.map((item) => ({
+        ...item,
+        mayArchive:
+          manage !== null &&
+          withinCeiling(agentCeiling(manage.resources), item.agentId),
+      })),
+    );
+  };
+}
+
 function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
   return (
     routes<CapabilityEnv>()
@@ -746,27 +796,9 @@ function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
             : Response.json(selected);
         },
       )
-      .get(
-        "/agents",
-        agentCollection(),
-        async (context, { reaches, everyAgent, authority }) => {
-          const selected = context.req.query("archived");
-          if (
-            selected !== undefined &&
-            selected !== "true" &&
-            selected !== "false"
-          )
-            return refusal(400, "Choose a valid archive view");
-          // The owner's own directory read is the starter Agent's one trigger.
-          if (everyAgent && authority.kind === "owner" && selected !== "true")
-            await agents.offerStarter(authority.principal);
-          const listed = await agents.list({ archived: selected === "true" });
-          const reached: OysterAgent[] = [];
-          for (const item of listed)
-            if (await reaches(item.agentId)) reached.push(item);
-          return Response.json(reached);
-        },
-      )
+      // Two paths, so approving the list does not approve the archived one.
+      .get("/agents", agentCollection(), listAgents(agents, false))
+      .get("/archived-agents", agentCollection(), listAgents(agents, true))
       .put(
         "/agent-names/:agentId",
         owner("direct-or-app"),
@@ -829,6 +861,11 @@ function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
           if (!delegatesAgent(agentId))
             return refusal(403, "Agent access denied");
           const result = await agents.readInstructions(agentId, principal);
+          if ("error" in result && result.error === "not_text")
+            return refusal(
+              422,
+              "AGENTS.md is not UTF-8 text. Fix it on the Computer, then load it again.",
+            );
           if ("error" in result)
             return refusal(
               result.error === "not_found" ? 404 : 403,
@@ -1293,8 +1330,9 @@ export function agentApprovalRoutes(agents: OysterAgents): Routes<OysterEnv> {
 const keyIdPattern = /^cred_[A-Za-z0-9_-]{1,64}$/u;
 const modelKeyRefusalStatus = {
   invalid_key: 400,
+  // The provider's answer, not this Oyster's: the key was not stored.
   key_rejected: 422,
-  provider_unavailable: 502,
+  provider_unavailable: 422,
   custody_unavailable: 503,
   key_removed: 404,
   target_denied: 400,
@@ -1355,7 +1393,9 @@ export function modelKeyRoutes(
           return refusal(400, "Choose a provider, name the key and paste it");
         const sealed = await agents.sealModelKey(input.value);
         return "error" in sealed
-          ? refusal(modelKeyRefusalStatus[sealed.error], sealed.error)
+          ? Response.json(sealed, {
+              status: modelKeyRefusalStatus[sealed.error],
+            })
           : Response.json(sealed, { status: 201 });
       },
       bodyAtMost(32 * 1024),

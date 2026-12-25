@@ -1,5 +1,4 @@
 import { authorMeta } from "@fungi.computer/agar/agents";
-import { ShiitakeError } from "@fungi.computer/session-wire";
 import type { ShiitakeOwnerAgent } from "@fungi.computer/shiitake/cloudflare";
 import {
   participantSnapshot,
@@ -8,9 +7,10 @@ import {
   type ParticipantPolicy,
 } from "@fungi.computer/session-wire";
 import { visitorStream } from "@fungi.computer/shiitake/server-visitor-stream";
-import type {
-  ChannelConversations,
-  SessionDoor,
+import {
+  sessionDoorErrorKind,
+  type ChannelConversations,
+  type SessionDoor,
 } from "../channels/conversations.js";
 
 /** Translate a standalone Agent's Shiitake owner into Oyster's channel Session port. */
@@ -82,17 +82,6 @@ export function channelSessionDoor(
         text: input.text,
       });
     },
-    errorKind: (error, requestId) =>
-      error instanceof ShiitakeError &&
-      error.boundary === "contract" &&
-      error.cause === "closed" &&
-      error.requestId === requestId
-        ? "closed_request"
-        : error instanceof ShiitakeError &&
-            error.boundary === "contract" &&
-            (error.cause === "secret_in_prompt" ||
-              error.cause === "unavailable")
-          ? "intake_refused"
-          : null,
+    errorKind: sessionDoorErrorKind,
   };
 }

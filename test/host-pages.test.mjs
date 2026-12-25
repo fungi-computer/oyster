@@ -353,10 +353,8 @@ test("permissions documents show identity and a safe exit before scripts load; J
   assert.match(html, /Needs review/);
   assert.match(html, /Full access to your Team and every App/);
   assert.match(html, /Only pick a shell you trust/);
-  assert.match(
-    html,
-    /To decline, return to Apps without saving or confirming a change/,
-  );
+  // A switch saves at once, so the page never speaks of leaving without saving.
+  assert.match(html, /To decline, return to Apps\./);
   assert.ok(html.includes(before.artifactDigest));
   // The card's steps name only what the page shows before Details opens.
   assert.match(html, /Check the App’s name; id and Release are in Details\./);

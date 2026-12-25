@@ -18,6 +18,7 @@ export async function appTestCopyPage(
     shellModuleUrl: null,
     storage: false,
     appsOpen: false,
+    appsFork: false,
     computerId: null,
     authorityVersion: copy.selection.authorityVersion,
     commands: declaration?.commands ?? [],

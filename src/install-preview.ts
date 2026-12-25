@@ -1,14 +1,18 @@
-import {
-  installConfirmation,
-  permissionCatalog,
-  type InstallConfirmation,
-} from "./apps/index.js";
-import type { AppCapabilityId } from "@fungi.computer/puffball/app";
+import { installConfirmation, type InstallConfirmation } from "./apps/index.js";
+import { permissionCatalog } from "@fungi.computer/nacre/app-permissions";
+import type {
+  AppCapabilityId,
+  OwnerApprovedCapability,
+} from "@fungi.computer/puffball/app";
 
 /** What the Oyster reports for one Release it would install. */
 export type InstallPreview = Readonly<{
   name: string;
   capabilities: readonly AppCapabilityId[];
+  /** Full access a built-in App comes with; older Oysters do not say. */
+  builtInAccess?: OwnerApprovedCapability | null | undefined;
+  /** What setup's install of one of our starter Apps grants besides. */
+  defaults?: readonly AppCapabilityId[] | undefined;
   /** Set when installing would update an existing installation. */
   update: Readonly<{
     installationId: string;
@@ -61,14 +65,24 @@ export function installPreviewNotes(
       : [
           {
             title:
-              "Not granted by installing; approve in Settings > Permissions:",
+              "Not granted by installing; approve in Settings > App permissions:",
             lines: lines(confirmation.needsApproval),
           },
         ]),
-    ...previews.flatMap(({ name, update }) =>
+    ...previews.flatMap(({ name, update, defaults = [] }) =>
       update === null
         ? []
         : [
+            ...(defaults.length === 0
+              ? []
+              : [
+                  {
+                    title: `Updating ${update.installationId} (${name}) also grants what you have not decided:`,
+                    lines: defaults.map(
+                      (capability) => permissionCatalog[capability].label,
+                    ),
+                  },
+                ]),
             {
               title: `Updating ${update.installationId} (${name}) keeps its current permissions:`,
               lines:

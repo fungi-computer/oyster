@@ -1,57 +1,18 @@
 import { installationOperationSchema } from "../dist/installation-operation.js";
-import { instanceIds } from "../dist/instance-id.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
-import { build } from "esbuild";
 import { chromium } from "playwright";
 import { launchIsolatedChromium } from "../../../tooling/proof-runner/isolated-chromium.mjs";
 import { homePageFixture } from "./home-page.fixture.mjs";
 
-// Real Tourtois Settings, desktop notices and same-origin grants frame. Only operation
-// observations are held at each state; native SQLite/executor laws run separately.
-async function shellModule() {
-  const root = new globalThis.URL("../../../", import.meta.url).pathname;
-  const built = await build({
-    stdin: {
-      contents: `
-    import { createElement } from "react";
-    import { createRoot } from "react-dom/client";
-    import { DesktopNoticeToaster } from ${JSON.stringify(root + "apps/tourtois/src/desktop-notices.tsx")};
-    import { mountPlatformControls as settings } from ${JSON.stringify(root + "apps/tourtois/src/oyster-platform-controls.tsx")};
-    export const mountShell = async (element) => {
-      const root = createRoot(element); root.render(createElement(DesktopNoticeToaster));
-      return () => root.unmount();
-    };
-    export const mountPlatformControls = async (root, input) => {
-      const mounted = await settings(root, input);
-      globalThis.openUpdateProof = () => mounted.controls.openSettings({ category: "apps", appKey: "installation:desktop", section: "permissions" }, { restoreFocus: false });
-      return mounted;
-    };`,
-      resolveDir: root,
-      loader: "ts",
-    },
-    bundle: true,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-    minify: true,
-    write: false,
-    outdir: root + ".botanical/app-update/browser",
-    loader: { ".woff2": "dataurl", ".svg": "dataurl", ".png": "dataurl" },
-    logLevel: "warning",
-  });
-  const js = built.outputFiles.find((file) => file.path.endsWith(".js"));
-  const css = built.outputFiles.find((file) => file.path.endsWith(".css"));
-  assert.ok(js);
-  return `const style = globalThis.document.createElement("style"); style.textContent=${JSON.stringify(css?.text ?? "")}; globalThis.document.head.append(style); ${js.text}`;
-}
-
-test("Tourtois shows every update step, held-read failures, and desktop completion with Retry", async (t) => {
-  const code = await shellModule();
+// The host's own permissions page. Only operation observations are held at each
+// state; native SQLite/executor laws run separately.
+test("the permissions page shows every update step, a failed step, Retry, completion and a failed read", async (t) => {
   const output =
     process.env.OYSTER_UPDATE_SCREENSHOT_DIR ??
     new globalThis.URL(
@@ -75,7 +36,7 @@ test("Tourtois shows every update step, held-read failures, and desktop completi
       appIcon: "inkcap",
       appId: "app_inkcap",
       shellModule: true,
-      shellCode: code,
+      shellCode: "export const mountShell = async () => () => undefined;",
       pageScript: null,
     });
     const rows = await (await app.request("/api/installations")).json();
@@ -195,24 +156,20 @@ test("Tourtois shows every update step, held-read failures, and desktop completi
       const view = await permissionSnapshot(route.request());
       await route.fulfill({ json: view });
     });
-    await page.goto("http://localhost/apps/desktop/");
-    await page.waitForFunction(() => globalThis.openUpdateProof !== undefined);
-    await page.evaluate(() => globalThis.openUpdateProof());
-    const frame = page.frameLocator('iframe[title="App permissions"]');
-    await frame
+    await page.goto("http://localhost/api/installations/desktop/grants");
+    await page
       .getByRole("button", { name: "Update and allow", exact: true })
       .click();
     for (const step of ["downloading", "checking", "preparing", "activating"]) {
       phase = step;
-      const progress = frame.getByRole("region", {
+      const progress = page.getByRole("region", {
         name: "App update progress",
       });
       await progress.getByText("In progress", { exact: true }).waitFor();
       await page.waitForFunction(
         (wanted) =>
           globalThis.document
-            .querySelector('iframe[title="App permissions"]')
-            ?.contentDocument?.querySelector(
+            .querySelector(
               '[aria-label="App update progress"] li[aria-current="step"]',
             )
             ?.textContent?.includes(wanted),
@@ -240,11 +197,11 @@ test("Tourtois shows every update step, held-read failures, and desktop completi
       path: join(output, `failed-${width}-${theme}.png`),
     });
     outcome = "pending";
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page
+      .getByRole("button", { name: /^(Retry|Update and allow)/u })
+      .click();
     await page.waitForFunction(() =>
-      globalThis.document
-        .querySelector('iframe[title="App permissions"]')
-        ?.contentDocument?.body.textContent.includes("In progress"),
+      globalThis.document.body.textContent.includes("In progress"),
     );
     assert.equal(posts, 2);
     await page
@@ -255,16 +212,15 @@ test("Tourtois shows every update step, held-read failures, and desktop completi
     });
     outcome = "succeeded";
     await page
-      .getByText("Inkcap updated", { exact: true })
+      .getByText("“Inkcap” updated", { exact: true })
       .waitFor({ timeout: 5000 });
     await page.screenshot({
       path: join(output, `done-${width}-${theme}.png`),
     });
-    // Reopen the framed editor with a real failed-read projection. It must not
-    // look like no update, and the cause belongs to the desktop's toast.
+    // A real failed read must not look like no update.
     readError = true;
-    await frame.locator("html").evaluate(() => globalThis.location.reload());
-    await frame
+    await page.reload();
+    await page
       .getByText("Waiting update unavailable", { exact: true })
       .waitFor();
     await page.getByText("proof-storage-read", { exact: false }).waitFor();

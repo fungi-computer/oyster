@@ -1,32 +1,41 @@
 import type { HeldUpdateView } from "@fungi.computer/nacre/app-directory";
 import { sha256DigestSchema } from "@fungi.computer/puffball/effect";
 import { sha256 } from "../release.js";
-import { permissionCatalog } from "./catalog.js";
+import {
+  operationLabel,
+  permissionCatalog,
+} from "@fungi.computer/nacre/app-permissions";
 import {
   plainAppText,
   type AnsweredUpdate,
   type UpdateDecision,
-} from "./held-updates.js";
+} from "@fungi.computer/nacre/app-permissions";
 import {
   ownerCodec,
   updateAsks,
+  type DecidedByHand,
   type ApprovedGrant,
   type DeclaredOperations,
   type UpdateAsk,
-} from "./installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 import { appCallOperationParts } from "./operations.js";
 
-/** `binding:COMPUTER:processStart` as "Computer: process start". */
-function operationWords(operation: string): string {
-  const [, ...parts] = operation.split(":");
-  const words = parts.map((part) =>
-    part
-      .replaceAll(/([a-z0-9])([A-Z])/gu, "$1 $2")
-      .replaceAll(/[._-]+/gu, " ")
-      .toLowerCase(),
-  );
-  const text = words.join(": ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
+/** What each added call gets the App, never its operation id. */
+function operationLines(operations: readonly string[]): string[] {
+  const lines = new Set<string>();
+  let unnamed = 0;
+  for (const operation of operations) {
+    const label = operationLabel(operation);
+    if (label !== null) lines.add(label);
+    else unnamed += 1;
+  }
+  if (unnamed > 0)
+    lines.add(
+      unnamed === 1
+        ? "Do one more thing under this permission"
+        : `Do ${String(unnamed)} more things under this permission`,
+    );
+  return [...lines];
 }
 
 /** A name with nothing left to show. */
@@ -55,9 +64,11 @@ function askLines(asks: readonly UpdateAsk[]): HeldUpdateView["asks"] {
       // clear by name.
       details: added
         ? []
-        : operations
-            .filter((operation) => appCallOperationParts(operation) === null)
-            .map(operationWords),
+        : operationLines(
+            operations.filter(
+              (operation) => appCallOperationParts(operation) === null,
+            ),
+          ),
       calls,
     };
   });
@@ -80,8 +91,9 @@ export async function describeUpdate(
   approvedGrants: readonly ApprovedGrant[],
   running: DeclaredOperations | null,
   next: DeclaredOperations,
+  byHand?: DecidedByHand,
 ): Promise<DescribedUpdate> {
-  const asks = updateAsks(approvedGrants, running, next);
+  const asks = updateAsks(approvedGrants, running, next, byHand);
   return {
     running,
     asks,

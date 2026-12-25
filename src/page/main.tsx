@@ -1,4 +1,6 @@
+import { createDesktopSettingsGate } from "@fungi.computer/nacre";
 import { WorkbenchHost } from "@fungi.computer/nacre/workbench-host";
+import { createAppForks } from "./app-forks.js";
 import { observeDesktopGill } from "./gill-observation.js";
 import { inboxChanges } from "./capabilities.js";
 import { rowAtWork, watchesInbox } from "./inbox-changes.js";
@@ -11,6 +13,7 @@ import { watchShellRelease } from "./shell-release.js";
 import { showStorageRefusal } from "./storage-notice.js";
 import { OysterAgentBrowserHost } from "./agent-browser.js";
 import { createShellAppAccess } from "./app-access.js";
+import { createSettingsWindowHost } from "./settings-window-host.js";
 import { createWindowLaunchTracker } from "./window-launch.js";
 import { computerTargetUrl } from "../computer-target.js";
 import {
@@ -25,6 +28,7 @@ import { Alert } from "@fungi.computer/caps/components/alert";
 import { Button } from "@fungi.computer/caps/components/button";
 import {
   AppError,
+  readHostRefusal,
   type AppPermissions,
   type AppSetup,
 } from "@fungi.computer/agar";
@@ -83,14 +87,7 @@ async function json(path: string) {
     cache: "no-store",
     redirect: "error",
   });
-  if (!response.ok)
-    throw new AppError("Oyster data is unavailable", {
-      code:
-        response.status === 401 || response.status === 403
-          ? "CAPABILITY_DENIED"
-          : "HOST_FAILURE",
-      retryable: response.status >= 500,
-    });
+  if (!response.ok) throw await readHostRefusal(response, "Oyster");
   return S.decodeUnknownSync(S.Json)(await response.json());
 }
 /**
@@ -228,7 +225,9 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
           keysWire: keyWire(oysterKeyVocabulary),
           requestAppAccess: createShellAppAccess(directory),
         });
-  const controls = platform.controls;
+  const { host: settingsHost, controls } = createSettingsWindowHost(
+    platform.controls,
+  );
   const gillWatches = new Set<() => void>();
   const desktopGill = async (
     raw: Parameters<WorkbenchHostServices["requestGill"]>[0],
@@ -254,6 +253,7 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
       throw unavailable("that desktop Gill");
     return { request, gill, installationId: app.installationId };
   };
+  const appForks = createAppForks(json);
   const services: WorkbenchHostServices = {
     team: () =>
       Promise.resolve({
@@ -264,6 +264,8 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
         },
       }),
     directory: async () => S.decodeUnknownSync(S.Json)(await directory()),
+    forkApp: appForks.fork,
+    forkableApps: appForks.forkable,
     computers: async ({ limit, offset }) => {
       const current = await directory();
       if (current.computerContext === "owner-fleet")
@@ -379,6 +381,7 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
           frame.sandbox.value = appSandbox;
           // A frame permission, not a relaxation of the App's sandbox.
           frame.allowFullscreen = true;
+          const admitDesktopSettings = createDesktopSettingsGate(frame, window);
           // Delegate Copy buttons to the App's opaque-origin frame; reading stays off.
           frame.allow = "clipboard-write";
           // connectOysterApp navigates the frame once it hears the App.
@@ -411,11 +414,16 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
             config: childConfig,
             computerTarget: childConfig.computerTarget,
             ...(appOpen && { appOpen }),
+            appFork: {
+              port: appForks,
+              canFork: async () => (await currentChild(launch)).appsFork,
+            },
             ...(options.events.onComputerCreated && {
               computerCreated: options.events.onComputerCreated,
             }),
             frame,
             signal,
+            settingsHost,
             surfaceId: launch.surfaceId,
             openRequest: launch.openRequest,
             ...(setupFacts !== undefined && { setup: setupFacts }),
@@ -435,8 +443,10 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
               openNavigation: (input) =>
                 options.events.onNavigation?.(input) ??
                 Promise.reject(unavailable("file navigation")),
-              openDesktopSettings: () =>
-                options.onDesktopSettings(launch.surfaceId),
+              openDesktopSettings: () => {
+                admitDesktopSettings();
+                return options.onDesktopSettings(launch.surfaceId);
+              },
               ...(options.setup !== undefined && {
                 openSetup: options.setup.open,
               }),
@@ -542,6 +552,7 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
                 config: fresh,
                 computerTarget: fresh.computerTarget,
                 signal,
+                settingsHost,
                 ...(appOpen && { appOpen }),
                 ...(options.events.onComputerCreated && {
                   computerCreated: options.events.onComputerCreated,

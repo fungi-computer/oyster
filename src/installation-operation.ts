@@ -5,12 +5,12 @@ import {
   installationIdSchema,
   installationSchema,
   ownerCodec,
-  isCommittedInstallation,
   type Installation,
-} from "./apps/installation.js";
-import { instanceIdSchema } from "./instance-id.js";
+} from "@fungi.computer/nacre/app-permissions";
+import { isCommittedInstallation } from "./apps/committed-installation.js";
+import { instanceIdSchema } from "@fungi.computer/nacre/app-permissions";
 import { uiBootCheckOutcomeSchema } from "./boot-gate.js";
-import { installationPhaseSchema } from "./installation-progress.js";
+import { installationPhaseSchema } from "@fungi.computer/nacre/app-permissions";
 /** Request identity shares Watchdog's public job-key bound. */
 export const installationRequestIdSchema = z.string().min(1).max(256);
 const releaseCodec = z.lazy(() => ownerCodec(releaseSchema));

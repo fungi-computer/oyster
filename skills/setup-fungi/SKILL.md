@@ -123,7 +123,7 @@ pending.
      command at a time, waiting for each result.
    - Make an image or video: purpose and three style options. Put the styles in
      the card; they can include their purpose in its free-text answer.
-   - Work on my code: project access (Public repo, Private GitHub, Local files),
+   - Work on my code: project access (Public repo, Private repo, Local files),
      with the repo link or folder in their free-text answer.
 
    Batch missing details in this one card. Once it is answered, use a stated
@@ -214,8 +214,8 @@ pending.
          options: [
            { label: "Public repo", description: "Clone a public repository." },
            {
-             label: "Private GitHub",
-             description: "Connect GitHub to grant access.",
+             label: "Private repo",
+             description: "Upload the files for now.",
            },
            { label: "Local files", description: "Use files I provide." },
          ],
@@ -254,14 +254,12 @@ pending.
      want updates. Follow its "Keeping this file up to date" section from then
      on. Every line answers "would I get this wrong without it?". Then introduce
      instructions in one sentence: "I saved this in my instructions, so I'll
-     remember it in every conversation. You can read or edit them from my menu →
-     Instructions."
+     remember it in every conversation. You can read or edit them with the
+     Instructions button at the top of this conversation."
    - Project, if any. Get it onto your Computer.
      - A public repo: `git clone` into `/workspace/<repo>`.
-     - A private GitHub repo, when the `gitTeam` tool is present: first offer
-       "Connect GitHub" as a link to the GitHub connector in Team settings. Once
-       the repo is granted, run `gitTeam.clone` into `/workspace/<repo>`.
-     - Files: ask them to drop the files in Inkcap.
+     - A private repo, or local files: ask them to drop the files in Inkcap.
+       Connecting GitHub is not available, so never offer it.
 
      Then crawl it: list the top level; read the README, manifests and
      lockfiles; the build, test, lint and CI config; existing rule files

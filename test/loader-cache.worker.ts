@@ -26,7 +26,7 @@ import {
   type FrameBindingProps,
 } from "../dist/cloudflare.js";
 import { type InvocationFrame } from "../dist/invocation.js";
-import { instanceIds } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { defaultTenant } from "../dist/tenant.js";
 import { sha256 } from "../dist/release.js";
 import { approvedInstallation } from "../dist/testing/installation.js";

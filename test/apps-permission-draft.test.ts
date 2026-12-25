@@ -4,16 +4,21 @@ import * as Schema from "effect/Schema";
 import {
   appAuthoritySchema,
   applyGrantCommand,
-} from "../src/apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 import {
   draftOf,
+  deletedReachNote,
   editPermissions,
+  grantReach,
   pendingCapabilities,
+  permissionScreen,
   planGrantChange,
   rebaseDraft,
-} from "../src/apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
 import { deriveDeclaredOperations } from "../src/apps/operations.js";
+import { standalonePermissionResources } from "../src/standalone/permission-resources.js";
 import { appDeclarationSchema } from "@fungi.computer/puffball/app";
+import { seededAvatar } from "@fungi.computer/sprite/avatar";
 import { declaration, descriptors, release } from "./apps-fixture.js";
 
 const baseline = appAuthoritySchema.parse({
@@ -44,8 +49,14 @@ const baseline = appAuthoritySchema.parse({
   approval: null,
 });
 
+/** What the host has now. */
+const known = [
+  { kind: "computer", id: "c1", label: "Studio" },
+  { kind: "computer", id: "c2", label: "Website" },
+];
+
 it("no edit sends no changes, including narrowed saved operations", () => {
-  expect(planGrantChange(baseline, draftOf(baseline))).toEqual([]);
+  expect(planGrantChange(baseline, draftOf(baseline), known)).toEqual([]);
 });
 
 it("editing another capability never echoes broader declared read operations", async () => {
@@ -63,7 +74,7 @@ it("editing another capability never echoes broader declared read operations", a
     { kind: "switch", capability: "computer.writeFile", on: false },
     declared,
   );
-  expect(planGrantChange(baseline, draft)).toEqual([
+  expect(planGrantChange(baseline, draft, known)).toEqual([
     { capability: "computer.writeFile", grant: null },
   ]);
   expect(draft.get("computer.readFile")).toEqual(
@@ -104,8 +115,172 @@ it("scope edits retain saved operations; removing the final resource revokes", a
     },
     declared,
   );
-  expect(planGrantChange(baseline, off)).toEqual([
+  expect(planGrantChange(baseline, off, known)).toEqual([
     { capability: "computer.readFile", grant: null },
+  ]);
+});
+
+it("a change to a permission drops what was deleted, and still saves", async () => {
+  const declared = await deriveDeclaredOperations(
+    release,
+    declaration,
+    descriptors,
+  );
+  const left = known.slice(1);
+  const resource = (id: string) => ({ kind: "computer" as const, id });
+  const add = (id: string) =>
+    editPermissions(
+      draftOf(baseline),
+      {
+        kind: "resource",
+        capability: "computer.readFile",
+        resource: resource(id),
+        on: true,
+      },
+      declared,
+    );
+  const changes = planGrantChange(baseline, add("c2"), left);
+  expect(changes).toEqual([
+    {
+      capability: "computer.readFile",
+      grant: {
+        operations: ["binding:COMPUTER:read"],
+        resources: [resource("c2")],
+      },
+    },
+  ]);
+  expect(grantReach(changes, left)?.get("computer.readFile")).toEqual([
+    "Website",
+  ]);
+  expect(deletedReachNote(changes, baseline, left)).toBe(
+    "A deleted Computer no longer exists and is removed from this list.",
+  );
+  // Another permission's change leaves it alone and says nothing.
+  const other = planGrantChange(
+    baseline,
+    editPermissions(
+      draftOf(baseline),
+      { kind: "switch", capability: "computer.writeFile", on: false },
+      declared,
+    ),
+    left,
+  );
+  expect(other).toHaveLength(1);
+  expect(deletedReachNote(other, baseline, left)).toBeNull();
+  // An App sends its own changes: a made-up one beside it stays refused.
+  expect(
+    grantReach(
+      [
+        {
+          capability: "computer.readFile",
+          grant: {
+            operations: ["binding:COMPUTER:read"],
+            resources: [resource("c2"), resource("made-up")],
+          },
+        },
+      ],
+      left,
+    ),
+  ).toBeNull();
+});
+
+it("an archived Agent keeps its access through another change, until it is back", async () => {
+  const agent = (id: string) => ({ kind: "agent" as const, id });
+  const archived = new Set(["gardener", "attic"]);
+  // What this Oyster itself lists for its owner's permission page.
+  const list = standalonePermissionResources(
+    {
+      computerFleet: () => Promise.resolve({ computers: [], nextOffset: null }),
+    },
+    {
+      list: (options) =>
+        Promise.resolve(
+          ["scout", "gardener", "attic"]
+            .filter((id) => archived.has(id) === (options?.archived === true))
+            .map((id) => ({
+              agentId: id,
+              name: id,
+              avatar: seededAvatar(id),
+              sessionOperations: [],
+            })),
+        ),
+    },
+  );
+  const owner = {
+    actor: { kind: "member" as const, memberId: "owner" },
+    role: "owner" as const,
+  };
+  const authorityOf = (ids: readonly string[]) =>
+    appAuthoritySchema.parse({
+      ...baseline,
+      approvedGrants: [
+        {
+          capability: "agent.list",
+          capabilityApproved: true,
+          operations: ["binding:AGENTS:list"],
+          fingerprints: { "binding:AGENTS:list": "list" },
+          resources: ids.map(agent),
+        },
+      ],
+    });
+  const declaredOperations = {
+    ...(await deriveDeclaredOperations(release, declaration, descriptors)),
+    capabilities: [
+      {
+        capability: "agent.list" as const,
+        operations: ["binding:AGENTS:list"],
+        fingerprints: { "binding:AGENTS:list": "list" },
+      },
+    ],
+  };
+  const rows = async (ids: readonly string[]) =>
+    permissionScreen({
+      authority: authorityOf(ids),
+      declaredOperations,
+      canEdit: true,
+      resources: await list(owner),
+    }).groups.flatMap((group) => group.rows.map((row) => row.label));
+  // It shows where it has something, and is offered nowhere else.
+  expect(await rows(["gardener"])).toEqual([
+    "All Agents",
+    "scout",
+    "gardener (archived)",
+  ]);
+  const saved = authorityOf(["gardener"]);
+  const known = await list(owner);
+  const changes = planGrantChange(
+    saved,
+    editPermissions(
+      draftOf(saved),
+      {
+        kind: "resource",
+        capability: "agent.list",
+        resource: agent("scout"),
+        on: true,
+      },
+      declaredOperations,
+    ),
+    known,
+  );
+  expect(changes).toEqual([
+    {
+      capability: "agent.list",
+      grant: {
+        operations: ["binding:AGENTS:list"],
+        resources: [agent("gardener"), agent("scout")],
+      },
+    },
+  ]);
+  expect(deletedReachNote(changes, saved, known)).toBeNull();
+  expect(grantReach(changes, known)?.get("agent.list")).toEqual([
+    "gardener (archived)",
+    "scout",
+  ]);
+  archived.delete("gardener");
+  expect(await rows(["gardener", "scout"])).toEqual([
+    "All Agents",
+    "scout",
+    "gardener",
   ]);
 });
 
@@ -159,7 +334,7 @@ it("rebase keeps touched revocation and adopts concurrent untouched narrowing", 
   });
   const rebased = rebaseDraft(draft, baseline, current);
   expect(rebased.get("computer.readFile")?.operations).toEqual([]);
-  expect(planGrantChange(current, rebased)).toEqual([
+  expect(planGrantChange(current, rebased, known)).toEqual([
     { capability: "computer.writeFile", grant: null },
   ]);
 });
@@ -192,7 +367,6 @@ it("the screen shows per-permission scopes and keeps saved unavailable resources
     declaration,
     descriptors,
   );
-  const { permissionScreen } = await import("../src/apps/permissions.js");
   const screen = permissionScreen({
     authority: baseline,
     declaredOperations,
@@ -203,7 +377,7 @@ it("the screen shows per-permission scopes and keeps saved unavailable resources
   expect(computers?.rows.map((row) => row.label)).toEqual([
     "All Computers",
     "Second Computer",
-    "c1",
+    "A deleted Computer",
   ]);
   expect(
     computers?.rows.find(
@@ -241,7 +415,7 @@ it("a single Apps.call edit never enables other declared methods", async () => {
     },
     declared,
   );
-  expect(planGrantChange(baseline, off)).toEqual([]);
+  expect(planGrantChange(baseline, off, known)).toEqual([]);
   const on = editPermissions(
     draft,
     {
@@ -258,7 +432,7 @@ it("a single Apps.call edit never enables other declared methods", async () => {
 });
 it("the grant reducer changes only named capabilities and preserves narrowed approvals", async () => {
   const { applyGrantCommand, grantCommandSchema } =
-    await import("../src/apps/installation.js");
+    await import("@fungi.computer/nacre/app-permissions");
   const Result = await import("effect/Result");
   const declaredOperations = await deriveDeclaredOperations(
     release,
@@ -292,7 +466,7 @@ it("the grant reducer changes only named capabilities and preserves narrowed app
 
 it("the grant reducer rejects a wrong resource kind instead of minting unusable authority", async () => {
   const { applyGrantCommand, grantCommandSchema } =
-    await import("../src/apps/installation.js");
+    await import("@fungi.computer/nacre/app-permissions");
   const Result = await import("effect/Result");
   const declaredOperations = await deriveDeclaredOperations(
     release,
@@ -332,7 +506,7 @@ it("the grant reducer rejects a wrong resource kind instead of minting unusable 
 
 it("empty selected resources revoke, while empty operations retain capability consent", async () => {
   const { applyGrantCommand, grantCommandSchema } =
-    await import("../src/apps/installation.js");
+    await import("@fungi.computer/nacre/app-permissions");
   const Result = await import("effect/Result");
   const declaredOperations = await deriveDeclaredOperations(
     release,
@@ -469,9 +643,9 @@ it("a release declaring COMPUTER remove keeps every approved operation and asks 
   expect(pendingCapabilities(selected.success, after, afterOperations)).toEqual(
     ["computer.writeFile"],
   );
-  expect(planGrantChange(selected.success, draftOf(selected.success))).toEqual(
-    [],
-  );
+  expect(
+    planGrantChange(selected.success, draftOf(selected.success), known),
+  ).toEqual([]);
   // One approval of the declared operations settles it.
   const approved = applyGrantCommand(
     selected.success,

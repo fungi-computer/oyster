@@ -120,7 +120,7 @@ test("a malformed Workflow bearer addresses no run owner", async () => {
 const { workflowGitStepGrant } =
   await import("../../src/standalone/workflow-binding.ts");
 const { invocationFacts } = await import("@fungi.computer/oyster/invocation");
-const { instanceIds } = await import("@fungi.computer/oyster");
+const { instanceIds } = await import("@fungi.computer/nacre/app-permissions");
 const { parseAppId, parseReleaseId, parseSha256Digest } =
   await import("@fungi.computer/puffball");
 

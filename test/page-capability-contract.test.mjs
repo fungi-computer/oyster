@@ -93,6 +93,9 @@ for (const name of [
 }
 
 import { computerSlots } from "../src/computer.ts";
+import { operationLabel } from "@fungi.computer/nacre/app-permissions";
+import { appBackendBindingKinds } from "@fungi.computer/puffball/app";
+import { mediaSlot } from "../src/media.ts";
 import {
   assertComputerContractHandles,
   computerContractCases,
@@ -244,4 +247,27 @@ test("marks a file the Computer could not be asked about, original and preview a
   savedCopy = false;
   assert.equal(await mark(""), null);
   assert.equal(await mark("&width=512&format=webp"), null);
+});
+
+test("has a plain name for every Agent, Computer and media call a host offers", () => {
+  const unnamed = [
+    ...agentCapabilities({}),
+    ...Object.values(computerSlots),
+    mediaSlot,
+  ].flatMap((capability) =>
+    Object.keys(capability.methods)
+      .map((method) => `route:${capability.id}:${method}`)
+      .filter((operation) => operationLabel(operation) === null),
+  );
+  assert.deepEqual(unnamed, []);
+});
+
+test("has a plain name for every backend call that needs a permission", () => {
+  const unnamed = Object.values(appBackendBindingKinds).flatMap((binding) =>
+    Object.entries(binding.operations)
+      .filter(([, operation]) => operation.requires.length > 0)
+      .map(([name]) => `binding:${binding.name}:${name}`)
+      .filter((operation) => operationLabel(operation) === null),
+  );
+  assert.deepEqual(unnamed, []);
 });

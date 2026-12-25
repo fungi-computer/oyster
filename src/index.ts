@@ -14,7 +14,7 @@ import {
   type GitPushVerdict,
 } from "@fungi.computer/agar/git";
 import * as Semaphore from "effect/Semaphore";
-import { instanceIdSchema } from "./instance-id.js";
+import { instanceIdSchema } from "@fungi.computer/nacre/app-permissions";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { releaseIdSchema, appIdSchema } from "@fungi.computer/puffball/effect";
@@ -31,7 +31,7 @@ import { appFacetRequest, appFacetResponse } from "./backend-request.js";
 import { appApiSchema } from "@fungi.computer/puffball/app";
 import type { AppApi } from "@fungi.computer/puffball";
 import type { InvocationFrame } from "./invocation.js";
-import type { Installation } from "./apps/installation.js";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
 import {
   bootFailureSchema,
   BootGateError,
@@ -55,12 +55,6 @@ export {
   createAgentAvatarStore,
   type AgentAvatarStore,
 } from "./agent-avatars.js";
-
-export {
-  instanceIds,
-  instanceIdSchema,
-  type InstanceId,
-} from "./instance-id.js";
 
 /**
  * The owner that issues authority for an Instance: an `installation` of an App
@@ -134,6 +128,7 @@ export const appInstanceErrorCodeSchema = Schema.Literals([
   "binding_not_granted",
   "binding_unavailable",
   "git_unavailable",
+  "push_deferred",
   "expired",
   "reentrant",
   "instance_identity_mismatch",
@@ -177,6 +172,7 @@ const APP_INSTANCE_ERROR_MESSAGES = {
   binding_not_granted: "Binding operation not granted",
   binding_unavailable: "Binding operation unavailable on this host",
   git_unavailable: "Git storage cannot be reached",
+  push_deferred: "The App asks for this push again later",
   expired: "Invocation deadline exceeded",
   reentrant: "Invocation would re-enter an active Instance",
   instance_identity_mismatch: "Instance identity mismatch",
@@ -203,6 +199,7 @@ const instanceFailureReasons = {
   binding_not_granted: "binding_not_granted",
   binding_unavailable: "binding_unavailable",
   git_unavailable: "git_unavailable",
+  push_deferred: "conflict",
   expired: "timed_out",
   reentrant: "conflict",
   instance_identity_mismatch: "permission_changed",

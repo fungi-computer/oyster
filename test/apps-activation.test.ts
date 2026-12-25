@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import { parseReleaseId, parseSha256Digest } from "@fungi.computer/puffball";
-import { isCommittedInstallation } from "../src/apps/installation.js";
-import { instanceIds, selectionOf, type OwnerState } from "../src/index.js";
+import { isCommittedInstallation } from "../src/apps/committed-installation.js";
+import { selectionOf, type OwnerState } from "../src/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { approvedInstallation } from "../src/testing/installation.js";
 import { release, declaration, descriptors } from "./apps-fixture.js";
 

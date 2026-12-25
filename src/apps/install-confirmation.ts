@@ -1,6 +1,11 @@
-import type { AppCapabilityId } from "@fungi.computer/puffball/app";
-import { permissionCatalog } from "./catalog.js";
-import { installApprovedCapabilities } from "./installation.js";
+import type {
+  AppCapabilityId,
+  OwnerApprovedCapability,
+} from "@fungi.computer/puffball/app";
+import {
+  installApprovedCapabilities,
+  permissionCatalog,
+} from "@fungi.computer/nacre/app-permissions";
 import type { TeamRole } from "@fungi.computer/cairn/team-role";
 
 /** One declared permission as the install confirmation words it. */
@@ -30,12 +35,28 @@ export function installConfirmation(
   apps: readonly Readonly<{
     name: string;
     capabilities: readonly AppCapabilityId[];
+    /** Full access this host gives the App on install, if any. */
+    builtInAccess?: OwnerApprovedCapability | null | undefined;
+    /** What setup's install of a default App adds besides. */
+    defaults?: readonly AppCapabilityId[] | undefined;
+    /** What a removed App may do again when it comes back; its own approvals stand. */
+    returning?: readonly AppCapabilityId[] | undefined;
   }>[],
 ): InstallConfirmation {
   const granted = new Map<AppCapabilityId, string[]>();
   const waiting = new Map<AppCapabilityId, string[]>();
-  for (const { name, capabilities } of apps) {
-    const approved = new Set(installApprovedCapabilities(role, capabilities));
+  for (const {
+    name,
+    capabilities,
+    builtInAccess,
+    returning,
+    defaults = [],
+  } of apps) {
+    const approved = new Set([
+      ...(returning ??
+        installApprovedCapabilities(role, capabilities, builtInAccess ?? null)),
+      ...defaults,
+    ]);
     for (const capability of capabilities) {
       // Affordances grant nothing and need no consent, so they are not listed.
       if (permissionCatalog[capability].consent === "affordance") continue;

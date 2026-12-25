@@ -1,9 +1,12 @@
+import type { TerminalRefusal } from "./terminal-access.js";
+import { appBackendCallMaxBytes } from "@fungi.computer/agar/apps";
+import { builtInAccessOf, isStarterInstallation } from "./starter-apps.js";
+import { installationDeadlineMs } from "@fungi.computer/nacre/app-permissions";
 import {
   readAppMethodInput,
   AppMethodInputTooLarge,
 } from "./apps/method-input.js";
 import { callMemberApp, hasMemberAppCalls } from "./apps/member-call.js";
-import { installationDeadlineMs } from "./installation-progress.js";
 import {
   AppMethodRefused,
   repositoryScopeUnsupportedMessage,
@@ -13,6 +16,7 @@ import type {
   OysterApprovalResult,
 } from "./approval-home.js";
 export type { OysterApprovalResult };
+export type { TerminalRefusal };
 import {
   parsePortPreviewPort,
   portPreviewReferrerPolicy,
@@ -103,6 +107,7 @@ import {
   admittedCallerFacts,
   admittedRegionConnectFacts,
   admittedMethodCallerFacts,
+  methodFacts,
   invocationAuthorityOf,
   invocationCallerContext,
   invocationFacts,
@@ -124,14 +129,20 @@ import {
 } from "@fungi.computer/puffball/app";
 import {
   applyInstallationCommand,
+  defaultAppAdds,
   carryGrant,
   installationIdSchema,
   type ApprovedGrant,
   type Installation,
   type InstallationCommand,
   type InstallationReader,
-} from "./apps/installation.js";
-import { admits, scopedBindings, grantsFor } from "./apps/gate.js";
+} from "@fungi.computer/nacre/app-permissions";
+import {
+  admits,
+  scopedBindings,
+  grantsFor,
+  computerTarget,
+} from "./apps/gate.js";
 import {
   declaredOperationsOf,
   releaseUpdate,
@@ -144,7 +155,7 @@ import {
   permissionSaveSchema,
   updateDecisionRequestSchema,
   type ResourceOption,
-} from "./apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
 import type { AppToolPolicy } from "./apps/tools.js";
 import type { LiveOysterKey } from "./keys.js";
 import {
@@ -171,6 +182,7 @@ import {
 import {
   deriveDeclaredOperations,
   appCallOperation,
+  appForkOperation,
 } from "./apps/operations.js";
 import {
   appMethodRefusalStatus,
@@ -185,14 +197,7 @@ import type { AppCapabilityId, HostActor } from "@fungi.computer/puffball/app";
 import {
   appCallsDescriptor,
   type CapabilityDescriptor,
-} from "./capability-descriptor.js";
-export {
-  capabilityDescriptorSchema,
-  capabilityMethodKindSchema,
-  capabilityMethodSchema,
-  type CapabilityDescriptor,
-  type CapabilityMethodKind,
-} from "./capability-descriptor.js";
+} from "@fungi.computer/nacre/app-permissions";
 import type { Release } from "@fungi.computer/puffball";
 import {
   FIRST_BROWSER_OPEN_MS,
@@ -203,10 +208,10 @@ import {
   AppInstanceError,
   selectionOf,
   type Instance,
-  type InstanceId,
   type OwnerState,
   type AppInstanceErrorCode,
 } from "./index.js";
+import { type InstanceId } from "@fungi.computer/nacre/app-permissions";
 import {
   parseRelease,
   readCachedVerified,
@@ -220,6 +225,7 @@ import {
 } from "./release.js";
 import { createGitDoor, type GitDoorTarget } from "./git.js";
 import { maxMuxWatches, muxWatchSchema } from "./stream-mux-wire.js";
+import { cloudflareAccessAssertionHeader } from "./tenancy/cloudflare-access.js";
 import { muxStream } from "./stream-mux.js";
 import { maxStorageWatches, storageWatchSchema } from "./storage-watch-wire.js";
 import { getCookie } from "hono/cookie";
@@ -464,6 +470,14 @@ export type CapabilityAdmission = Readonly<{
   /** The installation's approved grant for this capability: its operations and selected resources. */
   grant: ApprovedGrant;
   /**
+   * This installation's grant for a named call of any capability, or `null`
+   * when that call would be refused. It only tells the App what to offer.
+   */
+  grantForCall: (
+    capability: AppCapabilityId,
+    call: string,
+  ) => ApprovedGrant | null;
+  /**
    * Whether this same request would still be admitted now: the caller still
    * authenticates as this principal and still reaches the host's Computer
    * (the `computer()` requirement every stream route declares), the
@@ -471,6 +485,8 @@ export type CapabilityAdmission = Readonly<{
    * Long-lived streams ask before each frame.
    */
   stillAdmitted: () => Promise<boolean>;
+  /** The same check, naming why access ended; rejects when it cannot be read. */
+  accessRefusal: () => Promise<TerminalRefusal | null>;
 }>;
 
 /** Capability routes read the host's admission from `c.env`; they never authenticate. */
@@ -510,6 +526,11 @@ export type OysterHost = Readonly<{
    * @inlineType WorkflowControl
    */
   workflows?: (principal: TenantPrincipal) => Promise<WorkflowControl | null>;
+  /**
+   * Drop what other owners keep for an uninstalled App. It runs after the
+   * uninstall commits and again on a repeated uninstall, so it is idempotent.
+   */
+  installationRemoved?: (installationId: string) => Promise<void>;
   /** Owner-admitted durable Computer inventory, absent on hosts without a fleet. */
   computerControl?: (principal: TenantPrincipal) => ComputerControlPort | null;
   /** Owner-direct picker facts from the host's existing resource directories. */
@@ -619,6 +640,8 @@ export type OysterHost = Readonly<{
 
 const installRequestSchema = Schema.Struct({
   firstRunUiCheck: Schema.optional(Schema.Boolean),
+  defaultApp: Schema.optional(Schema.Boolean),
+  addBack: Schema.optional(Schema.Literal(true)),
   release: Schema.Unknown,
   installationId: Schema.optional(
     Schema.String.pipe(
@@ -626,7 +649,6 @@ const installRequestSchema = Schema.Struct({
     ),
   ),
 });
-const maxBackendBody = 1024 * 1024;
 
 function escapeHtml(value: string): string {
   return value
@@ -754,7 +776,11 @@ async function admitInstallation(
   intent: "install-or-select" | "install-or-remint" | "create-only",
   origin: "owner-direct" | "workflow" | "app",
   requestId: string = installationCommandIds.request.generate(),
-  firstRunUiCheck?: boolean,
+  asked: Readonly<{
+    firstRunUiCheck?: boolean | undefined;
+    defaultApp?: boolean | undefined;
+    addBack?: true | undefined;
+  }> = {},
 ): Promise<Response | InstallationOperation> {
   // App-mediated installation has no owner-confirmation flow here, so refuse
   // it. A member's owner role is not delegated App install authority.
@@ -776,7 +802,9 @@ async function admitInstallation(
       actor: principal.actor,
       intent,
       origin,
-      ...(firstRunUiCheck === true && { firstRunUiCheck }),
+      ...(asked.firstRunUiCheck === true && { firstRunUiCheck: true }),
+      ...(asked.defaultApp === true && { defaultApp: true }),
+      ...(asked.addBack === true && { addBack: true }),
     });
   } catch (cause) {
     if (cause instanceof InstallationOperationError)
@@ -910,6 +938,21 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         ?.installationId ?? null
     );
   };
+  /** Why an App that this Oyster can't do without stays; null for any other. */
+  const removalRefusal = async (installationId: string) => {
+    const directory = await host.workbench?.directory();
+    const holds = (surfaceId: string | null | undefined) =>
+      directory?.apps.some(
+        (app) =>
+          app.surfaceId === surfaceId && app.installationId === installationId,
+      ) === true;
+    if (holds(directory?.roles.shell?.surfaceId))
+      return "This App is your desktop. Choose another desktop first.";
+    // Its page is the only place that adds a removed App back.
+    return holds(directory?.roles.settings?.surfaceId)
+      ? "This App shows your Oyster's settings, so it can't be removed."
+      : null;
+  };
   // Current approval for the home shell's code, read on every entry request.
   const shellApproved = async (
     installation: Installation,
@@ -957,7 +1000,12 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         operationDescriptors,
       ),
       now: Date.now(),
-      builtInShell: identity.installationId === host.homeInstallationId,
+      builtInAccess: builtInAccessOf(host, {
+        installationId: identity.installationId,
+        appId: release.release.appId,
+      }),
+      // Only the owner's own save changes grants here.
+      byHand: command.kind === "change-grants",
       identity,
     });
   };
@@ -1435,11 +1483,18 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     const agentModelRead =
       context.req.method === "GET" &&
       /^\/agents\/[^/]+\/models$/u.test(url.pathname);
-    const candidates = capabilityRoutes.filter(
+    // The decoded path, as the capability's own table will read it: an encoded
+    // letter must not hide which call this is.
+    const matching = capabilityRoutes.filter(
       (route) =>
         (route.method === "ANY" || route.method === context.req.method) &&
-        route.matches(url.pathname),
+        route.matches(context.req.path),
     );
+    // A transport matches everything under its prefix. A path that some
+    // capability declares as its own call is that capability's alone, so an
+    // App's transport never carries it to the owner's route.
+    const declared = matching.filter(({ kind }) => kind !== "transport");
+    const candidates = declared.length > 0 ? declared : matching;
     if (candidates.length === 0) return refusal(404, "Not found");
     const browserTransport =
       context.req.header("Upgrade")?.toLowerCase() === "websocket" &&
@@ -1474,6 +1529,12 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       await releaseOf(installation.release),
       principal,
     );
+    // What this request does to the App; every later check asks for the same.
+    const effect =
+      (context.req.method === "GET" || context.req.method === "HEAD") &&
+      context.req.header("Upgrade")?.toLowerCase() !== "websocket"
+        ? "read"
+        : "write";
     for (const { capability, operation } of candidates) {
       if (agentModelRead && capability.id !== "agent.read") continue;
       if (
@@ -1481,34 +1542,38 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
           kind: "capability-route",
           capability: capability.permission,
           operation,
-          effect:
-            (context.req.method === "GET" || context.req.method === "HEAD") &&
-            context.req.header("Upgrade")?.toLowerCase() !== "websocket"
-              ? "read"
-              : "write",
+          effect,
         }).kind === "refused"
       )
         continue;
       // The route names its exact resource; the table decides it within this
       // grant's selection, never the principal's wider reach alone.
+      const target = computerTarget([capability.permission], ports.computerId);
       const grant = grantsFor(
         facts.installation,
         facts.declaration,
         facts.declaredOperations,
         capability.permission,
+        target,
       );
       if (grant === null) continue;
       url.pathname = `/${url.pathname.slice(capability.base.length)}`;
       const request = context.req.raw;
-      const stillAdmitted = async () => {
+      const ended =
+        principal.actor.kind === "team-key" ? "key_revoked" : "signed_out";
+      const check = async (): Promise<
+        TerminalRefusal | "rate_limited" | null
+      > => {
         const caller = await authenticate(
           new Request(request.url, { headers: request.headers }),
         );
+        if (caller.kind === "refused" && caller.status === 429)
+          return "rate_limited";
         if (
           caller.kind !== "admitted" ||
           oysterPrincipalId(caller.principal) !== oysterPrincipalId(principal)
         )
-          return false;
+          return ended;
         // The only streams are the Computer's, so a key that no longer
         // reaches it (computer.use removed or narrowed) is refused too.
         if (
@@ -1517,36 +1582,67 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
             ports.computerId ?? null,
           )
         )
-          return false;
+          return "key_scope";
         const current = await host.installations.get(
           installation.installationId,
         );
-        if (current?.status !== "enabled") return false;
+        if (current?.status !== "enabled") return "app_access";
         const now = await gateFacts(
           current,
           await releaseOf(current.release),
           caller.principal,
         );
-        return (
+        if (
           admits(now, {
             kind: "capability-route",
             capability: capability.permission,
             operation,
-            effect: "read",
-          }).kind !== "refused" &&
+            effect,
+          }).kind === "refused"
+        )
+          // A key that may now only read the App lost that itself.
+          return caller.principal.actor.kind === "team-key" &&
+            effect === "write" &&
+            now.access?.level !== "write"
+            ? "key_scope"
+            : "app_access";
+        const held =
           grantsFor(
             now.installation,
             now.declaration,
             now.declaredOperations,
             capability.permission,
-          ) !== null
-        );
+            target,
+          ) !== null;
+        return held ? null : "app_access";
+      };
+      // A stream ends on any answer but yes.
+      const stillAdmitted = async () => (await check()) === null;
+      // A held socket is not closed for too many attempts, which say nothing
+      // about this caller: it is asked again later.
+      const accessRefusal = async () => {
+        const answer = await check();
+        if (answer === "rate_limited")
+          throw new Error("Sign-in is rate limited");
+        return answer;
       };
       return capabilityTable(capability).fetch(new Request(url, request), {
         principal,
         installation,
         grant,
+        grantForCall: (id, call) => {
+          const other = grantsFor(
+            facts.installation,
+            facts.declaration,
+            facts.declaredOperations,
+            id,
+          );
+          return other?.operations.includes(`route:${id}:${call}`) === true
+            ? other
+            : null;
+        },
         stillAdmitted,
+        accessRefusal,
       });
     }
     return refusal(403, "Capability permission denied");
@@ -1726,7 +1822,11 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     return new Response(
       muxStream(watches, (watch, signal) => {
         const headers = new Headers({ Accept: "text/event-stream" });
-        for (const name of ["cookie", "authorization"]) {
+        for (const name of [
+          "cookie",
+          "authorization",
+          cloudflareAccessAssertionHeader,
+        ]) {
           const value = incoming.get(name);
           if (value !== null) headers.set(name, value);
         }
@@ -1801,6 +1901,39 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     Response.json(await host.installations.list()),
   );
 
+  /** What the owner removed, with what each may do again once it is back. */
+  table.get("/api/installations/removed", owner("direct"), async () => {
+    const removed = (await host.installations.list()).filter(
+      ({ status }) => status === "disabled",
+    );
+    const apps = await Promise.all(
+      removed.map(async (installation) => {
+        const presentation = await storedRootPresentation(
+          host.artifacts,
+          installation.release,
+        ).catch((cause: unknown) => {
+          // Its name is lost, its data is not: it can still come back.
+          reportedFailure("internal", cause, "removed_app_name", {
+            subject: "Removed App name unavailable",
+          });
+          return null;
+        });
+        return {
+          installationId: installation.installationId,
+          name: presentation?.displayName ?? installation.installationId,
+          icon: presentation?.icon ?? null,
+          approved: installation.authority.approvedGrants.map(
+            ({ capability }) => capability,
+          ),
+        };
+      }),
+    );
+    return Response.json(
+      { apps },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  });
+
   table.put(
     "/api/artifacts/:artifactRef",
     owner("direct-or-app"),
@@ -1857,10 +1990,12 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
   table.post("/api/installations/preview", owner("direct"), async (context) => {
     let release;
     let installationId;
+    let setup;
     try {
       const request = Schema.decodeUnknownSync(installRequestSchema)(
         await context.req.json(),
       );
+      setup = request.defaultApp === true;
       release = parseRelease(request.release);
       installationId =
         request.installationId ?? release.appId.replaceAll("_", "-");
@@ -1877,9 +2012,27 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
           release.artifact.artifactDigest
       )
         return refusal(422, "invalid_release");
+      const defaults =
+        setup &&
+        isStarterInstallation(installationId, release.appId) &&
+        // As the install will: after a decline, setup adds nothing by itself.
+        (await host.installations.operations?.hasDeclined(installationId)) !==
+          true
+          ? defaultAppAdds(
+              existing === null || existing.status === "deleted"
+                ? null
+                : existing.authority,
+              declaration,
+            )
+          : [];
       return Response.json({
+        ...(defaults.length > 0 && { defaults }),
         name: appDisplayName(declaration) ?? release.appId,
         capabilities: declaration.capabilities,
+        builtInAccess: builtInAccessOf(host, {
+          installationId,
+          appId: release.appId,
+        }),
         update:
           // A deleted id is retired: installing it again is a fresh install.
           existing === null || existing.status === "deleted"
@@ -1942,7 +2095,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         "install-or-remint",
         origin,
         key.data,
-        request.firstRunUiCheck,
+        request,
       );
       return admitted instanceof Response
         ? admitted
@@ -2225,7 +2378,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     {
       middleware: [
         bodyLimit({
-          maxSize: maxBackendBody,
+          maxSize: appBackendCallMaxBytes,
           onError: () => noStoreRefusal(413, "Request too large"),
         }),
       ],
@@ -2417,9 +2570,13 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         artifactDigest: current.release.artifact.artifactDigest,
         canEdit: oysterPrincipalIsOwner(principal),
         update: held.kind === "held" ? held.view : null,
+        // The selected Release with nothing left to ask never confirmed it
+        // started. With something to ask, it is an ordinary question: a host
+        // update added calls to a permission the App already holds.
         updateNeedsActivation:
           held.kind === "held" &&
-          held.release.releaseId === current.release.releaseId,
+          held.release.releaseId === current.release.releaseId &&
+          held.view.asks.length === 0,
         ...(held.kind === "unreadable" && { updateError: held.message }),
         resources:
           host.permissionResources === undefined
@@ -2536,7 +2693,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     const updates = (
       await Promise.all(
         (await host.installations.list()).map(async (installation) => {
-          if (installation.status === "deleted") return [];
+          if (installation.status !== "enabled") return [];
           const held = await heldUpdateOf(installation);
           if (held.kind === "unreadable") return [{ error: held.message }];
           if (held.kind !== "held") return [];
@@ -2721,37 +2878,90 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     },
   );
 
+  /** Switch one installation off, on again, or delete it for good. */
+  const setStatus = async (
+    installationId: string,
+    status: Installation["status"],
+    principal: TenantPrincipal,
+  ): Promise<Response | Installation> => {
+    const generation = await host.installations.generation();
+    const current = await host.installations.get(installationId);
+    if (current === null || current.status === "deleted")
+      return refusal(404, "Not found");
+    // Asked twice, or already done: nothing changes.
+    if (current.status === status) return current;
+    const release = await releaseOf(current.release);
+    const update = await reduceInstallation(
+      current,
+      { kind: "set-status", status },
+      release,
+      principal,
+      current,
+    );
+    if (Result.isFailure(update)) return refusal(409, update.failure.code);
+    const next = update.success.next;
+    const refused = await prepare(next, release);
+    if (refused !== null) return refused;
+    const commit = await host.installations.compareAndPut(
+      next,
+      current.authority.authorityVersion,
+      generation,
+    );
+    if (!commit.ok) return refusal(409, commit.code);
+    return (await apply(next, release)) ?? next;
+  };
+
   table.delete(
     "/api/installations/:installationId",
     owner("direct-or-app"),
     async (context, admitted) => {
-      const generation = await host.installations.generation();
-      const current = await host.installations.get(
-        context.req.param("installationId"),
-      );
-      if (current === null || current.status === "deleted")
-        return refusal(404, "Not found");
-      const update = await reduceInstallation(
-        current,
-        { kind: "set-status", status: "deleted" },
-        await releaseOf(current.release),
+      const installationId = context.req.param("installationId");
+      const deleted = await setStatus(
+        installationId,
+        "deleted",
         admitted.principal,
-        current,
       );
-      if (Result.isFailure(update)) return refusal(409, update.failure.code);
-      const next = update.success.next;
-      const release = await releaseOf(current.release);
-      const refused = await prepare(next, release);
-      if (refused !== null) return refused;
-      const commit = await host.installations.compareAndPut(
-        next,
-        current.authority.authorityVersion,
-        generation,
+      // The App hears of its deletion before other owners drop what they keep.
+      // Asking again about a deleted App finishes an interrupted cleanup.
+      if ((await host.installations.get(installationId))?.status === "deleted")
+        await host.installationRemoved?.(installationId);
+      return deleted instanceof Response
+        ? deleted
+        : new Response(null, { status: 204 });
+    },
+  );
+
+  // Removing an App switches it off and keeps its data and approvals; adding
+  // it back returns those approvals, so only the owner in person does either.
+  table.put(
+    "/api/installations/:installationId/status",
+    owner("direct"),
+    async (context, { principal }) => {
+      const body = Schema.decodeUnknownOption(
+        Schema.fromJsonString(
+          Schema.Struct({ status: Schema.Literals(["enabled", "disabled"]) }),
+        ),
+      )(await context.req.text());
+      if (body._tag === "None") return refusal(400, "Invalid App status");
+      const installationId = context.req.param("installationId");
+      if (body.value.status === "disabled") {
+        const needed = await removalRefusal(installationId);
+        if (needed !== null) return refusal(409, needed);
+      }
+      const changed = await setStatus(
+        installationId,
+        body.value.status,
+        principal,
       );
-      if (!commit.ok) return refusal(409, commit.code);
-      const activationRefusal = await apply(next, release);
-      if (activationRefusal !== null) return activationRefusal;
-      return new Response(null, { status: 204 });
+      return changed instanceof Response ? changed : Response.json(changed);
+    },
+    {
+      middleware: [
+        bodyLimit({
+          maxSize: 1024,
+          onError: () => refusal(413, "App status request too large"),
+        }),
+      ],
     },
   );
 
@@ -2787,8 +2997,16 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       );
       if (Object.keys(methods).length > 0) {
         const { id, version, base } = capability;
-
-        capabilities.push({ id, version, base, methods });
+        // Two grants can each admit some methods of one capability.
+        const held = capabilities.findIndex((row) => row.id === id);
+        const row = {
+          id,
+          version,
+          base,
+          methods: { ...capabilities[held]?.methods, ...methods },
+        };
+        if (held === -1) capabilities.push(row);
+        else capabilities[held] = row;
       }
     }
     if (hasMemberAppCalls(facts)) {
@@ -2831,6 +3049,14 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         host.workbench !== undefined &&
         (declaration?.storage?.length ?? 0) > 0,
       appsOpen: declaration?.capabilities.includes("apps.open") === true,
+      appsFork:
+        principal.actor.kind === "member" &&
+        admits(facts, {
+          kind: "capability-route",
+          capability: "apps.fork",
+          operation: appForkOperation,
+          effect: "write",
+        }).kind === "admitted",
       computerId,
       computerName: computerId === null ? null : (host.computerName ?? null),
 
@@ -2904,7 +3130,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       );
       if (decision.kind === "refused") return refusal(403, decision.code);
       const body = await context.req.text();
-      if (new TextEncoder().encode(body).byteLength > maxBackendBody)
+      if (new TextEncoder().encode(body).byteLength > appBackendCallMaxBytes)
         return refusal(413, "Request too large");
       const request = new Request("https://app.internal/", {
         method: "PUT",
@@ -2977,7 +3203,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       const installation = await enabled(context);
       if (installation === null) return refusal(404, "Not found");
       const body = await context.req.text();
-      if (new TextEncoder().encode(body).byteLength > maxBackendBody)
+      if (new TextEncoder().encode(body).byteLength > appBackendCallMaxBytes)
         return refusal(413, "Request too large");
       const decoded = Schema.decodeUnknownOption(
         Schema.fromJsonString(gillRequestSchema),
@@ -3165,7 +3391,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
           host.tenantId,
         ),
         decision.grants,
-        { name, effect: method.effect },
+        methodFacts(name, method),
       );
     } catch (cause) {
       if (cause instanceof AppMethodRefused) return refusal(403, cause.code);

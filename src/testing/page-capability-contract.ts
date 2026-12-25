@@ -655,7 +655,7 @@ export function agentPageFixture(enveloped: boolean) {
       requests.push({ url, init });
       if (malformed) return Response.json({ unexpected: true });
       const path = url.pathname;
-      if (path.endsWith("/agents")) {
+      if (path.endsWith("/agents") || path.endsWith("/archived-agents")) {
         if (init.method === "POST")
           assert.deepEqual(
             await new Request(url, init).json(),
@@ -685,6 +685,10 @@ export function agentPageFixture(enveloped: boolean) {
         });
       if (path.endsWith("/agent-computers"))
         return Response.json(enveloped ? { computers: [] } : null);
+      if (path.endsWith("/agents/agent_one/archive"))
+        return Response.json({ archived: true, revision: 1 });
+      if (path.endsWith("/agents/agent_one/unarchive"))
+        return Response.json({ archived: false, revision: 2 });
       if (path.endsWith("/agent-instructions/agent_one"))
         return Response.json(instructions);
       if (
@@ -744,6 +748,21 @@ export async function assertAgentPageContract(
       new Headers(create.init.headers).get("x-request-id"),
       "create-one",
     );
+  for (const [change, operation] of [
+    [(input: typeof subject) => manage.archive?.(input), "archive"],
+    [(input: typeof subject) => manage.restore?.(input), "unarchive"],
+  ] as const) {
+    assert.deepEqual(await change(subject), { settled: true });
+    const last = fixture.requests.at(-1);
+    assert.equal(last?.url.pathname, `/agents/agent_one/${operation}`);
+    assert.equal(last.init.method, "POST");
+  }
+  assert.deepEqual(await list.archived?.(), [agentRecord]);
+  const archivedUrl = fixture.requests.at(-1)?.url;
+  // The Hub asks with a query; Oyster has a path of its own, approved apart.
+  if (enveloped)
+    assert.equal(archivedUrl?.searchParams.get("archived"), "true");
+  else assert.ok(archivedUrl?.pathname.endsWith("/archived-agents"));
   const read = agentSessionRead.schema.parse(get(agentSessionRead.id));
   const send = agentSessionWrite.schema.parse(get(agentSessionWrite.id));
   for (const [client, method] of [

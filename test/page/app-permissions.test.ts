@@ -9,16 +9,16 @@ import {
   parseStableRoute,
 } from "@fungi.computer/puffball";
 import type * as z from "zod";
-import { quotedAppName } from "../../src/apps/held-updates.js";
-import { AppPermissionsView } from "../../src/page/app-permissions.js";
-import { AppUpdateCard } from "../../src/page/app-update-card.js";
+import { quotedAppName } from "@fungi.computer/nacre/app-permissions";
+import { AppPermissionsView } from "@fungi.computer/nacre/app-permissions/view";
+import { AppUpdateCard } from "@fungi.computer/nacre/app-permissions/view";
 import {
   appCallTargetName,
   appPermissionPageSchema,
   unresolvedAppCallTarget,
   type AppPermissionsPort,
   type AppPermissionsViewData,
-} from "../../src/apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -101,7 +101,7 @@ function updatePage(update: z.input<typeof appPermissionPageSchema>["update"]) {
   });
 }
 
-it("Shell uses one compact row and inline confirmation, saving every pending permission together", async () => {
+it("Shell uses one compact row and inline confirmation, while every other switch saves at once", async () => {
   const digest = `sha256:${"a".repeat(64)}`;
   let view = appPermissionPageSchema.parse({
     storeGeneration: "generation",
@@ -148,14 +148,18 @@ it("Shell uses one compact row and inline confirmation, saving every pending per
     decide: () => Promise.reject(new Error("No update waits")),
     submit: (...args) => {
       submissions.push(args);
+      const shell = args[2].some(
+        ({ capability }) => capability === "team.shell",
+      );
       view = appPermissionPageSchema.parse({
         ...view,
         permissions: {
           ...view.permissions,
           authority: {
             ...view.permissions.authority,
-            authorityVersion: 2,
+            authorityVersion: view.permissions.authority.authorityVersion + 1,
             approvedGrants: [
+              ...(shell ? [] : view.permissions.authority.approvedGrants),
               {
                 capability: "agent.send",
                 capabilityApproved: true,
@@ -226,31 +230,30 @@ it("Shell uses one compact row and inline confirmation, saving every pending per
     agent.click();
     return Promise.resolve();
   });
-  await click("Revoke");
-  expect(container.textContent).toContain("Save all permission edits");
-  expect(
-    [...container.querySelectorAll("button")].filter(
-      (button) => button.textContent === "Save permissions",
-    ),
-  ).toHaveLength(1);
-  await click("Save permissions");
+  const pins = {
+    storeGeneration: "generation",
+    artifactDigest: digest,
+    declaredOperationsDigest: digest,
+  };
   expect(submissions).toEqual([
     [
       "desktop",
-      {
-        storeGeneration: "generation",
-        authorityVersion: 1,
-        artifactDigest: digest,
-        declaredOperationsDigest: digest,
-      },
+      { ...pins, authorityVersion: 1 },
       [
-        { capability: "team.shell", grant: null },
         {
           capability: "agent.send",
           grant: { operations: [], resources: "tenant-scope" },
         },
       ],
     ],
+  ]);
+  await click("Revoke");
+  expect(submissions).toHaveLength(1);
+  await click("Confirm revoke");
+  expect(submissions[1]).toEqual([
+    "desktop",
+    { ...pins, authorityVersion: 2 },
+    [{ capability: "team.shell", grant: null }],
   ]);
   // The confirmation is a toast, never text that reflows the form. It
   // survives a re-render with the same props after the directory refetch;
@@ -311,7 +314,8 @@ it("changing Apps never exposes the previous App's editable draft while the new 
         : new Promise((resolve) => {
             finishRead = resolve;
           }),
-    submit: () => Promise.resolve("refused"),
+    // Still on its way when the person moves to another App.
+    submit: () => new Promise(() => undefined),
     decide: () => Promise.resolve({ result: "refused", reason: null }),
   };
   const container = document.createElement("div");
@@ -354,7 +358,7 @@ it("changing Apps never exposes the previous App's editable draft while the new 
 
 it("lists each grant once under a sentence-case heading with a labelled switch and state in words", async () => {
   const digest = `sha256:${"a".repeat(64)}`;
-  const view = appPermissionPageSchema.parse({
+  let view = appPermissionPageSchema.parse({
     storeGeneration: "generation",
     installationId: "trellis",
     appId: "app_trellis",
@@ -419,7 +423,41 @@ it("lists each grant once under a sentence-case heading with a labelled switch a
     decide: () => Promise.reject(new Error("No update waits")),
     submit: (...args) => {
       submitted.push(args);
-      return Promise.resolve("refused");
+      const { authority } = view.permissions;
+      const changed = new Set(args[2].map(({ capability }) => capability));
+      view = appPermissionPageSchema.parse({
+        ...view,
+        permissions: {
+          ...view.permissions,
+          authority: {
+            ...authority,
+            authorityVersion: authority.authorityVersion + 1,
+            approvedGrants: [
+              ...authority.approvedGrants.filter(
+                ({ capability }) => !changed.has(capability),
+              ),
+              ...args[2].flatMap(({ capability, grant }) =>
+                grant === null
+                  ? []
+                  : [
+                      {
+                        capability,
+                        capabilityApproved: true,
+                        fingerprints: Object.fromEntries(
+                          grant.operations.map((operation) => [
+                            operation,
+                            "fingerprint",
+                          ]),
+                        ),
+                        ...grant,
+                      },
+                    ],
+              ),
+            ],
+          },
+        },
+      });
+      return Promise.resolve("accepted");
     },
   };
   const container = document.createElement("div");
@@ -463,16 +501,8 @@ it("lists each grant once under a sentence-case heading with a labelled switch a
     readFiles.click();
     return Promise.resolve();
   });
-  const save = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Save permissions",
-  );
-  if (save === undefined) throw new Error("Save permissions missing");
-  await act(() => {
-    save.click();
-    return Promise.resolve();
-  });
   expect(
-    submitted[0]?.[2].find((change) => change.capability === "apps.call"),
+    submitted[1]?.[2].find((change) => change.capability === "apps.call"),
   ).toEqual({
     capability: "apps.call",
     grant: {
@@ -624,7 +654,7 @@ it.each([
       expect(document.body.textContent).not.toContain("can now");
       const expected =
         outcome === "owner_required"
-          ? "Only an owner may approve or choose the shell"
+          ? "Only an owner may approve or change an App with full access"
           : outcome === "refused"
             ? "was refused"
             : outcome === "stale"
@@ -993,19 +1023,14 @@ it("shows an unreadable held update with Retry while retaining the permissions e
   );
   expect(toggle).not.toBeNull();
   await act(() => {
-    toggle?.click();
-    return Promise.resolve();
-  });
-  expect(toggle?.checked).toBe(true);
-  await act(() => {
     noticeRetry?.();
     return Promise.resolve();
   });
   expect(
     container.querySelector<HTMLInputElement>(
       'input[type="checkbox"]:not(:disabled)',
-    )?.checked,
-  ).toBe(true);
+    ),
+  ).toBe(toggle);
   expect(reads).toBe(2);
 });
 

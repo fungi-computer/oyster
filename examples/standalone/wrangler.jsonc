@@ -76,8 +76,7 @@
       { "name": "MEDIA_OPERATION", "class_name": "MediaOperationDO" },
     ],
   },
-  // One initial tag: pre-launch history was collapsed (Levi 10-14, data wipe
-  // authorized), so a fresh Worker creates every bound class at once.
+  // One initial tag: a fresh Worker creates every bound class at once.
   "migrations": [
     {
       "tag": "oyster-v1",

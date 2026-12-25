@@ -1,3 +1,4 @@
+import { AppFailureCodec } from "@fungi.computer/agar/failure";
 import { describe, expect, it } from "vitest";
 import { standaloneHomeInstructionsFile } from "../../src/standalone/computer.js";
 
@@ -64,5 +65,42 @@ describe("an owner's AGENTS.md on a standalone Computer", () => {
       kind: "conflict",
     });
     expect(held.stored()).toBe("Second.");
+  });
+
+  it("names a file that is not text instead of throwing", async () => {
+    const held = computer(null);
+    const file = standaloneHomeInstructionsFile(
+      {
+        ...held.native,
+        fileRead: () => Promise.resolve(new Uint8Array([0xff, 0xfe, 0x00])),
+      },
+      "w",
+      "owner",
+    );
+    expect(await file.read()).toEqual({ error: "not_text" });
+  });
+
+  it("ends a read or save the Computer never answers, with the reason", async () => {
+    const held = computer(null);
+    const silent = () => new Promise<never>(() => undefined);
+    const file = standaloneHomeInstructionsFile(
+      { ...held.native, fileRead: silent, fileReplace: silent },
+      "w",
+      "owner",
+      { read: 5, save: 5 },
+    );
+    // Both are caught as they are made, so neither rejects unheard.
+    const [read, save] = await Promise.all(
+      [file.read(), file.replace(null, "First.")].map((operation) =>
+        operation.catch((cause: unknown) =>
+          AppFailureCodec.fromRpcError(cause),
+        ),
+      ),
+    );
+    expect(read).toHaveProperty("detail", expect.stringContaining("timed out"));
+    expect(save).toHaveProperty(
+      "detail",
+      expect.stringContaining("may have saved"),
+    );
   });
 });

@@ -1,6 +1,11 @@
 import { appToolPolicySchema } from "../apps/tools.js";
 import { getTheme, subscribeTheme } from "@fungi.computer/stipe/theme";
 import type { ComputerRequest } from "../computer-handles.js";
+import {
+  AppForkHost,
+  appsFork,
+  type AppForkPort,
+} from "@fungi.computer/agar/apps/fork";
 import { AppApprovalsHandle } from "../approval-handles.js";
 import {
   appsCall,
@@ -32,6 +37,8 @@ import { askToSaveInShell } from "./save-question.js";
 import { createDirectAppHeader } from "./direct-app-header.js";
 import { createDirectAppStatus } from "./direct-app-status.js";
 import { computerTargetUrl } from "../computer-target.js";
+import { terminalRefused } from "../computer-terminal.js";
+import { terminalRefusalReasons } from "../terminal-access.js";
 export type { OysterAppConfig } from "../page-config.js";
 import * as Schema from "effect/Schema";
 import {
@@ -88,6 +95,15 @@ import {
   channelsRead,
 } from "@fungi.computer/agar/channels";
 import { mediaGeneration } from "@fungi.computer/agar/media";
+import { teamSettings } from "@fungi.computer/agar/settings";
+import {
+  OysterSettingsHandle,
+  type SettingsWindowHost,
+} from "./settings-handle.js";
+export type {
+  SettingsQuestions,
+  SettingsWindowHost,
+} from "./settings-handle.js";
 import {
   MediaGeneration,
   mediaGenerationDescriptionSchema,
@@ -473,8 +489,17 @@ export type OysterAppConnectionOptions = Readonly<{
   askToSave?: AskToSave;
   /** Present only where a shell can route opens; used when the Release declares `apps.open`. */
   appOpen?: AppOpenRouting;
+  /** Member source-fork routing when this host exposes the installed App source owner. */
+  appFork?: {
+    /** The host's existing source owner, reached as this member. */
+    port: AppForkPort;
+    /** Read this App's current fork permission before every call. */
+    canFork: () => Promise<boolean>;
+  };
   /** Tell the shell a Computer this window created, so it opens there. */
   computerCreated?: ((computerId: string) => Promise<void>) | undefined;
+  /** What a desktop can ask its owner for a Settings App; absent on an App's own page. */
+  settingsHost?: SettingsWindowHost;
   openRequest?: AppHostLaunch["context"]["value"]["openRequest"];
   surfaceId?: string;
   /** Host setup facts the App sees from its first message; absent on hosts with none. */
@@ -677,7 +702,13 @@ export { appSandbox } from "../app-sandbox.js";
 export async function oysterAppCapabilities(
   options: Pick<
     OysterAppConnectionOptions,
-    "config" | "signal" | "appOpen" | "computerTarget" | "computerCreated"
+    | "config"
+    | "signal"
+    | "appOpen"
+    | "appFork"
+    | "computerTarget"
+    | "computerCreated"
+    | "settingsHost"
   >,
 ): Promise<AppHostLaunch["capabilities"]> {
   const { config } = options;
@@ -734,6 +765,7 @@ export async function oysterAppCapabilities(
         let leaseExpiresAt = 0;
         return new TerminalCapability((input) => transport("open", input), {
           computerId: config.computerId,
+          installationId: config.installationId,
           terminalUrl: computerTargetUrl(
             selected.terminalUrl,
             options.computerTarget,
@@ -756,6 +788,9 @@ export async function oysterAppCapabilities(
                   signal,
                 },
               );
+              // Only a refused sign-in may say the sign-in ended.
+              if (response.status === 401)
+                throw terminalRefused(terminalRefusalReasons.signed_out);
               const current = Schema.decodeUnknownSync(oysterAppConfigSchema)(
                 await answer(response),
               );
@@ -785,6 +820,11 @@ export async function oysterAppCapabilities(
           ),
         });
       },
+    },
+    {
+      contract: teamSettings,
+      createHandle: (call) =>
+        new OysterSettingsHandle(call, options.signal, options.settingsHost),
     },
     { contract: channelsRead },
     { contract: channelsPersonalManage },
@@ -912,6 +952,17 @@ export async function oysterAppCapabilities(
     ...(config.regionUrl === undefined
       ? []
       : [{ ...appRegion, handle: oysterRegionHost(config.regionUrl) }]),
+    ...(config.appsFork && options.appFork
+      ? [
+          {
+            ...appsFork,
+            handle: new AppForkHost(
+              options.appFork.port,
+              options.appFork.canFork,
+            ),
+          },
+        ]
+      : []),
     ...(config.appsOpen && options.appOpen
       ? [
           {

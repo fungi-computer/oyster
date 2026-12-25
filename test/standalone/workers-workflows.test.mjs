@@ -14,8 +14,8 @@ import { contentDigest, catalogMethods } from "@fungi.computer/braid";
 import {
   approvedBindingGrants,
   deriveDeclaredOperations,
-  applyInstallationCommand,
 } from "@fungi.computer/oyster/apps";
+import { applyInstallationCommand } from "@fungi.computer/nacre/app-permissions";
 import { sha256, verifyRelease } from "@fungi.computer/oyster/host";
 import {
   admittedCallerFacts,
@@ -66,8 +66,8 @@ const workflowsDeclaration = buildAppDeclaration(
   appBackend,
   workflowsMetadata.fungi.app,
 );
-const { instanceIds, appInstanceErrorCodeSchema } =
-  await import("@fungi.computer/oyster");
+const { appInstanceErrorCodeSchema } = await import("@fungi.computer/oyster");
+const { instanceIds } = await import("@fungi.computer/nacre/app-permissions");
 const { createFrameBindingWire } =
   await import("@fungi.computer/oyster/testing");
 hooks.deregister();

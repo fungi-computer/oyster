@@ -1,5 +1,235 @@
 # @fungi.computer/oyster
 
+## 0.96.0
+
+### Minor Changes
+
+- Changes since 0.95.0:
+
+  - fix(hub): name the database when it is what is away
+  - fix(hub): say only what is certain in two Discord refusals
+  - fix(agar): never make a host's error of what an App's backend throws
+  - fix(shed): say why an open terminal ended
+  - fix(oyster): hold an open terminal to what opening it needs
+  - fix(grove): call the phone's way back Chats
+  - fix(hub): answer the review of the plain failure words
+  - fix(oyster): tell the truth above an App update the owner has answered
+  - fix(oyster): never lose a retention notice or keep a replaced Discord token
+  - fix(oyster): say in plain words what an App update adds
+  - fix(oyster): close an open terminal when its owner loses access
+  - fix(oyster): refuse a push to an App that accepts none in words git shows
+  - fix(hub): keep the open-a-site cause, and align stop and paused words
+  - fix(agents): say why an Agent was not archived
+  - fix(oyster): let Restart wait for an idle save already under way
+  - feat(hub): let paying teams go first when the server is full
+  - fix(oyster): save an idle Computer's files before it sleeps
+  - fix(hub): plain words for failures and styled pages where a person lands
+  - fix(oyster): stop telling owners to leave permissions without saving
+  - fix(hub): close a visitor's browser before handing off
+  - fix(hub): finish every Computer delete and say why one is stuck
+  - fix(approvals): leave the standing decision out of an applied write's
+    refusal
+  - fix(readmes): name the starter Apps instead of counting seven
+  - fix(errors): a blocked copy or a dropped stream is not a page bug
+  - fix(discord): say a channel limit counts the last 24 hours
+  - fix(apps): say what to do when permissions cannot be loaded
+  - fix(discord): say the channel limit in plainer words
+  - fix(agar): keep a refused method's words into the App's frame
+  - fix(discord): say a channel limit without naming which channel
+  - fix(hub): stop waiting on a silent service and say which one
+  - fix(agar): document the refused method code and its decoder
+  - feat(settings): show a computer being deleted and why it is stuck
+  - fix(oyster): check App builds against the Computer they run on
+  - fix: type and doc the shared owners the two hosts now call
+  - fix(approvals): point a public card at Show all, drop a replaced holder's
+    read
+  - fix(discord): name a channel's own limit and a too-long chat
+  - fix(hub): show the person the words an app method refused with
+  - fix(computer): say Computers are unavailable on a host that cannot run them
+  - fix(oyster): keep an archived Agent's schedules closed to Apps
+  - fix(oyster): enforce per-Computer limits on App permissions
+  - fix(tourtois): settle lint and declare the proof bundler
+  - fix(errors): say why a failure happened and whether it was charged
+  - fix(apps): name the cause when a permission ask is declined
+  - fix(approvals): say a withdrawn request ended with its work
+  - fix(hub): take a suspended Team's Sites offline and alert on day-one abuse
+  - fix(discord): refresh Oyster's generated API docs
+  - fix(oyster): let a save follow the writer's own unanswered write
+  - fix(hub): refuse a taken Discord channel and check the team before a lease
+  - fix(approvals): show the current request after a stale answer
+  - fix(approvals): say which decision stands to the slower answer
+  - fix(agents): bound loaded pictures only where an isolate limits memory
+  - fix(oyster): promise a picture from the hosted shrinker
+  - fix(discord): say why an agent's answer failed
+  - feat(oyster): say what Agents run on when a model key is connected
+  - fix(oyster): only the owner may ask which Apps can be forked
+  - feat(oyster): connect a model from the chat, in Oyster's own window
+  - fix(oyster): do not retry a cut-off answer on the owner's model key
+  - feat(oyster): choose how long visitor conversations are kept
+  - feat(oyster): set starter app permissions at setup
+  - fix(oyster): accept --help on oyster reset
+  - fix(oyster): show the Settings App as Settings
+  - feat(oyster): remove an App and add it back in the Settings App
+  - fix(local): keep an enrolled machine on its team past thirty days
+  - fix: keep app management bodies at 256 KiB and answer review findings
+  - fix(hub): fit a phone's keyboard, keypad and short screen
+  - fix(apps): no permission ask ends in silence or a dead approve
+  - fix: give oyster and the hub one owner where they behaved differently
+  - fix(oyster): offer Archive only where the App may archive the Agent
+  - fix: what the reviews found in mails, holder credit and the unpaid image
+    provider
+  - fix(oyster): clean up on a closed terminal and survive signing setups
+  - fix(computer): keep each App's shell its own and say how to free a full
+    Computer
+  - fix(oyster): tell a visitor when an archived Agent is not available
+  - fix(oyster): keep an App's transport off the owner's own routes
+  - fix(truffle): advise only the sandbox cause this machine shows
+  - fix(oyster): stop self-hosted schedules when their approval is withdrawn
+  - fix(trellis): show why an app step failed
+  - fix(hub): check Team membership before Discord install opens a Team
+  - fix(oyster): name try, Windows and the sandbox cause on a first run
+  - fix(computer): keep a shell and its job until the Computer stops
+  - fix: name the cause and a next step that works in refusals
+  - fix(computer): say that Computers are paused when a Restart is refused
+  - fix(readmes): commands that work and claims that are true
+  - fix(oyster): remember for five seconds that a looping App has no credit
+  - fix(publisher): keep a comparison of long pages from holding up others
+  - fix(oyster): name the package an App's lockfile lacks
+  - fix(oyster): let credit lift the 60 saves a minute in one App
+  - fix(oyster): show why a provider refused a key in its own words
+  - feat(grove): archive and restore Agents from the web
+  - fix(oyster): refuse a create on the name of any fork
+  - fix(puffball): let an App fill the role for pages
+  - fix(hub): settle the Manage Computers checks and regenerate the docs
+  - fix(oyster): keep a removed App off when Oyster starts again
+  - fix(package-docs): keep the oyster introduction within 200 characters
+  - fix(mule): name the Model keys page when a provider rejects a key
+  - fix(oyster): answer a create for a project an earlier attempt made
+  - fix(caps): keep buttons and loading screens the same size while they work
+  - fix(oyster): load a kept skill through the present connection
+  - perf(oyster): search an agent's skill folders once per run
+  - fix(oyster): let credit decide how much Apps save
+  - fix(shed): ask for Manage Computers before changing a Computer's internet
+  - feat(apps): let an App create a project beside its other calls
+  - fix(package-docs): use a whole first sentence as a search title
+  - fix(bonsai): send a push's unaccepted events again from that push
+  - feat(apps): let an App take in pushes beside its other calls
+  - fix(settings): name settings pages as the sidebar does
+  - feat(apps): fork an app from the desktop and the bazaar
+  - feat(hub): connect a model from the chat and go on with the message
+  - feat(oyster): remove an App in Settings and add it back
+  - feat(agar): give Apps a typed contract for a Team's pages
+  - feat(oyster): remove an App and add it back with its data
+  - fix(settings): keep an archived Agent in every list a permission uses
+  - fix(nacre): keep an archived Agent's access through a permission change
+  - fix(nacre): keep an archived Agent's access through a permission change
+  - fix(nacre): let a permission change drop what was deleted
+  - fix(tourtois): open Settings that went in meanwhile, and stop waiting for
+    none
+  - fix(oyster): say that a deleted Agent leaves an App's permission
+  - fix(nacre): let a permission change drop what was deleted
+  - fix(oyster): keep Cloudflare Access owners signed in on the shared live
+    stream
+  - fix(oyster): set Settings up first in a trial and say while it is not there
+  - fix(oyster): name what a permission change reaches in the host's own words
+  - fix(oyster): tell a desktop older than its Oyster how to update
+  - fix(oyster): let owners who sign in through Cloudflare Access use Settings
+  - fix(settings): show image setup only until it is done
+  - fix(oyster): load the Settings answers on the first request
+  - feat(oyster): ask in the Settings App before a Stop or Restart loses files
+  - fix(oyster): install the Settings App by its name, and say plainly when its
+    source is missing
+  - fix(settings): put image models with the model keys, and ask each window for
+    one thing at a time
+  - fix(oyster): keep an API key's name as typed
+  - fix(oyster): say which names an API key can have
+  - fix(settings): let an Oyster build the Settings App
+  - fix(settings): let an Oyster build the Settings App
+  - fix(oyster): say why a service could not be added or shared
+  - feat(oyster): replace a stored value from the Settings App
+  - feat(oyster): open Settings as an App on a self-hosted Oyster
+  - feat(oyster): refresh the desktop after a change in the Settings App
+  - feat(oyster): ask for keys, secrets and bot tokens in Oyster's own window
+  - feat(oyster): answer Channels, model keys and API keys for the Settings App
+  - feat(tourtois): open Settings as an App like any other
+  - feat(oyster): answer the Computers page of the Settings App
+  - feat(oyster): list Settings with the starter Apps
+  - feat(oyster): answer the Settings App on a self-hosted Oyster
+  - feat(hub): make Settings an App with its own team.settings capability
+  - fix(caps): show every permission's whole name
+  - fix(tourtois): line up the reinstall help of an App that needs an update
+  - fix(tourtois): settle the small points of the settings pages
+  - fix(oyster): save each app permission as soon as it is switched
+  - fix(workbench): declare bonsai readme dependency
+  - feat(apps): add installed fork actions to tourtois and bazaar
+  - fix(workbench): fill the grove readme screenshot frame
+  - feat(workbench): make readme screenshots repeatable
+  - feat(oyster): answer Connections in the Settings App
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.52.0
+  - @fungi.computer/approvals@0.7.2
+  - @fungi.computer/braid@0.10.1
+  - @fungi.computer/burrow@0.4.0
+  - @fungi.computer/cairn@0.1.3
+  - @fungi.computer/caps@0.28.0
+  - @fungi.computer/carrier@0.5.5
+  - @fungi.computer/computer-contract@0.7.2
+  - @fungi.computer/computer@0.29.0
+  - @fungi.computer/cordyceps@0.5.7
+  - @fungi.computer/darkroom@0.15.6
+  - @fungi.computer/ear-tag@0.3.6
+  - @fungi.computer/forage@0.10.0
+  - @fungi.computer/knapsack@0.6.9
+  - @fungi.computer/mycelium@0.6.40
+  - @fungi.computer/nacre@0.21.0
+  - @fungi.computer/parakeet@0.30.0
+  - @fungi.computer/puffball@0.29.0
+  - @fungi.computer/seam@0.2.34
+  - @fungi.computer/session-wire@0.1.1
+  - @fungi.computer/shiitake-extensions@0.18.2
+  - @fungi.computer/shiitake@0.31.1
+  - @fungi.computer/sigils@0.5.0
+  - @fungi.computer/sprite-zdog@0.3.8
+  - @fungi.computer/sprite@0.2.7
+  - @fungi.computer/veil@0.16.0
+  - @fungi.computer/watchdog@0.5.1
+  - @fungi.computer/whistle@0.7.1
+  - @fungi.computer/workflows-wire@0.8.1
+  - @fungi.computer/zookeeper@0.2.2
+  - @fungi.computer/lantern@0.4.15
+  - @fungi.computer/bird-dog@0.3.31
+
 ## 0.95.0
 
 ### Minor Changes

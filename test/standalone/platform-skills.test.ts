@@ -206,7 +206,9 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain('"Do it", "Change something", "Skip"');
     expect(text).toContain('Delete the "First conversation" section');
     expect(text).toContain("call `setup.complete()` once");
-    expect(text).toContain("`gitTeam.clone`");
+    // GitHub connections are off, so setup offers no connection.
+    expect(text).toContain("never offer it");
+    expect(text).not.toContain("`gitTeam.clone`");
     expect(text.indexOf("First result")).toBeLessThan(
       text.indexOf("call `setup.complete()`"),
     );

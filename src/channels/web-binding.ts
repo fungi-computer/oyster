@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { channelRetentionDaysSchema } from "./retention-days.js";
 import { channelIds } from "./ids.js";
 import { webOriginSchema } from "@fungi.computer/nacre/website-channels";
 import type { VisitorSql } from "./visitors.js";
@@ -130,6 +131,8 @@ export const websiteBindingSchema = z.strictObject({
   authorityVersion: z.number().int().positive(),
   /** Owner persona text, placed after the fixed channel preamble. */
   persona: z.string().max(4_000),
+  /** Days its conversations are kept; absent keeps them. */
+  retentionDays: channelRetentionDaysSchema.optional(),
 });
 /** One standalone website binding. */
 export type WebsiteBinding = z.infer<typeof websiteBindingSchema>;
@@ -139,6 +142,7 @@ export const createWebsiteInputSchema = z.strictObject({
   agentId: z.string().min(1).max(256),
   selector: webSelectorRequestSchema,
   persona: z.string().max(4_000).default(""),
+  retentionDays: channelRetentionDaysSchema.optional(),
 });
 /** Owner input for a new website. */
 export type CreateWebsiteInput = z.input<typeof createWebsiteInputSchema>;
@@ -148,6 +152,8 @@ export const updateWebsiteInputSchema = webSelectorEditSchema.extend({
   expectedVersion: z.number().int().positive(),
   persona: z.string().max(4_000).optional(),
   lifecycle: z.enum(["active", "suspended"]).optional(),
+  /** `null` keeps conversations again. */
+  retentionDays: channelRetentionDaysSchema.nullable().optional(),
 });
 /** Owner edit of one website. */
 export type UpdateWebsiteInput = z.input<typeof updateWebsiteInputSchema>;
@@ -255,6 +261,7 @@ export function createWebsiteBindings(
           lifecycle: "active",
           authorityVersion: 1,
           persona: input.persona,
+          retentionDays: input.retentionDays,
         });
         sql.exec(
           "INSERT INTO oyster_website_bindings (binding_id,agent_id,site_key,request_id,input_json,payload) VALUES (?,?,?,?,?,?)",
@@ -285,6 +292,10 @@ export function createWebsiteBindings(
           selector: editWebSelector(current.selector, input),
           lifecycle: input.lifecycle ?? current.lifecycle,
           persona: input.persona ?? current.persona,
+          retentionDays:
+            input.retentionDays === undefined
+              ? current.retentionDays
+              : (input.retentionDays ?? undefined),
           authorityVersion: current.authorityVersion + 1,
         });
         sql.exec(

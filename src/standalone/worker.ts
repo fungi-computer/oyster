@@ -70,6 +70,8 @@ import { standaloneWorkerRoutes } from "./worker-routes.js";
 import { doorFailureHandler } from "../door-errors.js";
 import { standaloneOwnerRoutes } from "./owner-routes.js";
 import { agentDirectoryForScope } from "./agent-directory.js";
+import { settingsCapability } from "../settings-rail/index.js";
+import { loadLazily } from "../lazy-import.js";
 import { standaloneWebsiteCapabilities } from "./website-takeover.js";
 import { standaloneDiscordApp } from "./discord-channels.js";
 import {
@@ -176,6 +178,9 @@ const standaloneRoot = (
         standaloneAgents(env, scope),
       ),
     workflows: standaloneWorkflowControl,
+    // A Workflows library's armed triggers live in its own run owner.
+    installationRemoved: (env, installationId) =>
+      env.WORKFLOW_RUNS.getByName(installationId).invalidateInstallation(),
     computerControl: (env, scope) => (principal) =>
       oysterPrincipalIsOwner(principal)
         ? standaloneComputerControl(
@@ -205,6 +210,13 @@ const standaloneRoot = (
             agentDirectoryForScope(env, scope),
           )
         : []),
+      settingsCapability(async () => {
+        const { createOyster } = await loadLazily(
+          () => import("../host.js"),
+          "Oyster's HTTP host",
+        );
+        return createOyster(await root.hostFor(env, scope));
+      }),
     ],
     // A presented bearer names the library that issued it; only that
     // library's run owner admits it, for one installation repository and scope.

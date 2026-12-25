@@ -36,325 +36,7 @@ new AppMethodInputTooLarge(): AppMethodInputTooLarge;
 Error.constructor;
 ```
 
-## Interfaces
-
-### AppPermissionsPort
-
-Hosts authenticate, fence and commit; the shared view owns the permission draft.
-
-#### Methods
-
-##### read()
-
-```ts
-readonly read(appKey): Promise<
-  | "unavailable"
-  | {
-  storeGeneration: string;
-  installationId: string;
-  appId: string;
-  appName: string;
-  appCalls: object[];
-  artifactDigest: Sha256Digest;
-  permissions: {
-     authority: {
-        authorityVersion: number;
-        declaredOperationsDigest: Sha256Digest;
-        approvedGrants: readonly Readonly<{
-           capability:   | "computer.list"
-              | "computer.readFile"
-              | "computer.writeFile"
-              | "computer.execute"
-              | "apps.call"
-              | "approvals"
-              | "team.issue-index.read"
-              | "agent.list"
-              | "agent.manage"
-              | "agent.rename"
-              | "agent.avatar"
-              | "agent.instructions"
-              | "agent.toolPolicy"
-              | "agent.extensions"
-              | "agent.stop"
-              | "agent.read"
-              | "agent.send"
-              | "computer.create"
-              | "llm.generation"
-              | "media.generation"
-              | "media.share"
-              | "games:servers"
-              | "git.repository"
-              | "apps.open"
-              | "app.storage"
-              | "app.events.emit"
-              | "team.shell"
-              | "marketplace.browse"
-              | "marketplace.purchase"
-              | "workflow.run"
-              | "workflow.publish"
-              | "workflow.arm"
-              | "world"
-              | "channels.read"
-              | "channels.personal.manage"
-              | "billing.read";
-           capabilityApproved: true;
-           operations: readonly string[];
-           fingerprints: Readonly<Record<string, string>>;
-           resources: "tenant-scope" | readonly Readonly<...>[];
-        }>[];
-        approval:   | Readonly<{
-           by:   | {
-              kind: "member";
-              memberId: string;
-            }
-              | {
-              kind: "agent";
-              agentId: string;
-            }
-              | {
-              kind: "team-key";
-              keyId: string;
-            };
-           at: number;
-           authorityVersion: number;
-         }>
-           | null;
-     };
-     declaredOperations: {
-        artifactDigest: Sha256Digest;
-        digest: Sha256Digest;
-        capabilities: readonly Readonly<{
-           capability:   | "computer.list"
-              | "computer.readFile"
-              | "computer.writeFile"
-              | "computer.execute"
-              | "apps.call"
-              | "approvals"
-              | "team.issue-index.read"
-              | "agent.list"
-              | "agent.manage"
-              | "agent.rename"
-              | "agent.avatar"
-              | "agent.instructions"
-              | "agent.toolPolicy"
-              | "agent.extensions"
-              | "agent.stop"
-              | "agent.read"
-              | "agent.send"
-              | "computer.create"
-              | "llm.generation"
-              | "media.generation"
-              | "media.share"
-              | "games:servers"
-              | "git.repository"
-              | "apps.open"
-              | "app.storage"
-              | "app.events.emit"
-              | "team.shell"
-              | "marketplace.browse"
-              | "marketplace.purchase"
-              | "workflow.run"
-              | "workflow.publish"
-              | "workflow.arm"
-              | "world"
-              | "channels.read"
-              | "channels.personal.manage"
-              | "billing.read";
-           operations: readonly string[];
-           fingerprints: Readonly<Record<string, string>>;
-        }>[];
-     };
-  };
-  update:   | {
-     releaseId: string;
-     declaredOperationsDigest: Sha256Digest;
-     asksDigest: Sha256Digest;
-     state: "declined" | "waiting";
-     followsDefault?: true;
-     asks: readonly Readonly<{
-        label: string;
-        description: string;
-        warning: string | null;
-        details: readonly string[];
-        calls: readonly Readonly<{
-           appId: ...;
-           method: ...;
-        }>[];
-     }>[];
-   }
-     | null;
-  updateError?: string;
-  updateNeedsActivation?: boolean;
-  canEdit: boolean;
-  resources: object[];
-}>;
-```
-
-Read the installation's current permissions, whether the caller can edit them,
-and the available resources.
-
-###### Parameters
-
-| Parameter | Type     |
-| --------- | -------- |
-| `appKey`  | `string` |
-
-###### Returns
-
-`Promise`\< \| `"unavailable"` \| \{ `storeGeneration`: `string`;
-`installationId`: `string`; `appId`: `string`; `appName`: `string`; `appCalls`:
-`object`[]; `artifactDigest`: `Sha256Digest`; `permissions`: \{ `authority`: \{
-`authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`;
-`approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \|
-`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
-`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
-`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`;
-`operations`: readonly `string`[]; `fingerprints`:
-`Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: `"tenant-scope"` \|
-readonly `Readonly`\<...\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{
-`kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`:
-`string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`;
-`authorityVersion`: `number`; \}\> \| `null`; \}; `declaredOperations`: \{
-`artifactDigest`: `Sha256Digest`; `digest`: `Sha256Digest`; `capabilities`:
-readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \|
-`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
-`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
-`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`; `operations`: readonly
-`string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>;
-\}\>[]; \}; \}; `update`: \| \{ `releaseId`: `string`;
-`declaredOperationsDigest`: `Sha256Digest`; `asksDigest`: `Sha256Digest`;
-`state`: `"declined"` \| `"waiting"`; `followsDefault?`: `true`; `asks`:
-readonly `Readonly`\<\{ `label`: `string`; `description`: `string`; `warning`:
-`string` \| `null`; `details`: readonly `string`[]; `calls`: readonly
-`Readonly`\<\{ `appId`: ...; `method`: ...; \}\>[]; \}\>[]; \} \| `null`;
-`updateError?`: `string`; `updateNeedsActivation?`: `boolean`; `canEdit`:
-`boolean`; `resources`: `object`[]; \}\>
-
-##### submit()
-
-```ts
-readonly submit(
-   appKey,
-   pins,
-   changes
-): Promise<PermissionSubmission>;
-```
-
-Submit edited grants with the store generation, authority version and artifact
-digest. The host checks authorization and freshness before saving.
-
-###### Parameters
-
-| Parameter                       | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Description                                                                                      |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `appKey`                        | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | -                                                                                                |
-| `pins`                          | \{ `storeGeneration`: `string`; `authorityVersion`: `number`; `artifactDigest`: `Sha256Digest`; `declaredOperationsDigest`: `Sha256Digest`; \}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | -                                                                                                |
-| `pins.storeGeneration`          | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | -                                                                                                |
-| `pins.authorityVersion`         | `number`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | -                                                                                                |
-| `pins.artifactDigest`           | `Sha256Digest`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | -                                                                                                |
-| `pins.declaredOperationsDigest` | `Sha256Digest`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | The declared-operations digest the owner saw; a save against a changed host snapshot is refused. |
-| `changes`                       | readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `grant`: \| `Readonly`\<\{ `operations`: readonly `string`[]; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\> \| `null`; \}\>[] | -                                                                                                |
-
-###### Returns
-
-`Promise`\<[`PermissionSubmission`](#permissionsubmission)\>
-
-##### decide()
-
-```ts
-readonly decide(
-   appKey,
-   pins,
-   decision,
-   onProgress?
-): Promise<Readonly<{
-  result: PermissionSubmission;
-  reason: string | null;
-}>>;
-```
-
-Accept or decline the update `read` returned, fenced to what it showed. `reason`
-is the host's own words for why an accepted update did not apply.
-
-###### Parameters
-
-| Parameter                        | Type                                                                                                                                           | Description                                                                                      |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `appKey`                         | `string`                                                                                                                                       | -                                                                                                |
-| `pins`                           | \{ `storeGeneration`: `string`; `authorityVersion`: `number`; `artifactDigest`: `Sha256Digest`; `declaredOperationsDigest`: `Sha256Digest`; \} | -                                                                                                |
-| `pins.storeGeneration`           | `string`                                                                                                                                       | -                                                                                                |
-| `pins.authorityVersion`          | `number`                                                                                                                                       | -                                                                                                |
-| `pins.artifactDigest?`           | `Sha256Digest`                                                                                                                                 | -                                                                                                |
-| `pins.declaredOperationsDigest?` | `Sha256Digest`                                                                                                                                 | The declared-operations digest the owner saw; a save against a changed host snapshot is refused. |
-| `decision?`                      | [`UpdateDecision`](#updatedecision)                                                                                                            | -                                                                                                |
-| `onProgress?`                    | (`phase`) => `void`                                                                                                                            | -                                                                                                |
-
-###### Returns
-
-`Promise`\<`Readonly`\<\{ `result`:
-[`PermissionSubmission`](#permissionsubmission); `reason`: `string` \| `null`;
-\}\>\>
-
 ## Type Aliases
-
-### PermissionCatalogEntry
-
-```ts
-type PermissionCatalogEntry = Readonly<{
-  group:
-    | "computers"
-    | "agents"
-    | "generation"
-    | "bazaar"
-    | "data"
-    | "workflows"
-    | "git"
-    | "channels"
-    | "apps"
-    | "shell"
-    | "other";
-  label: string;
-  caption: string;
-  description: string;
-  sigil: SigilName;
-  consent: "affordance" | "install" | "ask";
-  scope: "computer" | "agent" | null;
-  warning: string | null;
-}>;
-```
-
-Consent and resource semantics belong to the grant owner, not its UI.
-
----
-
-### HostPrincipal
-
-```ts
-type HostPrincipal = Readonly<{
-  actor: HostActor;
-  role: TeamRole | null;
-}>;
-```
-
-Attested by the host, never authenticated by decoding request JSON.
-
----
 
 ### GateRequest
 
@@ -457,31 +139,6 @@ One update kept back for a decision.
 
 ---
 
-### AnsweredUpdate
-
-```ts
-type AnsweredUpdate = Pick<HeldUpdate, "releaseId" | "state">;
-```
-
-The held update an answer was given to, as the person saw it.
-
----
-
-### UpdateDecision
-
-```ts
-type UpdateDecision = AnsweredUpdate &
-  Readonly<{
-    decision: "accept" | "decline";
-    declaredOperationsDigest: DeclaredOperations["digest"];
-    asksDigest: DeclaredOperations["digest"];
-  }>;
-```
-
-A person's answer to the one held update they were shown.
-
----
-
 ### InstallConfirmationLine
 
 ```ts
@@ -511,397 +168,6 @@ Every permission an install declares, once, for one confirmation. `granted` is
 what confirming approves; `needsApproval` is what stays refused until an owner
 approves it. Both come from the rule the install reducer applies, so the list
 cannot promise more or less than the install does.
-
----
-
-### ResourceRef
-
-```ts
-type ResourceRef = Exclude<ApprovedGrant["resources"], "tenant-scope">[number];
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### ApprovedGrant
-
-```ts
-type ApprovedGrant = Readonly<z.output<typeof approvedGrantSchema>>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### GrantChange
-
-```ts
-type GrantChange = z.output<typeof grantChangeSchema>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### Approval
-
-```ts
-type Approval = Readonly<{
-  by: HostActor;
-  at: number;
-  authorityVersion: number;
-}>;
-```
-
-The owner and version that approved a fixed operation snapshot.
-
----
-
-### AppAuthority
-
-```ts
-type AppAuthority = z.output<typeof appAuthoritySchema>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### GrantCommand
-
-```ts
-type GrantCommand = z.output<typeof grantCommandSchema>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### GrantContext
-
-```ts
-type GrantContext = Readonly<{
-  principal: HostPrincipal;
-  expectedVersion: number | null;
-  declaration: AppDeclaration;
-  declaredOperations: DeclaredOperations;
-  now: number;
-  builtInShell?: boolean;
-  accepts?: UpdateAcceptance;
-}>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### UpdateAcceptance
-
-```ts
-type UpdateAcceptance = Readonly<{
-  running: DeclaredOperations | null;
-  accepts: (ask) => boolean;
-}>;
-```
-
-The only way a Release selection adds access. A person accepts every ask they
-were shown; the platform accepts for a Default App it configures and updates
-itself. Host-supplied; never a manifest, App or command field.
-
----
-
-### GrantRefusal
-
-```ts
-type GrantRefusal = Readonly<{
-  kind: "refused";
-  code:
-    | "stale_authority"
-    | "not_approver"
-    | "owner_required"
-    | "not_declared"
-    | "invalid_command";
-}>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### UpdateAsk
-
-```ts
-type UpdateAsk = Readonly<{
-  capability: ApprovedGrant["capability"];
-  operations: readonly string[];
-  added: boolean;
-}>;
-```
-
-Access one capability of a new Release asks for beyond what the owner was
-already asked.
-
----
-
-### DeclaredOperations
-
-```ts
-type DeclaredOperations = Readonly<z.output<typeof declaredOperationsSchema>>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### CapabilityOperationDescriptor
-
-```ts
-type CapabilityOperationDescriptor = Pick<
-  CapabilityDescriptor,
-  "id" | "base" | "methods"
-> &
-  Readonly<{
-    permission: ApprovedGrant["capability"];
-  }>;
-```
-
-Use the existing adapter's permission and methods; hosts author no operation
-lists.
-
----
-
-### Installation
-
-```ts
-type Installation = Readonly<z.output<typeof installationSchema>>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### InstallationCommand
-
-```ts
-type InstallationCommand = z.output<typeof installationCommandSchema>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### InstallationContext
-
-```ts
-type InstallationContext = Readonly<{
-  by: HostActor;
-  role: TeamRole | null;
-  expectedVersion: number | null;
-  declaration: AppDeclaration;
-  declaredOperations: DeclaredOperations;
-  now: number;
-  identity: Pick<Installation, "installationId" | "instanceId">;
-  builtInShell?: boolean;
-  accepts?: UpdateAcceptance;
-}>;
-```
-
-Values captured by the host; identities and time are never generated by the
-reducer.
-
----
-
-### InstallationRefusal
-
-```ts
-type InstallationRefusal = z.output<typeof installationRefusalSchema>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### InstallationUpdate
-
-```ts
-type InstallationUpdate = Readonly<{
-  next: Installation;
-  authorityChanged: boolean;
-}>;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### InstallationReader
-
-```ts
-type InstallationReader = Readonly<{
-  list: Promise<readonly Readonly<{
-     installationId: string;
-     instanceId: InstanceId | null;
-     appId: AppId;
-     release: {
-        releaseId: Schema.refine<ReleaseId, Schema.String>;
-        appId: Schema.refine<AppId, Schema.String>;
-        artifact: Schema.Struct<{
-           artifactRef: Schema.refine<ArtifactRef, Schema.String>;
-           artifactDigest: Schema.refine<Sha256Digest, Schema.String>;
-           provenance: Schema.Struct<{
-              sourceRevision: ...;
-              sourceTreeDigest: ...;
-              buildRecipeDigest: ...;
-           }>;
-        }>;
-     };
-     releasePin: "pinned" | "floating";
-     authority: {
-        authorityVersion: number;
-        declaredOperationsDigest: Sha256Digest;
-        approvedGrants: readonly Readonly<{
-           capability:   | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...;
-           capabilityApproved: true;
-           operations: readonly ...[];
-           fingerprints: Readonly<...>;
-           resources: ... | ...;
-        }>[];
-        approval:   | Readonly<{
-           by: ... | ... | ...;
-           at: number;
-           authorityVersion: number;
-         }>
-           | null;
-     };
-     status: "disabled" | "enabled" | "deleted";
-  }>[]>;
-  get: Promise<
-     | Readonly<{
-     installationId: string;
-     instanceId: InstanceId | null;
-     appId: AppId;
-     release: {
-        releaseId: Schema.refine<ReleaseId, Schema.String>;
-        appId: Schema.refine<AppId, Schema.String>;
-        artifact: Schema.Struct<{
-           artifactRef: Schema.refine<ArtifactRef, Schema.String>;
-           artifactDigest: Schema.refine<Sha256Digest, Schema.String>;
-           provenance: Schema.Struct<{
-              sourceRevision: ...;
-              sourceTreeDigest: ...;
-              buildRecipeDigest: ...;
-           }>;
-        }>;
-     };
-     releasePin: "pinned" | "floating";
-     authority: {
-        authorityVersion: number;
-        declaredOperationsDigest: Sha256Digest;
-        approvedGrants: readonly Readonly<{
-           capability:   | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...
-              | ...;
-           capabilityApproved: true;
-           operations: readonly ...[];
-           fingerprints: Readonly<...>;
-           resources: ... | ...;
-        }>[];
-        approval:   | Readonly<{
-           by: ... | ... | ...;
-           at: number;
-           authorityVersion: number;
-         }>
-           | null;
-     };
-     status: "disabled" | "enabled" | "deleted";
-   }>
-    | null>;
-}>;
-```
-
-Read port for one host tenant; commits, receipts and revocation stay with that
-host.
 
 ---
 
@@ -958,202 +224,6 @@ membership.
 
 ---
 
-### ResourceOption
-
-```ts
-type ResourceOption = object;
-```
-
-A host-provided resource identity and its display label.
-
-#### Properties
-
-##### kind
-
-```ts
-kind: string;
-```
-
-##### id
-
-```ts
-id: string;
-```
-
-##### label
-
-```ts
-label: string;
-```
-
----
-
-### GrantRequestDecision
-
-```ts
-type GrantRequestDecision =
-  | Readonly<{
-      kind: "covered";
-    }>
-  | Readonly<{
-      kind: "customize";
-    }>
-  | Readonly<{
-      kind: "refused";
-      code: "not_declared" | "stale_authority" | "window_scope_unavailable";
-    }>
-  | Readonly<{
-      kind: "ask";
-      adds: readonly GrantChange[];
-      command: Extract<
-        GrantCommand,
-        {
-          kind: "change-grants";
-        }
-      >;
-    }>;
-```
-
-How an App's runtime permission request relates to the owner's stored grants.
-
----
-
-### PermissionDraft
-
-```ts
-type PermissionDraft = ReadonlyMap<
-  AppCapabilityId,
-  {
-    operations: readonly string[];
-    resources:
-      | "tenant-scope"
-      | readonly Readonly<{
-          kind: string;
-          id: string;
-        }>[];
-  } | null
->;
-```
-
-Capability approvals being edited; null removes the capability's grant.
-
----
-
-### PermissionEdit
-
-```ts
-type PermissionEdit =
-  | Readonly<{
-      kind: "switch" | "all";
-      capability: AppCapabilityId;
-      on: boolean;
-    }>
-  | Readonly<{
-      kind: "resource";
-      capability: AppCapabilityId;
-      resource: ResourceRef;
-      on: boolean;
-    }>
-  | Readonly<{
-      kind: "operation";
-      capability: AppCapabilityId;
-      operation: string;
-      on: boolean;
-    }>;
-```
-
-One switch, scope, resource or operation change applied to a draft.
-
----
-
-### AppPermissionsWire
-
-```ts
-type AppPermissionsWire = z.output<typeof appPermissionsWireSchema>;
-```
-
-Host-supplied authority and declared operations used to derive permission UI.
-
----
-
-### PermissionScreen
-
-```ts
-type PermissionScreen = Readonly<{
-  canEdit: boolean;
-  pending: readonly AppCapabilityId[];
-  groups: readonly Readonly<{
-     id: PermissionCatalogEntry["group"];
-     scope: "computer" | "agent" | null;
-     columns: readonly object[];
-     rows: readonly Readonly<{
-        resource: ... | ...;
-        label: string;
-        cells: readonly ...;
-     }>[];
-     switches: readonly object & Readonly<...>[];
-     operations: readonly Readonly<{
-        capability: "apps.call";
-        operation: string;
-        on: boolean;
-     }>[];
-  }>[];
-}>;
-```
-
-Catalog-derived permission groups, resource cells and operation switches.
-
----
-
-### PermissionPins
-
-```ts
-type PermissionPins = z.output<typeof permissionPinsSchema>;
-```
-
-Generation, authority version and artifact digest fencing a permission edit.
-
----
-
-### AppPermissionsViewData
-
-```ts
-type AppPermissionsViewData = z.output<typeof appPermissionPageSchema>;
-```
-
-A host's live authority and resource directory, never browser-minted grants.
-
----
-
-### PermissionSubmission
-
-```ts
-type PermissionSubmission =
-  | "accepted"
-  | "stale"
-  | "refused"
-  | "owner_required"
-  | "unavailable"
-  | "unconfirmed";
-```
-
-How a host answered one permission save or update decision.
-
----
-
-### UpdateAnswer
-
-```ts
-type UpdateAnswer = Readonly<{
-  result: PermissionSubmission;
-  reason: string | null;
-}>;
-```
-
-How a host answered an update decision, and its own reason when it has one.
-
----
-
 ### AppToolPolicy
 
 ```ts
@@ -1206,76 +276,6 @@ read this.
 
 ## Variables
 
-### shellTrustWarning
-
-```ts
-const shellTrustWarning: "The shell runs with full access to your Team and every App inside it. Only pick a shell you trust." =
-  "The shell runs with full access to your Team and every App inside it. Only pick a shell you trust.";
-```
-
-Full-access warning shared by approval and shell selection.
-
----
-
-### permissionCatalog
-
-```ts
-const permissionCatalog: object;
-```
-
-Every capability selects one consent class and one resource grammar.
-
-#### Type Declaration
-
-| Name                                                                    | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Default value | Description                                                                    |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------ |
-| <a id="property-teamissue-indexread"></a> `team.issue-index.read`       | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-approvals"></a> `approvals`                             | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agentlist"></a> `agent.list`                            | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agentmanage"></a> `agent.manage`                        | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agentrename"></a> `agent.rename`                        | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agentavatar"></a> `agent.avatar`                        | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agentinstructions"></a> `agent.instructions`            | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agenttoolpolicy"></a> `agent.toolPolicy`                | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agentextensions"></a> `agent.extensions`                | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agentstop"></a> `agent.stop`                            | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agentread"></a> `agent.read`                            | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-agentsend"></a> `agent.send`                            | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-computerlist"></a> `computer.list`                      | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-computerreadfile"></a> `computer.readFile`              | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-computerwritefile"></a> `computer.writeFile`            | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-computerexecute"></a> `computer.execute`                | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-computercreate"></a> `computer.create`                  | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-llmgeneration"></a> `llm.generation`                    | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-mediageneration"></a> `media.generation`                | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-mediashare"></a> `media.share`                          | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-gamesservers"></a> `games:servers`                      | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-gitrepository"></a> `git.repository`                    | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-appsopen"></a> `apps.open`                              | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-appscall"></a> `apps.call`                              | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-appstorage"></a> `app.storage`                          | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-appeventsemit"></a> `app.events.emit`                   | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-teamshell"></a> `team.shell`                            | `object`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | -             | -                                                                              |
-| `team.shell.group`                                                      | \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | -             | -                                                                              |
-| `team.shell.label`                                                      | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | -             | -                                                                              |
-| `team.shell.description`                                                | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | -             | -                                                                              |
-| `team.shell.sigil`                                                      | \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`                                                                                                                                                                                                                                                                                                                                                                                                         | -             | -                                                                              |
-| `team.shell.consent`                                                    | `"affordance"` \| `"install"` \| `"ask"`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | -             | Presentation class only; invocation authority always comes from stored grants. |
-| `team.shell.scope`                                                      | `"computer"` \| `"agent"` \| `null`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | -             | -                                                                              |
-| `team.shell.warning`                                                    | `string` \| `null`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | -             | -                                                                              |
-| `team.shell.caption`                                                    | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `"Shell"`     | -                                                                              |
-| <a id="property-marketplacebrowse"></a> `marketplace.browse`            | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-marketplacepurchase"></a> `marketplace.purchase`        | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-workflowrun"></a> `workflow.run`                        | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-workflowpublish"></a> `workflow.publish`                | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-workflowarm"></a> `workflow.arm`                        | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-world"></a> `world`                                     | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-channelsread"></a> `channels.read`                      | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-channelspersonalmanage"></a> `channels.personal.manage` | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-| <a id="property-billingread"></a> `billing.read`                        | `Readonly`\<\{ `group`: \| `"computers"` \| `"data"` \| `"agents"` \| `"generation"` \| `"bazaar"` \| `"workflows"` \| `"git"` \| `"channels"` \| `"apps"` \| `"shell"` \| `"other"`; `label`: `string`; `caption`: `string`; `description`: `string`; `sigil`: \| `"error"` \| `"read"` \| `"write"` \| `"list"` \| `"computer"` \| `"loop"` \| `"search"` \| `"run"` \| `"bonsai"` \| `"prints"` \| `"inkcap"` \| `"vishnu"` \| `"generateText"` \| `"generateMedia"` \| `"buyApps"` \| `"browseBazaar"` \| `"agent"` \| `"chat"` \| `"readConversations"` \| `"listAgents"` \| `"createAgents"` \| `"sendPrompts"` \| `"stop"` \| `"connected"` \| `"working"` \| `"complete"` \| `"installApps"` \| `"restricted"` \| `"trellis"` \| `"games"` \| `"oyster"` \| `"tourtois"` \| `"allApps"` \| `"browser"` \| `"internet"` \| `"members"` \| `"sell"` \| `"schedule"` \| `"fungi"`; `consent`: `"affordance"` \| `"install"` \| `"ask"`; `scope`: `"computer"` \| `"agent"` \| `null`; `warning`: `string` \| `null`; \}\> | -             | -                                                                              |
-
----
-
 ### gateRequestSchema
 
 ```ts
@@ -1285,8 +285,8 @@ const gateRequestSchema: ZodLazy<ZodDiscriminatedUnion<[ZodObject<{
   input: ZodUnknown;
   via: ZodEnum<{
      ui: "ui";
-     agent: "agent";
      workflow: "workflow";
+     agent: "agent";
      mcp: "mcp";
   }>;
   resource: ZodOptional<ZodLazy<ZodReadonly<ZodObject<{
@@ -1300,7 +300,8 @@ const gateRequestSchema: ZodLazy<ZodDiscriminatedUnion<[ZodObject<{
      | "computer.readFile"
      | "computer.writeFile"
      | "computer.execute"
-     | "apps.call"
+     | "team.shell"
+     | "team.settings"
      | "approvals"
      | "team.issue-index.read"
      | "agent.list"
@@ -1314,15 +315,17 @@ const gateRequestSchema: ZodLazy<ZodDiscriminatedUnion<[ZodObject<{
      | "agent.read"
      | "agent.send"
      | "computer.create"
+     | "computer.manage"
      | "llm.generation"
      | "media.generation"
      | "media.share"
      | "games:servers"
      | "git.repository"
      | "apps.open"
+     | "apps.fork"
+     | "apps.call"
      | "app.storage"
      | "app.events.emit"
-     | "team.shell"
      | "marketplace.browse"
      | "marketplace.purchase"
      | "workflow.run"
@@ -1331,7 +334,9 @@ const gateRequestSchema: ZodLazy<ZodDiscriminatedUnion<[ZodObject<{
      | "world"
      | "channels.read"
      | "channels.personal.manage"
-    | "billing.read", unknown>>;
+     | "billing.read"
+     | "pages.read"
+    | "pages.manage", unknown>>;
   operation: ZodOptional<ZodString>;
   resource: ZodUnion<readonly [ZodLazy<ZodReadonly<ZodObject<{
      kind: ...;
@@ -1344,7 +349,8 @@ const gateRequestSchema: ZodLazy<ZodDiscriminatedUnion<[ZodObject<{
      | "computer.readFile"
      | "computer.writeFile"
      | "computer.execute"
-     | "apps.call"
+     | "team.shell"
+     | "team.settings"
      | "approvals"
      | "team.issue-index.read"
      | "agent.list"
@@ -1358,15 +364,17 @@ const gateRequestSchema: ZodLazy<ZodDiscriminatedUnion<[ZodObject<{
      | "agent.read"
      | "agent.send"
      | "computer.create"
+     | "computer.manage"
      | "llm.generation"
      | "media.generation"
      | "media.share"
      | "games:servers"
      | "git.repository"
      | "apps.open"
+     | "apps.fork"
+     | "apps.call"
      | "app.storage"
      | "app.events.emit"
-     | "team.shell"
      | "marketplace.browse"
      | "marketplace.purchase"
      | "workflow.run"
@@ -1375,7 +383,9 @@ const gateRequestSchema: ZodLazy<ZodDiscriminatedUnion<[ZodObject<{
      | "world"
      | "channels.read"
      | "channels.personal.manage"
-    | "billing.read", unknown>>;
+     | "billing.read"
+     | "pages.read"
+    | "pages.manage", unknown>>;
   operation: ZodString;
   effect: ZodEnum<{
      read: "read";
@@ -1437,10 +447,10 @@ const gateRefusalSchema: ZodLazy<
       code: ZodEnum<{
         unavailable: "unavailable";
         approval_required: "approval_required";
-        stale_authority: "stale_authority";
-        not_declared: "not_declared";
         repository_scope_unsupported: "repository_scope_unsupported";
+        stale_authority: "stale_authority";
         invalid_input: "invalid_input";
+        not_declared: "not_declared";
         not_approved: "not_approved";
         level_too_low: "level_too_low";
         requires_not_granted: "requires_not_granted";
@@ -1479,581 +489,13 @@ whatever else was offered since.
 
 ---
 
-### installationIdSchema
+### appForkOperation
 
 ```ts
-const installationIdSchema: ZodLazy<ZodString>;
+const appForkOperation: "route:apps.fork:fork" = "route:apps.fork:fork";
 ```
 
-Installation names cannot contain the tenant separator.
-
----
-
-### unstampedFingerprint
-
-```ts
-const unstampedFingerprint: "unstamped" = "unstamped";
-```
-
-Stands in for the fingerprint of an operation approved before fingerprints
-existed. The storage migration writes it; the first snapshot that carries the
-operation by name replaces it with the declared fingerprint (`carryGrant`).
-
----
-
-### approvedGrantSchema
-
-```ts
-const approvedGrantSchema: ZodReadonly<ZodObject<{
-  capability: ZodPipe<ZodUnknown, ZodTransform<
-     | "computer.list"
-     | "computer.readFile"
-     | "computer.writeFile"
-     | "computer.execute"
-     | "apps.call"
-     | "approvals"
-     | "team.issue-index.read"
-     | "agent.list"
-     | "agent.manage"
-     | "agent.rename"
-     | "agent.avatar"
-     | "agent.instructions"
-     | "agent.toolPolicy"
-     | "agent.extensions"
-     | "agent.stop"
-     | "agent.read"
-     | "agent.send"
-     | "computer.create"
-     | "llm.generation"
-     | "media.generation"
-     | "media.share"
-     | "games:servers"
-     | "git.repository"
-     | "apps.open"
-     | "app.storage"
-     | "app.events.emit"
-     | "team.shell"
-     | "marketplace.browse"
-     | "marketplace.purchase"
-     | "workflow.run"
-     | "workflow.publish"
-     | "workflow.arm"
-     | "world"
-     | "channels.read"
-     | "channels.personal.manage"
-    | "billing.read", unknown>>;
-  capabilityApproved: ZodLiteral<true>;
-  operations: ZodLazy<ZodReadonly<ZodArray<ZodString>>>;
-  fingerprints: ZodLazy<ZodReadonly<ZodRecord<ZodString, ZodString>>>;
-  resources: ZodUnion<readonly [ZodLiteral<"tenant-scope">, ZodReadonly<ZodArray<ZodLazy<ZodReadonly<ZodObject<{
-     kind: ...;
-     id: ...;
-  }, $strict>>>>>]>;
-}, $strict>>;
-```
-
-Consent approves capabilities, with explicit operation and resource ceilings. A
-Release adding a method that requires an already-approved capability needs no
-new consent; a new capability does. Release selection intersects stored
-operations; only the asks a person or the platform accepted (`accepts`) add to
-them. An operation carries only when its name and its fingerprint (the host
-descriptor method entry, or the binding operation, that defines what it does)
-both match the approval, so a same-named operation whose behavior changed needs
-approval again, as a new operation does. Each Worker call is still restricted to
-that method's declared requires, never the App's complete capability set. Only
-an approved install or change-grants command mints capabilityApproved. Empty
-operation rows retain that consent; removing the capability revokes it.
-route:app.methods rows record approval detail, not a method allowlist: narrowing
-them in change-grants does not restrict methods using an approved capability.
-Exact operation rows are enforced for capability routes and backend bindings.
-
----
-
-### grantChangeSchema
-
-```ts
-const grantChangeSchema: ZodReadonly<ZodObject<{
-  capability: ZodPipe<ZodUnknown, ZodTransform<
-     | "computer.list"
-     | "computer.readFile"
-     | "computer.writeFile"
-     | "computer.execute"
-     | "apps.call"
-     | "approvals"
-     | "team.issue-index.read"
-     | "agent.list"
-     | "agent.manage"
-     | "agent.rename"
-     | "agent.avatar"
-     | "agent.instructions"
-     | "agent.toolPolicy"
-     | "agent.extensions"
-     | "agent.stop"
-     | "agent.read"
-     | "agent.send"
-     | "computer.create"
-     | "llm.generation"
-     | "media.generation"
-     | "media.share"
-     | "games:servers"
-     | "git.repository"
-     | "apps.open"
-     | "app.storage"
-     | "app.events.emit"
-     | "team.shell"
-     | "marketplace.browse"
-     | "marketplace.purchase"
-     | "workflow.run"
-     | "workflow.publish"
-     | "workflow.arm"
-     | "world"
-     | "channels.read"
-     | "channels.personal.manage"
-    | "billing.read", unknown>>;
-  grant: ZodNullable<ZodReadonly<ZodObject<{
-     operations: ZodLazy<ZodReadonly<ZodArray<ZodString>>>;
-     resources: ZodUnion<readonly [ZodLiteral<"tenant-scope">, ZodReadonly<ZodArray<...>>]>;
-  }, $strict>>>;
-}, $strict>>;
-```
-
-A bounded owner edit. Unnamed approvals are not part of the command.
-
----
-
-### appAuthoritySchema
-
-```ts
-const appAuthoritySchema: ZodObject<{
-  authorityVersion: ZodLazy<ZodNumber>;
-  declaredOperationsDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-  approvedGrants: ZodLazy<ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
-     capability: ZodPipe<ZodUnknown, ZodTransform<
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-       | ..., unknown>>;
-     capabilityApproved: ZodLiteral<true>;
-     operations: ZodLazy<ZodReadonly<ZodArray<...>>>;
-     fingerprints: ZodLazy<ZodReadonly<ZodRecord<..., ...>>>;
-     resources: ZodUnion<readonly [ZodLiteral<...>, ZodReadonly<...>]>;
-  }, $strict>>>>>;
-  approval: ZodNullable<ZodLazy<ZodReadonly<ZodObject<{
-     by: ZodMiniDiscriminatedUnion<[ZodMiniObject<{
-        kind: ...;
-        memberId: ...;
-      }, $strip>, ZodMiniObject<{
-        kind: ...;
-        agentId: ...;
-      }, $strip>, ZodMiniObject<{
-        kind: ...;
-        keyId: ...;
-     }, $strip>], "kind">;
-     at: ZodNumber;
-     authorityVersion: ZodLazy<ZodNumber>;
-  }, $strict>>>>;
-}, $strict>;
-```
-
-The complete grant state. Hosts own storage and compare-and-set commits.
-
----
-
-### grantCommandSchema
-
-```ts
-const grantCommandSchema: ZodDiscriminatedUnion<[ZodObject<{
-  kind: ZodLiteral<"install">;
-}, $strict>, ZodObject<{
-  kind: ZodLiteral<"change-grants">;
-  changes: ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
-     capability: ZodPipe<ZodUnknown, ZodTransform<..., ...>>;
-     grant: ZodNullable<ZodReadonly<...>>;
-  }, $strict>>>>;
-}, $strict>, ZodObject<{
-  kind: ZodLiteral<"select-release">;
-}, $strict>, ZodObject<{
-  kind: ZodLiteral<"delete">;
-}, $strict>], "kind">;
-```
-
-Installation records and pure admission rules; tenant state and commits stay
-host-owned.
-
----
-
-### declaredOperationsSchema
-
-```ts
-const declaredOperationsSchema: ZodLazy<ZodObject<{
-  artifactDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-  digest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-  capabilities: ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
-     capability: ZodPipe<ZodUnknown, ZodTransform<
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-        | ...
-       | ..., unknown>>;
-     operations: ZodLazy<ZodReadonly<ZodArray<...>>>;
-     fingerprints: ZodLazy<ZodReadonly<ZodRecord<..., ...>>>;
-  }, $strict>>>>;
-}, $strict>>;
-```
-
-Immutable operation facts derived from descriptor methods and the binding
-registry.
-
----
-
-### installationSchema
-
-```ts
-const installationSchema: ZodObject<{
-  installationId: ZodLazy<ZodString>;
-  instanceId: ZodNullable<ZodPipe<ZodUnknown, ZodTransform<InstanceId, unknown>>>;
-  appId: ZodPipe<ZodUnknown, ZodTransform<AppId, unknown>>;
-  release: ZodPipe<ZodUnknown, ZodTransform<{
-     releaseId: ReleaseId;
-     appId: AppId;
-     artifact: {
-        artifactRef: ArtifactRef;
-        artifactDigest: Sha256Digest;
-        provenance: {
-           sourceRevision: SourceRevision;
-           sourceTreeDigest: Sha256Digest;
-           buildRecipeDigest: Sha256Digest;
-        };
-     };
-  }, unknown>>;
-  releasePin: ZodEnum<{
-     pinned: "pinned";
-     floating: "floating";
-  }>;
-  authority: ZodObject<{
-     authorityVersion: ZodLazy<ZodNumber>;
-     declaredOperationsDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-     approvedGrants: ZodLazy<ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
-        capability: ZodPipe<..., ...>;
-        capabilityApproved: ZodLiteral<...>;
-        operations: ZodLazy<...>;
-        fingerprints: ZodLazy<...>;
-        resources: ZodUnion<...>;
-     }, $strict>>>>>;
-     approval: ZodNullable<ZodLazy<ZodReadonly<ZodObject<{
-        by: ZodMiniDiscriminatedUnion<[..., ..., ...], "kind">;
-        at: ZodNumber;
-        authorityVersion: ZodLazy<ZodNumber>;
-     }, $strict>>>>;
-  }, $strict>;
-  status: ZodEnum<{
-     disabled: "disabled";
-     enabled: "enabled";
-     deleted: "deleted";
-  }>;
-}, $strict>;
-```
-
-Resolved immutable Release plus host-owned installation and approval state.
-
----
-
-### installationCommandSchema
-
-```ts
-const installationCommandSchema: ZodLazy<ZodDiscriminatedUnion<[ZodObject<{
-  release: ZodPipe<ZodUnknown, ZodTransform<{
-     releaseId: ReleaseId;
-     appId: AppId;
-     artifact: {
-        artifactRef: ArtifactRef;
-        artifactDigest: Sha256Digest;
-        provenance: {
-           sourceRevision: SourceRevision;
-           sourceTreeDigest: Sha256Digest;
-           buildRecipeDigest: Sha256Digest;
-        };
-     };
-  }, unknown>>;
-  releasePin: ZodEnum<{
-     pinned: "pinned";
-     floating: "floating";
-  }>;
-  kind: ZodLiteral<"install">;
-}, $strict>, ZodObject<{
-  release: ZodPipe<ZodUnknown, ZodTransform<{
-     releaseId: ReleaseId;
-     appId: AppId;
-     artifact: {
-        artifactRef: ArtifactRef;
-        artifactDigest: Sha256Digest;
-        provenance: {
-           sourceRevision: SourceRevision;
-           sourceTreeDigest: Sha256Digest;
-           buildRecipeDigest: Sha256Digest;
-        };
-     };
-  }, unknown>>;
-  releasePin: ZodEnum<{
-     pinned: "pinned";
-     floating: "floating";
-  }>;
-  kind: ZodLiteral<"select-release">;
-}, $strict>, ZodObject<{
-  kind: ZodLiteral<"set-status">;
-  status: ZodEnum<{
-     disabled: "disabled";
-     enabled: "enabled";
-     deleted: "deleted";
-  }>;
-}, $strict>, ZodObject<{
-  kind: ZodLiteral<"change-grants">;
-  changes: ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
-     capability: ZodPipe<..., ...>;
-     grant: ZodNullable<...>;
-  }, $strict>>>>;
-}, $strict>], "kind">>;
-```
-
-Host commands; floating targets have already been resolved to immutable
-Releases.
-
----
-
-### installationRefusalSchema
-
-```ts
-const installationRefusalSchema: ZodLazy<
-  ZodObject<
-    {
-      kind: ZodLiteral<"refused">;
-      code: ZodEnum<{
-        unavailable: "unavailable";
-        stale_authority: "stale_authority";
-        not_approver: "not_approver";
-        owner_required: "owner_required";
-        not_declared: "not_declared";
-        invalid_command: "invalid_command";
-        release_app_mismatch: "release_app_mismatch";
-      }>;
-    },
-    $strict
-  >
->;
-```
-
-Closed refusals: failed commands produce no installation update.
-
----
-
-### appPermissionsWireSchema
-
-```ts
-const appPermissionsWireSchema: ZodObject<{
-  authority: ZodObject<{
-     authorityVersion: ZodLazy<ZodNumber>;
-     declaredOperationsDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-     approvedGrants: ZodLazy<ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
-        capability: ZodPipe<..., ...>;
-        capabilityApproved: ZodLiteral<...>;
-        operations: ZodLazy<...>;
-        fingerprints: ZodLazy<...>;
-        resources: ZodUnion<...>;
-     }, $strict>>>>>;
-     approval: ZodNullable<ZodLazy<ZodReadonly<ZodObject<{
-        by: ZodMiniDiscriminatedUnion<[..., ..., ...], "kind">;
-        at: ZodNumber;
-        authorityVersion: ZodLazy<ZodNumber>;
-     }, $strict>>>>;
-  }, $strict>;
-  declaredOperations: ZodLazy<ZodObject<{
-     artifactDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-     digest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-     capabilities: ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
-        capability: ZodPipe<..., ...>;
-        operations: ZodLazy<...>;
-        fingerprints: ZodLazy<...>;
-     }, $strict>>>>;
-  }, $strict>>;
-}, $strict>;
-```
-
-Serializable host facts; the browser derives presentation, never authority.
-
----
-
-### permissionPinsSchema
-
-```ts
-const permissionPinsSchema: ZodObject<
-  {
-    storeGeneration: ZodString;
-    authorityVersion: ZodNumber;
-    artifactDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-    declaredOperationsDigest: ZodPipe<
-      ZodUnknown,
-      ZodTransform<Sha256Digest, unknown>
-    >;
-  },
-  $strict
->;
-```
-
-Owner-direct permission page and JSON projection. Copy stays in the catalog.
-
----
-
-### permissionSaveSchema
-
-```ts
-const permissionSaveSchema: ZodObject<{
-  storeGeneration: ZodString;
-  authorityVersion: ZodNumber;
-  artifactDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-  declaredOperationsDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-  command: ZodDiscriminatedUnion<[ZodObject<{
-     kind: ZodLiteral<"install">;
-   }, $strict>, ZodObject<{
-     kind: ZodLiteral<"change-grants">;
-     changes: ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
-        capability: ...;
-        grant: ...;
-     }, $strict>>>>;
-   }, $strict>, ZodObject<{
-     kind: ZodLiteral<"select-release">;
-   }, $strict>, ZodObject<{
-     kind: ZodLiteral<"delete">;
-  }, $strict>], "kind">;
-}, $strict>;
-```
-
-Permission edit command coupled to the version pins read by the owner.
-
----
-
-### appPermissionPageSchema
-
-```ts
-const appPermissionPageSchema: ZodObject<{
-  storeGeneration: ZodString;
-  installationId: ZodString;
-  appId: ZodString;
-  appName: ZodString;
-  appCalls: ZodArray<ZodObject<{
-     operation: ZodString;
-     method: ZodString;
-     targetName: ZodString;
-  }, $strict>>;
-  artifactDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-  permissions: ZodObject<{
-     authority: ZodObject<{
-        authorityVersion: ZodLazy<ZodNumber>;
-        declaredOperationsDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-        approvedGrants: ZodLazy<ZodReadonly<ZodArray<ZodReadonly<ZodObject<..., ...>>>>>;
-        approval: ZodNullable<ZodLazy<ZodReadonly<ZodObject<{
-           by: ...;
-           at: ...;
-           authorityVersion: ...;
-        }, $strict>>>>;
-     }, $strict>;
-     declaredOperations: ZodLazy<ZodObject<{
-        artifactDigest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-        digest: ZodPipe<ZodUnknown, ZodTransform<Sha256Digest, unknown>>;
-        capabilities: ZodReadonly<ZodArray<ZodReadonly<ZodObject<..., ...>>>>;
-     }, $strict>>;
-  }, $strict>;
-  update: ZodNullable<ZodObject<{
-     releaseId: ZodString;
-     declaredOperationsDigest: ZodCustom<Sha256Digest, Sha256Digest>;
-     asksDigest: ZodCustom<Sha256Digest, Sha256Digest>;
-     state: ZodEnum<{
-        waiting: "waiting";
-        declined: "declined";
-     }>;
-     followsDefault: ZodOptional<ZodLiteral<true>>;
-     asks: ZodReadonly<ZodArray<ZodReadonly<ZodObject<{
-        label: ZodString;
-        description: ZodString;
-        warning: ZodNullable<...>;
-        details: ZodReadonly<...>;
-        calls: ZodReadonly<...>;
-     }, $strict>>>>;
-  }, $strict>>;
-  updateError: ZodOptional<ZodString>;
-  updateNeedsActivation: ZodOptional<ZodBoolean>;
-  canEdit: ZodBoolean;
-  resources: ZodArray<ZodObject<{
-     kind: ZodString;
-     id: ZodString;
-     label: ZodString;
-  }, $strict>>;
-}, $strict>;
-```
-
-Owner permission-page identity, artifact and current permission facts.
+Approval identity for the member's browser source-fork door.
 
 ---
 
@@ -2090,7 +532,8 @@ function grantsFor(
       | "computer.readFile"
       | "computer.writeFile"
       | "computer.execute"
-      | "apps.call"
+      | "team.shell"
+      | "team.settings"
       | "approvals"
       | "team.issue-index.read"
       | "agent.list"
@@ -2104,15 +547,17 @@ function grantsFor(
       | "agent.read"
       | "agent.send"
       | "computer.create"
+      | "computer.manage"
       | "llm.generation"
       | "media.generation"
       | "media.share"
       | "games:servers"
       | "git.repository"
       | "apps.open"
+      | "apps.fork"
+      | "apps.call"
       | "app.storage"
       | "app.events.emit"
-      | "team.shell"
       | "marketplace.browse"
       | "marketplace.purchase"
       | "workflow.run"
@@ -2121,10 +566,14 @@ function grantsFor(
       | "world"
       | "channels.read"
       | "channels.personal.manage"
-      | "billing.read";
+      | "billing.read"
+      | "pages.read"
+      | "pages.manage";
     capabilityApproved: true;
     operations: readonly string[];
-    fingerprints: Readonly<Record<string, string>>;
+    fingerprints: z.ZodLazy<
+      z.ZodReadonly<z.ZodRecord<z.ZodString, z.ZodString>>
+    >;
     resources:
       | "tenant-scope"
       | readonly Readonly<{
@@ -2140,32 +589,34 @@ resource selectors.
 
 #### Parameters
 
-| Parameter      | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Default value |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `installation` | `Pick`\<[`GateFacts`](#gatefacts)\[`"installation"`\], `"status"` \| `"authority"` \| `"artifactDigest"`\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `undefined`   |
-| `declaration`  | `AppDeclaration`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `undefined`   |
-| `snapshot`     | [`DeclaredOperations`](#declaredoperations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `undefined`   |
-| `capability`   | \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` | `undefined`   |
-| `resource`     | \| `"any"` \| `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `"any"`       |
+| Parameter      | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Default value |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `installation` | `Pick`\<[`GateFacts`](#gatefacts)\[`"installation"`\], `"status"` \| `"authority"` \| `"artifactDigest"`\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `undefined`   |
+| `declaration`  | `AppDeclaration`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `undefined`   |
+| `snapshot`     | `DeclaredOperations`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `undefined`   |
+| `capability`   | \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"` | `undefined`   |
+| `resource`     | \| `"any"` \| `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `"any"`       |
 
 #### Returns
 
 \| `Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \|
 `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
-`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"team.shell"` \| `"team.settings"` \| `"approvals"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
 `"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`;
-`operations`: readonly `string`[]; `fingerprints`:
-`Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"`
-\| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\> \|
-`null`
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
+`"pages.manage"`; `capabilityApproved`: `true`; `operations`: readonly
+`string`[]; `fingerprints`:
+`z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<`z.ZodString`, `z.ZodString`\>\>\>;
+`resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`;
+`id`: `string`; \}\>[]; \}\>\> \| `null`
 
 ---
 
@@ -2208,11 +659,11 @@ resource authority.
 
 #### Parameters
 
-| Parameter  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Default value |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `captured` | readonly `object`[]                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `undefined`   |
-| `method?`  | `Readonly`\<\{ `description`: `string`; `input`: \{ \[`key`: `string`\]: \| `null` \| `string` \| `number` \| `false` \| `true` \| AppApiJsonObject \| \{ \[`index`: `number`\]: AppApiJsonValue; `length`: `number`; \}; \}; `output`: \{ \[`key`: `string`\]: \| `null` \| `string` \| `number` \| `false` \| `true` \| AppApiJsonObject \| \{ \[`index`: `number`\]: AppApiJsonValue; `length`: `number`; \}; \}; `effect`: `"read"` \| `"write"` \| `"external"`; `requires`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`)[]; `pending?`: `true`; `hidden?`: `true`; `label?`: `string`; `precheck?`: `string`; `firstRead?`: `true`; `present?`: `Readonly`\<\{ `verb`: `string`; \}\>; \}\> | `undefined`   |
-| `ceiling?` | `"read"` \| `"write"`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `"write"`     |
+| Parameter  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Default value |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `captured` | readonly `object`[]                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `undefined`   |
+| `method?`  | `Readonly`\<\{ `description`: `string`; `input`: \{ \[`key`: `string`\]: \| `null` \| `string` \| `number` \| `false` \| `true` \| AppApiJsonObject \| \{ \[`index`: `number`\]: AppApiJsonValue; `length`: `number`; \}; \}; `output`: \{ \[`key`: `string`\]: \| `null` \| `string` \| `number` \| `false` \| `true` \| AppApiJsonObject \| \{ \[`index`: `number`\]: AppApiJsonValue; `length`: `number`; \}; \}; `effect`: `"read"` \| `"write"` \| `"external"`; `requires`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`)[]; `pending?`: `true`; `hidden?`: `true`; `label?`: `string`; `precheck?`: `string`; `firstRead?`: `true`; `runsBeside?`: `true`; `present?`: `Readonly`\<\{ `verb`: `string`; \}\>; \}\> | `undefined`   |
+| `ceiling?` | `"read"` \| `"write"`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `"write"`     |
 
 #### Returns
 
@@ -2277,10 +728,10 @@ stay outside this pure gate.
 
 #### Parameters
 
-| Parameter    | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `facts`      | [`GateFacts`](#gatefacts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `rawRequest` | \| \{ `kind`: `"method"`; `name`: `string`; `input`: `unknown`; `via`: `"ui"` \| `"agent"` \| `"workflow"` \| `"mcp"`; `resource?`: `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>; \} \| \{ `kind`: `"capability"`; `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `operation?`: `string`; `resource`: \| `"any"` \| `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>; \} \| \{ `kind`: `"capability-route"`; `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `operation`: `string`; `effect`: `"read"` \| `"write"`; \} \| \{ `kind`: `"binding"`; `binding`: \| `"BACKGROUND"` \| `"GIT"` \| `"EVENTS"` \| `"APPS"` \| `"WORKFLOWS"` \| `"APP_STORAGE"` \| `"MEDIA"` \| `"COMPUTER"` \| `"INBOX"` \| `"AGENTS"`; `operation`: `string`; \} \| \{ `kind`: `"list-tools"`; \} \| \{ `kind`: `"backend"`; \} \| \{ `kind`: `"background"`; \} |
+| Parameter    | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `facts`      | [`GateFacts`](#gatefacts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `rawRequest` | \| \{ `kind`: `"method"`; `name`: `string`; `input`: `unknown`; `via`: `"ui"` \| `"workflow"` \| `"agent"` \| `"mcp"`; `resource?`: `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>; \} \| \{ `kind`: `"capability"`; `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`; `operation?`: `string`; `resource`: \| `"any"` \| `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>; \} \| \{ `kind`: `"capability-route"`; `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`; `operation`: `string`; `effect`: `"read"` \| `"write"`; \} \| \{ `kind`: `"binding"`; `binding`: \| `"BACKGROUND"` \| `"GIT"` \| `"EVENTS"` \| `"APPS"` \| `"WORKFLOWS"` \| `"APP_STORAGE"` \| `"MEDIA"` \| `"COMPUTER"` \| `"INBOX"` \| `"AGENTS"`; `operation`: `string`; \} \| \{ `kind`: `"list-tools"`; \} \| \{ `kind`: `"backend"`; \} \| \{ `kind`: `"background"`; \} |
 
 #### Returns
 
@@ -2294,10 +745,19 @@ stay outside this pure gate.
 function fillableRoles(
   declaration,
   allows,
-): readonly ("files" | "shell" | "inbox" | "media" | "sessions" | "terminal")[];
+): readonly (
+  | "files"
+  | "settings"
+  | "shell"
+  | "inbox"
+  | "media"
+  | "sessions"
+  | "terminal"
+  | "pages"
+)[];
 ```
 
-A shell role is fillable only while its full-access capability is approved.
+A full-access role is fillable only while its capability is approved.
 
 #### Parameters
 
@@ -2308,8 +768,8 @@ A shell role is fillable only while its full-access capability is approved.
 
 #### Returns
 
-readonly (`"files"` \| `"shell"` \| `"inbox"` \| `"media"` \| `"sessions"` \|
-`"terminal"`)[]
+readonly ( \| `"files"` \| `"settings"` \| `"shell"` \| `"inbox"` \| `"media"`
+\| `"sessions"` \| `"terminal"` \| `"pages"`)[]
 
 ---
 
@@ -2329,37 +789,17 @@ Callers run each write inside their own store transaction.
 
 #### Returns
 
-| Name          | Type                                                                                                                                                                           | Description                                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read()`      | (`installationId`, `runningReleaseId`, `includeSelected`) => \| `Readonly`\<\{ `releaseId`: `string`; `target`: `string`; `state`: `"declined"` \| `"waiting"`; \}\> \| `null` | The update this installation keeps back from its running Release, if any.                                                                                                                       |
-| `isCurrent()` | (`installationId`, `runningReleaseId`, `answered`, `includeSelected`) => `boolean`                                                                                             | Whether exactly the update a person answered is still the one kept.                                                                                                                             |
-| `offer()`     | ( `installationId`, `runningReleaseId`, `update`, `offeredAt` ) => [`HeldUpdate`](#heldupdate)                                                                                 | Keep one update per installation. A different Release replaces the one waiting. A Release the person declined never asks again, and never takes the place of another that still waits for them. |
-| `decline()`   | ( `installationId`, `runningReleaseId`, `answered` ) => `boolean`                                                                                                              | Keep the running version; false when the update is not as it was read.                                                                                                                          |
-| `complete()`  | (`installationId`, `releaseId`) => `void`                                                                                                                                      | Activation completed: remove only the offer that actually succeeded.                                                                                                                            |
-| `choose()`    | (`installationId`, `releaseId`) => `void`                                                                                                                                      | A person chose this version, so nothing waits and it is not declined.                                                                                                                           |
-| `follow()`    | ( `installationId`, `previousReleaseId`, `runningReleaseId` ) => `void`                                                                                                        | The host itself moved the running version; what waited over the previous one still waits. A row bound to any other version stays void.                                                          |
-| `forget()`    | (`installationId`) => `void`                                                                                                                                                   | The installation is gone, and every question about it.                                                                                                                                          |
-
----
-
-### quotedAppName()
-
-```ts
-function quotedAppName(name): string;
-```
-
-An App's own name inside a sentence of ours: always in quotes it cannot close,
-on one line and bounded, so it never reads as the host speaking.
-
-#### Parameters
-
-| Parameter | Type     |
-| --------- | -------- |
-| `name`    | `string` |
-
-#### Returns
-
-`string`
+| Name            | Type                                                                                                                                                                           | Description                                                                                                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read()`        | (`installationId`, `runningReleaseId`, `includeSelected`) => \| `Readonly`\<\{ `releaseId`: `string`; `target`: `string`; `state`: `"declined"` \| `"waiting"`; \}\> \| `null` | The update this installation keeps back from its running Release, if any.                                                                                                                       |
+| `isCurrent()`   | (`installationId`, `runningReleaseId`, `answered`, `includeSelected`) => `boolean`                                                                                             | Whether exactly the update a person answered is still the one kept.                                                                                                                             |
+| `hasDeclined()` | (`installationId`) => `boolean`                                                                                                                                                | Whether any Release of this App was declined and not taken since.                                                                                                                               |
+| `offer()`       | ( `installationId`, `runningReleaseId`, `update`, `offeredAt` ) => [`HeldUpdate`](#heldupdate)                                                                                 | Keep one update per installation. A different Release replaces the one waiting. A Release the person declined never asks again, and never takes the place of another that still waits for them. |
+| `decline()`     | ( `installationId`, `runningReleaseId`, `answered` ) => `boolean`                                                                                                              | Keep the running version; false when the update is not as it was read.                                                                                                                          |
+| `complete()`    | (`installationId`, `releaseId`) => `void`                                                                                                                                      | Activation completed: remove only the offer that actually succeeded.                                                                                                                            |
+| `choose()`      | (`installationId`, `releaseId`) => `void`                                                                                                                                      | A person chose this version, so nothing waits and it is not declined.                                                                                                                           |
+| `follow()`      | ( `installationId`, `previousReleaseId`, `runningReleaseId` ) => `void`                                                                                                        | The host itself moved the running version; what waited over the previous one still waits. A row bound to any other version stays void.                                                          |
+| `forget()`      | (`installationId`) => `void`                                                                                                                                                   | The installation is gone, and every question about it.                                                                                                                                          |
 
 ---
 
@@ -2373,267 +813,14 @@ Merge any number of Apps into one combined, once-per-permission list.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role`    | `"member"` \| `"owner"` \| `"admin"` \| `null`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `apps`    | readonly `Readonly`\<\{ `name`: `string`; `capabilities`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`)[]; \}\>[] |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role`    | `"owner"` \| `"member"` \| `"admin"` \| `null`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `apps`    | readonly `Readonly`\<\{ `name`: `string`; `capabilities`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`)[]; `builtInAccess?`: `"team.shell"` \| `"team.settings"` \| `null`; `defaults?`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`)[]; `returning?`: readonly ( \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`)[]; \}\>[] |
 
 #### Returns
 
 [`InstallConfirmation`](#installconfirmation)
-
----
-
-### updateAsks()
-
-```ts
-function updateAsks(
-  approvedGrants,
-  running,
-  next,
-): readonly Readonly<{
-  capability:
-    | "computer.list"
-    | "computer.readFile"
-    | "computer.writeFile"
-    | "computer.execute"
-    | "apps.call"
-    | "approvals"
-    | "team.issue-index.read"
-    | "agent.list"
-    | "agent.manage"
-    | "agent.rename"
-    | "agent.avatar"
-    | "agent.instructions"
-    | "agent.toolPolicy"
-    | "agent.extensions"
-    | "agent.stop"
-    | "agent.read"
-    | "agent.send"
-    | "computer.create"
-    | "llm.generation"
-    | "media.generation"
-    | "media.share"
-    | "games:servers"
-    | "git.repository"
-    | "apps.open"
-    | "app.storage"
-    | "app.events.emit"
-    | "team.shell"
-    | "marketplace.browse"
-    | "marketplace.purchase"
-    | "workflow.run"
-    | "workflow.publish"
-    | "workflow.arm"
-    | "world"
-    | "channels.read"
-    | "channels.personal.manage"
-    | "billing.read";
-  operations: readonly string[];
-  added: boolean;
-}>[];
-```
-
-What a Release asks for that the running one did not: a capability it did not
-declare, or a new or changed operation inside an approved capability. Access the
-running Release declared and the owner withheld was already asked, so it is not
-asked again. With no readable running declaration everything that does not carry
-is asked.
-
-#### Parameters
-
-| Parameter        | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `approvedGrants` | readonly `Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>[] |
-| `running`        | \| `Readonly`\<\{ `artifactDigest`: `Sha256Digest`; `digest`: `Sha256Digest`; `capabilities`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; \}\>[]; \}\> \| `null`                                     |
-| `next`           | [`DeclaredOperations`](#declaredoperations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-
-#### Returns
-
-readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \|
-`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
-`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
-`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`; `operations`: readonly
-`string`[]; `added`: `boolean`; \}\>[]
-
----
-
-### applyGrantCommand()
-
-```ts
-function applyGrantCommand(
-  current,
-  rawCommand,
-  context,
-): Result<
-  {
-    authorityVersion: number;
-    declaredOperationsDigest: Sha256Digest;
-    approvedGrants: readonly Readonly<{
-      capability:
-        | "computer.list"
-        | "computer.readFile"
-        | "computer.writeFile"
-        | "computer.execute"
-        | "apps.call"
-        | "approvals"
-        | "team.issue-index.read"
-        | "agent.list"
-        | "agent.manage"
-        | "agent.rename"
-        | "agent.avatar"
-        | "agent.instructions"
-        | "agent.toolPolicy"
-        | "agent.extensions"
-        | "agent.stop"
-        | "agent.read"
-        | "agent.send"
-        | "computer.create"
-        | "llm.generation"
-        | "media.generation"
-        | "media.share"
-        | "games:servers"
-        | "git.repository"
-        | "apps.open"
-        | "app.storage"
-        | "app.events.emit"
-        | "team.shell"
-        | "marketplace.browse"
-        | "marketplace.purchase"
-        | "workflow.run"
-        | "workflow.publish"
-        | "workflow.arm"
-        | "world"
-        | "channels.read"
-        | "channels.personal.manage"
-        | "billing.read";
-      capabilityApproved: true;
-      operations: readonly string[];
-      fingerprints: Readonly<Record<string, string>>;
-      resources:
-        | "tenant-scope"
-        | readonly Readonly<{
-            kind: string;
-            id: string;
-          }>[];
-    }>[];
-    approval: Readonly<{
-      by:
-        | {
-            kind: "member";
-            memberId: string;
-          }
-        | {
-            kind: "agent";
-            agentId: string;
-          }
-        | {
-            kind: "team-key";
-            keyId: string;
-          };
-      at: number;
-      authorityVersion: number;
-    }> | null;
-  },
-  Readonly<{
-    kind: "refused";
-    code:
-      | "stale_authority"
-      | "not_approver"
-      | "owner_required"
-      | "not_declared"
-      | "invalid_command";
-  }>
->;
-```
-
-One host-independent approval policy; selection adds only accepted asks.
-
-#### Parameters
-
-| Parameter    | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `current`    | \| \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; \} \| `null` |
-| `rawCommand` | \| \{ `kind`: `"install"`; \} \| \{ `kind`: `"change-grants"`; `changes`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `grant`: \| `Readonly`\<\{ `operations`: readonly `string`[]; `resources`: `"tenant-scope"` \| readonly `Readonly`\<...\>[]; \}\> \| `null`; \}\>[]; \} \| \{ `kind`: `"select-release"`; \} \| \{ `kind`: `"delete"`; \}                                                                                                                                                                                                                                                                                                                  |
-| `context`    | [`GrantContext`](#grantcontext)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-
-#### Returns
-
-`Result`\<\{ `authorityVersion`: `number`; `declaredOperationsDigest`:
-`Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \|
-`"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \|
-`"computer.execute"` \| `"apps.call"` \| `"approvals"` \|
-`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
-`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
-`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
-`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`;
-`capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`:
-`Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"`
-\| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>[];
-`approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`:
-`string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`:
-`"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`:
-`number`; \}\> \| `null`; \}, `Readonly`\<\{ `kind`: `"refused"`; `code`: \|
-`"stale_authority"` \| `"not_approver"` \| `"owner_required"` \|
-`"not_declared"` \| `"invalid_command"`; \}\>\>
-
----
-
-### applyInstallationCommand()
-
-```ts
-function applyInstallationCommand(
-  current,
-  rawCommand,
-  context,
-): Result<
-  Readonly<{
-    next: Installation;
-    authorityChanged: boolean;
-  }>,
-  {
-    kind: "refused";
-    code:
-      | "unavailable"
-      | "stale_authority"
-      | "not_approver"
-      | "owner_required"
-      | "not_declared"
-      | "invalid_command"
-      | "release_app_mismatch";
-  }
->;
-```
-
-Pure transition; hosts retain transactions, receipts, epochs and delivery.
-
-#### Parameters
-
-| Parameter    | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `current`    | \| `Readonly`\<\{ `installationId`: `string`; `instanceId`: [`InstanceId`](index.md#instanceid) \| `null`; `appId`: `AppId`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `authority`: \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; \}; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \}\> \| `null` |
-| `rawCommand` | \| \{ `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `kind`: `"install"`; \} \| \{ `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `kind`: `"select-release"`; \} \| \{ `kind`: `"set-status"`; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \} \| \{ `kind`: `"change-grants"`; `changes`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `grant`: \| `Readonly`\<\{ `operations`: readonly `string`[]; `resources`: `"tenant-scope"` \| readonly `Readonly`\<...\>[]; \}\> \| `null`; \}\>[]; \}                                                                                                                    |
-| `context`    | [`InstallationContext`](#installationcontext)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-
-#### Returns
-
-`Result`\<`Readonly`\<\{ `next`: [`Installation`](#installation);
-`authorityChanged`: `boolean`; \}\>, \{ `kind`: `"refused"`; `code`: \|
-`"unavailable"` \| `"stale_authority"` \| `"not_approver"` \| `"owner_required"`
-\| `"not_declared"` \| `"invalid_command"` \| `"release_app_mismatch"`; \}\>
 
 ---
 
@@ -2768,7 +955,8 @@ function deriveDeclaredOperations(
         | "computer.readFile"
         | "computer.writeFile"
         | "computer.execute"
-        | "apps.call"
+        | "team.shell"
+        | "team.settings"
         | "approvals"
         | "team.issue-index.read"
         | "agent.list"
@@ -2782,15 +970,17 @@ function deriveDeclaredOperations(
         | "agent.read"
         | "agent.send"
         | "computer.create"
+        | "computer.manage"
         | "llm.generation"
         | "media.generation"
         | "media.share"
         | "games:servers"
         | "git.repository"
         | "apps.open"
+        | "apps.fork"
+        | "apps.call"
         | "app.storage"
         | "app.events.emit"
-        | "team.shell"
         | "marketplace.browse"
         | "marketplace.purchase"
         | "workflow.run"
@@ -2799,9 +989,13 @@ function deriveDeclaredOperations(
         | "world"
         | "channels.read"
         | "channels.personal.manage"
-        | "billing.read";
+        | "billing.read"
+        | "pages.read"
+        | "pages.manage";
       operations: readonly string[];
-      fingerprints: Readonly<Record<string, string>>;
+      fingerprints: z.ZodLazy<
+        z.ZodReadonly<z.ZodRecord<z.ZodString, z.ZodString>>
+      >;
     }>[];
   }>
 >;
@@ -2825,330 +1019,27 @@ host adapters.
 | `release.artifact.provenance.sourceTreeDigest`  | `Sha256Digest`                                                                                                                                                                                                                                                         |
 | `release.artifact.provenance.buildRecipeDigest` | `Sha256Digest`                                                                                                                                                                                                                                                         |
 | `declaration`                                   | `AppDeclaration`                                                                                                                                                                                                                                                       |
-| `descriptors`                                   | readonly [`CapabilityOperationDescriptor`](#capabilityoperationdescriptor)[]                                                                                                                                                                                           |
+| `descriptors`                                   | readonly `CapabilityOperationDescriptor`[]                                                                                                                                                                                                                             |
 
 #### Returns
 
 `Promise`\<`Readonly`\<\{ `artifactDigest`: `Sha256Digest`; `digest`:
 `Sha256Digest`; `capabilities`: readonly `Readonly`\<\{ `capability`: \|
 `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \|
-`"computer.execute"` \| `"apps.call"` \| `"approvals"` \|
+`"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \|
 `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
 `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
 `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
-`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
-`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`;
-`operations`: readonly `string`[]; `fingerprints`:
-`Readonly`\<`Record`\<`string`, `string`\>\>; \}\>[]; \}\>\>
-
----
-
-### pendingCapabilities()
-
-```ts
-function pendingCapabilities(
-  authority,
-  declaration,
-  declaredOperations,
-): readonly (
-  | "computer.list"
-  | "computer.readFile"
-  | "computer.writeFile"
-  | "computer.execute"
-  | "apps.call"
-  | "approvals"
-  | "team.issue-index.read"
-  | "agent.list"
-  | "agent.manage"
-  | "agent.rename"
-  | "agent.avatar"
-  | "agent.instructions"
-  | "agent.toolPolicy"
-  | "agent.extensions"
-  | "agent.stop"
-  | "agent.read"
-  | "agent.send"
-  | "computer.create"
-  | "llm.generation"
-  | "media.generation"
-  | "media.share"
-  | "games:servers"
-  | "git.repository"
-  | "apps.open"
-  | "app.storage"
-  | "app.events.emit"
-  | "team.shell"
-  | "marketplace.browse"
-  | "marketplace.purchase"
-  | "workflow.run"
-  | "workflow.publish"
-  | "workflow.arm"
-  | "world"
-  | "channels.read"
-  | "channels.personal.manage"
-  | "billing.read"
-)[];
-```
-
-Includes newly declared or changed operations and capabilities the owner has
-narrowed. The host sends grants already reduced by carryGrant, so a changed
-operation is absent from them exactly as a new one is.
-
-#### Parameters
-
-| Parameter                  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `authority`                | \{ `approvedGrants`: readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]; \} |
-| `authority.approvedGrants` | readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]                          |
-| `declaration`              | `Pick`\<`AppDeclaration`, `"capabilities"`\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `declaredOperations`       | [`DeclaredOperations`](#declaredoperations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-
-#### Returns
-
-readonly ( \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"`
-\| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
-`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
-`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
-`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`)[]
-
----
-
-### grantRequestFor()
-
-```ts
-function grantRequestFor(
-  authority,
-  facts,
-  request,
-  window,
-): GrantRequestDecision;
-```
-
-Bound the real SDK request; an Allow never silently widens selected resources.
-
-#### Parameters
-
-| Parameter                            | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `authority`                          | \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; \} |
-| `authority.authorityVersion`         | `number`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `authority.declaredOperationsDigest` | `Sha256Digest`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `authority.approvedGrants`           | readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>[]                                                                                                                                                                                                                                                                                                                                                             |
-| `authority.approval`                 | \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `facts`                              | `Readonly`\<\{ `declaration`: `Pick`\<`AppDeclaration`, `"capabilities"`\>; `declaredOperations`: [`DeclaredOperations`](#declaredoperations); \}\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `request`                            | `AppPermissionRequest`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `window`                             | `Readonly`\<\{ `computerId`: `string` \| `null`; \}\>                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-
-#### Returns
-
-[`GrantRequestDecision`](#grantrequestdecision)
-
----
-
-### draftOf()
-
-```ts
-function draftOf(authority): PermissionDraft;
-```
-
-The saved operation ceiling is the starting point, including empty operation
-rows.
-
-#### Parameters
-
-| Parameter                  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `authority`                | \{ `approvedGrants`: readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]; \} |
-| `authority.approvedGrants` | readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]                          |
-
-#### Returns
-
-[`PermissionDraft`](#permissiondraft)
-
----
-
-### editPermissions()
-
-```ts
-function editPermissions(draft, edit, declared): PermissionDraft;
-```
-
-An edit changes one capability; unrelated saved operations and scopes are
-retained.
-
-#### Parameters
-
-| Parameter  | Type                                        |
-| ---------- | ------------------------------------------- |
-| `draft`    | [`PermissionDraft`](#permissiondraft)       |
-| `edit`     | [`PermissionEdit`](#permissionedit)         |
-| `declared` | [`DeclaredOperations`](#declaredoperations) |
-
-#### Returns
-
-[`PermissionDraft`](#permissiondraft)
-
----
-
-### planGrantChange()
-
-```ts
-function planGrantChange(
-  baseline,
-  draft,
-): readonly Readonly<{
-  capability:
-    | "computer.list"
-    | "computer.readFile"
-    | "computer.writeFile"
-    | "computer.execute"
-    | "apps.call"
-    | "approvals"
-    | "team.issue-index.read"
-    | "agent.list"
-    | "agent.manage"
-    | "agent.rename"
-    | "agent.avatar"
-    | "agent.instructions"
-    | "agent.toolPolicy"
-    | "agent.extensions"
-    | "agent.stop"
-    | "agent.read"
-    | "agent.send"
-    | "computer.create"
-    | "llm.generation"
-    | "media.generation"
-    | "media.share"
-    | "games:servers"
-    | "git.repository"
-    | "apps.open"
-    | "app.storage"
-    | "app.events.emit"
-    | "team.shell"
-    | "marketplace.browse"
-    | "marketplace.purchase"
-    | "workflow.run"
-    | "workflow.publish"
-    | "workflow.arm"
-    | "world"
-    | "channels.read"
-    | "channels.personal.manage"
-    | "billing.read";
-  grant: Readonly<{
-    operations: readonly string[];
-    resources:
-      | "tenant-scope"
-      | readonly Readonly<{
-          kind: string;
-          id: string;
-        }>[];
-  }> | null;
-}>[];
-```
-
-Only touched capability rows cross the save boundary.
-
-#### Parameters
-
-| Parameter                 | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `baseline`                | \{ `approvedGrants`: readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]; \} |
-| `baseline.approvedGrants` | readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]                          |
-| `draft`                   | [`PermissionDraft`](#permissiondraft)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-
-#### Returns
-
-readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \|
-`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
-`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+\| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
 `"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
-`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`; `grant`: \| `Readonly`\<\{
-`operations`: readonly `string`[]; `resources`: \| `"tenant-scope"` \| readonly
-`Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\> \| `null`; \}\>[]
-
----
-
-### rebaseDraft()
-
-```ts
-function rebaseDraft(draft, baseline, current): PermissionDraft;
-```
-
-A conflict preserves the person's edits while taking fresh untouched
-capabilities.
-
-#### Parameters
-
-| Parameter                 | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `draft`                   | [`PermissionDraft`](#permissiondraft)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `baseline`                | \{ `approvedGrants`: readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]; \} |
-| `baseline.approvedGrants` | readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]                          |
-| `current`                 | \{ `approvedGrants`: readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]; \} |
-| `current.approvedGrants`  | readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]                          |
-
-#### Returns
-
-[`PermissionDraft`](#permissiondraft)
-
----
-
-### permissionScreen()
-
-```ts
-function permissionScreen(input): PermissionScreen;
-```
-
-Every declared permission is visible, including removable saved resources no
-longer listed by the host.
-
-#### Parameters
-
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | `Omit`\<\{ `authority`: \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; \}; `declaredOperations`: \{ `artifactDigest`: `Sha256Digest`; `digest`: `Sha256Digest`; `capabilities`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; \}\>[]; \}; \}, `"authority"`\> & `Readonly`\<\{ `authority`: \{ `approvedGrants`: readonly `Pick`\<`Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<..., ...\>\>; `resources`: `"tenant-scope"` \| readonly ...[]; \}\>\>, `"operations"` \| `"capability"` \| `"resources"`\>[]; \}; `resources`: readonly [`ResourceOption`](#resourceoption)[]; `canEdit`: `boolean`; \}\> |
-
-#### Returns
-
-[`PermissionScreen`](#permissionscreen)
-
----
-
-### appCallTargetName()
-
-```ts
-function appCallTargetName(directory, appId): string;
-```
-
-The directory's display name for an App-call target, else the shared plain copy.
-
-#### Parameters
-
-| Parameter   | Type                                                                                                                                                                                                              |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `directory` | \| `Readonly`\<\{ `apps`: readonly `Readonly`\<\{ `appId`: `string`; `displayName?`: `string`; \}\>[]; `installing?`: readonly `Readonly`\<\{ `appId?`: `string`; `displayName`: `string`; \}\>[]; \}\> \| `null` |
-| `appId`     | `string`                                                                                                                                                                                                          |
-
-#### Returns
-
-`string`
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
+`"pages.manage"`; `operations`: readonly `string`[]; `fingerprints`:
+`z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<`z.ZodString`, `z.ZodString`\>\>\>;
+\}\>[]; \}\>\>
 
 ---
 
@@ -3159,7 +1050,8 @@ function describeUpdate(
    held,
    approvedGrants,
    running,
-   next
+   next,
+   byHand?
 ): Promise<Readonly<{
   running:   | Readonly<{
      artifactDigest: Sha256Digest;
@@ -3169,7 +1061,8 @@ function describeUpdate(
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
-           | "apps.call"
+           | "team.shell"
+           | "team.settings"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -3183,15 +1076,17 @@ function describeUpdate(
            | "agent.read"
            | "agent.send"
            | "computer.create"
+           | "computer.manage"
            | "llm.generation"
            | "media.generation"
            | "media.share"
            | "games:servers"
            | "git.repository"
            | "apps.open"
+           | "apps.fork"
+           | "apps.call"
            | "app.storage"
            | "app.events.emit"
-           | "team.shell"
            | "marketplace.browse"
            | "marketplace.purchase"
            | "workflow.run"
@@ -3200,9 +1095,11 @@ function describeUpdate(
            | "world"
            | "channels.read"
            | "channels.personal.manage"
-           | "billing.read";
+           | "billing.read"
+           | "pages.read"
+           | "pages.manage";
         operations: readonly string[];
-        fingerprints: Readonly<Record<..., ...>>;
+        fingerprints: z.ZodLazy<z.ZodReadonly<...>>;
      }>[];
    }>
      | null;
@@ -3211,7 +1108,8 @@ function describeUpdate(
         | "computer.readFile"
         | "computer.writeFile"
         | "computer.execute"
-        | "apps.call"
+        | "team.shell"
+        | "team.settings"
         | "approvals"
         | "team.issue-index.read"
         | "agent.list"
@@ -3225,15 +1123,17 @@ function describeUpdate(
         | "agent.read"
         | "agent.send"
         | "computer.create"
+        | "computer.manage"
         | "llm.generation"
         | "media.generation"
         | "media.share"
         | "games:servers"
         | "git.repository"
         | "apps.open"
+        | "apps.fork"
+        | "apps.call"
         | "app.storage"
         | "app.events.emit"
-        | "team.shell"
         | "marketplace.browse"
         | "marketplace.purchase"
         | "workflow.run"
@@ -3242,7 +1142,9 @@ function describeUpdate(
         | "world"
         | "channels.read"
         | "channels.personal.manage"
-        | "billing.read";
+        | "billing.read"
+        | "pages.read"
+        | "pages.manage";
      operations: readonly string[];
      added: boolean;
   }>[];
@@ -3272,47 +1174,51 @@ to anything but this exact list.
 
 #### Parameters
 
-| Parameter        | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `held`           | [`AnsweredUpdate`](#answeredupdate)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `approvedGrants` | readonly `Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>[] |
-| `running`        | \| `Readonly`\<\{ `artifactDigest`: `Sha256Digest`; `digest`: `Sha256Digest`; `capabilities`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; \}\>[]; \}\> \| `null`                                     |
-| `next`           | [`DeclaredOperations`](#declaredoperations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Parameter        | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `held`           | `AnsweredUpdate`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `approvedGrants` | readonly `Readonly`\<`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<`z.ZodString`, `z.ZodString`\>\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: `string`; `id`: `string`; \}\>[]; \}\>\>[] |
+| `running`        | \| `Readonly`\<\{ `artifactDigest`: `Sha256Digest`; `digest`: `Sha256Digest`; `capabilities`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`; `operations`: readonly `string`[]; `fingerprints`: `z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<`z.ZodString`, `z.ZodString`\>\>\>; \}\>[]; \}\> \| `null`                                     |
+| `next`           | `DeclaredOperations`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `byHand?`        | `DecidedByHand`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 #### Returns
 
 `Promise`\<`Readonly`\<\{ `running`: \| `Readonly`\<\{ `artifactDigest`:
 `Sha256Digest`; `digest`: `Sha256Digest`; `capabilities`: readonly
 `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"`
-\| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
-`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
-`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
-`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`;
-`operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<...,
-...\>\>; \}\>[]; \}\> \| `null`; `asks`: readonly `Readonly`\<\{ `capability`:
-\| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \|
-`"computer.execute"` \| `"apps.call"` \| `"approvals"` \|
-`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
-`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
-`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
-`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`;
-`operations`: readonly `string`[]; `added`: `boolean`; \}\>[]; `view`: \{
-`releaseId`: `string`; `declaredOperationsDigest`: `Sha256Digest`; `asksDigest`:
-`Sha256Digest`; `state`: `"declined"` \| `"waiting"`; `followsDefault?`: `true`;
-`asks`: readonly `Readonly`\<\{ `label`: `string`; `description`: `string`;
-`warning`: `string` \| `null`; `details`: readonly `string`[]; `calls`: readonly
-`Readonly`\<\{ `appId`: `string`; `method`: `string`; \}\>[]; \}\>[]; \}; \}\>\>
+`"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \|
+`"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \|
+`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
+`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
+`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \|
+`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
+`"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
+`"pages.manage"`; `operations`: readonly `string`[]; `fingerprints`:
+`z.ZodLazy`\<`z.ZodReadonly`\<...\>\>; \}\>[]; \}\> \| `null`; `asks`: readonly
+`Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
+`"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \|
+`"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \|
+`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
+`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
+`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \|
+`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
+`"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
+`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
+`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
+`"pages.manage"`; `operations`: readonly `string`[]; `added`: `boolean`; \}\>[];
+`view`: \{ `releaseId`: `string`; `declaredOperationsDigest`: `Sha256Digest`;
+`asksDigest`: `Sha256Digest`; `state`: `"declined"` \| `"waiting"`;
+`followsDefault?`: `true`; `asks`: readonly `Readonly`\<\{ `label`: `string`;
+`description`: `string`; `warning`: `string` \| `null`; `details`: readonly
+`string`[]; `calls`: readonly `Readonly`\<\{ `appId`: `string`; `method`:
+`string`; \}\>[]; \}\>[]; \}; \}\>\>
 
 ---
 
@@ -3326,10 +1232,10 @@ Whether a person's answer is to this update exactly as it is now.
 
 #### Parameters
 
-| Parameter           | Type                                                        |
-| ------------------- | ----------------------------------------------------------- |
-| `decision`          | `Omit`\<[`UpdateDecision`](#updatedecision), `"decision"`\> |
-| `__namedParameters` | [`DescribedUpdate`](#describedupdate)                       |
+| Parameter           | Type                                     |
+| ------------------- | ---------------------------------------- |
+| `decision`          | `Omit`\<`UpdateDecision`, `"decision"`\> |
+| `__namedParameters` | [`DescribedUpdate`](#describedupdate)    |
 
 #### Returns
 

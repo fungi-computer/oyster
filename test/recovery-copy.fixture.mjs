@@ -5,7 +5,10 @@ import { guestLimits } from "../src/guest-policy.js";
 import { release } from "./apps-fixture.js";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { instanceIds, instanceIdSchema } from "../src/instance-id.js";
+import {
+  instanceIds,
+  instanceIdSchema,
+} from "@fungi.computer/nacre/app-permissions";
 import { createCloudflareAppTestCopies } from "../src/cloudflare.js";
 
 export class RecoverySentinel extends DurableObject {

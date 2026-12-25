@@ -4,7 +4,7 @@ import * as Exit from "effect/Exit";
 import * as Semaphore from "effect/Semaphore";
 import { defineIdFamily } from "@fungi.computer/cairn/id";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
-import { ownerCodec } from "./apps/installation.js";
+import { ownerCodec } from "@fungi.computer/nacre/app-permissions";
 import { installationRequestIdSchema } from "./installation-operation.js";
 import { AppInstanceError, selectionSchema, type Instance } from "./index.js";
 

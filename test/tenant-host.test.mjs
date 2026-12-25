@@ -16,7 +16,7 @@ import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { fromNodeSqlite as fromNodeSqliteEarTag } from "@fungi.computer/ear-tag/keys/node";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
 import { backendMediaType } from "@fungi.computer/puffball/backend";
-import { instanceIds } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { BOOT_CAPABILITY_HEADER } from "../dist/boot-capability.js";
 import { defaultTenant, tenantIdSchema, tenantScope } from "../dist/tenant.js";
 import { serveHost } from "../dist/authorization.js";

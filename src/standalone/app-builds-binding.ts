@@ -15,7 +15,7 @@ import type { InvocationFrame } from "../invocation.js";
 import type { OysterBindingContext, OysterBindingResult } from "../workers.js";
 import { verifyRelease } from "../release.js";
 import { repositoryWorkflowSourceSchema } from "@fungi.computer/workflows-wire";
-import { installationIdSchema } from "../apps/index.js";
+import { installationIdSchema } from "@fungi.computer/nacre/app-permissions";
 import { appIdSchema, releaseSchema } from "@fungi.computer/puffball/effect";
 import { gitRepositoryNameSchema } from "@fungi.computer/puffball/git-representation";
 import type { TenantPrincipal, TenantScope } from "../tenant.js";
@@ -230,7 +230,7 @@ export async function dispatchAppsBuildsBinding(
       case "invalid_app":
         return {
           status: 400,
-          body: { error: "Repository has no valid root App manifest" },
+          body: { error: result.reason },
         };
       case "conflict":
         return {

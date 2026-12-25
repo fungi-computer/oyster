@@ -64,7 +64,7 @@ describe("built Oyster npm bin symlink", () => {
     expect(finished.stderr).toBe("");
     expect(finished.stdout).toContain("Usage: oyster install-apps");
     expect(finished.stdout).toContain("OYSTER_URL");
-    expect(finished.stdout).toContain("seven starter Apps");
+    expect(finished.stdout).toContain("eight starter Apps");
     expect(finished.stdout).toContain(
       "For a local trial, run `oyster try`; it sets up its Computer and starter Apps.",
     );

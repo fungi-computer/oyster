@@ -86,7 +86,7 @@ export const CLOUD_BROWSER_DESCRIPTIONS = Object.freeze({
     "Capture a PNG screenshot of an open session's page and save it to a Computer path; returns the saved byte count, never the bytes.",
   pdf: "Render an open session's page to PDF and save it to a Computer path; returns the saved byte count, never the bytes.",
   handoff:
-    "Pause an open session so the person can take over for a login or captcha. In a channel conversation the owner is notified and takes over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that.",
+    "Pause an open session so the person can take over for a login or captcha. In a channel conversation the browser is closed and the owner is notified to take the conversation over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that.",
   close: "End a driven session and release its lease.",
 } as const);
 
@@ -507,17 +507,19 @@ function buildCloudBrowserModule(options: SessionBrowser) {
 }
 
 /**
- * How a host hands a paused lease to a person. A channel Session (a website
- * visitor) takes the conversation handoff; every other Session gets the live
- * view and asks the person itself.
+ * How a host brings a person in. A channel Session (a website visitor) has
+ * nobody to show the live view to, so its browser is closed and the
+ * conversation is handed off; every other Session's lease is paused, and the
+ * Session gets the live view and asks the person itself.
  */
 export type BrowserHandoffPorts = Readonly<{
-  /**
-   * Request the channel conversation handoff for this Session. True when the
-   * Session is a channel conversation and was handed off; false for any other
-   * Session. `null` when the host has no conversations owner.
-   */
-  channel: ((sessionId: string, reason: string) => boolean) | null;
+  /** The host's channel conversations, or `null` when it has no owner for them. */
+  channel: Readonly<{
+    /** Whether this Session serves a channel conversation. */
+    isChannelSession: (sessionId: string) => boolean;
+    /** Ask the owner's Team to take this Session's conversation over. */
+    request: (sessionId: string, reason: string) => void;
+  }> | null;
   /** The host-relative live-view path for one lease of this Session's owner. */
   viewPath: (
     owner: Readonly<{ teamId: string; agentId: string }>,
@@ -623,10 +625,28 @@ export function browserCapabilitySource(
         quickReads: deps.quickReads,
         saveFile: deps.saveFile,
         handoff: async (leaseId, reason) => {
+          const { channel } = deps.handoff;
+          if (channel?.isChannelSession(sessionId)) {
+            tracked.add(leaseId);
+            try {
+              await deps.browser.call(
+                owner,
+                { kind: "close", leaseId },
+                AbortSignal.timeout(10_000),
+              );
+              tracked.delete(leaseId);
+            } catch (cause) {
+              if (cause instanceof CloudBrowserLeaseNotFound) throw cause;
+              // Still tracked, so run end closes it again; the visitor's
+              // request for a person doesn't wait for that.
+              if (!(cause instanceof CloudBrowserCreditDenied))
+                reportCaughtError(cause);
+            }
+            channel.request(sessionId, `cloud browser: ${reason}`);
+            return { status: "handed_off" };
+          }
           await deps.browser.handoff(owner, leaseId);
           tracked.delete(leaseId);
-          if (deps.handoff.channel?.(sessionId, `cloud browser: ${reason}`))
-            return { status: "handed_off" };
           return { paused: true, view: deps.handoff.viewPath(owner, leaseId) };
         },
       });

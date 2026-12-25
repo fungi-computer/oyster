@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { memoryOwnerSessions } from "../owner-sessions.fixture.js";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ownerOrKeyAuth } from "../../src/auth.js";
 import { serveHost } from "../../src/authorization.js";
@@ -367,4 +367,64 @@ describe("the owner's Discord controls", () => {
     expect(refused.status).toBe(400);
     expect(calls).toEqual(["create"]);
   });
+});
+
+it("removes a replaced bot token before telling the Agent of a new keep-period", async () => {
+  const f = directoryFixture();
+  const created = await f.directory.discordCreate(
+    owner,
+    input(f.agent.agentId),
+    "request-1",
+  );
+  if ("error" in created) throw new Error(created.error);
+  const heldAtTell: number[] = [];
+  Object.defineProperty(f.env, "AGENTS", {
+    value: {
+      getByName: () => ({
+        channelRetentionChanged: () => {
+          heldAtTell.push(credentials(f.kv).length);
+          return Promise.resolve();
+        },
+      }),
+    },
+  });
+  const updated = await f.directory.discordUpdate(owner, created.bindingId, {
+    expectedVersion: created.authorityVersion,
+    botToken: otherBotToken,
+    retentionDays: 30,
+  });
+  if ("error" in updated) throw new Error(updated.error);
+  expect(heldAtTell).toEqual([1]);
+});
+
+it("tells the Agent of a new keep-period when the old token cannot be removed", async () => {
+  const f = directoryFixture();
+  const created = await f.directory.discordCreate(
+    owner,
+    input(f.agent.agentId),
+    "request-1",
+  );
+  if ("error" in created) throw new Error(created.error);
+  const told: string[] = [];
+  Object.defineProperty(f.env, "AGENTS", {
+    value: {
+      getByName: () => ({
+        channelRetentionChanged: (bindingId: string) => {
+          told.push(bindingId);
+          return Promise.resolve();
+        },
+      }),
+    },
+  });
+  vi.spyOn(f.kv, "delete").mockImplementationOnce(() => {
+    throw new Error("store unavailable");
+  });
+  await expect(
+    f.directory.discordUpdate(owner, created.bindingId, {
+      expectedVersion: created.authorityVersion,
+      botToken: otherBotToken,
+      retentionDays: 30,
+    }),
+  ).rejects.toThrow("store unavailable");
+  expect(told).toEqual([created.bindingId]);
 });

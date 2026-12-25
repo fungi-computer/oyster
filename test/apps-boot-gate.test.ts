@@ -3,12 +3,12 @@ import * as Effect from "effect/Effect";
 import { parseReleaseId } from "@fungi.computer/puffball";
 import {
   createAppInstance,
-  instanceIds,
   type Backend,
   type Instance,
   type InstancePorts,
   type OwnerState,
 } from "../src/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { release } from "./apps-fixture.js";
 import {
   BootGateError,

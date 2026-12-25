@@ -944,7 +944,19 @@ function htmlCommandFailure(code: number, stderr: string): BuildCommandError {
   const npm = lines.findIndex((line) => line.startsWith("npm error code "));
   if (npm !== -1)
     return new BuildCommandError(
-      `${status}: ${lines.slice(npm, npm + 2).join("\n")}`,
+      `${status}: ${[
+        lines[npm],
+        // npm names a package its lockfile lacks after a long general sentence,
+        // which alone can fill a diagnostic, so the names go first.
+        ...new Set(
+          lines.filter((line) =>
+            /^npm error (?:Missing|Invalid): /u.test(line),
+          ),
+        ),
+      ]
+        .slice(0, 4)
+        .concat(lines.slice(npm + 1, npm + 2))
+        .join("\n")}`,
       lines[npm]?.slice("npm error code ".length),
     );
   // The bundler prints its reason, then "╭─[ file:line:column ]" above the code.

@@ -24,7 +24,7 @@ import type { HostActor } from "@fungi.computer/puffball/app-method-runtime";
 import { defineIdFamily } from "@fungi.computer/cairn/id";
 
 import type { AppDeclaration } from "@fungi.computer/puffball/app";
-import type { Installation } from "./apps/installation.js";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
 
 /** Installation-scoped storage; transport and credentials stay with its provider adapter. */
 export type GitStore = GitBinding;

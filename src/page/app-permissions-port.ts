@@ -10,7 +10,7 @@ import {
   installationDeadlineMs,
   installationFailurePhase,
   type InstallationPhase,
-} from "../installation-progress.js";
+} from "@fungi.computer/nacre/app-permissions";
 import { instanceRefusalBody } from "../instance-refusal.js";
 import * as Schema from "effect/Schema";
 import {
@@ -20,7 +20,7 @@ import {
   type AppPermissionsPort,
   type PermissionSubmission,
   type UpdateAnswer,
-} from "../apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 /** A settlement the host explains in its own words. */
 const failureSchema = Schema.fromJsonString(

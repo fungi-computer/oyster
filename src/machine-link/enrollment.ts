@@ -139,12 +139,7 @@ export function createMachineEnrollment(options: {
         .toArray()[0];
       if (prior !== undefined) {
         const row = rowSchema.parse(prior);
-        if (
-          row.member_id !== memberId ||
-          row.client_id !== member.clientId ||
-          row.login_id !== member.loginId ||
-          row.input !== canonical
-        )
+        if (row.member_id !== memberId || row.input !== canonical)
           throw new MachineEnrollmentRefused("request_conflict");
         const revoked = z
           .object({ revoked: z.number() })
@@ -157,6 +152,14 @@ export function createMachineEnrollment(options: {
               .toArray()[0],
           ).revoked;
         if (revoked !== 0) throw new MachineEnrollmentRefused("device_revoked");
+        // A new sign-in by the same person on the same machine: the replayed
+        // receipt moves the device to the login that was just admitted.
+        owner.sql.exec(
+          "UPDATE hub_machine_devices SET client_id = ?, login_id = ? WHERE device_id = ?",
+          member.clientId,
+          member.loginId,
+          row.device_id,
+        );
         return { deviceId: row.device_id, agents: mappings(row.device_id) };
       }
       // Bound retained identity/replay history, including revoked devices;

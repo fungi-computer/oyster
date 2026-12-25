@@ -12,7 +12,10 @@ import {
 import { computerList } from "@fungi.computer/agar/computer";
 import { agentApprovalRoutes, type OysterAgents } from "../agents.js";
 import type { LiveOysterKey } from "../keys.js";
-import type { Installation, ResourceRef } from "../apps/index.js";
+import type {
+  Installation,
+  ResourceRef,
+} from "@fungi.computer/nacre/app-permissions";
 import { fileCapabilities, type FileSource } from "../files.js";
 import {
   createOyster,
@@ -21,7 +24,7 @@ import {
   type OysterCapability,
   type OysterHost,
 } from "../host.js";
-import { instanceIds } from "../index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { sha256, verifyRelease } from "../release.js";
 import { approvedInstallation } from "./installation.js";
 import { defaultTenant } from "../tenant.js";
@@ -38,6 +41,8 @@ export type CapabilityFixtureOptions = Readonly<{
   fileSource?: FileSource;
   /** Capabilities the owner narrowed to exactly these resources. */
   selected?: Partial<Record<AppCapabilityId, readonly ResourceRef[]>>;
+  /** Capabilities the owner approved for only these operations. */
+  operations?: Partial<Record<AppCapabilityId, readonly string[]>>;
   /** `false` clears the owner's approval after install. */
   admitted?: boolean;
   authenticate?: (request: Request) => Promise<OysterAuthResult>;
@@ -137,6 +142,7 @@ export async function capabilityFixture(
     declaration: declaration ?? emptyAppDeclaration,
     descriptors: capabilities,
     selected: options.selected ?? {},
+    operations: options.operations ?? {},
   });
   if (options.admitted === false)
     installation = {

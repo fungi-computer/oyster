@@ -2,7 +2,7 @@ import { APP_RIGHTS, type AppPermissions } from "@fungi.computer/agar";
 import {
   pendingCapabilities,
   type AppPermissionsViewData,
-} from "../apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 /**
  * Which of an App's declared rights its owner's grants cover. Reads the same

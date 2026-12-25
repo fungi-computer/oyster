@@ -33,7 +33,7 @@ import { invocationCallerContext } from "@fungi.computer/oyster/invocation";
 import { appApprovalInstructions } from "@fungi.computer/oyster/mcp";
 import { defaultTenant, tenantScope } from "@fungi.computer/oyster/tenant";
 import { deriveDeclaredOperations } from "@fungi.computer/oyster/apps";
-import { instanceIds } from "@fungi.computer/oyster";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
   approvedInstallation,
   capabilityFixture,
@@ -669,7 +669,11 @@ test("standalone owner attaches fleet and configured Computers without an App, r
         providerStatus = 401;
         const rejected = await send("/api/model-keys", "POST", sealBody);
         assert.equal(rejected.status, 422);
-        assert.deepEqual(await rejected.json(), { error: "key_rejected" });
+        assert.deepEqual(await rejected.json(), {
+          error: "key_rejected",
+          message:
+            "OpenAI rejected this key (401). Check that you copied all of it and that it still works there.",
+        });
         providerStatus = 200;
         const sealed = await send("/api/model-keys", "POST", sealBody);
         assert.equal(sealed.status, 201);
@@ -4853,7 +4857,10 @@ for (const binding of [false, true]) {
           assert.equal(lease.failureReason(result), result.errorMessage);
           assert.doesNotMatch(result.errorMessage, /retry|try again/iu);
         } else if (!(binding && code === "rate_limit_exceeded")) {
-          assert.match(result.errorMessage, /Retry the request\./u);
+          assert.match(
+            result.errorMessage,
+            /^(The model provider|We could not reach)/u,
+          );
         }
         assert.equal(requests, 1);
         assert.equal(lease.retryable(result), expectRetryable);

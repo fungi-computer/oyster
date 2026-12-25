@@ -9,17 +9,16 @@ import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { createAppBuild } from "@fungi.computer/puffball/app";
 import { backendMediaType } from "@fungi.computer/puffball/backend";
-import {
-  applyInstallationCommand,
-  deriveDeclaredOperations,
-} from "../dist/apps/index.js";
+import { deriveDeclaredOperations } from "../dist/apps/index.js";
+import { applyInstallationCommand } from "@fungi.computer/nacre/app-permissions";
 import { defaultTenant, tenantIdSchema } from "../dist/tenant.js";
 import * as Schema from "effect/Schema";
 import * as Result from "effect/Result";
 import { approvedInstallation } from "../dist/testing/index.js";
 import { selectionOf } from "../dist/index.js";
 import { admittedCallerFacts } from "../dist/invocation.js";
-import { instanceIds, appInstanceErrorCodeSchema } from "../dist/index.js";
+import { appInstanceErrorCodeSchema } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { createFrameBindingWire } from "../dist/frame-binding-wire.js";
 import { sha256, verifyRelease } from "../dist/release.js";
 import { withBackendConstruction } from "./boot-construction.fixture.ts";

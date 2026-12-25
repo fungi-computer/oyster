@@ -4,7 +4,7 @@ import type {
   AppCapabilityId,
   AppDeclaration,
 } from "@fungi.computer/puffball/app";
-import { instanceIds } from "../src/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { deriveDeclaredOperations } from "../src/apps/operations.js";
 import {
   applyGrantCommand,
@@ -13,8 +13,8 @@ import {
   carryGrant,
   unstampedFingerprint,
   type DeclaredOperations,
-} from "../src/apps/installation.js";
-import { pendingCapabilities } from "../src/apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
+import { pendingCapabilities } from "@fungi.computer/nacre/app-permissions";
 import {
   admits,
   admitMethodMetadata,
@@ -575,6 +575,19 @@ it("refuses the New Computer route to an App whose approved rights do not includ
       effect: "write",
     }).kind,
   ).toBe("refused");
+});
+
+it("refuses the internet and detach controls to an App that may only run commands", async () => {
+  const current = await approvedFacts();
+  for (const method of ["setInternetAccess", "detachLocal"])
+    expect(
+      admits(current, {
+        kind: "capability-route",
+        capability: "computer.manage",
+        operation: `route:computer.instrument.control:${method}`,
+        effect: "write",
+      }).kind,
+    ).toBe("refused");
 });
 
 it("maps unsupported declared input schemas to a typed refusal without compiler diagnostics", async () => {
@@ -1206,7 +1219,7 @@ it("capture uses the same principal ceiling as ordinary invocation", async () =>
   }
 });
 
-import { installationSchema } from "../src/apps/installation.js";
+import { installationSchema } from "@fungi.computer/nacre/app-permissions";
 import { sha256DigestSchema } from "@fungi.computer/puffball/effect";
 
 it("rejects a false stored capability marker before metadata admission", async () => {

@@ -23,7 +23,7 @@ import { fileURLToPath, URL } from "node:url";
 import { installRelease, packRelease } from "../dist/pack.js";
 import { approvedInstallation } from "../dist/testing/index.js";
 import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
-import { instanceIds } from "../dist/instance-id.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { htmlBuildProgram } from "../dist/build/snapshot-program-scripts.js";
 
 const assets = {
@@ -409,6 +409,20 @@ test("installRelease uploads, submits once and awaits the correlated owner compl
     timeout.mock.calls.map((call) => call.arguments[0]),
     [20 * 60_000],
   );
+  // `oyster try` installs this way at every start: a removed App stays off.
+  assert.equal("addBack" in body, false);
+  requests.length = 0;
+  await installRelease({
+    directory: options.outDirectory,
+    url: `http://127.0.0.1:${String(server.address().port)}`,
+    key: "owner-key",
+    installationId: "fixture-app",
+    addBack: true,
+  });
+  const asked = requests.find(
+    (request) => request.url === "/api/installations",
+  );
+  assert.equal(JSON.parse(asked.body).addBack, true);
 });
 
 test("an already cancelled pack leaves source and output untouched", async (t) => {

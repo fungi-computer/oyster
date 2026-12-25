@@ -11,19 +11,14 @@ import { DatabaseSync } from "node:sqlite";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { createAppStorage } from "@fungi.computer/oyster/app-storage";
-import {
-  AppInstanceError,
-  createAppInstance,
-  instanceIds,
-} from "@fungi.computer/oyster";
+import { AppInstanceError, createAppInstance } from "@fungi.computer/oyster";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
   createInvocationGate,
   invocationFacts,
 } from "@fungi.computer/oyster/invocation";
-import {
-  capabilityDescriptorSchema,
-  createOyster,
-} from "@fungi.computer/oyster/host";
+import { createOyster } from "@fungi.computer/oyster/host";
+import { capabilityDescriptorSchema } from "@fungi.computer/nacre/app-permissions";
 import * as Schema from "effect/Schema";
 import {
   normalizeAppPublisherRecipe,

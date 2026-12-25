@@ -1,5 +1,5 @@
 import type { InstallationOperation } from "./installation-operation.js";
-import type { InstallationPhase } from "./installation-progress.js";
+import type { InstallationPhase } from "@fungi.computer/nacre/app-permissions";
 /** An operation that has left pending. */
 export type InstallationCompletion = Exclude<
   InstallationOperation,

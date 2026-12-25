@@ -253,6 +253,9 @@ export function standaloneWebsiteApp() {
         onError: (cause) => {
           console.error("website turnstile verification failed", cause);
         },
+        onRefusal: (refusal) => {
+          console.warn("website turnstile refused", refusal);
+        },
       };
     },
     assetPath: (kind) =>

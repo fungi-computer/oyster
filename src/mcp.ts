@@ -25,10 +25,14 @@ import {
   requiresHumanApproval,
   type AppCapabilityId,
 } from "@fungi.computer/puffball";
-import type { DeclaredOperations, Installation } from "./apps/installation.js";
+import type {
+  DeclaredOperations,
+  Installation,
+} from "@fungi.computer/nacre/app-permissions";
 import {
   keyCallerContext,
   admittedMethodCallerFacts,
+  methodFacts,
   invocationCallerContext,
 } from "./invocation.js";
 import { guestLimits } from "./guest-policy.js";
@@ -58,7 +62,7 @@ import {
   computerStateSchema,
   computerStateForReader,
 } from "@fungi.computer/computer/fleet/wire";
-import { teamComputerDirectorySchema } from "@fungi.computer/nacre/workbench";
+import { teamComputerListingSchema } from "@fungi.computer/nacre/workbench";
 import type { InvocationContext } from "@fungi.computer/mycelium";
 import type { ComputerControlPort } from "./computer-control-port.js";
 export type { ComputerControlPort } from "./computer-control-port.js";
@@ -198,12 +202,13 @@ export function computerControlSpecs(port: ComputerControlPort) {
       description:
         "List a page of permitted Computers. Follow nextOffset for another page.",
       input: computerPageSchema,
-      output: teamComputerDirectorySchema,
+      output: teamComputerListingSchema,
       /** Return an admitted inventory page to MCP or the retained broker. */
       execute: (
         input: z.output<typeof computerPageSchema>,
         context: InvocationContext,
-      ) => port.list(input, context),
+        // Named, so the built types keep the schema's exact optional fields.
+      ): ReturnType<ComputerControlPort["list"]> => port.list(input, context),
     },
     state: {
       replay: "safe" as const,
@@ -603,7 +608,7 @@ const callAdmittedAppMethod = async (
       release,
       caller,
       decision.grants,
-      { name, effect },
+      methodFacts(name, { effect, runsBeside: api.methods[name]?.runsBeside }),
       [],
       sessionId ?? undefined,
       actor.kind === "agent" && captured !== null

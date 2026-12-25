@@ -84,8 +84,10 @@ without the full desktop, Computer and git setup.
 
 Fungi is an open-source workspace for AI agents: Apps that people and agents
 both use, Computers that keep their files, and permissions the system checks.
-Try it with one command, run it on your own Cloudflare account, or let us host
-it.
+
+Oyster is the open-source part of Fungi that you run yourself. Hosted Fungi, at
+[fungi.computer](https://fungi.computer/), adds Teams and billing; it is
+invite-only for now.
 
 Oyster by Fungi is a desktop of Apps you run yourself: a git platform, agents, a
 terminal, an editor, workflows and image generation. People open the Apps in a
@@ -127,13 +129,14 @@ it is ready.
 
 Once the desktop is up, `try` keeps building the other starter Apps from their
 public sources in the background, two at a time, and prints a line for each:
-Grove, Prints, Inkcap, Trellis and Bonsai run their App interfaces and Workers
-on your computer. Agents need a configured model provider; image generation in
-Prints needs a deployed Oyster with Workers AI. Truffle, installed with Oyster,
-attaches the trial’s `computer/` folder so Shed can run commands when the local
-sandbox is available. Running `try` again leaves installed Apps untouched. When
-an installed desktop update is ready, the running desktop offers **New version
-available · Reload**. It switches to that Release when you choose Reload.
+Settings, Grove, Prints, Inkcap, Trellis and Bonsai run their App interfaces and
+Workers on your computer. Agents need a configured model provider; image
+generation in Prints needs a deployed Oyster with Workers AI. Oyster also starts
+a local Computer on the trial’s `computer/` folder, so Shed can run commands. If
+the local Computer cannot start, Shed cannot run them. Running `try` again
+leaves installed Apps untouched. When an installed desktop update is ready, the
+running desktop offers **New version available · Reload**. It switches to that
+Release when you choose Reload.
 
 The owner key is readable through `my-oyster/.oyster-owner` and never printed.
 Private trial files live under `~/.config/fungi/oyster-trials/`; the project
@@ -168,7 +171,7 @@ MCP and deployment.
 ## What you get
 
 Deploying Oyster and running `npx @fungi.computer/oyster install-apps` installs
-seven Apps. Each lives in its own repository under
+eight Apps. Each lives in its own repository under
 [github.com/fungi-computer](https://github.com/fungi-computer), and each
 installed App is also a template your agents can fork and rebuild.
 
@@ -186,6 +189,9 @@ installed App is also a template your agents can fork and rebuild.
   methods on Cloudflare Workflows, started by a push, a webhook or a schedule.
 - [Prints](https://github.com/fungi-computer/prints) generates images and video
   with Workers AI.
+- [Settings](https://github.com/fungi-computer/terrarium) shows and changes what
+  your Apps may do, and holds your model keys, connections and Computers. Its
+  repository is called Terrarium.
 
 <table>
   <tr>
@@ -240,15 +246,16 @@ address you want to keep: an Oyster cannot move to another one yet. Before you
 deploy a new version, run `npx @fungi.computer/oyster stop-computers`; a deploy
 ends running Computers and loses what they have not saved.
 
-The first `install-apps` takes about 15 to 20 minutes, mostly building the seven
-Apps on your Computer, two at a time. It prints a line per step and a timing
-table, ending with `Installed 7 Apps`. When the builds finish it shows what
-built, what failed and why, and the permissions the Apps ask for, then asks you
-to confirm once; nothing installs before you answer, and `--yes` confirms
-without asking (required without a terminal). Open `$OYSTER_URL/login`, sign in
-with the owner key, and your Oyster opens on the Tourtois desktop. Run
-`install-apps` again to update the Apps; a replaced Release keeps each App's
-data.
+The first `install-apps` takes about 15 to 20 minutes, mostly building the eight
+Apps on your Computer, up to two at a time (`--concurrency 1-3` changes that).
+It prints a line per step and a timing table, and ends with
+`Installed 8 Apps; failed 0`. When the builds finish it shows what built, what
+failed and why, and the permissions the Apps ask for, then asks you to confirm
+once; nothing installs before you answer, and `--yes` confirms without asking
+(required without a terminal). That gives the starter Apps their permissions;
+Apps you add yourself still ask. Open `$OYSTER_URL/login`, sign in with the
+owner key, and your Oyster opens on the Tourtois desktop. Run `install-apps`
+again to update the Apps; a replaced Release keeps each App's data.
 
 Starting without `try`, deploying with an API token, upgrading, tearing down and
 the celld trial are in the [API reference](docs/api/README.md) under "Deploy and
@@ -281,8 +288,8 @@ To have a coding agent set up Oyster for you, paste this prompt:
 Set up Oyster for me. Install it from npm as @fungi.computer/oyster and follow
 https://github.com/fungi-computer/oyster/blob/main/docs/site/agent-quickstart.mdx
 step by step. Run each command exactly as written, compare its output with the
-expected output, and use the "If it fails" notes before improvising. Stop and
-ask me before step 7 (deploy).
+expected output, and use the "If it fails" notes before improvising. Stop
+after step 3. Ask me before you connect MCP or deploy anything.
 ```
 
 ## Build your own host
@@ -363,13 +370,9 @@ owner-only: a browser signs in only with the owner key, and named keys sign in
 only by header, for MCP, git and the API. The same Worker runs on Cloudflare
 Workers and on celld, a Workers-compatible runtime you can host yourself.
 
-`oyster/apps` decides every App permission, on a standalone Oyster and on Hub
-alike. Each host stores the result: Hub in its Team's App owner, a standalone
-Oyster in its installation store.
-
-Hosts that run teams on this installation model let an owner or an admin approve
-an App's permissions; a member can install but not approve, and the refusal is
-`not_approver`. Standalone Oyster has only the owner, so it behaves as before.
+App permissions are decided by the same code on Oyster and on hosted Fungi. On
+Oyster the owner approves them. On hosted Fungi a Team owner or admin approves;
+a member can install an App but not approve it, and gets `not_approver`.
 
 ## Install
 
@@ -392,8 +395,8 @@ out of a plain install):
 
 <!-- oyster-library-peers:start -->
 
-The published README generates the complete installation command from Oyster's
-own manifest during package preparation.
+The README published to npm lists the full install command here. The optional
+peers in the published `package.json` are the same packages.
 
 <!-- oyster-library-peers:end -->
 

@@ -6,7 +6,7 @@ import {
   applyGrantCommand,
   appAuthoritySchema,
   grantCommandSchema,
-} from "../src/apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 import { deriveDeclaredOperations } from "../src/apps/operations.js";
 import {
   draftOf,
@@ -14,8 +14,9 @@ import {
   planGrantChange,
   grantRequestFor,
   pendingCapabilities,
+  unansweredCapabilities,
   permissionScreen,
-} from "../src/apps/permissions.js";
+} from "@fungi.computer/nacre/app-permissions";
 import { declaration, descriptors, release } from "./apps-fixture.js";
 
 it("window Allow scopes upgrade approval to its Computer; stale or member approvals refuse", async () => {
@@ -77,10 +78,7 @@ it("window Allow scopes upgrade approval to its Computer; stale or member approv
     { computers: ["computer.execute"] },
     { computerId: null },
   );
-  expect(request).toEqual({
-    kind: "refused",
-    code: "window_scope_unavailable",
-  });
+  expect(request).toEqual({ kind: "customize" });
   expect(pendingCapabilities(selected.success, upgraded, snapshot)).toEqual([
     "computer.execute",
   ]);
@@ -194,6 +192,7 @@ it("window Allow scopes upgrade approval to its Computer; stale or member approv
         { kind: "switch", capability: "computer.execute", on: true },
         snapshot,
       ),
+      [{ kind: "computer", id: "computer-a", label: "Studio" }],
     ),
   });
   expect(applyGrantCommand(selected.success, command, context)).toEqual(
@@ -257,10 +256,7 @@ it("a member install lists every declared capability in Needs approval", async (
     },
     { computerId: null },
   );
-  expect(request).toEqual({
-    kind: "refused",
-    code: "window_scope_unavailable",
-  });
+  expect(request).toEqual({ kind: "customize" });
   expect(result.success.approvedGrants).toEqual([]);
   expect(
     grantRequestFor(
@@ -384,4 +380,54 @@ it("owner install leaves explicit-consent capabilities pending without withholdi
     "channels.read",
     "channels.personal.manage",
   ]);
+});
+
+it("asks nobody again for a permission they switched off", async () => {
+  const declaredOperations = await deriveDeclaredOperations(
+    release,
+    declaration,
+    descriptors,
+  );
+  const context = {
+    principal: {
+      actor: { kind: "member" as const, memberId: "owner" },
+      role: "owner" as const,
+    },
+    declaration,
+    declaredOperations,
+    now: 1,
+  };
+  const installed = applyGrantCommand(
+    null,
+    { kind: "install" },
+    { ...context, expectedVersion: null },
+  );
+  if (Result.isFailure(installed)) throw new Error(installed.failure.code);
+  const waiting: typeof declaration.capabilities = ["computer.readFile"];
+  // An install alone answers nothing it left out.
+  expect(unansweredCapabilities(installed.success, waiting)).toEqual(waiting);
+  const off = applyGrantCommand(
+    installed.success,
+    {
+      kind: "change-grants",
+      changes: [{ capability: "computer.readFile", grant: null }],
+    },
+    { ...context, expectedVersion: 1 },
+  );
+  if (Result.isFailure(off)) throw new Error(off.failure.code);
+  const pending = pendingCapabilities(
+    off.success,
+    declaration,
+    declaredOperations,
+  );
+  expect(pending).toContain("computer.readFile");
+  expect(unansweredCapabilities(off.success, pending)).toEqual([]);
+  // A routine update keeps the answer.
+  const updated = applyGrantCommand(
+    off.success,
+    { kind: "select-release" },
+    { ...context, expectedVersion: 2 },
+  );
+  if (Result.isFailure(updated)) throw new Error(updated.failure.code);
+  expect(unansweredCapabilities(updated.success, pending)).toEqual([]);
 });

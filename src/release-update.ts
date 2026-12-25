@@ -1,7 +1,10 @@
 import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
 import type { Release } from "@fungi.computer/puffball";
-import type { AnsweredUpdate } from "./apps/held-updates.js";
-import type { DeclaredOperations, Installation } from "./apps/installation.js";
+import type { AnsweredUpdate } from "@fungi.computer/nacre/app-permissions";
+import type {
+  DeclaredOperations,
+  Installation,
+} from "@fungi.computer/nacre/app-permissions";
 import { deriveDeclaredOperations } from "./apps/operations.js";
 import { describeUpdate, type DescribedUpdate } from "./apps/update-asks.js";
 import { failureDiagnostic } from "./cause-class.js";
@@ -56,5 +59,11 @@ export async function releaseUpdate(
       );
     running = null;
   }
-  return describeUpdate(held, current.authority.approvedGrants, running, next);
+  return describeUpdate(
+    held,
+    current.authority.approvedGrants,
+    running,
+    next,
+    current.authority.byHand,
+  );
 }

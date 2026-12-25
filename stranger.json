@@ -180,8 +180,6 @@
     "package/dist/pack.js.LEGAL.txt",
     "package/dist/page-script.d.ts",
     "package/dist/page-script.js",
-    "package/dist/page/app-permissions.d.ts",
-    "package/dist/page/app-permissions.js",
     "package/dist/page/mount.d.ts",
     "package/dist/page/mount.js",
     "package/dist/page/save-question.d.ts",
@@ -387,7 +385,7 @@
   "docs": {
     "sigil": "oyster",
     "home": {
-      "lead": "A desktop of Apps you run yourself, on Cloudflare or your own server. People open the Apps in a browser and agents call them over MCP; each App is built from a git commit with its own database.",
+      "lead": "A desktop of Apps you run yourself. Try it on your computer or run it on your Cloudflare account. People open Apps in a browser, agents call them over MCP, and each App has its own database.",
       "example": {
         "file": "home.ts",
         "title": "Deploy the whole Oyster",

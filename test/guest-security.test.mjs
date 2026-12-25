@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { withBackendConstruction } from "./boot-construction.fixture.ts";
 import { test } from "node:test";
 import { createOyster } from "../dist/host.js";
-import { instanceIds } from "../dist/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { failureDiagnostic } from "../dist/cause-class.js";
 import { describeAppError, readAppFailure } from "@fungi.computer/agar/errors";
 import { AppFailure } from "@fungi.computer/agar/failure-effect";
@@ -15,6 +15,7 @@ import { URL } from "node:url";
 import { setImmediate } from "node:timers/promises";
 import * as Schema from "effect/Schema";
 import {
+  gitPushSubject,
   invocationFactsSchema,
   APP_INVOCATION_CEILING_MS,
 } from "../dist/invocation.js";
@@ -183,11 +184,9 @@ function nativeFixture(
           },
           invoke: async () => {
             const hold = holds.shift();
-            if (hold !== undefined) {
-              hold.entered();
-              await hold.settled;
-            }
+            const answer = await (hold?.entered(), hold?.settled);
             if (failure) throw failure;
+            if (answer !== undefined) return answer.reply;
             return { kind: "ok", value: { ok: true } };
           },
         };
@@ -589,6 +588,54 @@ test("a failed read lets the reads beside it finish, and the next one gets a fre
   assert.notEqual(fixture.ids.at(-1), shared);
 });
 
+test("a push that asks to come again leaves the guest and the call beside it alone", async (t) => {
+  const fixture = nativeFixture(t);
+  await Effect.runPromise(
+    fixture.instance.apply({ ...fixture.selected, status: "enabled" }),
+  );
+  t.mock.method(console, "warn", () => undefined);
+  fixture.aborts.length = 0;
+  const [deferred, beside] = [fixture.hold(), fixture.hold()];
+  const deliver = (eventId) =>
+    fixture.run(
+      (frame) =>
+        fixture.instance.onGitPush(frame, {
+          repository: "garden",
+          writer: {
+            kind: "actor",
+            actor: { kind: "member", memberId: "owner" },
+          },
+          updates: [
+            {
+              ref: "refs/heads/main",
+              before: "0".repeat(40),
+              after: "a".repeat(40),
+            },
+          ],
+          eventId,
+        }),
+      gitPushSubject({ runsBeside: ["git.push"] }, eventId),
+    );
+  const [again, landed] = [deliver("push_one"), deliver("push_two")];
+  await Promise.all([deferred.entered, beside.entered]);
+  deferred.release({
+    reply: { kind: "again", reason: "Another push landed first." },
+  });
+  await assert.rejects(again, {
+    code: "push_deferred",
+    message: "The App asks for this push again later",
+  });
+  const shared = fixture.ids.at(-1);
+  // Still the same running App: a third push enters beside the second.
+  const third = fixture.hold();
+  const last = deliver("push_three");
+  await third.entered;
+  assert.equal(fixture.ids.at(-1), shared);
+  assert.equal(fixture.aborts.length, 0);
+  for (const held of [beside, third]) held.release({ reply: undefined });
+  await Promise.all([landed, last]);
+});
+
 test("a new budget lets the running calls finish and then replaces the guest once", async (t) => {
   const fixture = nativeFixture(t);
   await Effect.runPromise(
@@ -918,6 +965,6 @@ test("a host's unsupported binding refusal reaches the App as typed 501", async 
   assert.equal(error.retryable, false);
   assert.equal(
     describeAppError(error).message,
-    "This host doesn't offer COMPUTER.gitChanges.",
+    "That isn't available here. The App may need an update.",
   );
 });

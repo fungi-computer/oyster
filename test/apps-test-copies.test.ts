@@ -6,7 +6,8 @@ import { setImmediate } from "node:timers/promises";
 import { expect, it } from "vitest";
 import * as Effect from "effect/Effect";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
-import { instanceIds, type Instance } from "../src/index.js";
+import { type Instance } from "../src/index.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
   createAppTestCopies,
   type AppTestCopyAuthority,

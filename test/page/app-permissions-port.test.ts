@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createOysterAppPermissionsPort } from "../../src/page/app-permissions-port.js";
-import { appPermissionPageSchema } from "../../src/apps/permissions.js";
+import { appPermissionPageSchema } from "@fungi.computer/nacre/app-permissions";
 
 it("a missing canonical permission read is unavailable, not an unconfirmed write", async () => {
   vi.stubGlobal(

@@ -32,8 +32,8 @@ const { appBackend: printsBackend } =
 const { Prints } = await import("../../../../apps/prints/backend/index.ts");
 const { createNativeSqliteOwnerFixture } =
   await import("../../../shiitake/test/fixtures/native-sqlite-owner.fixture.js");
-const { instanceIds, appInstanceErrorCodeSchema } =
-  await import("@fungi.computer/oyster");
+const { appInstanceErrorCodeSchema } = await import("@fungi.computer/oyster");
+const { instanceIds } = await import("@fungi.computer/nacre/app-permissions");
 const { invocationFacts, createInvocationGate } =
   await import("@fungi.computer/oyster/invocation");
 const { OysterBinding } = await import("../../src/standalone/instance.ts");
@@ -501,7 +501,7 @@ test("media preserves safe provider facts without a private marker in its respon
       kind: "failed",
       failure: {
         message:
-          "The model couldn't complete this generation. Change the prompt or model and send again.",
+          "The model couldn't complete this generation, and it may still have been charged. Change the prompt or model and send again.",
         stage: "provider",
         code: "MEDIA_PROVIDER_FAILURE",
         retryable: false,

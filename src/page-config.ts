@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { appDeclaredCommandSchema } from "@fungi.computer/puffball/app";
-import { capabilityDescriptorSchema } from "./capability-descriptor.js";
+import { capabilityDescriptorSchema } from "@fungi.computer/nacre/app-permissions";
 
 /** One host-admitted configuration, shared by Worker producers and browser mounts. */
 export const oysterAppConfigSchema = Schema.Struct({
@@ -10,6 +10,8 @@ export const oysterAppConfigSchema = Schema.Struct({
   storage: Schema.Boolean,
   /** The Release declares `apps.open`; only an embedding shell can serve it. */
   appsOpen: Schema.Boolean,
+  /** Current install consent admits the App source-fork UI deputy. */
+  appsFork: Schema.Boolean,
   computerId: Schema.NullOr(Schema.String),
   computerName: Schema.optional(Schema.NullOr(Schema.String)),
   authorityVersion: Schema.Int,

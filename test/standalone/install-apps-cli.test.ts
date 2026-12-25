@@ -251,3 +251,52 @@ it("records a checkout whose only change is a new untracked file", async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+const capturedRun = async (args: readonly string[]) => {
+  const originalCode = process.exitCode;
+  let printed = "";
+  const capture = (chunk: string | Uint8Array) => {
+    printed += String(chunk);
+    return true;
+  };
+  const stdout = vi.spyOn(process.stdout, "write").mockImplementation(capture);
+  const stderr = vi.spyOn(process.stderr, "write").mockImplementation(capture);
+  try {
+    const { runInstallAppsCli } =
+      await import("../../src/standalone/install-apps-cli.js");
+    await runInstallAppsCli(args);
+    return { printed, exitCode: process.exitCode };
+  } finally {
+    stdout.mockRestore();
+    stderr.mockRestore();
+    process.exitCode = originalCode;
+  }
+};
+
+it.each([[[]], [["start"]]])(
+  "bare or unknown %j leads with try and lists every command",
+  async (args) => {
+    const { printed, exitCode } = await capturedRun(args);
+    expect(exitCode).toBe(2);
+    expect(printed).toMatch(
+      /^Start with: npx @fungi\.computer\/oyster try\n\nUsage: oyster try /u,
+    );
+    expect(printed).toContain("Usage: oyster install-apps");
+    expect(printed).toContain("oyster backup");
+  },
+);
+
+it("refuses oyster try on Windows with the real reason", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    const { printed, exitCode } = await capturedRun(["try"]);
+    expect(exitCode).toBe(1);
+    expect(printed.replaceAll(/\s+/gu, " ")).toContain(
+      "oyster try does not support Windows yet; run it inside WSL",
+    );
+  } finally {
+    if (platform !== undefined)
+      Object.defineProperty(process, "platform", platform);
+  }
+});

@@ -39,16 +39,20 @@ export async function readRepositoryApp(
     (item) => item.name === "package.json" && item.type === "blob",
   );
   if (entry === undefined)
-    return invalid("This project has no package.json in its main folder.");
+    return invalid(
+      "This project has no package.json in its main folder. Add one and push it.",
+    );
   const file = await files.readText(entry.hash, maxPackageJsonBytes);
   if (file === null) return invalid("This project's package.json is missing.");
   if ("tooLarge" in file)
-    return invalid("This project's package.json is larger than 1 MB.");
+    return invalid(
+      "This project's package.json is larger than 1 MB. Make it smaller and push it.",
+    );
   try {
     const manifest = readBuildManifest(file.text);
     if (manifest.fungi.build === undefined)
       return invalid(
-        "This project's package.json does not say how to build an App: it has no fungi.build.",
+        "This project's package.json does not say how to build an App: it has no fungi.build. Add it and push.",
       );
     return {
       kind: "found",
@@ -59,8 +63,12 @@ export async function readRepositoryApp(
     };
   } catch (cause) {
     if (Schema.isSchemaError(cause))
+      // The whole sentence has to fit an App method's refusal.
       return invalid(
-        `This project's package.json cannot be used to build an App: ${cause.message.slice(0, 500)}`,
+        `This project's package.json cannot be used to build an App: ${cause.message}`.slice(
+          0,
+          500,
+        ),
       );
     throw cause;
   }

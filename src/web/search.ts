@@ -1,3 +1,4 @@
+import { answerWithin, NoAnswerError } from "@fungi.computer/cairn/deadline";
 import { z } from "zod";
 import {
   configuredProviderEgress,
@@ -16,6 +17,9 @@ import type { WebSearch } from "./search-contract.js";
 
 /** Excerpt characters returned to the model across all results. */
 const maxChars = 12_000;
+
+/** A search answers in a few seconds; this is the longest a run waits for one. */
+const searchLimitMs = 30_000;
 
 export type WebSearchErrorCode =
   | "unavailable"
@@ -65,80 +69,94 @@ function createParallelSearch(
     baseUrl: string;
     fetch: typeof globalThis.fetch;
     report: (event: WebSearchReport) => void;
+    limitMs: number;
   }>,
 ): WebSearch {
+  const ask: WebSearch["search"] = async (input, signal) => {
+    let response: Response;
+    try {
+      response = await options.fetch(`${options.baseUrl}/v1/search`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          objective: input.objective,
+          search_queries:
+            input.queries.length > 0
+              ? input.queries
+              : [input.objective.slice(0, 200)],
+          mode: "basic",
+          max_chars_total: maxChars,
+          advanced_settings: { max_results: input.maxResults },
+        }),
+        signal,
+      });
+    } catch {
+      signal.throwIfAborted();
+      throw new WebSearchError("provider", "the search service is unreachable");
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new WebSearchError(
+        "provider",
+        `the search service answered HTTP ${String(response.status)}`,
+      );
+    }
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch (cause) {
+      signal.throwIfAborted();
+      options.report({
+        kind: "response_body_unavailable",
+        status: response.status,
+        cause,
+      });
+      throw new WebSearchError(
+        "provider",
+        "the search answer could not be read",
+      );
+    }
+    const parsed = parallelResponseSchema.safeParse(body);
+    if (!parsed.success)
+      throw new WebSearchError("provider", "the search answer was malformed");
+    let budget = maxChars;
+    return {
+      results: parsed.data.results.slice(0, input.maxResults).map((result) => {
+        const excerpts: string[] = [];
+        for (const excerpt of result.excerpts) {
+          if (budget <= 0) break;
+          excerpts.push(excerpt.slice(0, budget));
+          budget -= excerpt.length;
+        }
+        return {
+          url: result.url,
+          title: result.title ?? null,
+          publishDate: result.publish_date ?? null,
+          excerpts,
+        };
+      }),
+    };
+  };
   return {
     search: async (input, signal) => {
-      let response: Response;
       try {
-        response = await options.fetch(`${options.baseUrl}/v1/search`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
+        // One limit over the answer and its body.
+        return await answerWithin(
+          {
+            service: "The search service",
+            ms: options.limitMs,
+            signal,
+            note: "No results came back. Try again.",
           },
-          body: JSON.stringify({
-            objective: input.objective,
-            search_queries:
-              input.queries.length > 0
-                ? input.queries
-                : [input.objective.slice(0, 200)],
-            mode: "basic",
-            max_chars_total: maxChars,
-            advanced_settings: { max_results: input.maxResults },
-          }),
-          signal,
-        });
-      } catch {
-        signal.throwIfAborted();
-        throw new WebSearchError(
-          "provider",
-          "the search service is unreachable",
+          (bounded) => ask(input, bounded),
         );
+      } catch (error) {
+        if (error instanceof NoAnswerError)
+          throw new WebSearchError("provider", error.message);
+        throw error;
       }
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new WebSearchError(
-          "provider",
-          `the search service answered HTTP ${String(response.status)}`,
-        );
-      }
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch (cause) {
-        signal.throwIfAborted();
-        options.report({
-          kind: "response_body_unavailable",
-          status: response.status,
-          cause,
-        });
-        throw new WebSearchError(
-          "provider",
-          "the search answer could not be read",
-        );
-      }
-      const parsed = parallelResponseSchema.safeParse(body);
-      if (!parsed.success)
-        throw new WebSearchError("provider", "the search answer was malformed");
-      let budget = maxChars;
-      return {
-        results: parsed.data.results
-          .slice(0, input.maxResults)
-          .map((result) => {
-            const excerpts: string[] = [];
-            for (const excerpt of result.excerpts) {
-              if (budget <= 0) break;
-              excerpts.push(excerpt.slice(0, budget));
-              budget -= excerpt.length;
-            }
-            return {
-              url: result.url,
-              title: result.title ?? null,
-              publishDate: result.publish_date ?? null,
-              excerpts,
-            };
-          }),
-      };
     },
   };
 }
@@ -164,6 +182,8 @@ export function parallelWebSearch(
   options: Readonly<{
     fetch: typeof globalThis.fetch;
     report: (event: WebSearchReport) => void;
+    /** Only a test shortens it. */
+    limitMs?: number;
   }>,
 ): WebSearch {
   const egress = configuredProviderEgress(env, { fetch: options.fetch });
@@ -173,5 +193,6 @@ export function parallelWebSearch(
     baseUrl,
     fetch: providerFetch(egress, "parallel"),
     report: options.report,
+    limitMs: options.limitMs ?? searchLimitMs,
   });
 }

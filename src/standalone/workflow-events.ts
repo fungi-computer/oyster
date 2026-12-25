@@ -1,3 +1,4 @@
+import { armNeedsComputer } from "@fungi.computer/workflows-wire";
 import { createWorkflowEventRouter } from "@fungi.computer/braid/runtime";
 import { eventDisarmInputSchema } from "@fungi.computer/workflows-wire";
 import type { AppEventFact } from "@fungi.computer/puffball/app-event-facts";
@@ -32,7 +33,7 @@ export function createStandaloneWorkflowEvents<Frame>(
       if (context.computerId === null)
         return {
           kind: "refused" as const,
-          reason: "Select a Computer before arming an event trigger",
+          reason: armNeedsComputer.event,
         };
 
       return router.arm(

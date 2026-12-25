@@ -3,6 +3,7 @@ import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { agentArchive } from "../../src/standalone/agent-archive.js";
 import {
   StandaloneAgentBase,
   type StandaloneAgentEnv,
@@ -24,7 +25,9 @@ class ProbedAgent extends StandaloneAgentBase {
   protected hostFor(): never {
     return unavailable();
   }
-  override policyDirectory(): Promise<null> {
+  override policyDirectory(): ReturnType<
+    StandaloneAgentBase["policyDirectory"]
+  > {
     return Promise.resolve(null);
   }
   protected override modelSource(): StandaloneModelSource {
@@ -176,8 +179,9 @@ it("hands Shiitake the Zookeeper patrol, which wakes only over the waterline", a
     () => databaseSize,
     ({ hostWork }) => {
       // Delivery belongs to hostJobs; hostWork keeps the patrol, the archive
-      // and the Discord replies an evicted run still owes.
-      expect(hostWork).toHaveLength(3);
+      // the Discord
+      // replies an evicted run still owes and channel retention.
+      expect(hostWork).toHaveLength(4);
       const [patrol] = hostWork ?? [];
       if (patrol === undefined) throw new Error("The Agent passes no patrol");
       expect(patrol.pending().nextWakeAt).toBeNull();
@@ -243,4 +247,42 @@ it("offers a denied image-view surface when IMAGES is absent", async () => {
       await lease.release();
     },
   );
+});
+
+it("refuses an App's schedule reads and controls on an archived Agent", async () => {
+  const database = new DatabaseSync(":memory:");
+  const state = agentDurableObjectState(() => 100_000_000);
+  const sql = fromNodeSqlite(database).sql;
+  Object.assign(state.storage.sql, { exec: sql.exec });
+  // SAFETY: the archive refusal answers before either pin field is read.
+  const pin = { directoryName: "agents", tenantId: "tenant" } as NonNullable<
+    Awaited<ReturnType<StandaloneAgentBase["policyDirectory"]>>
+  >;
+  class PinnedAgent extends EngineProbedAgent {
+    override policyDirectory() {
+      return Promise.resolve(pin);
+    }
+  }
+  try {
+    const agent = new PinnedAgent(state, agentEnv());
+    agentArchive(sql).transition(true);
+    for (const action of ["resume", "pause", "delete"] as const)
+      await expect(
+        agent.controlSchedule(
+          pin,
+          {
+            kind: "almanac",
+            agentId: "agent_fixture",
+            scheduleId: "schedule-a",
+          },
+          action,
+        ),
+      ).rejects.toThrow("Agent is archived");
+    await expect(
+      agent.readSchedules(pin, { agentId: "agent_fixture" }),
+    ).rejects.toThrow("Agent is archived");
+    expect(agent.calls).toEqual([]);
+  } finally {
+    database.close();
+  }
 });

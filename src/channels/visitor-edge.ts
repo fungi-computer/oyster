@@ -9,6 +9,7 @@ import { channelIds } from "./ids.js";
 import { originAllowed } from "./binding.js";
 import type {
   ChannelWithdrawResult,
+  ConversationOpenDenial,
   IntakeResult,
   VisitorPendingPrompt,
   VisitorReadOptions,
@@ -19,6 +20,7 @@ import type { Avatar } from "@fungi.computer/sprite/avatar";
 import {
   verifyTurnstileToken,
   type TurnstileConfiguration,
+  type TurnstileRefusal,
 } from "../turnstile.js";
 
 /**
@@ -70,6 +72,8 @@ export type VisitorTurnstile = Readonly<{
   configuration: TurnstileConfiguration;
   timeoutMs: number;
   onError: (cause: unknown) => void;
+  /** Cloudflare answered, and the token did not pass. */
+  onRefusal?: (refusal: TurnstileRefusal) => void;
 }>;
 
 // An edge-local type marker, not a wire credential. Only authentication here
@@ -121,7 +125,7 @@ export type VisitorEdgeChannel = Readonly<{
     | Readonly<{ kind: "unauthorized" }>
     | Readonly<{
         kind: "denied";
-        reason: "event_conflict" | "new_party_limit" | "banned";
+        reason: "event_conflict" | ConversationOpenDenial;
       }>
   >;
   latestPendingAsChannelVisitor: (
@@ -146,7 +150,7 @@ export type VisitorEdgeChannel = Readonly<{
   ) => Promise<
     | Readonly<{ kind: "session"; snapshot: string }>
     | Readonly<{ kind: "unauthorized" }>
-    | Readonly<{ kind: "denied"; reason: "new_party_limit" | "banned" }>
+    | Readonly<{ kind: "denied"; reason: ConversationOpenDenial }>
   >;
   readAsChannelVisitor: (
     input: Readonly<{ bindingId: string; accessToken: string }>,
@@ -293,7 +297,11 @@ async function refuseWithoutTurnstile(
     remoteIp === undefined
       ? { secretKey: configuration.secretKey, token }
       : { secretKey: configuration.secretKey, token, remoteIp },
-    { timeoutMs: turnstile.timeoutMs, onError: turnstile.onError },
+    {
+      timeoutMs: turnstile.timeoutMs,
+      onError: turnstile.onError,
+      ...(turnstile.onRefusal && { onRefusal: turnstile.onRefusal }),
+    },
   );
   if (verdict === "passed") return null;
   return verdict === "failed" ? "turnstile_failed" : "turnstile_unavailable";

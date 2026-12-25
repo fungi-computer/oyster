@@ -1,16 +1,16 @@
-import { permissionCatalog } from "../apps/catalog.js";
+import { permissionCatalog } from "@fungi.computer/nacre/app-permissions";
 import * as Result from "effect/Result";
 import type {
   AppCapabilityId,
   AppDeclaration,
 } from "@fungi.computer/puffball/app";
+import { deriveDeclaredOperations } from "../apps/index.js";
 import {
   applyInstallationCommand,
-  deriveDeclaredOperations,
   type CapabilityOperationDescriptor,
   type Installation,
   type ResourceRef,
-} from "../apps/index.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 /** Build fixture state through the same approval owner used by installation routes. */
 export async function approvedInstallation(
@@ -22,6 +22,8 @@ export async function approvedInstallation(
     descriptors?: readonly CapabilityOperationDescriptor[];
     /** Narrow these capabilities to exactly these resources, as the owner's picker does. */
     selected?: Partial<Record<AppCapabilityId, readonly ResourceRef[]>>;
+    /** Approve only these operations of a capability, not all it declares. */
+    operations?: Partial<Record<AppCapabilityId, readonly string[]>>;
   }>,
 ): Promise<Installation> {
   const result = applyInstallationCommand(
@@ -60,17 +62,23 @@ export async function approvedInstallation(
     .filter(
       ({ capability }) =>
         permissionCatalog[capability].consent === "ask" ||
-        selected[capability] !== undefined,
+        selected[capability] !== undefined ||
+        input.operations?.[capability] !== undefined,
     )
     .map(
       ({ capability, operations }) =>
         ({
           capability,
           grant: {
-            operations,
+            operations:
+              input.operations?.[capability] === undefined
+                ? operations
+                : operations.filter((name) =>
+                    input.operations?.[capability]?.includes(name),
+                  ),
             resources: selected[capability] ?? "tenant-scope",
           },
-        }) satisfies import("../apps/installation.js").GrantChange,
+        }) satisfies import("@fungi.computer/nacre/app-permissions").GrantChange,
     );
   if (changes.length === 0) return installed;
   const approved = applyInstallationCommand(

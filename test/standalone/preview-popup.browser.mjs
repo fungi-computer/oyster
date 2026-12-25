@@ -17,6 +17,7 @@ import * as console from "node:console";
 import { URL } from "node:url";
 const { Response, Request, Headers } = globalThis;
 import { chromium } from "playwright";
+import { expect } from "playwright/test";
 import { build as bundle } from "esbuild";
 import { shellStyles } from "../../dist/page-script.js";
 import {
@@ -29,11 +30,10 @@ import { createAppBuild } from "@fungi.computer/puffball/app";
 import { assetBuildMediaType } from "@fungi.computer/puffball/assets";
 import { ownerKeyAuth } from "../../src/auth.ts";
 import { computerSlots } from "@fungi.computer/oyster/computer";
-import { instanceIds, selectionOf } from "@fungi.computer/oyster";
-import {
-  applyInstallationCommand,
-  deriveDeclaredOperations,
-} from "../../src/apps/index.ts";
+import { selectionOf } from "@fungi.computer/oyster";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
+import { deriveDeclaredOperations } from "../../src/apps/index.ts";
+import { applyInstallationCommand } from "@fungi.computer/nacre/app-permissions";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 
 const hooks = registerHooks({
@@ -922,7 +922,11 @@ try {
       "Hostile top navigation",
       "Hostile parent navigation",
     ]) {
-      await popup.goto(previewUrl);
+      // The refused navigation before this one may still be drawing Chromium's
+      // error page, which would interrupt this load.
+      await expect(async () => {
+        await popup.goto(previewUrl);
+      }).toPass({ timeout: 30_000 });
       const navigation = popup.waitForResponse(
         (response) =>
           response.url().startsWith(previewOrigin) && response.status() === 404,

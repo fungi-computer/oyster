@@ -880,7 +880,9 @@ export function createBrowser(
       registry.pause(leaseId);
     },
     member: async (teamId, leaseId, action, signal) => {
-      if (overdue(leaseId)) await maintain(leaseId);
+      // Only its own Team's ask renews or closes a lease that is due.
+      if (overdue(leaseId) && registry.get(leaseId)?.teamId === teamId)
+        await maintain(leaseId);
       registry.touchAsMember(leaseId, teamId);
       schedule(leaseId);
       if (action.kind === "resume") {

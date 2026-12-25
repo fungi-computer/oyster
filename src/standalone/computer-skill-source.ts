@@ -18,7 +18,11 @@ import type {
 } from "@fungi.computer/shiitake-extensions/skills/source";
 import { defineIdFamily } from "@fungi.computer/cairn/id";
 import { platformSkillFiles } from "../platform-skills.generated.js";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { z } from "zod";
+import type { ComputerWork } from "../computer-work.js";
 
 /** Each Files call this source makes is its own invocation. */
 const skillIds = defineIdFamily({
@@ -36,6 +40,8 @@ const skillIds = defineIdFamily({
 
 /** One attached Computer, as the Agent reaches it. */
 export type SkillComputer = Readonly<{
+  /** Its attachment: another attachment is another place to search. */
+  id: string;
   name: string;
   port: FilesPort;
 }>;
@@ -102,23 +108,36 @@ function invocation(signal: AbortSignal) {
   };
 }
 
+type Diagnostics = ReturnType<typeof newSkillAdmission>["diagnostics"];
+
+/** A path that is not there, as every Files host reports it. */
+const missingPath = z.object({ code: z.literal("ENOENT") });
+
 /** Skill folders under one root of one Computer, found by their SKILL.md. */
 async function findSkillFiles(
   port: FilesPort,
   root: string,
   signal: AbortSignal,
-  diagnostics: ReturnType<typeof newSkillAdmission>["diagnostics"],
-): Promise<readonly string[]> {
+): Promise<
+  Readonly<{
+    files: readonly string[];
+    diagnostics: Diagnostics;
+    answered: boolean;
+  }>
+> {
+  signal.throwIfAborted();
+  const diagnostics: Diagnostics = [];
   let found;
   try {
     found = await port.glob(
       { path: root, pattern: "**/SKILL.md", limit: 256 },
       invocation(signal),
     );
-  } catch {
+  } catch (cause) {
     // A Computer without the folder, or one the Agent may not search, has no skills here.
     signal.throwIfAborted();
-    return [];
+    const answered = missingPath.safeParse(cause).success;
+    return { files: [], diagnostics, answered };
   }
   if (found.truncated !== null)
     diagnostics.push(
@@ -150,8 +169,100 @@ async function findSkillFiles(
     }
     files.push(inside);
   }
-  return files.sort();
+  return { files: files.sort(), diagnostics, answered: true };
 }
+
+/** How many skill files one search reads at the same time. */
+const readsAtOnce = 8;
+
+/** One skill file: its frontmatter, or why it does not count. */
+type SearchedSkill = Readonly<{
+  /** Not its port: that ends when the Computer is attached again. */
+  computerId: string;
+  path: string;
+  parsed: Exit.Exit<ReturnType<typeof parseSkill>["metadata"], unknown>;
+}>;
+type Search = Readonly<{
+  /** False when a Computer could not answer, so the next request asks again. */
+  complete: boolean;
+  diagnostics: Diagnostics;
+  /** In search order: the first of a name wins. */
+  skills: readonly SearchedSkill[];
+}>;
+
+/** All folders side by side, then their files; the answer keeps the search order. */
+async function searchComputers(
+  computers: readonly SkillComputer[],
+  signal: AbortSignal,
+): Promise<Search> {
+  const roots = await Promise.all(
+    computers.flatMap((computer) =>
+      skillRoots.map(async (root) => ({
+        computer,
+        ...(await findSkillFiles(computer.port, root, signal)),
+      })),
+    ),
+  );
+  const read = ({
+    computer,
+    path,
+  }: {
+    computer: SkillComputer;
+    path: string;
+  }) =>
+    Effect.tryPromise({
+      try: async () =>
+        parseSkill(
+          await readWhole(computer.port, path, signal),
+          fileName(directoryOf(path)),
+        ).metadata,
+      catch: (cause) => cause,
+    }).pipe(
+      Effect.exit,
+      Effect.map((parsed): SearchedSkill => ({
+        computerId: computer.id,
+        path,
+        parsed,
+      })),
+    );
+  const skills = await Effect.runPromise(
+    Effect.forEach(
+      roots.flatMap(({ computer, files }) =>
+        files.map((path) => ({ computer, path })),
+      ),
+      read,
+      { concurrency: readsAtOnce },
+    ),
+  );
+  signal.throwIfAborted();
+  return {
+    complete:
+      roots.every((root) => root.answered) &&
+      skills.every(({ parsed }) => !unanswered(parsed)),
+    diagnostics: roots.flatMap((root) => root.diagnostics),
+    skills,
+  };
+}
+
+/** The Computer did not answer; text it did answer with stays wrong until edited. */
+function unanswered(parsed: SearchedSkill["parsed"]): boolean {
+  if (Exit.isSuccess(parsed)) return false;
+  const error = Cause.squash(parsed.cause);
+  return (
+    error instanceof SkillSourceError &&
+    error.cause !== undefined &&
+    !missingPath.safeParse(error.cause).success
+  );
+}
+
+/** One run's search, good until the Agent works on a Computer again. */
+type RunSearch = Readonly<{
+  commandId: string;
+  revision: string;
+  found: Search;
+}>;
+/** Sessions whose last search is kept; an older one just searches again. */
+const keptSearches = 32;
 
 /** One bundled file's text, or a plain refusal. */
 function bundled(path: string): string {
@@ -210,6 +321,11 @@ export function createComputerSkillSource(
      */
     computers: (sessionId: string) => Promise<readonly SkillComputer[]>;
     /**
+     * Counts the Agent's own work on its Computers. A run searches once and
+     * again after this moved, so a skill it has just written works at once.
+     */
+    work: Pick<ComputerWork, "count">;
+    /**
      * Built-in skills this host offers, after the Computers' own: a Computer
      * skill of the same name wins and discovery records the collision.
      */
@@ -229,58 +345,74 @@ export function createComputerSkillSource(
         request.sessionId,
         request.requester.commandId,
       )));
-  const scan = async (request: SkillCatalogRequest) => {
+  const searches = new Map<string, RunSearch>();
+  /** Only a run's own requests share a search; a person's always looks again. */
+  const search = async (
+    request: SkillCatalogRequest,
+    computers: readonly SkillComputer[],
+    again: boolean,
+  ): Promise<Search> => {
+    const { sessionId, signal, requester } = request;
+    if (requester?.kind !== "work" || requester.commandId === null)
+      return searchComputers(computers, signal);
+    const { commandId } = requester;
+    const revision = JSON.stringify([
+      options.work.count(),
+      computers.map(({ id }) => id),
+    ]);
+    const kept = searches.get(sessionId);
+    if (!again && kept?.commandId === commandId && kept.revision === revision)
+      return kept.found;
+    const found = await searchComputers(computers, signal);
+    searches.delete(sessionId);
+    if (!found.complete) return found;
+    searches.set(sessionId, { commandId, revision, found });
+    for (const oldest of searches.keys()) {
+      if (searches.size <= keptSearches) break;
+      searches.delete(oldest);
+    }
+    return found;
+  };
+  const scan = async (request: SkillCatalogRequest, again = false) => {
     const { sessionId, signal } = request;
     const computers = await options.computers(sessionId);
     const several = computers.length > 1;
     const state = newSkillAdmission();
+    signal.throwIfAborted();
+    const searched = await search(request, computers, again);
+    const attached = new Map(computers.map((each) => [each.id, each]));
     const homes = new Map<string, Found>();
-    for (const computer of computers) {
-      for (const root of skillRoots) {
-        signal.throwIfAborted();
-        const files = await findSkillFiles(
-          computer.port,
-          root,
-          signal,
-          state.diagnostics,
-        );
-        for (const path of files) {
-          const directoryName = fileName(directoryOf(path));
-          const skillPath = located(computer.name, path, several);
-          try {
-            const { metadata } = parseSkill(
-              await readWhole(computer.port, path, signal),
-              directoryName,
-            );
-            const before = state.skills.length;
-            admitSkill(state, {
-              metadata,
-              directoryName,
-              skillPath,
-              location: skillPath,
-              displayLocation: skillPath,
-              origin: { kind: "project" },
-            });
-            if (state.skills.length > before)
-              homes.set(metadata.name, {
-                kind: "computer",
-                computer,
-                location: path,
-              });
-          } catch (cause) {
-            signal.throwIfAborted();
-            state.diagnostics.push({
-              path: skillPath,
-              reason: "invalid",
-              message: skillExplanation(
-                cause,
-                "Skill metadata or file is invalid",
-              ),
-              cause,
-            });
-          }
-        }
+    state.diagnostics.push(...searched.diagnostics);
+    for (const { computerId, path, parsed } of searched.skills) {
+      const computer = attached.get(computerId);
+      if (computer === undefined) continue;
+      const skillPath = located(computer.name, path, several);
+      if (Exit.isFailure(parsed)) {
+        const cause = Cause.squash(parsed.cause);
+        state.diagnostics.push({
+          path: skillPath,
+          reason: "invalid",
+          message: skillExplanation(cause, "Skill metadata or file is invalid"),
+          cause,
+        });
+        continue;
       }
+      const metadata = parsed.value;
+      const before = state.skills.length;
+      admitSkill(state, {
+        metadata,
+        directoryName: fileName(directoryOf(path)),
+        skillPath,
+        location: skillPath,
+        displayLocation: skillPath,
+        origin: { kind: "project" },
+      });
+      if (state.skills.length > before)
+        homes.set(metadata.name, {
+          kind: "computer",
+          computer,
+          location: path,
+        });
     }
     const setup =
       !options.platform.includes("setup-fungi") ||
@@ -327,7 +459,9 @@ export function createComputerSkillSource(
     read: async (request) => {
       const { name, file, signal } = request;
       nameLength.parse(name);
-      const { catalog, homes } = await scan(request);
+      let { catalog, homes } = await scan(request);
+      // A person or another Agent may have added it since this run's search.
+      if (!homes.has(name)) ({ catalog, homes } = await scan(request, true));
       const home = homes.get(name);
       const found = catalog.skills.find((skill) => skill.name === name);
       if (home === undefined || found === undefined)

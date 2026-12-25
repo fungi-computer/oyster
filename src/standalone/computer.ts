@@ -3,6 +3,10 @@ import {
   homeInstructionsFailure,
 } from "@fungi.computer/agar/failure";
 import { oysterPrincipalId } from "../tenant.js";
+import {
+  homeInstructionsLimitMs,
+  withinHomeInstructionsLimit,
+} from "@fungi.computer/shiitake-extensions/home";
 import { publicEgressEnabled } from "@fungi.computer/computer/egress";
 import {
   computerStateSchema,
@@ -36,6 +40,9 @@ import {
   defaultComputerSize,
   hostedBackingSchema,
   type ComputerSize,
+  type BackendRoute,
+  type ContainerRuntimeStart,
+  type HostedBacking,
 } from "@fungi.computer/computer/backing";
 import {
   appMethodRefusalStatus,
@@ -44,7 +51,6 @@ import {
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import * as Schema from "effect/Schema";
 import {
-  computerFleetCreate,
   computerPortsSchema,
   type ComputerPorts,
 } from "@fungi.computer/agar/computer";
@@ -98,6 +104,7 @@ import {
   type VaultSecretGrant,
   withVaultExecution,
 } from "@fungi.computer/computer";
+import { withComputerRefusal } from "./computer-refusal.js";
 import {
   patchInputSchema,
   patchOutputSchema,
@@ -199,6 +206,7 @@ import {
   fleetStatus,
   type StandaloneFleetRequest,
 } from "./computer-fleet.js";
+import { holdTerminal } from "./terminal-hold.js";
 import type { TenantPrincipal, TenantScope } from "../tenant.js";
 import {
   workflowGitStepGrant,
@@ -326,6 +334,8 @@ const terminalGrant = z.lazy(() =>
     actions: z
       .array(computerActionSchema)
       .transform((actions) => new Set(actions)),
+    /** Whose retained shells this upgrade may reattach to. */
+    terminalOwner: z.string().min(1),
   }),
 );
 
@@ -780,9 +790,90 @@ export class ComputerDO
           this.hasRunningProcesses(backendId, since),
         // Standalone boots use the native host directly, not Hub's admission queue.
         vmQueuePosition: () => Promise.resolve(null),
+        terminalAttached: (backing, runtimeId) =>
+          this.terminalAttached(backing, runtimeId),
       },
     });
     return this.#lifecycle;
+  }
+
+  // The shared lifecycle saves an idle Computer's files and then stops it. It
+  // sees only what these hooks tell it, the same ones the Hub forwards: a
+  // runtime that started, work and connections that keep it up, and the alarm.
+
+  protected override containerRuntimeStarted(
+    start: ContainerRuntimeStart,
+  ): void {
+    this.#fleetLifecycle().containerRuntimeStarted(start);
+  }
+
+  /** Hosted work is activity, and waits out an idle save already under way. */
+  async #whileRunning<T>(
+    backing: HostedBacking,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.#fleetLifecycle().run(
+        grant(this.#id(), "oyster-lifecycle"),
+        backing,
+        run,
+      );
+    } finally {
+      this.#reportLifecycle();
+    }
+  }
+
+  protected override async runOnBackend<T>(
+    route: Extract<BackendRoute, { kind: "routed" }>,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    if (route.backend.kind === "local") return await run();
+    return await this.#whileRunning(route.backend, run);
+  }
+
+  protected override withHostedResponse(
+    backing: HostedBacking,
+    run: () => Promise<Response>,
+  ): Promise<Response> {
+    return this.#whileRunning(backing, async () =>
+      this.#fleetLifecycle().trackResponse(backing, await run()),
+    );
+  }
+
+  protected override withTerminalResponse(
+    backing: HostedBacking,
+    run: () => Promise<Response>,
+  ): Promise<Response> {
+    return this.#whileRunning(backing, async () =>
+      this.#fleetLifecycle().trackResponse(backing, await run(), {
+        terminal: true,
+      }),
+    );
+  }
+
+  override async alarm(): Promise<void> {
+    const lifecycle = this.#fleetLifecycle();
+    // Arm the next look before any I/O, and again on the way out: a pass that
+    // throws must leave the idle watch behind.
+    await lifecycle.keepRuntimeWatch();
+    try {
+      await lifecycle.observe();
+      // Nobody is billed for a self-hosted Computer: its intervals end here.
+      lifecycle.usage.acknowledge(lifecycle.usage.pending());
+    } finally {
+      this.#reportLifecycle();
+      await lifecycle.keepRuntimeWatch();
+    }
+  }
+
+  /** Say why an idle save or stop did not happen; the Computer stays up. */
+  #reportLifecycle(): void {
+    const lifecycle = this.#fleetLifecycle();
+    for (const fact of lifecycle.takeFacts())
+      if (fact.kind === "diagnostic")
+        console.error(fact.event, { code: fact.code, cause: fact.cause });
+    for (const stuck of lifecycle.takeStuckSaves())
+      console.error("computer_save_stuck", stuck);
   }
 
   /** The size fixed at creation, or the default for a non-fleet Computer. */
@@ -902,9 +993,9 @@ export class ComputerDO
       };
     try {
       return await this.#fleetLifecycle().startHostedComputer(
-        async (_backing, run) => {
+        async (backing, run) => {
           this.#accept(authority, "start");
-          await run();
+          await this.#whileRunning(backing, run);
         },
       );
     } catch (cause) {
@@ -922,8 +1013,11 @@ export class ComputerDO
     this.#accept(authority, "start");
     const route = this.hostedRoute();
     if (!route || !runtimeId) return { error: "no_runtime" as const };
-    if (this.#fleetLifecycle().hasPendingOperations)
-      return { error: "busy" as const };
+    // An idle save already under way finishes first, as on the Hub.
+    const lifecycle = this.#fleetLifecycle();
+    while (lifecycle.inRuntimeMaintenance)
+      await lifecycle.awaitRuntimeMaintenance();
+    if (lifecycle.hasPendingOperations) return { error: "busy" as const };
     try {
       if (!(await this.discardHostedRuntime(authority, runtimeId, options)))
         return { error: "runtime_changed" as const };
@@ -1791,7 +1885,7 @@ export class ComputerDO
   override async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname !== "/_oyster/terminal")
       return super.fetch(request);
-    let authority: ComputerGrant;
+    let authority: z.output<typeof terminalGrant>;
     try {
       authority = terminalGrant.parse(
         JSON.parse(request.headers.get(terminalGrantHeader) ?? "null"),
@@ -1808,7 +1902,7 @@ export class ComputerDO
     }
     return this.terminalAfterAcceptance(
       request,
-      authority.provenance.actor,
+      authority.terminalOwner,
       () => {
         this.#accept(authority, "terminal");
       },
@@ -1843,10 +1937,8 @@ export function standaloneWorkspace(
           Promise.resolve(advertisedComputerCapabilities()),
         call: async (capabilityId, input) =>
           computerValueSchema.parse(
-            await computer().tool(
-              grant(computerId, actor),
-              capabilityId,
-              input,
+            await withComputerRefusal(capabilityId, async () =>
+              computer().tool(grant(computerId, actor), capabilityId, input),
             ),
           ),
       };
@@ -1882,21 +1974,48 @@ export function standaloneHomeInstructionsFile(
   computer: Pick<ComputerDO, "fileRead" | "fileReplace">,
   computerId: string,
   actor: string,
+  limitMs: Readonly<{ read: number; save: number }> = homeInstructionsLimitMs,
 ) {
   const authority = grant(computerId, actor);
   const path = agentWorkspacePath("AGENTS.md");
+  const within = async <T>(
+    operation: "read" | "save",
+    run: () => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await withinHomeInstructionsLimit(limitMs[operation], run);
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "TimeoutError")
+        throw AppFailureCodec.toRpcError(
+          homeInstructionsFailure(operation, "timed_out"),
+        );
+      throw cause;
+    }
+  };
   return {
-    read: async (): Promise<string | null> => {
-      const bytes = await computer.fileRead(authority, path);
-      return bytes === null
-        ? null
-        : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-            bytes,
-          );
+    /** A file that is not UTF-8 text is the owner's to repair, not a fault. */
+    read: async (): Promise<
+      string | null | Readonly<{ error: "not_text" }>
+    > => {
+      const bytes = await within("read", () =>
+        computer.fileRead(authority, path),
+      );
+      if (bytes === null) return null;
+      try {
+        return new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(bytes);
+      } catch (cause) {
+        if (cause instanceof TypeError) return { error: "not_text" };
+        throw cause;
+      }
     },
     /** Replace what the owner last read, or with null create it only while absent. */
     replace: (expectedContent: string | null, content: string) =>
-      computer.fileReplace(authority, path, expectedContent, content),
+      within("save", () =>
+        computer.fileReplace(authority, path, expectedContent, content),
+      ),
   };
 }
 
@@ -2235,37 +2354,61 @@ export function standaloneComputerCapabilities(
     );
   });
   routes.get("/terminal", reach, async (context, { principal }) => {
+    const { accessRefusal } = context.env;
+    // The member and the App, as on Hub. The rest of a principal (its role)
+    // changes while a shell is open and must not orphan it.
+    const terminalOwner = JSON.stringify([
+      oysterPrincipalId(principal),
+      context.env.installation.installationId,
+    ]);
     const terminal = authority(principal);
     const url = new URL(context.req.url);
     url.pathname = "/_oyster/terminal";
-    return computer().fetch(
-      new Request(url, {
-        headers: {
-          Upgrade: "websocket",
-          [terminalGrantHeader]: JSON.stringify({
-            ...terminal,
-            actions: [...terminal.actions],
-          }),
-        },
-      }),
+    return holdTerminal(
+      await computer().fetch(
+        new Request(url, {
+          headers: {
+            Upgrade: "websocket",
+            [terminalGrantHeader]: JSON.stringify({
+              ...terminal,
+              actions: [...terminal.actions],
+              terminalOwner,
+            }),
+          },
+        }),
+      ),
+      accessRefusal,
     );
   });
+  // One control capability, two grants: a permission covers only its own methods.
+  const { instrumentControl } = computerSlots;
+  const { start, stop, ...manage } = instrumentControl.methods;
   return [
-    computerSlots.instrumentRead,
-    computerSlots.instrumentControl,
-    computerSlots.fleetCreate,
-    computerSlots.ports,
-    computerSlots.processes,
-    computerSlots.terminal,
-  ].map((slot) => ({
-    ...slot,
-    // Creating a Computer is its own grant, never a side effect of running commands.
-    permission:
-      slot.id === computerFleetCreate.id
-        ? ("computer.create" as const)
-        : ("computer.execute" as const),
-    routes,
-  }));
+    ...[
+      computerSlots.instrumentRead,
+      { ...instrumentControl, methods: { start, stop } },
+      computerSlots.ports,
+      computerSlots.processes,
+      computerSlots.terminal,
+    ].map((slot) => ({
+      ...slot,
+      permission: "computer.execute" as const,
+      routes,
+    })),
+    // Creating a Computer, and changing what one may reach, are their own
+    // grants, never a side effect of running commands.
+    {
+      ...computerSlots.fleetCreate,
+      permission: "computer.create" as const,
+      routes,
+    },
+    {
+      ...instrumentControl,
+      methods: manage,
+      permission: "computer.manage" as const,
+      routes,
+    },
+  ];
 }
 
 /** The COMPUTER row's codecs, as the standalone Instance joins them. */

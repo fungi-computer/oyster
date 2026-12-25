@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { AppCapabilityId } from "@fungi.computer/puffball/app";
-import type { UpdateDecision } from "../apps/held-updates.js";
-import type { AppPermissionsViewData } from "../apps/permissions.js";
+import type { UpdateDecision } from "@fungi.computer/nacre/app-permissions";
+import type { AppPermissionsViewData } from "@fungi.computer/nacre/app-permissions";
 import type { HostConformanceCase } from "./approval-host-conformance.js";
 
 /** One version of the App under test and everything it declares. */

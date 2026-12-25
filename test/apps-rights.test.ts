@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { appDeclarationSchema } from "@fungi.computer/puffball/app";
-import { applyGrantCommand } from "../src/apps/installation.js";
+import { applyGrantCommand } from "@fungi.computer/nacre/app-permissions";
 import { deriveDeclaredOperations } from "../src/apps/operations.js";
 import { appRightStates } from "../src/page/app-rights.js";
 import { declaration, descriptors, release } from "./apps-fixture.js";

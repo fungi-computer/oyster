@@ -3,7 +3,7 @@ import {
   installationPhaseSchema,
   installationTimeoutCode,
   type InstallationPhase,
-} from "./installation-progress.js";
+} from "@fungi.computer/nacre/app-permissions";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
@@ -19,14 +19,19 @@ import {
   isApprovalDetail,
   ownerCodec,
   type Installation,
-} from "./apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
+import {
+  updateDecisionSchema,
+  type AnsweredUpdate,
+} from "@fungi.computer/nacre/app-permissions";
 import {
   createHeldUpdates,
   heldUpdatesSchemaStatements,
-  updateDecisionSchema,
-  type AnsweredUpdate,
 } from "./apps/held-updates.js";
-import { instanceIds, instanceIdSchema } from "./instance-id.js";
+import {
+  instanceIds,
+  instanceIdSchema,
+} from "@fungi.computer/nacre/app-permissions";
 import { migrateCommandRows } from "./installation-migration.js";
 import { tenantIdSchema, tenantScope } from "./tenant.js";
 import { failureDiagnostic } from "./cause-class.js";
@@ -71,6 +76,10 @@ const directInstallationAdmissionSchema = z.strictObject({
   intent: z.enum(["install-or-select", "install-or-remint", "create-only"]),
   /** Only the trial CLI requests deferral of its first installations. */
   firstRunUiCheck: z.boolean().optional(),
+  /** Setup (`oyster try`, `install-apps`) installs one of its starter Apps. */
+  defaultApp: z.boolean().optional(),
+  /** The owner's own install; a set of starter Apps leaves removed ones off. */
+  addBack: z.literal(true).optional(),
   // A Workflow may reuse the owner's approval, never grant new authority.
   origin: z.enum(["owner-direct", "workflow"]),
 });
@@ -248,6 +257,11 @@ export type InstallationOperations = Readonly<{
   load(requestId: string): Promise<RetainedInstallationCommand | null>;
   /** The update waiting for the owner on this installation, if any. */
   heldUpdate(installationId: string): Promise<HeldRelease | null>;
+  /**
+   * Whether a declined update to this App is still on record. A decline names
+   * a Release, not what it asked, so setup then adds nothing by itself.
+   */
+  hasDeclined(installationId: string): Promise<boolean>;
   /** Publish the real executor step, fenced to a live command and its deadline. */
   progress(requestId: string, phase: InstallationPhase): Promise<void>;
   /** Keep the running Release; the same update does not ask again. */
@@ -347,6 +361,11 @@ const installationOperationRequestSchema = z.lazy(() =>
       scope: scopeSchema,
       installationId: installationIdSchema,
     }),
+    z.strictObject({
+      action: z.literal("has-declined"),
+      scope: scopeSchema,
+      installationId: installationIdSchema,
+    }),
     installationRecoverySelectionSchema.extend({
       action: z.literal("decline-update"),
       scope: scopeSchema,
@@ -403,6 +422,7 @@ const installationOperationReplySchema = z.lazy(() =>
       kind: z.literal("held"),
       held: heldReleaseSchema.nullable(),
     }),
+    z.strictObject({ kind: z.literal("declined"), declined: z.boolean() }),
     z.strictObject({
       kind: z.literal("refused"),
       code: z.enum([
@@ -518,6 +538,16 @@ export function installationOperationsPort(
       if (reply.kind !== "held")
         throw new InstallationOperationError("unavailable");
       return reply.held;
+    },
+    async hasDeclined(installationId) {
+      const reply = await call({
+        action: "has-declined",
+        scope,
+        installationId,
+      });
+      if (reply.kind !== "declined")
+        throw new InstallationOperationError("unavailable");
+      return reply.declined;
     },
     async declineUpdate(installationId, answered, fence) {
       const reply = await call({
@@ -784,9 +814,29 @@ export async function createInstallationOperations(
       readStored(installationOutcomeSchema, stored.provisional_outcome);
     const command = readStored(storedCommandSchema, stored.command);
     return "admission" in command
-      ? { ...command, admission: withAnswer(requestId, command.admission) }
+      ? {
+          ...command,
+          admission: withSetupMark(
+            requestId,
+            withAnswer(requestId, command.admission),
+          ),
+        }
       : command;
   };
+  const withSetupMark = (
+    requestId: string,
+    admission: RetainedInstallationCommand["admission"],
+  ): RetainedInstallationCommand["admission"] =>
+    admission.intent === "rollback" ||
+    admission.intent === "accept-update" ||
+    owner.sql
+      .exec(
+        "SELECT 1 FROM installation_setup_commands WHERE request_id=?",
+        requestId,
+      )
+      .toArray().length === 0
+      ? admission
+      : { ...admission, defaultApp: true };
   /** The admission as the owner sent it; only an accepted update kept more. */
   const withAnswer = (
     requestId: string,
@@ -808,16 +858,38 @@ export async function createInstallationOperations(
           release: admission.release,
         };
   };
+  // Setup's mark is kept beside the command: a released Oyster decodes the
+  // admission strictly and must still finish an install left in progress.
+  owner.sql.exec(
+    "CREATE TABLE IF NOT EXISTS installation_setup_commands (request_id TEXT PRIMARY KEY) STRICT",
+  );
   const save = (command: StoredCommand) => {
     const current = storedCommandSchema.parse(command);
     const { requestId } = current.operation;
     let stored = current;
-    if ("kind" in current)
+    if ("kind" in current) {
       owner.sql.exec(
         "DELETE FROM installation_update_answers WHERE request_id=?",
         requestId,
       );
-    else if (current.admission.intent === "accept-update") {
+      owner.sql.exec(
+        "DELETE FROM installation_setup_commands WHERE request_id=?",
+        requestId,
+      );
+    } else if (
+      "defaultApp" in current.admission &&
+      current.admission.defaultApp === true
+    ) {
+      owner.sql.exec(
+        "INSERT OR IGNORE INTO installation_setup_commands(request_id) VALUES(?)",
+        requestId,
+      );
+      // JSON drops it, leaving exactly the released command's keys.
+      stored = {
+        ...current,
+        admission: { ...current.admission, defaultApp: undefined },
+      };
+    } else if (current.admission.intent === "accept-update") {
       const { installationId, release, actor } = current.admission;
       owner.sql.exec(
         "INSERT OR IGNORE INTO installation_update_answers(request_id,answer) VALUES(?,?)",
@@ -1383,6 +1455,11 @@ export async function createInstallationOperations(
     }
     if (request.action === "held-update")
       return { kind: "held", held: heldRelease(request.installationId) };
+    if (request.action === "has-declined")
+      return {
+        kind: "declined",
+        declined: heldUpdates.hasDeclined(request.installationId),
+      };
     if (request.action === "decline-update") {
       owner.transactionSync(() => {
         const current = requireFence(

@@ -1,3 +1,4 @@
+import { armNeedsComputer } from "@fungi.computer/workflows-wire";
 import {
   createWorkflowSchedules,
   type WorkflowInstallationAuthority,
@@ -55,7 +56,7 @@ export function createStandaloneWorkflowSchedules<Frame>(
       if (context.computerId === null)
         return {
           kind: "refused" as const,
-          reason: "Select a Computer before arming a schedule",
+          reason: armNeedsComputer.schedule,
         };
 
       return schedules.arm(

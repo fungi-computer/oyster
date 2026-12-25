@@ -167,7 +167,7 @@ test("App UI documents carry the popup sandbox in their CSP and their immutable 
   );
 });
 
-test("only owner-direct grants HTML permits same-origin framing; the shell and App sandbox stay fenced", async () => {
+test("only this Oyster may frame the owner grants page; the shell and App sandbox stay fenced", async () => {
   const app = await homePageFixture({ shellModule: true });
   const path = "/api/installations/desktop/grants";
   const html = await app.request(path);

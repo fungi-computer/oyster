@@ -1,3 +1,4 @@
+import { memberAppForkRoutes } from "./member-app-forks.js";
 import { owner, routes as routeTable, type Routes } from "../authorization.js";
 import { bodyLimit } from "hono/body-limit";
 import * as Schema from "effect/Schema";
@@ -23,6 +24,7 @@ import type { StandaloneRegistry } from "./registry.js";
  * binding's class, so this Instance's env sees that same object. */
 export type AppSourceBindingEnv = Readonly<{
   REGISTRY: DurableObjectNamespace<StandaloneRegistry>;
+  OYSTER_HOME_INSTALLATION?: string;
 }>;
 
 /** `catalogFrameMethods.APPS`'s descriptors already decode to
@@ -82,6 +84,14 @@ export function appSourceOwnerRoutes(
 ): Routes<OysterEnv> {
   const routes = routeTable<OysterEnv>();
   const registry = () => env.REGISTRY.getByName(scope.durableName("registry"));
+  routes.include(
+    memberAppForkRoutes({
+      scope,
+      installationId: env.OYSTER_HOME_INSTALLATION,
+      fork: (input) => registry().forkApp(input),
+      forkable: (teamId) => registry().forkableApps(teamId),
+    }),
+  );
   routes.on(
     ["GET", "POST"],
     "/api/apps/:appId/source.git/:suffix{info/refs|git-upload-pack|git-receive-pack}",

@@ -1,12 +1,15 @@
 import { expect, it } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath, URL } from "node:url";
+import * as z from "zod";
 import {
   appBuildRecipe,
   readBuildManifest,
 } from "../src/build/build-manifest.js";
 import { resolveWorkspaceBuild } from "../src/build/workspace-build.js";
+import { standaloneAppSet } from "../src/starter-apps.js";
 
 // The producer is an App repository's package.json, not executable JS objects.
 // These recipe fields belong beside the page policy already consumed by the
@@ -109,6 +112,21 @@ it.each(["{", "null", "[]", '{"fungi":{"build":null}}'])(
   },
 );
 
+it.each(standaloneAppSet.map(({ directory }) => directory))(
+  "can build %s from its own metadata",
+  async (directory) => {
+    const metadata = fileURLToPath(
+      new URL(`../../../${directory}/package.json`, import.meta.url),
+    );
+    expect(
+      appBuildRecipe(
+        readBuildManifest(await readFile(metadata, "utf8")),
+        directory,
+      ).entry,
+    ).toMatch(new RegExp(`^${directory}/(web/)?index\\.html$`, "u"));
+  },
+);
+
 it("roots the backend entry with the App while preserving its runtime", () => {
   const manifest = readBuildManifest(
     JSON.stringify({
@@ -175,4 +193,30 @@ it("the workspace resolver consumes App recipe metadata beside its page policy",
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+const namedManifest = z.object({
+  fungi: z.object({ app: z.object({ displayName: z.string() }) }),
+});
+
+it("shows every starter App under the name its own manifest gives it", async () => {
+  const named = await Promise.all(
+    standaloneAppSet.map(async ({ directory }) => {
+      const manifest = await readFile(
+        new URL(`../../../${directory}/package.json`, import.meta.url),
+        "utf8",
+      );
+      return {
+        directory,
+        displayName: namedManifest.parse(JSON.parse(manifest)).fungi.app
+          .displayName,
+      };
+    }),
+  );
+  expect(
+    standaloneAppSet.map(({ directory, displayName }) => ({
+      directory,
+      displayName,
+    })),
+  ).toEqual(named);
 });

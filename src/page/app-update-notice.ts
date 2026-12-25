@@ -1,8 +1,10 @@
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { Toaster, toast } from "@fungi.computer/caps/components/toaster";
-import { quotedAppName } from "../apps/held-updates.js";
-import { oysterAppUpdatesSchema } from "../apps/permissions.js";
+import {
+  appUpdateAsksNotice,
+  oysterAppUpdatesSchema,
+} from "@fungi.computer/nacre/app-permissions";
 
 const toasterId = "oyster-app-updates";
 
@@ -30,7 +32,7 @@ export async function announceAppUpdates(
   document.body.append(root);
   createRoot(root).render(createElement(Toaster, { id: toasterId }));
   for (const { installationId, appName } of waiting)
-    toast.info(`An update to ${quotedAppName(appName)} asks for more access.`, {
+    toast.info(appUpdateAsksNotice(appName), {
       toasterId,
       closeButton: true,
       duration: Infinity,

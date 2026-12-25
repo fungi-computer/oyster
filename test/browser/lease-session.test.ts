@@ -13,6 +13,7 @@ import {
   browserCapabilitySource,
   createBrowser,
   CloudBrowserBudgetFull,
+  type BrowserHandoffPorts,
   type BrowserMeter,
 } from "../../src/browser/index.js";
 import { openResultSchema } from "../../src/browser/operations.js";
@@ -22,14 +23,19 @@ async function sessionBrowser(
   script: Parameters<typeof browserProvider>[0] = {},
   releaseGate?: Promise<void>,
   isBusy?: () => boolean,
+  channel: BrowserHandoffPorts["channel"] = null,
 ) {
   const provider = browserProvider(script);
+  const held: string[] = [];
   const settled: string[] = [];
   const background: Promise<void>[] = [];
   const reports: unknown[] = [];
   const meter: BrowserMeter = {
     covers: () => Promise.resolve(true),
-    hold: () => Promise.resolve(),
+    hold: ({ executionId }) => {
+      held.push(executionId);
+      return Promise.resolve();
+    },
     start: () => Promise.resolve(),
     release: () => Promise.resolve(),
     settle: ({ executionId }) => {
@@ -72,7 +78,7 @@ async function sessionBrowser(
     },
     quickReads: false,
     saveFile: null,
-    handoff: { channel: () => false, viewPath: () => "/browser/view" },
+    handoff: { channel, viewPath: () => "/browser/view" },
     waitUntil: (task: Promise<void>) => {
       background.push(task);
     },
@@ -101,6 +107,7 @@ async function sessionBrowser(
     host,
     browser,
     provider,
+    held,
     settled,
     background,
     reports,
@@ -161,6 +168,104 @@ it("a real Session hands off without failing, then Done transfers cleanup to the
     await Promise.all(f.background);
     expect(f.provider.releaseCalls).toEqual(["provider-1"]);
     expect(f.settled).toEqual([leaseId]);
+    expect(f.reports).toEqual([]);
+  } finally {
+    await f.host.close();
+  }
+});
+
+it.each(["closed", "refused"] as const)(
+  "a visitor's handoff leaves no browser open or billed, then asks for a person (provider: %s)",
+  async (outcome) => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const asked: string[] = [];
+    const f = await sessionBrowser(
+      { releases: [outcome] },
+      undefined,
+      undefined,
+      {
+        isChannelSession: (sessionId) => sessionId === "session-a",
+        request: (sessionId, reason) => {
+          // The bill has ended before anybody is asked to come.
+          asked.push(sessionId, reason, ...f.settled);
+        },
+      },
+    );
+    let leaseId = "";
+    let handed: unknown;
+    try {
+      const turn = await f.turn("visitor-handoff", async (bindings) => {
+        const browser = bindings.cloudBrowser;
+        if (!browser?.open || !browser.handoff)
+          throw new Error("Browser operations missing");
+        leaseId = openResultSchema.parse(await browser.open({})).leaseId;
+        handed = await browser.handoff({ leaseId, reason: "Log in" });
+        return null;
+      });
+      expect(turn.terminals.at(-1)).toMatchObject({
+        outcome: "completed",
+        diagnostic: null,
+      });
+      expect(handed).toEqual({ status: "handed_off" });
+      expect(asked).toEqual(["session-a", "cloud browser: Log in", leaseId]);
+      await Promise.all(f.background);
+      expect(f.provider.releaseCalls[0]).toBe("provider-1");
+      // Nobody can drive it, and an hour later nothing more was held or billed.
+      await expect(
+        f.browser.member(
+          "team-a",
+          leaseId,
+          { kind: "screenshot" },
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({ _tag: "CloudBrowserLeaseNotFound" });
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(f.held).toEqual([leaseId]);
+      expect(f.settled).toEqual([leaseId]);
+    } finally {
+      vi.useRealTimers();
+      await f.host.close();
+    }
+  },
+);
+
+it("a visitor's handoff of a browser that isn't open asks nobody and leaves the open one alone", async () => {
+  const asked: string[] = [];
+  const f = await sessionBrowser({}, undefined, undefined, {
+    isChannelSession: () => true,
+    request: (sessionId) => {
+      asked.push(sessionId);
+    },
+  });
+  let refused: PromiseSettledResult<unknown> | undefined;
+  let during: Readonly<{ settled: number; released: number }> | undefined;
+  try {
+    await f.turn("unknown-handoff", async (bindings) => {
+      const browser = bindings.cloudBrowser;
+      if (!browser?.open || !browser.handoff)
+        throw new Error("Browser operations missing");
+      await browser.open({});
+      [refused] = await Promise.allSettled([
+        browser.handoff({ leaseId: "lease_unknown", reason: "Log in" }),
+      ]);
+      during = {
+        settled: f.settled.length,
+        released: f.provider.releaseCalls.length,
+      };
+      return null;
+    });
+    expect(refused).toMatchObject({
+      status: "rejected",
+      reason: {
+        cause: {
+          message: "that leaseId is not open for this session; call open first",
+        },
+      },
+    });
+    expect(asked).toEqual([]);
+    expect(during).toEqual({ settled: 0, released: 0 });
+    await Promise.all(f.background);
+    expect(f.held).toHaveLength(1);
     expect(f.reports).toEqual([]);
   } finally {
     await f.host.close();

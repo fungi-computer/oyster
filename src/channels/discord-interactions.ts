@@ -1,3 +1,5 @@
+import type { ModelFailure } from "@fungi.computer/mule/effect";
+import type { SessionMessage } from "@fungi.computer/session-wire";
 import { Base64Url, Hex } from "effect/encoding";
 import * as Result from "effect/Result";
 import * as Option from "effect/Option";
@@ -71,12 +73,15 @@ export function discordDisplayName(
 /** What a member is told when intake says no. */
 export const discordDenial = {
   unmapped: "This Agent is not available right now.",
-  suspended: "This Agent is paused.",
+  suspended: "This Agent is switched off here. Ask its owner.",
   banned: "You cannot ask this Agent anything.",
-  too_long: "That message is too long.",
-  party_daily_limit: "You have reached today's limit. Try again tomorrow.",
-  new_party_limit: "This Agent is busy right now. Try again soon.",
-  rate_limited: "This Agent is busy right now. Try again soon.",
+  too_long: "That message is too long. Keep it under 1,000 characters.",
+  party_daily_limit:
+    "You've asked this Agent as much as one person can in 24 hours. You can ask again as your earlier questions pass 24 hours old.",
+  new_party_limit:
+    "Too many new people are asking this Agent at once. Try again later.",
+  rate_limited:
+    "Too many new people are asking this Agent at once. Try again later.",
   event_conflict: "That message could not be accepted.",
 } as const;
 
@@ -622,40 +627,105 @@ export async function postChannelMessage(
   return [401, 403, 404].includes(response.status) ? "gone" : "retry";
 }
 
-const failureCode = /^Model request failed \(([\w-]+)\)/u;
+/**
+ * Why an answer did not come, as a class a public channel may hear. No amount,
+ * model, provider or Team detail travels with it.
+ */
+const failureSentences = {
+  no_model:
+    "No model is connected to this Agent yet. Ask its owner to connect one, then ask again.",
+  out_of_credit:
+    "This Agent's Team is out of credit, so it can't answer. Its owner can add credit, then ask again.",
+  credit_held:
+    "This Agent's Team has its credit held for other work right now. Ask again in a few minutes.",
+  channel_limit:
+    "A daily limit the Team set on a channel is used up. Ask the Team's owner to raise it, or try again later: it counts the last 24 hours.",
+  channel_busy:
+    "Other work is using a channel budget this answer needs. Ask again in a few minutes.",
+  too_long:
+    "This conversation is too long for the Agent's model to read. Ask a shorter question; if it repeats, tell its owner.",
+  daily_limit:
+    "Today's spending limit for this Agent is used up. Ask again after 00:00 UTC.",
+  provider_limit:
+    "The usage limit of this Agent's model is used up. Ask its owner to pick another model or check the provider account.",
+  provider_down:
+    "The model provider is busy or unavailable right now. Try again in a minute.",
+  provider_refused:
+    "The model provider refused the request. Ask the Agent's owner to check the model connection.",
+  model_retired:
+    "This Agent's model was retired by its provider. Ask its owner to pick another one.",
+  no_tools:
+    "This Agent's model cannot use tools. Ask its owner to pick another model.",
+  tools_unavailable:
+    "The Agent's tools couldn't load, so nothing ran. Ask again; if it repeats, tell its owner.",
+  permission:
+    "This Agent doesn't have permission to answer here. Ask its owner to check its access.",
+  paused: "This Agent is paused, so it can't answer. Ask its owner why.",
+  cut_off: "The answer was cut off before it finished. Ask again.",
+  our_side:
+    "Something failed on our side, so the Agent couldn't answer. Try again in a minute.",
+  unrecorded:
+    "The Agent stopped before it could answer. Ask again; if it repeats, tell its owner.",
+} as const;
+
+export type DiscordFailureCause = keyof typeof failureSentences;
+
+const modelFailureCauses = {
+  setup_required: "no_model",
+  insufficient_credit: "out_of_credit",
+  "usage-limit-reached": "provider_limit",
+  "rate-limit": "provider_down",
+  overloaded: "provider_down",
+  provider_unavailable: "provider_down",
+  request_failed: "provider_down",
+  provider_rejected: "provider_refused",
+  model_retired: "model_retired",
+  tools_unsupported: "no_tools",
+  supplier_timeout: "cut_off",
+} as const satisfies Record<ModelFailure["cause"]["code"], DiscordFailureCause>;
 
 /**
  * Tell the member why an answer did not come, in plain words and with what to
- * do next. The host's own failure diagnostic names the cause; provider prose
- * never reaches a member.
+ * do next. Both hosts give it the run's own facts; provider prose never reaches
+ * a member.
  */
 export function discordFailureText(
-  terminal: Readonly<{
+  run: Readonly<{
     outcome: "completed" | "cancelled" | "failed" | "interrupted";
+    commandId: string;
+    /** The terminal's `area:reason` code, when the runtime named one. */
     diagnostic: string | null;
+    messages: readonly Pick<SessionMessage, "commandId" | "value">[];
+    /** A host's own refusal, read from the message it wrote itself. */
+    hostCause: (errorMessage: string) => DiscordFailureCause | undefined;
   }>,
 ): string {
-  if (terminal.outcome === "cancelled") return "That run was cancelled.";
-  if (terminal.outcome === "interrupted")
-    return "The run was interrupted before it finished. Ask again.";
-  if (terminal.outcome === "completed")
+  if (run.outcome === "cancelled")
+    return "The answer was stopped before it finished.";
+  if (run.outcome === "interrupted") return failureSentences.cut_off;
+  if (run.outcome === "completed")
     return "The Agent finished without a reply. Try asking again.";
-  switch (failureCode.exec(terminal.diagnostic ?? "")?.[1]) {
-    case "setup_required":
-      return "No model is connected to this Agent yet. Ask its owner to connect one, then ask again.";
-    case "usage-limit-reached":
-      return "The model provider says its usage limit or credit is used up. Ask the owner to check the provider account, then try again.";
-    case "rate-limit":
-    case "overloaded":
-    case "provider_unavailable":
-      return "The model provider is busy or unavailable right now. Try again in a minute.";
-    case "provider_rejected":
-      return "The model provider refused the request. Ask the owner to check the model connection.";
-    case "tools_unsupported":
-      return "This Agent's model cannot use tools. Ask the owner to pick another model.";
-    default:
-      return "Something went wrong while answering. Try again; if it keeps happening, tell the owner.";
+  const failed = [...run.messages]
+    .reverse()
+    .find(
+      ({ commandId, value }) =>
+        commandId === run.commandId &&
+        value.role === "assistant" &&
+        value.errorMessage !== undefined,
+    )?.value;
+  if (failed?.role === "assistant") {
+    if (failed.modelFailure !== undefined)
+      return failureSentences[
+        modelFailureCauses[failed.modelFailure.cause.code]
+      ];
+    const own = run.hostCause(failed.errorMessage ?? "");
+    if (own !== undefined) return failureSentences[own];
   }
+  return failureSentences[
+    run.diagnostic?.startsWith("tools:") === true
+      ? "tools_unavailable"
+      : "unrecorded"
+  ];
 }
 
 /** The `/ask` application command, as Discord registers it. */

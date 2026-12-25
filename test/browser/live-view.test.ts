@@ -150,6 +150,7 @@ describe("cloudBrowser.handoff", () => {
   async function handoff(ports: BrowserHandoffPorts) {
     const background: Promise<void>[] = [];
     const paused: string[] = [];
+    const closed: string[] = [];
     const source = browserCapabilitySource({
       waitUntil: (task) => {
         background.push(task);
@@ -159,7 +160,16 @@ describe("cloudBrowser.handoff", () => {
       },
       identity: () => ({ teamId: "team-a", agentId: "agent-a" }),
       browser: {
-        call: () => Promise.reject(new Error("not driven in this test")),
+        call: (_owner, op) => {
+          if (op.kind !== "close")
+            return Promise.reject(new Error("not driven in this test"));
+          closed.push(op.leaseId);
+          return Promise.resolve({
+            leaseId: op.leaseId,
+            closed: true,
+            provider: "closed",
+          });
+        },
         handoff: (_owner, leaseId) => {
           paused.push(leaseId);
           return Promise.resolve();
@@ -208,32 +218,41 @@ describe("cloudBrowser.handoff", () => {
       await acquired.release();
       await Promise.all(background);
     }
-    return { result, paused };
+    return { result, paused, closed };
   }
 
   it("pauses the lease and returns the host's view for a non-channel Session", async () => {
-    const { result, paused } = await handoff({
-      channel: () => false,
+    const { result, paused, closed } = await handoff({
+      channel: {
+        isChannelSession: () => false,
+        request: () => {
+          throw new Error("A member's own Session is no conversation");
+        },
+      },
       viewPath: (owner, leaseId) =>
         liveViewPaths(`/agents/${owner.agentId}/cloud-browser/${leaseId}`).view,
     });
     expect(paused).toEqual(["lease_1"]);
+    expect(closed).toEqual([]);
     expect(result).toEqual({
       paused: true,
       view: "/agents/agent-a/cloud-browser/lease_1/view",
     });
   });
 
-  it("pauses the lease and uses the conversation handoff for a channel Session", async () => {
+  it("closes the lease and uses the conversation handoff for a channel Session", async () => {
     const asked: string[] = [];
-    const { result, paused } = await handoff({
-      channel: (sessionId, reason) => {
-        asked.push(sessionId, reason);
-        return true;
+    const { result, paused, closed } = await handoff({
+      channel: {
+        isChannelSession: () => true,
+        request: (sessionId, reason) => {
+          asked.push(sessionId, reason);
+        },
       },
       viewPath: () => "unused",
     });
-    expect(paused).toEqual(["lease_1"]);
+    expect(paused).toEqual([]);
+    expect(closed).toEqual(["lease_1"]);
     expect(asked).toEqual(["session-a", "cloud browser: log in"]);
     expect(result).toEqual({ status: "handed_off" });
   });
@@ -286,7 +305,7 @@ it.each([false, true])(
       },
       quickReads: false,
       saveFile: null,
-      handoff: { channel: () => false, viewPath: () => "/unused" },
+      handoff: { channel: null, viewPath: () => "/unused" },
     });
     const session = { sessionId: "session-a" };
     const acquired = await source.acquire({

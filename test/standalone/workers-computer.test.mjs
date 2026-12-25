@@ -28,8 +28,16 @@ import { cloudflareStorageFixture } from "./cloudflare-storage.fixture.ts";
  */
 function directoryStorage(database) {
   const credentials = new Map();
-  return {
+  let alarm = null;
+  const storage = {
     ...fromNodeSqlite(database),
+    getAlarm: async () => alarm,
+    setAlarm: async (at) => {
+      alarm = Number(at);
+    },
+    deleteAlarm: async () => {
+      alarm = null;
+    },
     get: async (key) => credentials.get(key),
     put: async (key, value) => {
       credentials.set(key, value);
@@ -37,7 +45,9 @@ function directoryStorage(database) {
     delete: async (key) => credentials.delete(key),
     list: async ({ prefix }) =>
       new Map([...credentials].filter(([key]) => key.startsWith(prefix))),
+    transaction: (run) => run(storage),
   };
+  return storage;
 }
 
 const hooks = registerHooks({
@@ -55,16 +65,19 @@ const hooks = registerHooks({
   },
 });
 const { fromNodeSqlite } = await import("@fungi.computer/watchdog/node-sqlite");
-const { instanceIds, appInstanceErrorCodeSchema, selectionOf } =
+const { appInstanceErrorCodeSchema, selectionOf } =
   await import("@fungi.computer/oyster");
+const { instanceIds } = await import("@fungi.computer/nacre/app-permissions");
 const { createFrameBindingWire } =
   await import("@fungi.computer/oyster/testing");
 const bindingWire = createFrameBindingWire(appInstanceErrorCodeSchema.literals);
 const { approvedInstallation } = await import("@fungi.computer/oyster/testing");
 const { createAppBuild, appBackendBindingKinds, appBackendBindingOperation } =
   await import("@fungi.computer/puffball/app");
-const { applyInstallationCommand, deriveDeclaredOperations } =
+const { deriveDeclaredOperations } =
   await import("@fungi.computer/oyster/apps");
+const { applyInstallationCommand } =
+  await import("@fungi.computer/nacre/app-permissions");
 const Result = await import("effect/Result");
 const { bindAgentExtension, bindSessionExtension } =
   await import("@fungi.computer/session-wire");
@@ -1256,6 +1269,42 @@ async function instanceBinding(
   };
   if (host.agentResources !== undefined)
     await changeAgentResources(host.agentResources);
+  // The owner's own command limits "Run commands" to named Computers.
+  if (host.commandComputers !== undefined) {
+    const limited = applyInstallationCommand(
+      installation,
+      {
+        kind: "change-grants",
+        changes: installation.authority.approvedGrants
+          .filter(({ capability }) => capability === "computer.execute")
+          .map(({ capability, operations }) => ({
+            capability,
+            grant: {
+              operations,
+              resources: host.commandComputers.map((id) => ({
+                kind: "computer",
+                id,
+              })),
+            },
+          })),
+      },
+      {
+        by: { kind: "member", memberId: "fixture-owner" },
+        role: "owner",
+        expectedVersion: installation.authority.authorityVersion,
+        declaration,
+        declaredOperations: await deriveDeclaredOperations(
+          release,
+          declaration,
+          [],
+        ),
+        now: Date.now(),
+        identity: installation,
+      },
+    );
+    if (Result.isFailure(limited)) throw new Error(limited.failure.code);
+    installation = limited.success.next;
+  }
   const selected = {
     instanceId,
     appId: release.appId,
@@ -6398,7 +6447,7 @@ async function guestReportFixture(t, kind) {
     expiresAt: Date.now() + 60_000,
     provenance: { actor: "owner" },
   };
-  return { computer, guest, backing, grant, start };
+  return { computer, guest, backing, grant, start, open, storage };
 }
 
 for (const kind of ["platform-container", "on-box-vm"]) {
@@ -6417,6 +6466,41 @@ for (const kind of ["platform-container", "on-box-vm"]) {
       "unsavedFiles" in (await computer.readHostedComputerState(grant)),
       false,
     );
+  });
+
+  test(`${kind}: an alarm after a restart saves and sleeps an idle Computer, and a failed save keeps it up`, async (t) => {
+    let now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    const errors = t.mock.method(console, "error", () => undefined);
+    const { computer, guest, backing, open, storage } =
+      await guestReportFixture(t, kind);
+    computer.containerRuntimeStarted({
+      runtimeId: "one",
+      backing,
+      size: "default",
+      startedAt: now,
+    });
+    guest.unsavedFiles = {
+      paths: ["/workspace/notes.txt"],
+      total: 1,
+      failed: 1,
+    };
+
+    // A new object has only the stored rows: its alarm must still find them.
+    now += 11 * 60_000;
+    await open().alarm();
+    assert.equal(guest.running, true, "a failed save must not end the runtime");
+    assert.ok(
+      errors.mock.calls.some(
+        ({ arguments: [event] }) => event === "computer_idle_stop_failed",
+      ),
+    );
+    assert.notEqual(await storage.getAlarm(), null, "it looks again");
+
+    guest.unsavedFiles = undefined;
+    now += 11 * 60_000;
+    await open().alarm();
+    assert.equal(guest.running, false);
   });
 
   test(`${kind}: a save that failed to store a file never ends the Computer unasked`, async (t) => {
@@ -7328,4 +7412,107 @@ test("Home instructions name native Computer failures before the RPC boundary", 
       }
     });
   }
+});
+
+// Builds run on the configured Computer, so that is the one the limit names.
+for (const [limit, admitted] of [
+  ["selected", false],
+  ["configured", true],
+]) {
+  test(`"Run commands" limited to the ${limit} Computer ${admitted ? "allows" : "refuses"} an App build from another selection`, async (t) => {
+    const { env } = fixture();
+    let builds = 0;
+    class Builds extends StandaloneInstance {
+      bindings = {
+        ...standaloneBindings,
+        APPS: {
+          ...standaloneBindings.APPS,
+          dispatch: () => {
+            builds += 1;
+            return { status: 200, body: null };
+          },
+        },
+      };
+    }
+    const elsewhere = "selected-computer";
+    const { run } = await instanceBinding(
+      t,
+      env,
+      ["list"],
+      undefined,
+      [{ name: "APPS", operations: ["build"] }],
+      undefined,
+      undefined,
+      false,
+      {
+        Instance: Builds,
+        commandComputers: [
+          limit === "selected" ? elsewhere : env.OYSTER_COMPUTER_ID,
+        ],
+      },
+    );
+    let refusal = null;
+    const response = await run(
+      async (_computer, { APPS }) => {
+        refusal = await refusedCode(
+          APPS.build({
+            appId: "app_notes",
+            sourceRevision: `git:${"a".repeat(40)}`,
+          }),
+        );
+        return null;
+      },
+      {
+        scope: { kind: "standalone", tenant: "default" },
+        computerId: elsewhere,
+        actor: { kind: "member", memberId: "owner" },
+        idempotencyKey: "app-build-limit",
+      },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(refusal, admitted ? null : "binding_not_granted");
+    assert.equal(builds, admitted ? 1 : 0);
+  });
+}
+
+test("a role change keeps a member's App on its open shell", async () => {
+  const shellOwner = async (principal, installationId) => {
+    const { env } = fixture();
+    let grant;
+    const stub = env.COMPUTER.getByName;
+    env.COMPUTER.getByName = (id) => ({
+      ...stub(id),
+      fetch: async (request) => {
+        grant = JSON.parse(request.headers.get("X-Oyster-Computer-Grant"));
+        return new globalThis.Response("native upgrade");
+      },
+    });
+    const routes = serveCapability(
+      standaloneComputerCapabilities(
+        env,
+        standaloneWorkspace(env, keysLiveOf(env)),
+        scopeOf(env),
+      )[0].routes,
+      { liveKey: keysLiveOf(env), appToolPolicy: () => null },
+    );
+    await routes.request(
+      "/terminal?session=one&cols=80&rows=24",
+      { headers: { Upgrade: "websocket" } },
+      {
+        ...admitted(principal),
+        installation: { installationId, status: "enabled" },
+      },
+    );
+    return grant.terminalOwner;
+  };
+  const member = { actor: { kind: "member", memberId: "caller" } };
+  const before = await shellOwner({ ...member, role: "owner" }, "shed");
+  assert.equal(
+    await shellOwner({ ...member, role: "owner", soleMember: true }, "shed"),
+    before,
+  );
+  assert.notEqual(
+    await shellOwner({ ...member, role: "owner" }, "other-app"),
+    before,
+  );
 });

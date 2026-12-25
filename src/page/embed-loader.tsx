@@ -134,7 +134,7 @@ function Launcher({
     >
       <div
         id={panelId}
-        className="fixed right-5 bottom-22 z-[2147483000] h-[min(560px,calc(100vh-120px))] w-[min(380px,calc(100vw-40px))]"
+        className="fixed right-5 bottom-22 z-[2147483000] h-[min(560px,calc(100vh-120px))] supports-[height:100dvh]:h-[min(560px,calc(100dvh-120px))] w-[min(380px,calc(100vw-40px))]"
         hidden={!open}
       >
         <Surface
@@ -161,8 +161,8 @@ function Launcher({
                 <div role="alert" className="grid gap-md">
                   <h2>This website address is not approved for chat.</h2>
                   <p>
-                    Site owner? Open Fungi → System Settings → Channels and add
-                    this website address:
+                    Site owner? Open Fungi → Settings → Channels and add this
+                    website address:
                   </p>
                   <p className="break-words">{window.location.origin}</p>
                   <p>

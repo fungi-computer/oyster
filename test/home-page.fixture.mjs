@@ -7,11 +7,11 @@ import * as Result from "effect/Result";
 import { createOyster } from "../dist/host.js";
 import { registryInstallations } from "../dist/internal/registry-installations.js";
 import { defaultTenant, tenantScope } from "../dist/tenant.js";
+import { deriveDeclaredOperations } from "../dist/apps/index.js";
 import {
   applyGrantCommand,
   applyInstallationCommand,
-  deriveDeclaredOperations,
-} from "../dist/apps/index.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 const hooks = registerHooks({
   resolve(specifier, context, next) {

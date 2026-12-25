@@ -4,7 +4,7 @@ import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import {
   approvedGrantSchema,
   unstampedFingerprint,
-} from "./apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 /** Stored grants keep their consent while adopting the current capability name. */
 const storedGrantSchema = approvedGrantSchema

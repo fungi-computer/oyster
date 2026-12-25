@@ -7,7 +7,20 @@ const environmentSchema = z.object({
   TURNSTILE_SITE_KEY: z.string().trim().min(1).optional(),
   TURNSTILE_SECRET_KEY: z.string().trim().min(1).optional(),
 });
-const responseSchema = z.object({ success: z.boolean() });
+/**
+ * Whatever Cloudflare sends reads as something. Its error codes are short fixed
+ * words; anything else is not repeated.
+ */
+const noAnswer = { success: undefined, "error-codes": [] };
+const answerSchema = z
+  .object({
+    success: z.boolean().optional().catch(undefined),
+    "error-codes": z
+      .array(z.string().regex(/^[a-z0-9-]{1,40}$/u))
+      .max(10)
+      .catch([]),
+  })
+  .catch(noAnswer);
 type SiteverifyRequest = {
   secret: string;
   response: string;
@@ -26,6 +39,12 @@ export type TurnstileConfiguration =
   | Readonly<{ kind: "disabled" }>
   | Readonly<{ kind: "enabled"; siteKey: string; secretKey: string }>
   | Readonly<{ kind: "misconfigured" }>;
+
+/** What Cloudflare answered when it did not pass a token; no token, no address. */
+export type TurnstileRefusal = Readonly<{
+  status: number;
+  errorCodes: readonly string[];
+}>;
 
 /** Retain the development default; HTTPS hosts without keys fail closed. */
 export function readTurnstileConfiguration(
@@ -56,6 +75,8 @@ export async function verifyTurnstileToken(
   options: {
     timeoutMs: number;
     onError(cause: unknown): void;
+    /** Cloudflare answered, and the token did not pass. */
+    onRefusal?(refusal: TurnstileRefusal): void;
   },
 ): Promise<"passed" | "failed" | "unavailable"> {
   try {
@@ -70,10 +91,19 @@ export async function verifyTurnstileToken(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(options.timeoutMs),
     });
-    if (!response.ok) return "unavailable";
-    const verdict = responseSchema.safeParse(await response.json());
-    if (!verdict.success) return "unavailable";
-    return verdict.data.success ? "passed" : "failed";
+    const answer = await response.json().then(
+      (body) => answerSchema.parse(body),
+      (cause: unknown) => {
+        options.onError(cause);
+        return noAnswer;
+      },
+    );
+    if (response.ok && answer.success === true) return "passed";
+    options.onRefusal?.({
+      status: response.status,
+      errorCodes: answer["error-codes"],
+    });
+    return response.ok && answer.success === false ? "failed" : "unavailable";
   } catch (cause) {
     options.onError(cause);
     return "unavailable";

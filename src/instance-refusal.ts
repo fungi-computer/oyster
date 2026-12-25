@@ -1,4 +1,4 @@
-import { installationTimeoutMessage } from "./installation-progress.js";
+import { installationTimeoutMessage } from "@fungi.computer/nacre/app-permissions";
 import * as Schema from "effect/Schema";
 import { BootGateError, bootFailureSchema } from "./boot-gate.js";
 import type { AppInstanceErrorCode } from "./index.js";

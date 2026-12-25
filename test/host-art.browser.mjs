@@ -15,7 +15,7 @@ import {
 } from "../../../tooling/proof-runner/isolated-chromium.mjs";
 import { hostPage, hostPageAsset, previewStyles } from "../dist/host-page.js";
 import { createOyster } from "../dist/host.js";
-import { appPermissionPageSchema } from "../dist/apps/permissions.js";
+import { appPermissionPageSchema } from "@fungi.computer/nacre/app-permissions";
 import { computerHost } from "./computer-host.fixture.mjs";
 import { hostPageCases } from "../workbench/host-page-cases.mjs";
 

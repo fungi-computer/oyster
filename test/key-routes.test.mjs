@@ -136,16 +136,48 @@ test("an owner mints and verifies an enrollment-only Oyster key without App or C
   assert.equal(keyComputer(live, "fixed-computer"), false);
 });
 
-test("refuses an agent_-shaped name at issuance: Bonsai's mayPush treats a key name and an Agent id as the same name, so they must stay disjoint", async () => {
+test("keeps a key's name as typed, with an id Bonsai can never take for an Agent's", async () => {
   const app = await ownerApp();
-  for (const name of ["agent_abc123", "agent_", "agent_morel"]) {
+  const issue = async (name) => {
     const response = await app.request("/api/keys", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, grants: allAppsGrant }),
     });
-    assert.equal(response.status, 400, name);
+    return { status: response.status, body: await response.json() };
+  };
+  for (const [name, keyId] of [
+    ["walk key", "walk-key"],
+    ["Zoë's Laptop", "zoe-s-laptop"],
+    ["agent_abc123", "agent-abc123"],
+    ["my--laptop", "my--laptop"],
+  ]) {
+    const { status, body } = await issue(name);
+    assert.equal(status, 201, name);
+    assert.equal(body.key.name, name);
+    assert.equal(body.key.keyId, keyId);
   }
+  assert.equal((await issue("walk key")).status, 409);
+
+  // Names the id's letters can't tell apart are still two names.
+  const long = "The laptop in the workshop behind the greenhouse, ";
+  const ids = [];
+  for (const name of [
+    "Москва 2",
+    "Киев 2",
+    "🍄",
+    `${long}left`,
+    `${long}right`,
+  ]) {
+    const { status, body } = await issue(name);
+    assert.equal(status, 201, name);
+    assert.equal(body.key.name, name);
+    assert.match(body.key.keyId, /^[a-z0-9][a-z0-9-]{0,39}$/u);
+    ids.push(body.key.keyId);
+  }
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal((await issue("🍄")).status, 409);
+  assert.equal((await issue("  ")).status, 400);
 });
 
 test("never reuses a name, even one a revoked key held", async () => {
@@ -162,6 +194,10 @@ test("never reuses a name, even one a revoked key held", async () => {
     body: JSON.stringify({ name: "chanterelle", grants: allAppsGrant }),
   });
   assert.equal(duplicateWhileLive.status, 409);
+  assert.equal(
+    (await duplicateWhileLive.json()).message,
+    "A key already has or had that name. Choose another.",
+  );
   const { key } = await first.json();
   const revoked = await app.request("/api/keys/revoke", {
     method: "POST",

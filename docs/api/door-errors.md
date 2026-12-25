@@ -28,10 +28,10 @@ new DoorError(code, metadata?): DoorError;
 
 ###### Parameters
 
-| Parameter  | Type                                                                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `code`     | \| `"suspended"` \| `"unavailable"` \| `"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"` |
-| `metadata` | `Pick`\<[`DoorFailure`](#doorfailure), `"ref"` \| `"stage"`\>                                                                        |
+| Parameter  | Type                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`     | \| `"suspended"` \| `"unavailable"` \| `"database_unavailable"` \| `"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"` |
+| `metadata` | `Pick`\<[`DoorFailure`](#doorfailure), `"ref"` \| `"stage"`\>                                                                                                    |
 
 ###### Returns
 
@@ -57,6 +57,7 @@ readonly failure: object;
 code:
   | "suspended"
   | "unavailable"
+  | "database_unavailable"
   | "invalid_principal"
   | "wrong_team"
   | "actor_not_allowed"
@@ -81,6 +82,7 @@ stage: string | null;
 readonly code:
   | "suspended"
   | "unavailable"
+  | "database_unavailable"
   | "invalid_principal"
   | "wrong_team"
   | "actor_not_allowed"
@@ -169,6 +171,7 @@ const doorFailureSchema: z.ZodLazy<
     {
       code: z.ZodEnum<{
         unavailable: "unavailable";
+        database_unavailable: "database_unavailable";
         invalid_principal: "invalid_principal";
         wrong_team: "wrong_team";
         actor_not_allowed: "actor_not_allowed";
@@ -206,6 +209,7 @@ function decodeDoorFailure(cause): {
   code:
     | "suspended"
     | "unavailable"
+    | "database_unavailable"
     | "invalid_principal"
     | "wrong_team"
     | "actor_not_allowed"
@@ -226,9 +230,10 @@ never states a door code: Agar's App-reachable encoder refuses them.
 
 #### Returns
 
-\| \{ `code`: \| `"suspended"` \| `"unavailable"` \| `"invalid_principal"` \|
-`"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"`; `ref`:
-`string`; `stage`: `string` \| `null`; \} \| `null`
+\| \{ `code`: \| `"suspended"` \| `"unavailable"` \| `"database_unavailable"` \|
+`"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \|
+`"app_rail_unconfigured"`; `ref`: `string`; `stage`: `string` \| `null`; \} \|
+`null`
 
 ---
 
@@ -240,6 +245,7 @@ function doorErrorCode(
 ):
   | "suspended"
   | "unavailable"
+  | "database_unavailable"
   | "invalid_principal"
   | "wrong_team"
   | "actor_not_allowed"
@@ -257,8 +263,9 @@ Read a refusal code after RPC drops the Error subclass and its properties.
 
 #### Returns
 
-\| `"suspended"` \| `"unavailable"` \| `"invalid_principal"` \| `"wrong_team"`
-\| `"actor_not_allowed"` \| `"app_rail_unconfigured"` \| `null`
+\| `"suspended"` \| `"unavailable"` \| `"database_unavailable"` \|
+`"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \|
+`"app_rail_unconfigured"` \| `null`
 
 ---
 
@@ -382,11 +389,11 @@ Adapt a decoded refusal into a host or resource's existing HTTP contract.
 
 #### Parameters
 
-| Parameter      | Type                                                                                                                                                                                                                              |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code`         | \| `"suspended"` \| `"unavailable"` \| `"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"`                                                                                              |
-| `deniedStatus` | `403` \| `404`                                                                                                                                                                                                                    |
-| `diagnostic?`  | `Pick`\<\{ `code`: \| `"suspended"` \| `"unavailable"` \| `"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"`; `ref`: `string`; `stage`: `string` \| `null`; \}, `"ref"` \| `"stage"`\> |
+| Parameter      | Type                                                                                                                                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`         | \| `"suspended"` \| `"unavailable"` \| `"database_unavailable"` \| `"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"`                                                                                              |
+| `deniedStatus` | `403` \| `404`                                                                                                                                                                                                                                                |
+| `diagnostic?`  | `Pick`\<\{ `code`: \| `"suspended"` \| `"unavailable"` \| `"database_unavailable"` \| `"invalid_principal"` \| `"wrong_team"` \| `"actor_not_allowed"` \| `"app_rail_unconfigured"`; `ref`: `string`; `stage`: `string` \| `null`; \}, `"ref"` \| `"stage"`\> |
 
 #### Returns
 

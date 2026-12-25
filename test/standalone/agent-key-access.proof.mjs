@@ -41,7 +41,7 @@ const { createOyster, sha256, verifyRelease } =
 const { agentCapabilities } = await import("../../dist/agents.js");
 const { ownerOrKeyAuth } = await import("../../dist/auth.js");
 const { approvedInstallation } = await import("../../dist/testing/index.js");
-const { instanceIds } = await import("../../dist/index.js");
+const { instanceIds } = await import("@fungi.computer/nacre/app-permissions");
 const { tenantScope, defaultTenant } = await import("../../dist/tenant.js");
 
 const ownerKey = "owner-proof-secret-24-characters"; //gitleaks:allow

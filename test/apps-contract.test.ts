@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   approvedGrantSchema,
   installationIdSchema,
-} from "../src/apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 describe("the installation contract", () => {
   it("keeps tenant name separators out of installation identities", () => {
@@ -34,7 +34,7 @@ describe("the installation contract", () => {
 import {
   installationSchema,
   installationRefusalSchema,
-} from "../src/apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 import {
   gateRefusalSchema,
   gateRequestSchema,
@@ -177,11 +177,11 @@ import type {
   InstallationContext,
   InstallationCommand,
   InstallationUpdate,
-} from "../src/apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 import {
   installationCommandSchema,
   declaredOperationsSchema,
-} from "../src/apps/installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 import type { AppToolEntry } from "../src/apps/tools.js";
 
 it("keeps host identity, read-only storage and pre-read tool facts in the frozen interface", () => {
@@ -278,7 +278,7 @@ import type {
   GateDecision,
   InvocationGrants,
 } from "../src/apps/gate.js";
-import type { InstallationRefusal } from "../src/apps/installation.js";
+import type { InstallationRefusal } from "@fungi.computer/nacre/app-permissions";
 
 it("keeps method ingress, admitted frame grants and refusals closed", () => {
   expectTypeOf<Extract<GateRequest, { kind: "method" }>["via"]>().toEqualTypeOf<

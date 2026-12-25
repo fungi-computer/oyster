@@ -552,7 +552,8 @@ const gitRunIn = async (env, ...args) => {
     text += chunk;
   });
   const timer = globalThis.setTimeout(() => child.kill("SIGKILL"), 60_000);
-  const status = await new Promise((resolve) => child.once("exit", resolve));
+  // "exit" can come before the last output has been read; "close" cannot.
+  const status = await new Promise((resolve) => child.once("close", resolve));
   globalThis.clearTimeout(timer);
   return { status, text: text.replaceAll(key, "[key]") };
 };
@@ -1119,8 +1120,8 @@ try {
     );
   });
   await step("schedule-fire-drift-rearm-disarm", async () => {
-    // Scheduled triggers fire from the host alarm as the arming owner, pause on
-    // installation drift, recover on re-arm and stop on disarm.
+    // Scheduled triggers fire from the host alarm as the arming owner, outlive a
+    // new grant version, pause on a withdrawn approval and stop on disarm.
     const scheduledDraft = await call("trellis", "saveDraft", {
       workflowId: "scheduled",
       expectedRevision: 0,
@@ -1220,51 +1221,62 @@ try {
         await globalThis.fetch(`${origin}/api/installations`, { headers: auth })
       ).json()
     ).find((row) => row.installationId === "trellis");
-    const drift = await (
-      await globalThis.fetch(origin + "/api/installations/trellis/grants", {
-        headers: { ...auth, Accept: "application/json" },
-      })
-    ).json();
-    const drifted = await globalThis.fetch(
-      `${origin}/api/installations/trellis/grants`,
-      {
-        method: "PUT",
-        headers: { ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          storeGeneration: drift.storeGeneration,
-          authorityVersion: drift.permissions.authority.authorityVersion,
-          artifactDigest: library.release.artifact.artifactDigest,
-          declaredOperationsDigest: drift.permissions.declaredOperations.digest,
-          command: {
-            kind: "change-grants",
-            changes: drift.permissions.declaredOperations.capabilities.map(
-              ({ capability, operations }) => ({
-                capability,
-                grant: { operations, resources: "tenant-scope" },
-              }),
-            ),
-          },
-        }),
-      },
-    );
-    assert.equal(drifted.status, 200, await drifted.text());
-    const paused = await until(
-      () => triggers(armed.scheduleId),
-      (row) => row?.state === "paused",
-      "installation drift pauses the armed schedule",
-    );
-    assert.equal(
-      paused.lastError,
-      "The Workflows installation changed; re-arm this trigger",
-    );
-    await settled("a paused schedule never fires");
-    const beforeRearm = (await stamps()).length;
-    assert.deepEqual(await call("trellis", "arm", scheduleTarget), armed);
-    await until(
-      stamps,
-      (rows) => rows.length > beforeRearm,
-      "the re-armed schedule fires on the current installation",
-    );
+    /** The owner approves every declared capability, except those withheld. */
+    const approveLibrary = async (withheld) => {
+      const review = await (
+        await globalThis.fetch(origin + "/api/installations/trellis/grants", {
+          headers: { ...auth, Accept: "application/json" },
+        })
+      ).json();
+      const changed = await globalThis.fetch(
+        `${origin}/api/installations/trellis/grants`,
+        {
+          method: "PUT",
+          headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            storeGeneration: review.storeGeneration,
+            authorityVersion: review.permissions.authority.authorityVersion,
+            artifactDigest: library.release.artifact.artifactDigest,
+            declaredOperationsDigest:
+              review.permissions.declaredOperations.digest,
+            command: {
+              kind: "change-grants",
+              changes: review.permissions.declaredOperations.capabilities.map(
+                ({ capability, operations }) => ({
+                  capability,
+                  grant:
+                    capability === withheld
+                      ? null
+                      : { operations, resources: "tenant-scope" },
+                }),
+              ),
+            },
+          }),
+        },
+      );
+      assert.equal(changed.status, 200, await changed.text());
+    };
+    const fires = async (label) => {
+      const before = (await stamps()).length;
+      await until(stamps, (rows) => rows.length > before, label);
+    };
+    // A new grant version alone, as an App update makes, keeps it firing.
+    await approveLibrary(null);
+    await fires("the schedule outlives a new grant version");
+    assert.equal((await triggers(armed.scheduleId)).state, "active");
+    for (const withheld of ["workflow.arm", "git.repository"]) {
+      await approveLibrary(withheld);
+      await settled(`no firing once ${withheld} is withdrawn`);
+      await approveLibrary(null);
+      const paused = await triggers(armed.scheduleId);
+      assert.equal(paused.state, "paused", withheld);
+      assert.equal(
+        paused.lastError,
+        "Workflow, Git or Computer access was withdrawn from the member or from Workflows; restore it, then turn this trigger on again",
+      );
+      assert.deepEqual(await call("trellis", "arm", scheduleTarget), armed);
+      await fires(`the re-armed schedule fires after ${withheld} returns`);
+    }
     assert.deepEqual(
       await call("trellis", "disarm", { scheduleId: armed.scheduleId }),
       { kind: "disarmed" },
@@ -1955,6 +1967,9 @@ try {
       await expectUi(workflowsFrame.locator("main.wf-home")).toBeVisible({
         timeout: loadScaledMs(30_000),
       });
+      // The page outline that stands while the list loads is a "wf-home" too;
+      // the header has its views only once the list is there.
+      await expectUi(views).toBeVisible({ timeout: loadScaledMs(30_000) });
       const scope = workflowsPane.locator('[data-caps-window-crumb="scope"]');
       await expectUi(scope).toHaveCount(0);
       await chooseScope("Runs");
@@ -2233,7 +2248,7 @@ try {
     `Browser UI proof on ${runtime}: New workflow -> Publish, real Bonsai Change arm/fire, Runs badges + Started by, Fork-as-draft + Run, Agent delivery follow-ups for manual/schedule/event all confirmed`,
   );
   log(
-    `PASS standalone ${runtime}: real publish/run/review approve+reject/Pending/replay/cancel, Code, scheduled alarm firing with drift/re-arm/disarm, Bonsai push event trigger, Workflow Git pass for a branch-scoped Save step, and installation isolation`,
+    `PASS standalone ${runtime}: real publish/run/review approve+reject/Pending/replay/cancel, Code, scheduled alarm firing with withdrawn approval/re-arm/disarm, Bonsai push event trigger, Workflow Git pass for a branch-scoped Save step, and installation isolation`,
   );
 } catch (cause) {
   log(

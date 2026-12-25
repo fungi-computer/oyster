@@ -6,7 +6,7 @@ import {
   fetchWebPage,
   WEB_FETCH_MAX_BYTES,
 } from "../src/web/source.ts";
-import { unconfiguredWebSearch } from "../src/web/search.ts";
+import { parallelWebSearch, unconfiguredWebSearch } from "../src/web/search.ts";
 
 const publicResolver = vi.fn(() => Promise.resolve(["93.184.215.14"]));
 const encoder = new TextEncoder();
@@ -331,5 +331,35 @@ describe("web.fetch", () => {
     expect(source.id).toBe("hub-web");
     expect(lease.snapshot).toMatchObject({ version: "hub-web-v2" });
     expect(lease.snapshot.modules).toHaveLength(1);
+  });
+});
+
+describe("a search service that does not answer", () => {
+  const env = {
+    PARALLEL_API_KEY: "parallel-secret-key",
+    AI_GATEWAY_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+    AI_GATEWAY_ID: "oyster-fixture",
+    AI_GATEWAY_AUTH_TOKEN: "gateway-fixture-token",
+  };
+  const request = { objective: "fern care", queries: [], maxResults: 2 };
+  // It ignores the signal, as a call that cannot be cancelled would.
+  const silent = () => new Promise(() => undefined);
+  const search = (limitMs) =>
+    parallelWebSearch(env, { fetch: silent, report: () => undefined, limitMs });
+
+  it("ends at our limit and names the service", async () => {
+    await expect(
+      search(50).search(request, new AbortController().signal),
+    ).rejects.toMatchObject({
+      code: "provider",
+      message: expect.stringContaining("The search service did not answer in"),
+    });
+  });
+
+  it("ends at once when the run is stopped", async () => {
+    const stop = new AbortController();
+    const asked = search(600_000).search(request, stop.signal);
+    stop.abort(new Error("stopped by the person"));
+    await expect(asked).rejects.toThrow("stopped by the person");
   });
 });

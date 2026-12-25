@@ -15,7 +15,7 @@ import { releaseSchema } from "@fungi.computer/puffball/effect";
 import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
 import { approvedInstallation } from "../src/testing/installation.js";
 import { installationRequestIdSchema } from "../src/installation-operations.js";
-import { instanceIds } from "../src/instance-id.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const cli = join(packageRoot, "dist/standalone/install-apps-bin.js");
@@ -244,6 +244,7 @@ it.each(["directory", "release.json"])(
       expect(JSON.parse(f.received[2]?.body ?? "null")).toEqual({
         release,
         installationId: "cli-demo",
+        addBack: true,
       });
       expect(f.received[3]?.url).toMatch(
         /^\/api\/installations\/cli-demo\/status\?requestId=/u,
@@ -354,7 +355,9 @@ it("shows each declared permission once and installs nothing when the owner has 
     expect(result.stderr).toContain("Store App data");
     expect(result.stderr).toContain("List Agents");
     // The ask-class permission is listed apart, as waiting for approval.
-    expect(result.stderr).toContain("Not granted by installing");
+    expect(result.stderr).toContain(
+      "Not granted by installing; approve in Settings > App permissions:",
+    );
     expect(result.stderr).toContain("Review approvals");
     expect(f.received.map((request) => request.url)).toEqual([
       expect.stringContaining("/api/artifacts/"),

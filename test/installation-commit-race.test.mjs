@@ -1,4 +1,4 @@
-import { isCommittedInstallation } from "../dist/apps/installation.js";
+import { isCommittedInstallation } from "../dist/apps/committed-installation.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createOyster, installOrSelect } from "../dist/host.js";

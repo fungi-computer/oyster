@@ -1,3 +1,4 @@
+import { createRetentionNotices } from "../../src/standalone/channel-retention.js";
 import { deliverCloudflareAlarms } from "@fungi.computer/shiitake/testing";
 import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
@@ -6,7 +7,7 @@ import { ShiitakeError } from "@fungi.computer/session-wire";
 import type { CloudflareShiitakeOptions } from "@fungi.computer/shiitake/cloudflare";
 import { FungiMessageMetaSchema } from "@fungi.computer/agar/agents";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { channelIds } from "../../src/channels/ids.js";
 import { channelSessionDoor } from "../../src/standalone/channel-session-door.js";
@@ -85,6 +86,95 @@ it("classifies only the matching contract-closed request at the standalone host"
     ),
   ).toBe("intake_refused");
 });
+
+it.each([
+  ["a visitor on a website", { kind: "visitor" }],
+  [
+    "a member on Discord",
+    {
+      kind: "discord-user",
+      guildId: "111111111111111111",
+      userId: "222222222222222222",
+    },
+  ],
+] as const)(
+  "tells %s only that nobody is there while the Agent is archived, and takes the same message once it is back",
+  async (_who, from) => {
+    const database = new DatabaseSync(":memory:");
+    const owner = fromNodeSqlite(database);
+    const host = await memoryHost({
+      owner,
+      meta: { schema: FungiMessageMetaSchema },
+    });
+    try {
+      const bindingId = channelIds.binding.generate();
+      const visitorId = channelIds.visitor.generate();
+      const binding: ConversationBinding = {
+        bindingId,
+        lifecycle: "active",
+        selector: {
+          provider: "web",
+          siteKey: channelIds.site.generate(),
+          origins: ["https://example.com"],
+        },
+      };
+      let archived = true;
+      // The Agent's own admission door, which every command passes first.
+      const open = () =>
+        archived
+          ? Promise.reject(
+              new ShiitakeError("contract", "archived", "Agent is archived"),
+            )
+          : Promise.resolve(host.agent);
+      const conversations = createChannelConversations({
+        ...owner,
+        binding: (id) => (id === bindingId ? binding : null),
+        door: channelSessionDoor(
+          open,
+          () => undefined,
+          () => conversations,
+        ),
+        now: () => 1_000_000,
+      });
+      const message = (eventId: string): InboundEvent => ({
+        bindingId,
+        eventId,
+        conversation: visitorId,
+        party:
+          from.kind === "visitor"
+            ? { kind: "visitor", visitorId }
+            : { ...from, displayName: "Fern" },
+        text: "Are you open?",
+      });
+      const nobody = { kind: "denied", reason: "unmapped" };
+      // Someone new, before any conversation exists.
+      expect(await conversations.receive(message("first"))).toEqual(nobody);
+      archived = false;
+      expect(await conversations.receive(message("first"))).toMatchObject({
+        kind: "accepted",
+        delivery: "new",
+      });
+      // Someone in the middle of a conversation.
+      archived = true;
+      expect(await conversations.receive(message("second"))).toEqual(nobody);
+      expect(
+        database
+          .prepare(
+            "SELECT COUNT(*) AS count FROM hub_channel_intake WHERE state='pending'",
+          )
+          .get(),
+      ).toEqual({ count: 0 });
+      archived = false;
+      expect(await conversations.receive(message("second"))).toMatchObject({
+        kind: "accepted",
+        delivery: "new",
+      });
+    } finally {
+      await host.close();
+      database.close();
+    }
+  },
+);
 
 /** The Oyster conversation law over real Shiitake and a shared SQLite store. */
 it("admits one visitor turn into Shiitake, replays it once, and refuses changed or suspended work", async () => {
@@ -370,6 +460,14 @@ it("refuses a visitor's key as a key with the Vault port down, and keeps no unch
 /** The standalone Agent's real storage and Shiitake composition, without an inbound route. */
 class ChannelAgent extends StandaloneAgentBase {
   binding: WebsiteBinding | null = null;
+  readonly forgottenVisitors: string[] = [];
+  protected override forgetChannelVisitor(visitorId: string) {
+    this.forgottenVisitors.push(visitorId);
+    return Promise.resolve();
+  }
+  get retention() {
+    return this.channelRetentionWork();
+  }
   protected hostFor(): never {
     return unavailable();
   }
@@ -386,6 +484,7 @@ class ChannelAgent extends StandaloneAgentBase {
           Promise.resolve({ revision: "channel-proof", text: "Reply." }),
       },
       tools: [],
+      hostWork: [this.channelRetentionWork()],
     });
   }
   async receive(event: InboundEvent, binding: WebsiteBinding | null) {
@@ -401,7 +500,14 @@ class ChannelAgent extends StandaloneAgentBase {
   }
 }
 
-it("the standalone Agent uses its own store and refuses an unmapped binding", async () => {
+/** A real Oyster Agent over one native store, its alarms delivered. */
+async function onChannelAgent(
+  body: (
+    agent: ChannelAgent,
+    owner: ReturnType<typeof fromNodeSqlite>,
+    settle: () => Promise<void>,
+  ) => Promise<void>,
+) {
   const database = new DatabaseSync(":memory:");
   const owner = fromNodeSqlite(database);
   const state = agentDurableObjectState(() => 0);
@@ -427,6 +533,98 @@ it("the standalone Agent uses its own store and refuses an unmapped binding", as
   const agent = new ChannelAgent(state, agentEnv());
   const stopAlarms = deliverCloudflareAlarms(state, () => agent.alarm());
   try {
+    await body(agent, owner, settleTasks);
+  } finally {
+    try {
+      await settleTasks();
+    } finally {
+      try {
+        stopAlarms();
+        await agent.close();
+      } finally {
+        database.close();
+      }
+    }
+  }
+}
+
+it("keeps a website's old conversations until its owner chooses a period", () =>
+  onChannelAgent(async (agent, owner, settle) => {
+    const bindingId = channelIds.binding.generate();
+    const visitorId = channelIds.visitor.generate();
+    const binding: WebsiteBinding = {
+      bindingId,
+      agentId: "agent_fixture",
+      lifecycle: "active",
+      authorityVersion: 1,
+      persona: "",
+      selector: {
+        provider: "web",
+        siteKey: channelIds.site.generate(),
+        origins: ["https://example.com"],
+      },
+    };
+    const accepted = await agent.receive(
+      {
+        bindingId,
+        eventId: "old-message",
+        conversation: visitorId,
+        party: { kind: "visitor", visitorId },
+        text: "Hello",
+      },
+      binding,
+    );
+    if (accepted.kind !== "accepted") throw new Error("Expected acceptance");
+    await settle();
+    const rows = () =>
+      owner.sql
+        .exec("SELECT session_id FROM hub_channel_conversations")
+        .toArray().length;
+    const fourHundredDaysAgo = Date.now() - 400 * 86_400_000;
+    owner.sql.exec(
+      "UPDATE hub_channel_conversations SET last_event_at=?",
+      fourHundredDaysAgo,
+    );
+
+    expect(agent.retention.pending().nextWakeAt).toBeNull();
+    await agent.retention.run();
+    expect(rows()).toBe(1);
+    expect((await agent.read(accepted.sessionId)).messages).not.toEqual([]);
+
+    // The owner saves 90 days and the first notice to the Agent fails.
+    agent.binding = { ...binding, retentionDays: 90 };
+    let now = Date.now();
+    let reachable = false;
+    const failures: string[] = [];
+    const notices = createRetentionNotices({
+      sql: owner.sql,
+      now: () => now,
+      tell: async (_agentId, told) => {
+        if (!reachable) throw new Error("Agent is unreachable");
+        await agent.channelRetentionChanged(told);
+      },
+      report: (operation) => failures.push(operation),
+    });
+    notices.owe("agent_fixture", bindingId);
+    await notices.deliver();
+    expect(failures).toEqual(["channel-retention.notice"]);
+    expect(agent.retention.pending().nextWakeAt).toBeNull();
+    // It stays owed, so the alarm tries again without the owner doing anything.
+    const retryAt = notices.nextAt();
+    expect(retryAt).toBeGreaterThan(now);
+    reachable = true;
+    now = retryAt ?? now;
+    await notices.deliver();
+    expect(notices.nextAt()).toBeNull();
+    await settle();
+    await agent.retention.run();
+    expect(rows()).toBe(0);
+    expect(agent.forgottenVisitors).toEqual([visitorId]);
+    expect((await agent.read(accepted.sessionId)).messages).toEqual([]);
+  }));
+
+it("the standalone Agent uses its own store and refuses an unmapped binding", () =>
+  onChannelAgent(async (agent, _owner, settle) => {
     const bindingId = channelIds.binding.generate();
     const visitorId = channelIds.visitor.generate();
     const event: InboundEvent = {
@@ -459,7 +657,7 @@ it("the standalone Agent uses its own store and refuses an unmapped binding", as
       ...accepted,
       delivery: "replay",
     });
-    await settleTasks();
+    await settle();
     expect(
       (await agent.read(accepted.sessionId)).messages.filter(
         (message) => message.value.role === "user",
@@ -474,19 +672,7 @@ it("the standalone Agent uses its own store and refuses an unmapped binding", as
         },
       ),
     ).toEqual({ kind: "denied", reason: "suspended" });
-  } finally {
-    try {
-      await settleTasks();
-    } finally {
-      try {
-        stopAlarms();
-        await agent.close();
-      } finally {
-        database.close();
-      }
-    }
-  }
-});
+  }));
 
 it("labels a nickname as Discord-supplied and retains the signed ID suffix", () => {
   expect(
@@ -563,4 +749,54 @@ it("prechecks bans without writing or creating a Session", async () => {
     await host.close();
     database.close();
   }
+});
+
+describe("an owed retention notice", () => {
+  const owed = (
+    tell: () => Promise<void>,
+    database = new DatabaseSync(":memory:"),
+  ) => {
+    const notices = createRetentionNotices({
+      sql: fromNodeSqlite(database).sql,
+      now: () => 1_000,
+      tell,
+      report: () => undefined,
+    });
+    return { notices, database };
+  };
+
+  it("has its wake set before the Agent is first told", async () => {
+    const order: string[] = [];
+    const { notices, database } = owed(() => {
+      order.push("tell");
+      return Promise.resolve();
+    });
+    await notices.announce("agent_fixture", "binding_fixture", () => {
+      order.push(`wake at ${String(notices.nextAt())}`);
+      return Promise.resolve();
+    });
+    expect(order).toEqual(["wake at 1000", "tell", "wake at null"]);
+    database.close();
+  });
+
+  it("stays owed for a second save made while the first is being told", async () => {
+    let landFirst: () => void = () => undefined;
+    let calls = 0;
+    const { notices, database } = owed(() => {
+      calls += 1;
+      if (calls > 1) return Promise.reject(new Error("Agent is unreachable"));
+      return new Promise<void>((resolve) => {
+        landFirst = resolve;
+      });
+    });
+    notices.owe("agent_fixture", "binding_fixture");
+    const first = notices.deliver();
+    notices.owe("agent_fixture", "binding_fixture");
+    landFirst();
+    await first;
+    expect(notices.nextAt()).toBe(1_000);
+    await notices.deliver();
+    expect(notices.nextAt()).toBeGreaterThan(1_000);
+    database.close();
+  });
 });

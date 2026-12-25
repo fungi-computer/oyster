@@ -55,6 +55,7 @@ async function runAgainstGateway(status: number) {
     return {
       reason: lease.failureReason?.(result),
       retryable: lease.retryable(result),
+      retryAfterLimit: lease.retryAfterLimit,
       stopReason: result.stopReason,
     };
   } finally {
@@ -66,13 +67,17 @@ it("says the daily spending limit is used up when the gateway answers 429, and n
   expect(await runAgainstGateway(429)).toEqual({
     reason: DAILY_LIMIT_COPY,
     retryable: false,
+    retryAfterLimit: false,
     stopReason: "error",
   });
 });
 
 it("keeps the generic failure for other gateway rejections", async () => {
   const outcome = await runAgainstGateway(400);
-  expect(outcome.reason).toBe(
-    "Model request failed (provider_rejected). Retry the request.",
-  );
+  // No host words: the shared run owner says the classified cause.
+  expect(outcome.reason).toBeUndefined();
+});
+
+it("never sends a cut-off call again by itself, so the owner is not billed twice", async () => {
+  expect((await runAgainstGateway(400)).retryAfterLimit).toBe(false);
 });

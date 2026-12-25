@@ -2,6 +2,7 @@ import { requestFailureResponse } from "./request-failure.js";
 import { correlationKey } from "@fungi.computer/cairn";
 import * as z from "zod";
 import {
+  databaseUnavailableMessage,
   doorFailureSchema,
   reportFailureAt,
   type AppFailureWire,
@@ -25,7 +26,8 @@ export type DoorFailureReporter = (
 function asFailure(failure: DoorFailure): AppFailureWire {
   return {
     reason: failure.code,
-    retryable: failure.code === "unavailable",
+    retryable:
+      failure.code === "unavailable" || failure.code === "database_unavailable",
     ref: failure.ref,
     stage: failure.stage,
   };
@@ -218,7 +220,7 @@ export function describeDoorFailure(
     invalid_principal: {
       status: deniedStatus,
       category: "denied",
-      error: "Invalid caller identity",
+      error: "You're not signed in, or your sign-in ended. Sign in again",
     },
     wrong_team: { status: 404, category: "not_found", error: "Not found" },
     actor_not_allowed: {
@@ -234,12 +236,17 @@ export function describeDoorFailure(
     app_rail_unconfigured: {
       status: 503,
       category: "unavailable",
-      error: "App execution is not configured",
+      error: "Apps aren't set up to run here yet",
     },
     unavailable: {
       status: 503,
       category: "unavailable",
       error: "The service is unavailable. Try again",
+    },
+    database_unavailable: {
+      status: 503,
+      category: "unavailable",
+      error: databaseUnavailableMessage,
     },
   } satisfies Record<
     DoorErrorCode,
@@ -256,9 +263,10 @@ export function describeDoorFailure(
       category: "not_found",
       body: { error: "Not found", code: "not_found" },
     };
-  // A reference is public only after a boundary has actually reported it.
+  // A reference is public only after a boundary has actually reported it. An
+  // outage of our database says all there is to say without one.
   const body =
-    diagnostic?.stage == null
+    diagnostic?.stage == null || code === "database_unavailable"
       ? { error: selected.error, code }
       : {
           error: `${selected.error}. Reference: ${diagnostic.ref}`,

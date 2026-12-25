@@ -397,3 +397,23 @@ it("reads only the newest 50 deliveries for one subscription after reopening", a
     database.close();
   }
 });
+
+it("an uninstalled App keeps no subscription, and another App keeps its own", async () => {
+  const database = await store();
+  try {
+    const webhooks = eventDelivery(database, keyring);
+    await subscribed(database);
+    const other = await webhooks.subscribe({
+      installationId: "shed",
+      url: "https://receiver.test/shed",
+      types: [],
+    });
+    if ("error" in other) throw new Error("The keyring did not seal");
+    webhooks.unsubscribeInstallation("notes");
+    expect(webhooks.subscriptions().map((s) => s.installationId)).toEqual([
+      "shed",
+    ]);
+  } finally {
+    database.close();
+  }
+});

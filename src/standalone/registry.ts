@@ -26,6 +26,7 @@ import { tenantScope, type TenantScope, type TenantId } from "../tenant.js";
 import { artifactsOf, type OysterGitEnv } from "../workers-git.js";
 import {
   forkAppSource,
+  forkableAppIds,
   createAppSourceForkRequests,
   appSourceForkRefusals,
   recordTemplateSeed,
@@ -670,6 +671,19 @@ export abstract class StandaloneRegistry
     return result;
   }
 
+  /** Installed Apps the owner can copy with `forkApp`. */
+  forkableApps(teamId: string): Promise<string[]> {
+    return forkableAppIds(
+      {
+        teamId,
+        appIds: this.list()
+          .filter((entry) => entry.status !== "deleted")
+          .map((entry) => entry.appId),
+      },
+      this.appRegistrations,
+    );
+  }
+
   /** Fork an installed App's shared source into a distinct Team-owned App,
    * as repository `name` of the calling installation's Git (so its owner
    * edits and merges it there), and register that repository as the new
@@ -805,7 +819,8 @@ export abstract class StandaloneRegistry
     }>,
   ): Promise<
     | Readonly<{ kind: "registered"; appId: string; sourceRevision: string }>
-    | Readonly<{ kind: "unauthorized" | "invalid_app" | "conflict" }>
+    | Readonly<{ kind: "invalid_app"; reason: string }>
+    | Readonly<{ kind: "unauthorized" | "conflict" }>
   > {
     const shared = await standaloneTenancy(this.#env);
     if ((await shared.owner())?.actor.memberId !== input.memberId)
@@ -815,7 +830,11 @@ export abstract class StandaloneRegistry
       scope.repositoryPrefix(input.installationId) + input.repository,
     );
     const [head] = await repository.log({ ref: "main", limit: 1, offset: 0 });
-    if (head === undefined) return { kind: "invalid_app" };
+    if (head === undefined)
+      return {
+        kind: "invalid_app",
+        reason: "This project has no commit on main yet. Push one first.",
+      };
     const read = await readRepositoryApp({
       readRoot: () => repository.readTree(head.treeHash),
       readText: async (hash, maxBytes) => {
@@ -827,8 +846,13 @@ export abstract class StandaloneRegistry
       },
     });
     // This host has no other issuer of App identities.
-    if (read.kind === "invalid_app" || read.app.appId === undefined)
-      return { kind: "invalid_app" };
+    if (read.kind === "invalid_app") return read;
+    if (read.app.appId === undefined)
+      return {
+        kind: "invalid_app",
+        reason:
+          "This project's package.json has no fungi.appId. Add one and push it.",
+      };
     const app = { appId: read.app.appId, recipe: read.app.recipe };
     const registered = (await this.#appBuilds()).registerRepositorySource({
       appId: app.appId,

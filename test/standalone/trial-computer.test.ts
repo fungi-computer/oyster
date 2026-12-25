@@ -215,3 +215,32 @@ it.each([
     await expect(startTrialComputer(input)).rejects.toThrow(message);
   },
 );
+
+it.each([
+  [
+    "sandbox-start",
+    "This machine refuses unprivileged user namespaces. Run sysctl.",
+  ],
+  ["sandbox-start", "The sandbox's startup check failed: timed out"],
+  ["sandbox-install", "The bwrap helper is missing."],
+  ["sandbox-folder", "The folder is your home directory."],
+  ["sandbox-platform", "The sandbox runs on macOS and Linux, not freebsd."],
+] as const)(
+  "shows the sandbox module's own cause for %s",
+  async (reason, detail) => {
+    const status = JSON.stringify({ kind: "no_runtime", reason, detail });
+    const input = await fixture(
+      `process.stdout.write(${JSON.stringify(`${status}\n`)});`,
+    );
+    const failure = await startTrialComputer(input).then(
+      () => new Error("the Computer started"),
+      (cause: unknown) => cause,
+    );
+    const message = failure instanceof Error ? failure.message : "";
+    expect(message).toContain(`Cause: ${detail}`);
+    expect(message.includes("namespaces")).toBe(detail.includes("namespaces"));
+    expect(
+      message.includes(join(input.directory, ".oyster", "computer.log")),
+    ).toBe(reason === "sandbox-start");
+  },
+);

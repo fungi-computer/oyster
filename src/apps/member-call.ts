@@ -1,5 +1,6 @@
 import { AppFailureCodec } from "@fungi.computer/agar/failure";
-import { admits, type GateFacts, type HostPrincipal } from "./gate.js";
+import type { HostPrincipal } from "@fungi.computer/nacre/app-permissions";
+import { admits, type GateFacts } from "./gate.js";
 import { appCallOperation } from "./operations.js";
 
 /** A verified, stored selection. Hosts supply facts; this owner decides the deputy's authority. */

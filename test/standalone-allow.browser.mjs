@@ -43,6 +43,15 @@ for (const computerId of [fixtureComputer, null]) {
         requestAppAccess: createShellAppAccess(async () =>
           workbenchDirectorySchema.parse(await (await fetch("/api/workbench/directory")).json())),
       });
+      // The desktop that opens the Settings App, noting the page it was asked for.
+      const noGill = () => Promise.reject(new Error("No Gill in this fixture"));
+      mounted.controls.attachDesktopSettings({
+        readGill: noGill, addGill: noGill, removeGill: noGill,
+        openSettingsApp: (location) => {
+          document.body.dataset.settings = location.section;
+          return Promise.resolve(true);
+        },
+      });
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       // Two Apps' frames. One takes focus and saves the moment it is answered.
       const frame = document.getElementById("app");
@@ -231,6 +240,22 @@ for (const width of [1440, 390]) {
           fullPage: true,
         });
         await page.getByRole("button", { name: "Request permission" }).click();
+        if (commit === "missing-window") {
+          // No Approve could act here, so the App's permissions open instead.
+          await page
+            .locator("#outcome")
+            .filter({ hasText: "customize" })
+            .waitFor();
+          await page.locator('body[data-settings="permissions"]').waitFor();
+          assert.equal(
+            await page
+              .getByRole("button", { name: "Approve", exact: true })
+              .count(),
+            0,
+          );
+          assert.deepEqual(commits, []);
+          return;
+        }
         await page
           .getByRole("button", { name: "Approve", exact: true })
           .waitFor();
@@ -238,46 +263,23 @@ for (const width of [1440, 390]) {
           path: `${shots}/allow-${commit}-dialog-${width}.png`,
           fullPage: true,
         });
-        if (commit === "missing-window") {
-          assert.equal(
-            await page
-              .getByRole("button", { name: "Approve", exact: true })
-              .isDisabled(),
-            true,
-          );
-          await page
-            .getByText(
-              "Allow for this window is unavailable on this Oyster. No access was changed. Use Customize to review Computer permissions explicitly.",
-              { exact: true },
-            )
-            .waitFor();
-          await page
-            .getByRole("button", { name: "Not now", exact: true })
-            .click();
-        } else {
-          await page
-            .getByRole("button", { name: "Approve", exact: true })
-            .click();
-        }
+        await page
+          .getByRole("button", { name: "Approve", exact: true })
+          .click();
         if (commit !== "saved") {
           await page
             .locator("#outcome")
             .filter({ hasText: "declined" })
             .waitFor();
-          assert.deepEqual(
-            commits,
-            commit === "missing-window" ? [] : [commit === "stale" ? 409 : 403],
-          );
-          if (commit !== "missing-window") {
-            const notice = page.locator("[data-sonner-toast]").filter({
-              hasText:
-                commit === "stale"
-                  ? "changed somewhere else, so nothing was saved"
-                  : "only an owner can approve this",
-            });
-            await notice.waitFor();
-            assert.equal(await notice.count(), 1);
-          }
+          assert.deepEqual(commits, [commit === "stale" ? 409 : 403]);
+          const notice = page.locator("[data-sonner-toast]").filter({
+            hasText:
+              commit === "stale"
+                ? "changed somewhere else, so nothing was saved"
+                : "only an owner can approve this",
+          });
+          await notice.waitFor();
+          assert.equal(await notice.count(), 1);
           assert.equal(
             await page.locator("#outcome").textContent(),
             "declined",

@@ -19,10 +19,14 @@ import { installRelease, packRelease } from "../pack.js";
 import type { UiBootCheckOutcome } from "../boot-gate.js";
 import { reportUiCheck } from "../installation-client.js";
 import { appBuildRecipe, readBuildManifest } from "../build/build-manifest.js";
-import { installationSchema } from "../apps/installation.js";
-import { oysterAppUpdatesSchema } from "../apps/permissions.js";
+import { installationSchema } from "@fungi.computer/nacre/app-permissions";
+import { oysterAppUpdatesSchema } from "@fungi.computer/nacre/app-permissions";
 import { isWaitingForOwner } from "../instance-refusal.js";
-import { standaloneAppSet, type StarterApp } from "../starter-apps.js";
+import {
+  standaloneAppSet,
+  starterName,
+  type StarterApp,
+} from "../starter-apps.js";
 
 const repositoryUrl = (app: StarterApp) =>
   `https://github.com/fungi-computer/${app.repository}.git`;
@@ -41,6 +45,17 @@ export async function starterReleaseTag(): Promise<string> {
     ),
   );
   return `v${version}`;
+}
+
+/** Git's own words stay in the cause, for the terminal. */
+export class StarterSourceError extends Error {
+  override readonly name = "StarterSourceError";
+  constructor(app: string, tag: string, options: ErrorOptions) {
+    super(
+      `${app} has no release ${tag} to install; it is published with each Oyster release.`,
+      options,
+    );
+  }
 }
 
 /** The git arguments that fetch one starter App at its release tag. */
@@ -472,10 +487,7 @@ export async function installLocalStarter(
         starterCloneArguments(app, tag, source),
         signal,
       ).catch((cause: unknown) => {
-        throw new Error(
-          `${app.installationId} has no release ${tag} to install; it is published with each Oyster release.`,
-          { cause },
-        );
+        throw new StarterSourceError(starterName(app), tag, { cause });
       });
       const commit = await git(source, ["rev-parse", "HEAD"], signal);
       input.onProgress?.(`building ${app.displayName}`);
@@ -504,6 +516,7 @@ export async function installLocalStarter(
       key: input.key,
       installationId: app.installationId,
       signal,
+      defaultApp: true,
       ...(input.firstRunUiCheck === true && { firstRunUiCheck: true }),
       onCompleted: reportUiCheck(input.onUiCheck),
     });

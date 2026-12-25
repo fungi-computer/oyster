@@ -9,7 +9,7 @@ import {
   computerProcesses,
   computerTerminal,
 } from "@fungi.computer/agar/computer";
-import type { CapabilityDescriptor } from "./capability-descriptor.js";
+import type { CapabilityDescriptor } from "@fungi.computer/nacre/app-permissions";
 
 export {
   ComputerTerminalHost,
@@ -18,6 +18,35 @@ export {
   type ComputerTerminalHostOptions,
   type ComputerTerminalSelection,
 } from "./computer-terminal.js";
+
+/**
+ * The instrument controls that change what a Computer may reach. An App needs
+ * its own `computer.manage` permission for these; "Run commands" covers the rest.
+ */
+const manageMethods = {
+  setInternetAccess: {
+    kind: "json",
+    method: "PUT",
+    path: "instrument/internet-access",
+  },
+  detachLocal: {
+    kind: "json",
+    method: "POST",
+    path: "instrument/detach-local",
+  },
+} as const satisfies CapabilityDescriptor["methods"];
+
+/** Whether this method of the Computer controls needs `computer.manage`. */
+export const isComputerManageMethod = (
+  method: string,
+): method is keyof typeof manageMethods => Object.hasOwn(manageMethods, method);
+
+/** What a host answers when the App lacks `computer.manage`; Agar words it. */
+export const computerManageRefusal = (): Response =>
+  Response.json(
+    { error: "manage_not_allowed" },
+    { status: 403, headers: { "Cache-Control": "private, no-store" } },
+  );
 
 /** Computer routes supplied by the host; execution stays in the Computer runtime. */
 export const computerSlots = {
@@ -62,16 +91,7 @@ export const computerSlots = {
     methods: {
       start: { kind: "json", method: "POST", path: "instrument/start" },
       stop: { kind: "json", method: "POST", path: "instrument/stop" },
-      setInternetAccess: {
-        kind: "json",
-        method: "PUT",
-        path: "instrument/internet-access",
-      },
-      detachLocal: {
-        kind: "json",
-        method: "POST",
-        path: "instrument/detach-local",
-      },
+      ...manageMethods,
     },
   },
   fleetCreate: {

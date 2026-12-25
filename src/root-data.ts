@@ -1,4 +1,4 @@
-import { standaloneAppSet } from "./starter-apps.js";
+import { standaloneAppSet, starterName } from "./starter-apps.js";
 import {
   ReleaseError,
   storedRootPresentation,
@@ -78,7 +78,7 @@ export function createOysterRootData(options: OysterRootDataOptions) {
       const installations = await options.installations.list();
       const projected = await Promise.all(
         installations
-          .filter((installation) => installation.status !== "deleted")
+          .filter((installation) => installation.status === "enabled")
           .map(async (installation) => {
             try {
               const resolved = await options.resolveRelease(
@@ -113,8 +113,7 @@ export function createOysterRootData(options: OysterRootDataOptions) {
               };
               const surfaceId = addressKey(address);
               const surfacePath = `/apps/${encodeURIComponent(installation.installationId)}/`;
-              const available =
-                installation.status === "enabled" && resolved.ui !== null;
+              const available = resolved.ui !== null;
               const availability = available ? "available" : "unavailable";
               const entry: AppDirectoryEntry = {
                 address,
@@ -184,7 +183,7 @@ export function createOysterRootData(options: OysterRootDataOptions) {
                   app.installationId === installation.installationId,
               );
               const reinstallCommand = starter
-                ? `${oysterCommand} install-apps --only ${starter.installationId}`
+                ? `${oysterCommand} install-apps --only ${starterName(starter)}`
                 : `${oysterCommand} install ./path-to-your-built-release --installation-id ${installation.installationId}`;
               const rejected: NonNullable<
                 WorkbenchDirectory["needsUpdate"]

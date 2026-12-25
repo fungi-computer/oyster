@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { handoffTrialPackage } from "./trial-package.js";
-import { reportTryFailure } from "./try-error.js";
+import { reportTryFailure, TryError } from "./try-error.js";
 // `oyster try` starts a local Oyster; `oyster install-apps`: seed, build on the Oyster's own Computer, and install
-// the seven starter Apps (Tourtois, Bonsai, Shed, Inkcap, Trellis, Prints,
-// and Grove). Each comes from its own public repository by default,
+// the eight starter Apps (Tourtois, Bonsai, Shed, Inkcap, Trellis, Prints,
+// Grove and Terrarium). Each comes from its own public repository by default,
 // or from a Botanical checkout with `--from <directory>`.
 //
 //   OYSTER_URL=https://… OYSTER_OWNER_KEY=… oyster install-apps
@@ -42,7 +42,7 @@ const keySource =
 
 const helpText = `${usage}
 
-Builds the seven starter Apps on your Oyster's own Computer, shows what they
+Builds the eight starter Apps on your Oyster's own Computer, shows what they
 built, what failed and the permissions they ask for, asks you to confirm once,
 then installs them.
 Starter builds need a deployed Oyster host; this command does not create one.
@@ -294,27 +294,29 @@ export async function installApps(
   }
 }
 
+async function combinedUsage(): Promise<string> {
+  const { tryUsage } = await import("./try-cli.js");
+  const { resetUsage } = await import("./trial-reset.js");
+  const { backupUsage, restoreUsage } = await import("./trial-backup-cli.js");
+  const { stopComputersUsage } = await import("./stop-computers-cli.js");
+  return [
+    tryUsage,
+    resetUsage,
+    backupUsage,
+    restoreUsage,
+    usage,
+    installReleaseUsage,
+    stopComputersUsage,
+    "",
+  ].join("\n");
+}
+
 export async function runInstallAppsCli(
   args: readonly string[] = process.argv.slice(2),
 ): Promise<void> {
   const [command, ...rest] = args;
   if (command === "--help" || command === "-h") {
-    const { tryUsage } = await import("./try-cli.js");
-    const { resetUsage } = await import("./trial-reset.js");
-    const { backupUsage, restoreUsage } = await import("./trial-backup-cli.js");
-    const { stopComputersUsage } = await import("./stop-computers-cli.js");
-    process.stdout.write(
-      [
-        tryUsage,
-        resetUsage,
-        backupUsage,
-        restoreUsage,
-        usage,
-        installReleaseUsage,
-        stopComputersUsage,
-        "",
-      ].join("\n"),
-    );
+    process.stdout.write(await combinedUsage());
   } else if (
     command !== "try" &&
     command !== "reset" &&
@@ -324,7 +326,9 @@ export async function runInstallAppsCli(
     command !== "install-apps" &&
     command !== "install"
   ) {
-    process.stderr.write(`${usage}\n`);
+    process.stderr.write(
+      `Start with: npx @fungi.computer/oyster try\n\n${await combinedUsage()}`,
+    );
     process.exitCode = 2;
   } else if (command === "reset") {
     const { resetLocalOyster } = await import("./trial-reset.js");
@@ -349,6 +353,12 @@ export async function runInstallAppsCli(
     const { createTryCli, tryOyster } = await import("./try-cli.js");
     const ui = createTryCli(rest);
     await (async () => {
+      // The local Computer and the App builder need POSIX process groups.
+      if (process.platform === "win32")
+        throw new TryError(
+          "unsupported_platform",
+          "oyster try does not support Windows yet; run it inside WSL2 (Windows Subsystem for Linux).",
+        );
       const selected = await handoffTrialPackage(rest, {
         packageDirectory: join(import.meta.dirname, "../.."),
       });

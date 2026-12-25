@@ -92,6 +92,7 @@ test("Shed's light shell command runs end to end through the standalone COMPUTER
   assert.equal(result.exitCode, 0);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].cwd, "/workspace");
+  assert.equal(sent[0].timeoutMs, 90_000, "not the ten-second default");
   assert.ok(!("refusals" in sent[0]), "nothing the binding rejects is sent");
 });
 

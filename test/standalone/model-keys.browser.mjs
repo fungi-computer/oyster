@@ -1,4 +1,4 @@
-// Actual standalone owner HTTP and installed Tourtois: the Vault in Settings.
+// Actual standalone owner HTTP, installed Tourtois and Settings App: the Vault.
 // Without a credential key the owner is refused; with one, the real provider
 // rejects a bogus key and nothing is stored. A secret is added, scoped,
 // rotated and revoked through the owner door, and its value leaves the
@@ -20,6 +20,10 @@ import {
   nativeAppClient,
   nativeWorkflowRoot,
 } from "./workflow-native.fixture.mjs";
+import {
+  installSettingsApp,
+  openSettingsPage,
+} from "./settings-app.fixture.mjs";
 import { headRevision, starterRelease } from "./starter-release.fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -46,22 +50,7 @@ async function owner(path, init = {}) {
   });
 }
 
-async function openVault(page, width) {
-  await page.getByRole("button", { name: "Team and account menu" }).click();
-  await page.getByRole("menuitem", { name: /System Settings/ }).click();
-  const dialog = page.getByRole("dialog", { name: "System Settings" });
-  await dialog.waitFor();
-  if (width === 390)
-    await dialog
-      .getByRole("combobox", { name: "Settings category" })
-      .selectOption({ label: "Vault" });
-  else
-    await dialog
-      .getByRole("navigation", { name: "Settings categories" })
-      .getByRole("button", { name: "Vault", exact: true })
-      .click();
-  return dialog;
-}
+const openVault = (page) => openSettingsPage(page, "Model keys");
 
 try {
   await host.ready();
@@ -80,6 +69,7 @@ try {
   await nativeAppClient(host.origin, host.auth, { key: host.key }).approve(
     "tourtois",
   );
+  await installSettingsApp({ repository, url: host.origin, key: host.key });
   const configPath = `${host.work}/wrangler.json`;
   const config = JSON.parse(await readFile(configPath, "utf8"));
   config.vars.OYSTER_HOME_INSTALLATION = "tourtois";
@@ -105,30 +95,32 @@ try {
   await page.getByLabel("Owner key").fill(host.key);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.goto(host.origin);
-  let dialog = await openVault(page, 1440);
-  await expect(
-    dialog.getByText(
-      "No model keys yet. Agents use the default model until you add one.",
-    ),
-  ).toBeVisible();
+  let app = await openVault(page);
+  await expect(app.getByText(/^No model keys yet/u)).toBeVisible();
   // Nothing in the Vault reveals a value.
   await expect(
-    dialog.getByRole("button", { name: /^(show|reveal|copy)\b/iu }),
+    app.getByRole("button", { name: /^(show|reveal|copy)\b/iu }),
   ).toHaveCount(0);
   await expect(
-    dialog
+    app
       .getByLabel("Agent models")
       .locator(".caps-fact-label", { hasText: "Key proof" }),
   ).toBeVisible();
-  const addKey = async (label, apiKey) => {
-    const form = dialog.getByRole("form", { name: "Add model key" });
-    await form.getByLabel("Name").fill(label);
-    await form.getByLabel("API key").fill(apiKey);
-    await form.getByRole("button", { name: "Add model key" }).click();
+  // Every value is typed in Oyster's own window over the desktop, never in the App.
+  const ask = async (name) => {
+    await app.getByRole("button", { name, exact: true }).click();
+    const window = page.getByRole("dialog", { name, exact: true });
+    await window.waitFor();
+    return window;
   };
+  const choose = async (label, name) => {
+    await app.getByRole("button", { name: `More for ${label}` }).click();
+    await app.getByRole("menuitem", { name, exact: true }).click();
+  };
+  const bogus = `sk-test-${"z".repeat(16)}`;
 
   // Cloudflare still needs an account when selected from the provider list.
-  const firstForm = dialog.getByRole("form", { name: "Add model key" });
+  let firstForm = await ask("Add model key");
   await expect(firstForm.getByLabel("Provider")).toHaveValue("openai");
   await firstForm.getByLabel("Provider").selectOption("cloudflare-workers-ai");
   await expect(firstForm.getByLabel("Account ID")).toBeVisible();
@@ -149,14 +141,13 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // 1. No credential key on this instance: explicit refusal, nothing stored.
-  await dialog
-    .getByRole("form", { name: "Add model key" })
-    .getByLabel("Provider")
-    .selectOption({ label: "OpenAI" });
+  await firstForm.getByLabel("Provider").selectOption({ label: "OpenAI" });
   await expect(firstForm.getByLabel("Account ID")).toHaveCount(0);
-  await addKey("Bogus", `sk-test-${"z".repeat(16)}`);
-  // Refusals are toasts, outside the Settings dialog.
-  await expect(page.getByText(/no credential key/u)).toBeVisible();
+  await firstForm.getByLabel("Name").fill("Bogus");
+  await firstForm.getByLabel("API key").fill(bogus);
+  await firstForm.getByRole("button", { name: "Add model key" }).click();
+  // A refusal stays in the window, beside what was typed.
+  await expect(firstForm.getByText(/no credential key/u)).toBeVisible();
   assert.deepEqual(await (await owner("/api/model-keys")).json(), { keys: [] });
   await page.screenshot({
     path: `${screenshotDirectory}/model-keys-no-custody.png`,
@@ -167,14 +158,20 @@ try {
   await writeFile(configPath, JSON.stringify(config));
   await host.restart();
   await page.reload();
-  dialog = await openVault(page, 1440);
-  await dialog
-    .getByRole("form", { name: "Add model key" })
-    .getByLabel("Provider")
-    .selectOption({ label: "OpenAI" });
-  await addKey("Bogus", `sk-test-${"z".repeat(16)}`);
-  await expect(page.getByText("The provider rejected this key")).toBeVisible();
+  app = await openVault(page);
+  firstForm = await ask("Add model key");
+  await firstForm.getByLabel("Provider").selectOption({ label: "OpenAI" });
+  await firstForm.getByLabel("Name").fill("Bogus");
+  await firstForm.getByLabel("API key").fill(bogus);
+  await firstForm.getByRole("button", { name: "Add model key" }).click();
+  await expect(
+    firstForm.getByText(
+      "OpenAI rejected this key (401). Check that you copied all of it and that it still works there.",
+    ),
+  ).toBeVisible();
   assert.deepEqual(await (await owner("/api/model-keys")).json(), { keys: [] });
+
+  await firstForm.getByRole("button", { name: "Cancel" }).click();
 
   // 3. A secret: add, scope, rotate and revoke through the owner door.
   const secret = `re_VAULTCANARY_${randomBytes(12).toString("hex")}`;
@@ -192,46 +189,41 @@ try {
       ),
     });
   });
-  const addSecret = dialog.getByRole("form", { name: "Add secret" });
+  const addSecret = await ask("Add secret");
   await addSecret.getByLabel("Name").fill("Resend");
   await addSecret.getByLabel("Reference").fill("resend");
   await addSecret.getByLabel("Host").fill("api.resend.com");
   await addSecret.getByLabel("Value").fill(secret);
   await addSecret.getByRole("button", { name: "Add secret" }).click();
-  await expect(
-    dialog.getByRole("button", { name: "Scope Resend" }),
-  ).toBeVisible();
-  await dialog.getByRole("button", { name: "Scope Resend" }).click();
-  const scope = dialog.getByRole("region", { name: "Scope of Resend" });
+  await expect(addSecret).toHaveCount(0);
+  await choose("Resend", "Who may use it");
+  const scope = app.getByRole("group", { name: "Who may use Resend" });
   await scope.getByLabel("Key proof").click();
-  await expect(scope.getByLabel("Key proof")).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-  await expect(dialog.getByText("Used by 1 Agent")).toBeVisible();
+  await expect(scope.getByLabel("Key proof")).toBeChecked();
+  await expect(app.getByText(/Used by 1 Agent/u)).toBeVisible();
   await page.screenshot({
     path: `${screenshotDirectory}/vault-secret-scope-1440.png`,
   });
-  await dialog.getByRole("button", { name: "Scope Resend" }).click();
-  await dialog.getByRole("button", { name: "Rotate Resend" }).click();
-  const rotate = dialog.getByRole("region", { name: "Rotating Resend" });
+  await choose("Resend", "Rotate");
+  const rotate = page.getByRole("dialog", { name: "Replace value" });
   await rotate.getByLabel("New value", { exact: true }).fill(rotated);
   await rotate.getByRole("button", { name: "Replace value" }).click();
   await expect(rotate).toHaveCount(0);
   // Rotation keeps the grant.
-  await expect(dialog.getByText("Used by 1 Agent")).toBeVisible();
+  await expect(app.getByText(/Used by 1 Agent/u)).toBeVisible();
   const listing = await (await owner("/api/vault")).text();
   assert.equal(listing.includes(secret), false, "the listing has no value");
   assert.equal(listing.includes(rotated), false, "the listing has no value");
   const models = await (await owner("/api/agent-models")).text();
   assert.equal(models.includes(rotated), false, "the Agent API has no value");
-  await dialog.getByRole("button", { name: "Revoke Resend" }).click();
-  await dialog
-    .getByRole("region", { name: "Revoking Resend" })
+  await choose("Resend", "Revoke");
+  await app
+    .getByRole("alertdialog")
+    .or(app.getByRole("dialog"))
     .getByRole("button", { name: "Revoke", exact: true })
     .click();
   await expect(
-    dialog.getByRole("button", { name: "Scope Resend" }),
+    app.getByRole("button", { name: "More for Resend" }),
   ).toHaveCount(0);
   // Each value went out once, to the owner door, in a body.
   assert.deepEqual(
@@ -274,9 +266,9 @@ try {
     await persisted.text(),
     /"modelId":"@cf\/meta\/llama-3\.3-70b-instruct-fp8-fast"/u,
   );
-  dialog = await openVault(page, 1440);
+  app = await openVault(page);
   await expect(
-    dialog
+    app
       .getByRole("list", { name: "Agent models" })
       .getByText("@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
   ).toBeVisible();

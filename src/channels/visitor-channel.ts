@@ -3,6 +3,7 @@ import {
   channelRequestId,
   type ChannelConversations,
   type ChannelWithdrawResult,
+  type ConversationOpenDenial,
   type InboundEvent,
   type IntakeResult,
   type SessionDoor,
@@ -69,7 +70,7 @@ export function createAuthenticatedVisitorChannel(
       | Readonly<{ kind: "unauthorized" }>
       | Readonly<{
           kind: "denied";
-          reason: "event_conflict" | "new_party_limit" | "banned";
+          reason: "event_conflict" | ConversationOpenDenial;
         }>
     > => {
       const binding = active(bindingId);
@@ -124,7 +125,7 @@ export function createAuthenticatedVisitorChannel(
     ): Promise<
       | Readonly<{ kind: "session"; snapshot: string }>
       | Readonly<{ kind: "unauthorized" }>
-      | Readonly<{ kind: "denied"; reason: "new_party_limit" | "banned" }>
+      | Readonly<{ kind: "denied"; reason: ConversationOpenDenial }>
     > => {
       const binding = active(bindingId);
       if (binding === null) return { kind: "unauthorized" };

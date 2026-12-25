@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { installConfirmation } from "../src/apps/install-confirmation.js";
-import { permissionCatalog } from "../src/apps/catalog.js";
+import { permissionCatalog } from "@fungi.computer/nacre/app-permissions";
 import {
   installQuestion,
   type InstallPreview,

@@ -7,6 +7,7 @@ import {
   type FungiWorkOrigin,
 } from "@fungi.computer/agar/agents";
 import { handoffSchema, type Handoff } from "@fungi.computer/agar/channels";
+import { ShiitakeError } from "@fungi.computer/session-wire";
 import {
   EVENT_REPLAY_WINDOW_SECONDS,
   channelPartySchema,
@@ -16,6 +17,11 @@ import {
   type ChannelParty,
   partyAuthorId,
 } from "./binding.js";
+import type { ChannelRetentionDays } from "./retention-days.js";
+export {
+  channelRetentionDaysSchema,
+  type ChannelRetentionDays,
+} from "./retention-days.js";
 
 export type HandoffEvent = Readonly<{ expectedVersion: number }> &
   (
@@ -165,6 +171,9 @@ export type IntakeResult =
         | "event_conflict";
     }>;
 
+/** Why no conversation opens; `unmapped` includes an Agent that was put away. */
+export type ConversationOpenDenial = "unmapped" | "new_party_limit" | "banned";
+
 /** One channel conversation row, as owner surfaces label it. */
 export type ChannelConversation = Readonly<{
   bindingId: string;
@@ -308,13 +317,34 @@ export type SessionDoor = Readonly<{
    * `closed_request`: only a matching, contract-closed request clears a
    * visitor reservation. `intake_refused`: the Session refused the text at
    * its door (it holds a key, or it could not be checked for one), so
-   * nothing was admitted or stored.
+   * nothing was admitted or stored. `agent_archived`: the Agent was put away
+   * and takes no work until it is restored.
    */
   errorKind: (
     error: Error,
     requestId: string,
-  ) => "closed_request" | "intake_refused" | null;
+  ) => "closed_request" | "intake_refused" | "agent_archived" | null;
 }>;
+
+/** Read a Session's own refusal; both hosts' doors answer with this. */
+export const sessionDoorErrorKind: SessionDoor["errorKind"] = (
+  error,
+  requestId,
+) => {
+  if (!(error instanceof ShiitakeError) || error.boundary !== "contract")
+    return null;
+  switch (error.cause) {
+    case "closed":
+      return error.requestId === requestId ? "closed_request" : null;
+    case "secret_in_prompt":
+    case "unavailable":
+      return "intake_refused";
+    case "archived":
+      return "agent_archived";
+    default:
+      return null;
+  }
+};
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -529,7 +559,7 @@ export function createChannelConversations(
     party: ChannelParty,
   ): Promise<
     | Readonly<{ kind: "open"; conversation: ChannelConversation }>
-    | Readonly<{ kind: "denied"; reason: "new_party_limit" | "banned" }>
+    | Readonly<{ kind: "denied"; reason: ConversationOpenDenial }>
   > => {
     if (isBanned(binding.bindingId, conversation))
       return { kind: "denied", reason: "banned" };
@@ -552,9 +582,18 @@ export function createChannelConversations(
     // Session creation is idempotent per request id, so a crash between the
     // door and this row leaves nothing to reconcile: the retry finds the same
     // Session.
-    const sessionId = await options.door.createSession(
-      `ch:${binding.bindingId}:${conversation}`,
-    );
+    const requestId = `ch:${binding.bindingId}:${conversation}`;
+    let sessionId: string;
+    try {
+      sessionId = await options.door.createSession(requestId);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        options.door.errorKind(error, requestId) === "agent_archived"
+      )
+        return { kind: "denied", reason: "unmapped" };
+      throw error;
+    }
     options.transactionSync(() => {
       sql.exec(
         "INSERT OR IGNORE INTO hub_channel_conversations (binding_id,conversation,session_id,party_json,created_at,last_event_at) VALUES (?,?,?,?,?,?)",
@@ -948,6 +987,18 @@ export function createChannelConversations(
         );
         throw error;
       }
+      if (kind === "agent_archived") {
+        // Nothing was admitted. The same message may be sent again once the
+        // Agent is restored, so the reservation goes; the sender hears only
+        // that nobody is there.
+        sql.exec(
+          "DELETE FROM hub_channel_intake WHERE binding_id=? AND event_id=? AND session_id=? AND state='pending'",
+          binding.bindingId,
+          event.eventId,
+          sessionId,
+        );
+        return { kind: "denied", reason: "unmapped" };
+      }
       if (event.party.kind !== "visitor" || kind !== "closed_request")
         throw error;
       // The owner's durable withdrawal fence is authoritative. This reservation
@@ -1156,34 +1207,9 @@ export function createChannelConversations(
       : null;
   };
 
-  /**
-   * Conversations past their binding's retention, oldest first. A held
-   * conversation is a person's and is never swept from under them.
-   */
-  const expired = (
-    now: number,
-    retentionMs: (bindingId: string) => number,
-  ): readonly ChannelConversation[] => {
-    ensure();
-    return sql
-      .exec(
-        "SELECT * FROM hub_channel_conversations WHERE json_extract(handoff_json,'$.state')!='person' ORDER BY last_event_at LIMIT 256",
-      )
-      .toArray()
-      .map((raw) => decodeConversation(conversationRow.parse(raw)))
-      .filter(
-        (conversation) =>
-          conversation.lastEventAt + retentionMs(conversation.bindingId) <= now,
-      )
-      .slice(0, 32);
-  };
-
-  /** The earliest time any unheld conversation passes its retention. */
-  const nextExpiry = (
-    retentionMs: (bindingId: string) => number,
-  ): number | null => {
-    ensure();
-    const rows = sql
+  /** Each binding with a conversation nobody holds, and its oldest one. */
+  const unheldBindings = () =>
+    sql
       .exec(
         "SELECT binding_id, MIN(last_event_at) AS oldest FROM hub_channel_conversations WHERE json_extract(handoff_json,'$.state')!='person' GROUP BY binding_id",
       )
@@ -1193,7 +1219,44 @@ export function createChannelConversations(
           .strictObject({ binding_id: z.string(), oldest: z.number().int() })
           .parse(raw),
       );
-    const due = rows.map((row) => row.oldest + retentionMs(row.binding_id));
+
+  /**
+   * Conversations past their binding's retention, oldest first; null retention
+   * keeps a binding's conversations. A held conversation is a person's and is
+   * never swept from under them.
+   */
+  const expired = (
+    now: number,
+    retentionMs: (bindingId: string) => number | null,
+  ): readonly ChannelConversation[] => {
+    ensure();
+    return unheldBindings()
+      .flatMap(({ binding_id }) => {
+        const retention = retentionMs(binding_id);
+        return retention === null
+          ? []
+          : sql
+              .exec(
+                "SELECT * FROM hub_channel_conversations WHERE binding_id=? AND last_event_at<=? AND json_extract(handoff_json,'$.state')!='person' ORDER BY last_event_at LIMIT 32",
+                binding_id,
+                now - retention,
+              )
+              .toArray()
+              .map((raw) => decodeConversation(conversationRow.parse(raw)));
+      })
+      .sort((left, right) => left.lastEventAt - right.lastEventAt)
+      .slice(0, 32);
+  };
+
+  /** The earliest time any unheld conversation passes its retention. */
+  const nextExpiry = (
+    retentionMs: (bindingId: string) => number | null,
+  ): number | null => {
+    ensure();
+    const due = unheldBindings().flatMap((row) => {
+      const retention = retentionMs(row.binding_id);
+      return retention === null ? [] : [row.oldest + retention];
+    });
     return due.length === 0 ? null : Math.min(...due);
   };
 
@@ -1377,3 +1440,63 @@ export function createChannelConversations(
 export type ChannelConversations = ReturnType<
   typeof createChannelConversations
 >;
+
+const dayMs = 86_400_000;
+
+/**
+ * Delete conversations past their binding's retention. The Shiitake Session
+ * goes first (it refuses a busy Session, which is retried later), then the
+ * conversation, intake and visitor rows. The host owns its alarm and says what
+ * each binding's period is.
+ */
+export function createChannelRetention(
+  ports: Readonly<{
+    conversations: () => ChannelConversations;
+    /** Days a conversation is kept after its last event; null keeps it. */
+    retentionDays: (bindingId: string) => ChannelRetentionDays | null;
+    deleteSession: (sessionId: string) => Promise<void>;
+    /** Host receipts that go with a deleted Session. */
+    forgetSession?: (sessionId: string) => void;
+    forgetVisitor: (visitorId: string) => void | Promise<void>;
+    now: () => number;
+  }>,
+) {
+  const retentionMs = (bindingId: string): number | null => {
+    const days = ports.retentionDays(bindingId);
+    return days === null ? null : days * dayMs;
+  };
+  return {
+    /** Whether a sweep now would delete something. */
+    due: (): boolean =>
+      ports.conversations().expired(ports.now(), retentionMs).length > 0,
+    /** When the next sweep is due, or null when nothing will expire. */
+    wakeAt: (): number | null => {
+      const expiry = ports.conversations().nextExpiry(retentionMs);
+      // A conversation a sweep could not delete yet is retried in a minute,
+      // never in a hot alarm loop.
+      return expiry !== null && expiry <= ports.now()
+        ? ports.now() + 60_000
+        : expiry;
+    },
+    sweep: async (): Promise<void> => {
+      const conversations = ports.conversations();
+      for (const conversation of conversations.expired(
+        ports.now(),
+        retentionMs,
+      )) {
+        try {
+          await ports.deleteSession(conversation.sessionId);
+        } catch (error) {
+          if (error instanceof ShiitakeError && error.cause === "conflict")
+            continue;
+          throw error;
+        }
+        ports.forgetSession?.(conversation.sessionId);
+        // The visitor goes before the row that would retry it.
+        if (conversation.party.kind === "visitor")
+          await ports.forgetVisitor(conversation.party.visitorId);
+        conversations.forget(conversation);
+      }
+    },
+  };
+}

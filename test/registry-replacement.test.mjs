@@ -3,10 +3,8 @@ import { standaloneAppSet } from "../dist/starter-apps.js";
 import { memoryOwnerSessions } from "./memory-owner-sessions.mjs";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
-import {
-  applyInstallationCommand,
-  deriveDeclaredOperations,
-} from "../dist/apps/index.js";
+import { deriveDeclaredOperations } from "../dist/apps/index.js";
+import { applyInstallationCommand } from "@fungi.computer/nacre/app-permissions";
 import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
 import * as Schema from "effect/Schema";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
@@ -1523,7 +1521,7 @@ for (const marker of [
   });
 }
 
-test("install-apps immediately recovers all seven Apps after reset: Agents and Sessions survive, APP_STORAGE reattaches, backend SQLite is kept but unreachable", async (t) => {
+test("install-apps immediately recovers every starter App after reset: Agents and Sessions survive, APP_STORAGE reattaches, backend SQLite is kept but unreachable", async (t) => {
   const host = await computerHost(undefined, undefined, {
     api: buildAppApi(notesBackend),
     storage: [{ key: "saved", scopes: ["team", "member"], maxBytes: 1024 }],
@@ -1636,7 +1634,8 @@ test("install-apps immediately recovers all seven Apps after reset: Agents and S
   }
   const db = f.databases[0];
   const savedRows = db.prepare("SELECT * FROM hub_app_storage").all();
-  assert.equal(savedRows.length, 14);
+  // A Team value and a member value for each App.
+  assert.equal(savedRows.length, 2 * standaloneAppSet.length);
   db.exec(
     "UPDATE installations SET record=json_set(record, '$.visibility', 'private')",
   );
@@ -1758,7 +1757,10 @@ test("install-apps immediately recovers all seven Apps after reset: Agents and S
     }
   }
   assert.equal(process.exitCode, priorExit);
-  assert.match(output.join(""), /Installed 7 Apps; failed 0/);
+  assert.match(
+    output.join(""),
+    new RegExp(`Installed ${standaloneAppSet.length} Apps; failed 0`),
+  );
   assert.deepEqual(published, [
     "tourtois",
     "bonsai",
@@ -1767,9 +1769,10 @@ test("install-apps immediately recovers all seven Apps after reset: Agents and S
     "trellis",
     "prints",
     "grove",
+    "settings",
   ]);
-  assert.equal(builds.size, 7);
-  assert.equal(f.registry.list().length, 7);
+  assert.equal(builds.size, standaloneAppSet.length);
+  assert.equal(f.registry.list().length, standaloneAppSet.length);
   for (const { installationId, appId } of standaloneAppSet) {
     const current = f.registry.get(installationId);
     assert.equal(current.status, "enabled");
@@ -1792,7 +1795,7 @@ test("install-apps immediately recovers all seven Apps after reset: Agents and S
       { text: `Owned by ${installationId}` },
     );
   }
-  assert.equal(facets.size, 14);
+  assert.equal(facets.size, 2 * standaloneAppSet.length);
   // App ID alone is not the host storage identity: a second installation of
   // the exact same Release must not read the original installation's settings.
   const anotherAddress = await f.post(

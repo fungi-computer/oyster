@@ -8,7 +8,7 @@ import type { TenantId, TenantPrincipal } from "./tenant.js";
 import type { OysterHost } from "./host.js";
 import type { LiveOysterKey } from "./keys.js";
 import type { VerifiedRelease } from "./release.js";
-import type { Installation } from "./apps/installation.js";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
 import { approvedBindingGrants, type InvocationGrants } from "./apps/gate.js";
 import { appToolPolicySchema } from "./apps/tools.js";
 import * as Schema from "effect/Schema";
@@ -21,6 +21,7 @@ import {
   appMethodCallContextSchema,
   type AppBackendBindingName,
   type AppMethodCallContext,
+  type AppApi,
   type AppDeclaration,
 } from "@fungi.computer/puffball/app";
 import {
@@ -38,13 +39,11 @@ import {
   appApiMethodNameSchema,
   emptyAppDeclaration,
 } from "@fungi.computer/puffball/app";
+import { AppInstanceError, selectionOf, selectionSchema } from "./index.js";
 import {
-  AppInstanceError,
   instanceIdSchema,
-  selectionOf,
-  selectionSchema,
   type InstanceId,
-} from "./index.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 /**
  * One App invocation may hold authority for at most the Hub grant's lifetime.
@@ -107,6 +106,8 @@ export const invocationFactsSchema = Schema.Struct({
         Schema.Struct({
           name: appApiMethodNameSchema,
           effect: Schema.Literals(["read", "write", "external"]),
+          /** The verified Release promises that this write may run beside others. */
+          beside: Schema.optionalKey(Schema.Literal(true)),
         }),
       ),
       /** Host-marked, freshly admitted replay; never read from guest input. */
@@ -129,6 +130,8 @@ export const invocationFactsSchema = Schema.Struct({
       kind: Schema.Literal("lifecycle"),
       name: Schema.Literal("onGitPush"),
       eventId: Schema.NonEmptyString,
+      /** The verified Release promises that a push may run beside its calls. */
+      beside: Schema.optionalKey(Schema.Literal(true)),
     }),
     Schema.Struct({
       kind: Schema.Literal("lifecycle"),
@@ -401,17 +404,44 @@ function orderedPermits(total: number) {
   };
 }
 
-/** Only foreground reads declared by the verified API may share the guest. */
-function concurrentRead(facts: InvocationFacts): boolean {
-  return (
-    facts.subject.kind === "call" &&
-    facts.subject.replay === undefined &&
-    facts.subject.method?.effect === "read"
-  );
+/**
+ * Foreground reads declared by the verified API share the guest, and so do the
+ * saves and pushes whose verified Release promises that they may. Everything
+ * else, and any replay in the background, runs alone.
+ */
+function sharesGuest({ subject }: InvocationFacts): boolean {
+  if (subject.kind === "call")
+    return (
+      subject.replay === undefined &&
+      (subject.method?.effect === "read" ||
+        (subject.method?.effect === "write" && subject.method.beside === true))
+    );
+  return subject.name === "onGitPush" && subject.beside === true;
+}
+
+/** How a declared method enters its App: a save beside others only where it says so. */
+export function methodFacts(
+  name: string,
+  declared: Pick<AppApi["methods"][string], "effect" | "runsBeside">,
+): InvocationMethod {
+  const method = { name, effect: declared.effect };
+  return declared.runsBeside === true ? { ...method, beside: true } : method;
+}
+
+/** How a push enters its App: beside its calls only where the Release says so. */
+export function gitPushSubject(
+  declaration: Pick<AppDeclaration, "runsBeside"> | null,
+  eventId: string,
+): Extract<InvocationFacts["subject"], { name: "onGitPush" }> {
+  const subject = { kind: "lifecycle", name: "onGitPush", eventId } as const;
+  return declaration?.runsBeside?.includes("git.push") === true
+    ? { ...subject, beside: true }
+    : subject;
 }
 
 /**
- * One Instance shares up to eight verified foreground reads; all other work
+ * One Instance shares up to eight verified foreground reads, and saves and
+ * pushes its Release lets run beside them; all other work
  * runs alone in first-come order. Every finish fences its frame; the last live
  * frame stops the native guest before closing authority and releasing admission.
  * Binding checks alone cannot stop a timer mutating the facet's own SQLite.
@@ -436,10 +466,13 @@ export function createInvocationGate<Host>(
   let outlived = false;
   const live = new Map<string, LiveFrame>();
   const spent = () => outlived || ports.guestSpent?.() === true;
-  const withPermits = <A>(read: boolean, work: () => Promise<A>): Promise<A> =>
+  const withPermits = <A>(
+    shared: boolean,
+    work: () => Promise<A>,
+  ): Promise<A> =>
     permits(
       () =>
-        read &&
+        shared &&
         !(spent() && live.size > 0) &&
         (cohortDeadlineAt === undefined || now() < cohortDeadlineAt)
           ? 1
@@ -531,7 +564,7 @@ export function createInvocationGate<Host>(
         )
       )
         await abortAll(new AppInstanceError("revoked"));
-      return await withPermits(concurrentRead(facts), async () => {
+      return await withPermits(sharesGuest(facts), async () => {
         if (
           facts.subject.kind === "call" &&
           facts.subject.replay !== undefined &&

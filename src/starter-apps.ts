@@ -1,3 +1,5 @@
+import type { OwnerApprovedCapability } from "@fungi.computer/puffball/app";
+
 /** One starter App's identity and source; its manifest owns the build recipe. */
 export type StarterApp = Readonly<{
   /** Selecting this configured dashboard approves its declared shell authority only. */
@@ -16,6 +18,12 @@ export type StarterApp = Readonly<{
    */
   trial: "local" | "needs-runtime";
 }>;
+
+/** What a person calls it in a command: its public repository's name. */
+export const starterName = ({ repository }: StarterApp) => repository;
+
+/** The slot the Settings App is installed in; Terrarium is its repository and package. */
+const settingsApp = { installationId: "settings", appId: "app_terrarium" };
 
 export const standaloneAppSet: readonly StarterApp[] = [
   {
@@ -75,10 +83,46 @@ export const standaloneAppSet: readonly StarterApp[] = [
     appId: "app_grove",
     trial: "local",
   },
+  {
+    ...settingsApp,
+    displayName: "Settings",
+    directory: "apps/settings",
+    repository: "terrarium",
+    trial: "local",
+  },
 ];
 
-/** The Apps `oyster try` installs after the desktop, in the order it reports them. */
+/** Whether this installation is one of our starter Apps in its own slot. */
+export function isStarterInstallation(
+  installationId: string,
+  appId: string,
+): boolean {
+  return standaloneAppSet.some(
+    (app) => app.installationId === installationId && app.appId === appId,
+  );
+}
+
+/**
+ * The full access an App in a built-in slot comes with, once its owner installs
+ * it there: the home shell, and Settings. Null for every other App.
+ */
+export function builtInAccessOf(
+  host: Readonly<{ homeInstallationId?: string | undefined }>,
+  app: Readonly<{ installationId: string; appId: string }>,
+): OwnerApprovedCapability | null {
+  if (app.installationId === host.homeInstallationId) return "team.shell";
+  return app.installationId === settingsApp.installationId &&
+    app.appId === settingsApp.appId
+    ? "team.settings"
+    : null;
+}
+
+/**
+ * The Apps `oyster try` installs after the desktop, in this order. Settings is
+ * first and alone: Agents answer only once a model key is added there.
+ */
 export const trialStarterOrder = [
+  "settings",
   "grove",
   "prints",
   "inkcap",

@@ -12,7 +12,7 @@ import {
 } from "@fungi.computer/oyster/workers-git";
 import { DurableObject } from "cloudflare:workers";
 import * as Effect from "effect/Effect";
-import { instanceIds } from "@fungi.computer/oyster";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
   cloudflareAppGuest,
   createCloudflareAppInstance,

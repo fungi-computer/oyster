@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { discordSnowflakeSchema } from "./binding.js";
+import { channelRetentionDaysSchema } from "./retention-days.js";
 import { channelIds } from "./ids.js";
 import type { VisitorSql } from "./visitors.js";
 
@@ -51,6 +52,8 @@ const discordBindingSchema = z.strictObject({
   authorityVersion: z.number().int().positive(),
   /** Owner persona text, placed after the fixed channel preamble. */
   persona: z.string().max(4_000),
+  /** Days its conversations are kept; absent keeps them. */
+  retentionDays: channelRetentionDaysSchema.optional(),
 });
 /** One Discord binding. */
 export type DiscordBinding = z.infer<typeof discordBindingSchema>;
@@ -63,6 +66,7 @@ export const createDiscordInputSchema = z.strictObject({
   guildIds: guildIdsSchema,
   channelIds: channelIdsSchema.default([]),
   persona: z.string().max(4_000).default(""),
+  retentionDays: channelRetentionDaysSchema.optional(),
   botToken: discordBotTokenSchema,
 });
 /** Owner input for a new Discord binding. */
@@ -80,6 +84,8 @@ export const updateDiscordInputSchema = z.strictObject({
   channelIds: channelIdsSchema.optional(),
   persona: z.string().max(4_000).optional(),
   lifecycle: z.enum(["active", "suspended"]).optional(),
+  /** `null` keeps conversations again. */
+  retentionDays: channelRetentionDaysSchema.nullable().optional(),
   /** Replace the sealed bot token. */
   botToken: discordBotTokenSchema.optional(),
 });
@@ -264,6 +270,7 @@ export function createDiscordBindings(
           lifecycle: "active",
           authorityVersion: 1,
           persona: input.persona,
+          retentionDays: input.retentionDays,
         });
         sql.exec(
           "INSERT INTO oyster_discord_bindings (binding_id,agent_id,application_id,token_credential_id,request_id,input_json,payload) VALUES (?,?,?,?,?,?,?)",
@@ -302,6 +309,10 @@ export function createDiscordBindings(
           },
           lifecycle: edit.lifecycle ?? current.lifecycle,
           persona: edit.persona ?? current.persona,
+          retentionDays:
+            edit.retentionDays === undefined
+              ? current.retentionDays
+              : (edit.retentionDays ?? undefined),
           authorityVersion: current.authorityVersion + 1,
         });
         if (replacementCredentialId === null)

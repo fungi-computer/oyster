@@ -25,7 +25,8 @@ export function machineLinkName(identity: MachineLinkIdentity): string {
 
 /** One device's live authority, as the host answers it for one act. */
 export type MachineLinkDeviceFacts =
-  | Readonly<{ live: false }>
+  /** `refusal` names the one cause the device's own person can repair. */
+  | Readonly<{ live: false; refusal?: "login_not_current" }>
   | Readonly<
       MachineLinkIdentity & {
         live: true;

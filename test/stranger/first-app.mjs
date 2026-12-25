@@ -19,9 +19,9 @@ import { json, text } from "node:stream/consumers";
 import { URL, fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import * as Schema from "effect/Schema";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import { emptyAppDeclaration } from "@fungi.computer/puffball/app";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
-import { instanceIds } from "../../dist/instance-id.js";
 import { approvedInstallation } from "../../dist/testing/installation.js";
 
 /** Rejects with the output when the command fails. */

@@ -23,7 +23,7 @@ import { readAppFailure } from "@fungi.computer/agar";
 import { appErrorData, decodeFailure } from "@fungi.computer/agar/failure";
 import { parseRelease, sha256 } from "../dist/host.js";
 import { grantDeclaredAppCapabilities } from "./standalone/owner-grants.fixture.mjs";
-import { appPermissionPageSchema } from "@fungi.computer/oyster/apps";
+import { appPermissionPageSchema } from "@fungi.computer/nacre/app-permissions";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../", import.meta.url));

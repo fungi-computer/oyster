@@ -405,10 +405,28 @@ test("New Computer is its own App permission, never a side effect of running com
   const created = slots.filter((slot) => slot.id === "computer.fleet.create");
   assert.equal(created.length, 1);
   assert.equal(created[0].permission, "computer.create");
-  for (const slot of slots.filter(
-    (item) => item.id !== "computer.fleet.create",
-  ))
-    assert.equal(slot.permission, "computer.execute", slot.id);
+  const grants = new Map();
+  for (const slot of slots)
+    for (const method of Object.keys(slot.methods))
+      grants.set(`${slot.id}:${method}`, slot.permission);
+  const running = [...grants]
+    .filter(([, permission]) => permission === "computer.execute")
+    .map(([method]) => method);
+  assert.ok(running.includes("computer.instrument.control:start"));
+  assert.ok(running.includes("computer.instrument.control:stop"));
+  assert.ok(running.includes("computer.terminal:open"));
+  // Turning the internet on and detaching a machine never follow from it.
+  assert.deepEqual(
+    [...grants]
+      .filter(([, permission]) => permission !== "computer.execute")
+      .sort(),
+    [
+      ["computer.fleet.create:create", "computer.create"],
+      ["computer.fleet.create:offers", "computer.create"],
+      ["computer.instrument.control:detachLocal", "computer.manage"],
+      ["computer.instrument.control:setInternetAccess", "computer.manage"],
+    ],
+  );
 });
 
 test("the App's New Computer lists unbilled sizes and creates through the owner's fleet", async () => {

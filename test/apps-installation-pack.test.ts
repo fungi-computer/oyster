@@ -12,7 +12,7 @@ import { installRelease } from "../src/pack.js";
 import { approvedInstallation } from "../src/testing/installation.js";
 import { installationRequestIdSchema } from "../src/installation-operations.js";
 import { release } from "./apps-fixture.js";
-import { instanceIds } from "../src/instance-id.js";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 
 it.each([true, false])(
   "pack honors its explicit installer budget and resolves only the exact current version (%s)",

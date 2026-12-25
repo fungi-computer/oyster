@@ -1,7 +1,6 @@
 import * as z from "zod";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
-import { sha256DigestSchema } from "@fungi.computer/puffball/effect";
-import { ownerCodec, type DeclaredOperations } from "./installation.js";
+import type { AnsweredUpdate } from "@fungi.computer/nacre/app-permissions";
 
 /**
  * Updates that wait for a person. A Release that asks for more than the running
@@ -48,9 +47,6 @@ export type HeldUpdate = Readonly<{
   /** Waiting for an answer, or declined and still available. */
   state: "waiting" | "declined";
 }>;
-
-/** The held update an answer was given to, as the person saw it. */
-export type AnsweredUpdate = Pick<HeldUpdate, "releaseId" | "state">;
 
 /** Callers run each write inside their own store transaction. */
 export function createHeldUpdates(sql: WatchdogSqliteOwner["sql"]) {
@@ -112,6 +108,14 @@ export function createHeldUpdates(sql: WatchdogSqliteOwner["sql"]) {
     /** The update this installation keeps back from its running Release, if any. */
     read,
     isCurrent,
+    /** Whether any Release of this App was declined and not taken since. */
+    hasDeclined: (installationId: string): boolean =>
+      sql
+        .exec(
+          "SELECT 1 AS declined FROM app_declined_updates WHERE installation_id=? LIMIT 1",
+          installationId,
+        )
+        .toArray().length > 0,
     /**
      * Keep one update per installation. A different Release replaces the one
      * waiting. A Release the person declined never asks again, and never takes
@@ -152,7 +156,9 @@ export function createHeldUpdates(sql: WatchdogSqliteOwner["sql"]) {
       runningReleaseId: string,
       answered: AnsweredUpdate,
     ): boolean {
-      if (!isCurrent(installationId, runningReleaseId, answered)) return false;
+      // The running Release itself waits when the host added calls to it.
+      if (!isCurrent(installationId, runningReleaseId, answered, true))
+        return false;
       sql.exec(
         "INSERT OR IGNORE INTO app_declined_updates(installation_id,release_id) VALUES(?,?)",
         installationId,
@@ -215,42 +221,4 @@ export function createHeldUpdates(sql: WatchdogSqliteOwner["sql"]) {
       );
     },
   };
-}
-
-/** A person's answer to the one held update they were shown. */
-export type UpdateDecision = AnsweredUpdate &
-  Readonly<{
-    decision: "accept" | "decline";
-    /** What the new version can do. */
-    declaredOperationsDigest: DeclaredOperations["digest"];
-    /** Exactly what the card listed, so nothing else can be accepted. */
-    asksDigest: DeclaredOperations["digest"];
-  }>;
-/** Wire form of {@link UpdateDecision}. @internal */
-export const updateDecisionSchema = z.strictObject({
-  decision: z.enum(["accept", "decline"]),
-  releaseId: z.string().min(1),
-  state: z.enum(["waiting", "declined"]),
-  declaredOperationsDigest: ownerCodec(sha256DigestSchema),
-  asksDigest: ownerCodec(sha256DigestSchema),
-}) satisfies z.ZodType<UpdateDecision>;
-
-/**
- * Text an App wrote, on one line and without characters that hide or reorder
- * it, so what is shown is what is there.
- */
-export function plainAppText(text: string): string {
-  return text.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
-}
-
-const appNameLimit = 60;
-/**
- * An App's own name inside a sentence of ours: always in quotes it cannot
- * close, on one line and bounded, so it never reads as the host speaking.
- */
-export function quotedAppName(name: string): string {
-  const plain = Array.from(plainAppText(name.replaceAll(/["“”„‟«»]/gu, "'")));
-  return plain.length > appNameLimit
-    ? `“${plain.slice(0, appNameLimit - 1).join("")}…”`
-    : `“${plain.join("")}”`;
 }

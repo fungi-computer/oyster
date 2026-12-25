@@ -128,6 +128,7 @@ test("the approval page consumer carries a real ledger identity through native R
       shellModuleUrl: null,
       storage: false,
       appsOpen: false,
+      appsFork: false,
       computerId: null,
       authorityVersion: 1,
       commands: [],
@@ -211,7 +212,7 @@ test("the approval page consumer carries a real ledger identity through native R
       decision: "approve",
       fingerprint: view.fingerprint,
     }),
-    { kind: "refused", reason: "already-answered" },
+    { kind: "refused", reason: "already-answered", stands: "approved" },
   );
   assert.equal(
     database.prepare("SELECT count(*) AS total FROM notes").get().total,

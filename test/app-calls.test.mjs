@@ -1,4 +1,6 @@
 import { approvedBindingGrants } from "../dist/apps/index.js";
+import { AppMethodsHost } from "@fungi.computer/agar/app-host";
+import { describeAppError } from "@fungi.computer/agar/errors";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -50,6 +52,23 @@ test("an App's typed refusal keeps its code and status through the method dispat
       message: "The App declined",
     });
     assert.equal(calls.length, 1);
+  }
+});
+
+test("the page reads an App's own words from Oyster's method route", async (t) => {
+  for (const [code, message] of [
+    ["invalid", "This project has no package.json in its main folder."],
+    ["forbidden", "Only the owner can delete repositories"],
+  ]) {
+    const { host } = await fixture({
+      reply: { kind: "refused", code, message },
+    });
+    t.mock.method(globalThis, "fetch", (url, init) => host.request(url, init));
+    const page = new AppMethodsHost({
+      resolve: () => ({ url: "/apps/bonsai-0/methods/context" }),
+    });
+    const refused = await page.call("context", "{}").catch((cause) => cause);
+    assert.equal(describeAppError(refused).message, message);
   }
 });
 

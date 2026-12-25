@@ -382,7 +382,7 @@ await test("standalone Agent first reply uses real native Shed runCommand", asyn
           (await visible.json()).some((item) => item.agentId === agentId),
           false,
         );
-        const hidden = await fetch(`${host.origin}/agents?archived=true`, {
+        const hidden = await fetch(`${host.origin}/archived-agents`, {
           headers,
         });
         assert.equal(

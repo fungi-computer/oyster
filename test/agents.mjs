@@ -289,7 +289,7 @@ assert.equal("requestId" in created, false);
 assert.equal((await (await create("owner")).json()).agentId, "agent_1");
 assert.deepEqual(await (await call("/agents", {}, "key")).json(), []);
 assert.equal(starterOffers, 0, "a key's read never offers the starter Agent");
-await (await call("/agents?archived=true")).json();
+await (await call("/archived-agents")).json();
 assert.equal(starterOffers, 0, "the archived view never offers it");
 await (await call("/agents")).json();
 assert.equal(starterOffers, 1, "the owner's own read offers it");
@@ -924,7 +924,18 @@ const archiveRoute = (operation, who = "owner", agentId = "agent_1") =>
   call(`/agents/${agentId}/${operation}`, { method: "POST" }, who);
 assert.equal((await archiveRoute("archive", "key")).status, 403);
 assert.equal((await archiveRoute("archive", "owner", "agent_9")).status, 404);
-assert.equal((await call("/agents?archived=maybe")).status, 400);
+assert.equal(
+  (await (await call("/agents")).json())[0].mayArchive,
+  true,
+  "the owner hears that they may archive",
+);
+assert.equal(
+  (await (await call("/agents", {}, "key")).json()).some(
+    (agent) => "mayArchive" in agent,
+  ),
+  false,
+  "a key never does",
+);
 assert.equal((await archiveRoute("archive")).status, 200);
 assert.equal(
   (await (await call("/agents")).json()).some(
@@ -933,7 +944,7 @@ assert.equal(
   false,
 );
 assert.deepEqual(
-  (await (await call("/agents?archived=true", {}, "key")).json()).map(
+  (await (await call("/archived-agents", {}, "key")).json()).map(
     (agent) => agent.agentId,
   ),
   ["agent_1"],

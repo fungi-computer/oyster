@@ -379,7 +379,7 @@ test("an App opened on its own page shows and answers its status bar, in one row
       return true;
     });
     await app.ui.reportStatus([
-      { kind: "button", id: "agents", text: "Agents and conversations", opens: "dialog", expanded: false },
+      { kind: "button", id: "agents", text: "Chats", opens: "dialog", expanded: false },
       { kind: "menu", id: "sort", text: "Sort", options: [{ id: "new", text: "Newest", checked: true }, { id: "old", text: "Oldest", checked: false }] },
       { kind: "text", id: "files", text: "3 open files", priority: "low" },
       { kind: "button", id: "clear", text: "Clear" },
@@ -410,7 +410,8 @@ test("an App opened on its own page shows and answers its status bar, in one row
       );
 
       const agents = bar.getByRole("button", {
-        name: "Agents and conversations",
+        name: "Chats",
+        exact: true,
       });
       const key = await agents.boundingBox();
       await agents.click();

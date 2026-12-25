@@ -1,5 +1,5 @@
 import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
-import { reportTryFailure } from "../../src/standalone/try-error.js";
+import { reportTryFailure, TryError } from "../../src/standalone/try-error.js";
 import {
   existsSync,
   watch,
@@ -19,6 +19,7 @@ import {
 } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { fileURLToPath, URL } from "node:url";
 import { dirname, join } from "node:path";
@@ -55,6 +56,7 @@ import { noCheckBrowserNotice } from "../../src/boot-gate.js";
 import { InstallationObservationError } from "../../src/installation-client.js";
 import { freePort, holdPort } from "./free-port.js";
 import { startSignInLink } from "../../src/standalone/sign-in-link.js";
+import { StarterSourceError } from "../../src/standalone/local-desktop.js";
 
 let root: string;
 let home: string;
@@ -270,17 +272,23 @@ describe("oyster try", () => {
       });
       await runTry([directory, "--no-open"], fixture.fake, plain().ui);
       const store = join(directory, ".oyster", "package-store");
-      expect(received).toEqual(Array<string>(7).fill(store));
+      expect(received).toEqual(Array<string>(8).fill(store));
       stores.push(store);
     }
     expect(stores[0]).not.toBe(stores[1]);
   });
 
-  it("keeps at most two starter builds in flight and fills a freed slot", async () => {
+  it("installs Settings alone first, then keeps at most two builds in flight", async () => {
     const permits = new Map(
-      ["grove", "prints", "inkcap", "trellis", "bonsai", "shed"].map(
-        (id) => [id, Promise.withResolvers<"installed">()] as const,
-      ),
+      [
+        "settings",
+        "grove",
+        "prints",
+        "inkcap",
+        "trellis",
+        "bonsai",
+        "shed",
+      ].map((id) => [id, Promise.withResolvers<"installed">()] as const),
     );
     const first = Promise.withResolvers<undefined>();
     const third = Promise.withResolvers<undefined>();
@@ -305,7 +313,7 @@ describe("oyster try", () => {
         if (permit === undefined) throw new Error("Unexpected starter App");
         const result = await permit.promise;
         active -= 1;
-        if (++finished === 6) complete.resolve(undefined);
+        if (++finished === 7) complete.resolve(undefined);
         return result;
       },
     });
@@ -317,10 +325,10 @@ describe("oyster try", () => {
     try {
       await first.promise;
       await new Promise<void>((done) => setImmediate(done));
-      expect(started).toEqual(["grove", "prints"]);
-      permits.get("grove")?.resolve("installed");
+      expect(started).toEqual(["settings"]);
+      permits.get("settings")?.resolve("installed");
       await third.promise;
-      expect(started).toEqual(["grove", "prints", "inkcap"]);
+      expect(started).toEqual(["settings", "grove", "prints"]);
       expect(active).toBe(2);
     } finally {
       for (const permit of permits.values()) permit.resolve("installed");
@@ -920,7 +928,7 @@ describe("oyster try", () => {
     await runTry([join(root, "offline"), "--no-open"], fixture.fake, output.ui);
     const text = output.text();
     expect(text.match(/Couldn't check for newer Apps/gu)).toHaveLength(1);
-    expect(text).toContain("(Tourtois, Grove, ");
+    expect(text).toContain("(Tourtois, Settings, ");
     expect(text).toContain(": offline; keeping the saved ones.");
   });
 
@@ -1096,11 +1104,13 @@ describe("oyster try", () => {
       await expect
         .poll(() => built.length, { timeout: 10_000 })
         .toBeGreaterThan(1);
+      expect(built[0]).toBe("settings");
       expect(installed).toEqual([]);
       release.resolve(undefined);
       await expect
         .poll(() => installed.length, { timeout: 10_000 })
         .toBeGreaterThan(1);
+      expect(installed[0]).toBe("settings");
       ref.stop();
       await running;
     });
@@ -1395,6 +1405,7 @@ describe("oyster try", () => {
       output.ui,
     );
     expect(installed).toEqual([
+      "settings",
       "grove",
       "prints",
       "inkcap",
@@ -1423,9 +1434,9 @@ describe("oyster try", () => {
       ),
       installStarter: vi.fn((app: { installationId: string }) => {
         attempts.push(app.installationId);
-        if (app.installationId === "trellis" && attempts.length < 7)
+        if (app.installationId === "trellis" && attempts.length < 8)
           return Promise.reject(new Error("build exploded"));
-        if (attempts.length === 7) setTimeout(stopTrial, 100);
+        if (attempts.length === 8) setTimeout(stopTrial, 100);
         return Promise.resolve("installed" as const);
       }),
       takeRetries: vi.fn(() => {
@@ -1439,6 +1450,7 @@ describe("oyster try", () => {
     };
     await runTry([join(root, "retry"), "--no-open"], fixture.fake, plain().ui);
     expect(attempts).toEqual([
+      "settings",
       "grove",
       "prints",
       "inkcap",
@@ -1453,6 +1465,7 @@ describe("oyster try", () => {
         list.map((entry) => `${entry.installationId}:${entry.state}`),
       );
     expect(reports.find((list) => list.includes("grove:installing"))).toEqual([
+      "settings:installing",
       "grove:installing",
       "prints:installing",
       "inkcap:installing",
@@ -1471,26 +1484,83 @@ describe("oyster try", () => {
       message: "build exploded",
     });
   });
-  it("says what to do when no model is connected, and stays quiet when one is", async () => {
-    const missing = plain();
-    await runTry(
-      [join(root, "no-model"), "--no-open"],
-      effects({ modelSetup: vi.fn(() => Promise.resolve("missing" as const)) })
-        .fake,
-      missing.ui,
+  it("shows Git's own words in the terminal, and a plain reason on the desktop", async () => {
+    let stopTrial = () => undefined;
+    const fixture = effects({
+      signInLink: vi.fn(() =>
+        Promise.resolve({
+          url: "http://127.0.0.1:1/once",
+          close: vi.fn(() => Promise.resolve()),
+        }),
+      ),
+      installStarter: vi.fn((app: { installationId: string }) => {
+        if (app.installationId === "shed") setTimeout(stopTrial, 100);
+        return app.installationId === "settings"
+          ? Promise.reject(
+              new StarterSourceError("terrarium", "v1.0.0", {
+                cause: new Error("git exited unsuccessfully: fatal: no branch"),
+              }),
+            )
+          : Promise.resolve("installed" as const);
+      }),
+    });
+    stopTrial = () => {
+      fixture.controller.abort();
+    };
+    const output = plain();
+    await runTry([join(root, "source"), "--no-open"], fixture.fake, output.ui);
+    const failed = vi
+      .mocked(fixture.fake.reportStarters)
+      .mock.calls.flatMap(([, list]) => list)
+      .find((entry) => entry.state === "failed");
+    expect(failed).toMatchObject({
+      displayName: "Settings",
+      reason: { message: "its source couldn't be downloaded." },
+    });
+    expect(output.text()).toContain("fatal: no branch");
+  });
+  it("asks for a model key only once Settings is there, and never when one is connected", async () => {
+    const run = async (
+      folder: string,
+      settings: () => Promise<"installed">,
+      model: "ready" | "missing",
+    ) => {
+      let stopTrial = () => undefined;
+      const output = plain();
+      let before = "";
+      const fixture = effects({
+        modelSetup: vi.fn(() => Promise.resolve(model)),
+        installStarter: vi.fn(async (app: { installationId: string }) => {
+          if (app.installationId === "settings") {
+            before = output.text();
+            return settings();
+          }
+          if (app.installationId === "shed") setTimeout(stopTrial, 100);
+          return "installed" as const;
+        }),
+      });
+      stopTrial = () => {
+        fixture.controller.abort();
+      };
+      await runTry([join(root, folder), "--no-open"], fixture.fake, output.ui);
+      return { before, after: output.text() };
+    };
+    const installed = () => Promise.resolve("installed" as const);
+    const missing = await run("no-model", installed, "missing");
+    expect(missing.before).not.toContain("No model is connected");
+    expect(missing.after).toContain("No model is connected yet");
+    expect(missing.after).toContain("Settings, then Model keys");
+    expect(missing.after).toContain("docs.fungi.computer/models/your-own-key/");
+    const without = await run(
+      "no-settings",
+      () => Promise.reject(new Error("offline")),
+      "missing",
     );
-    expect(missing.text()).toContain("No model is connected yet");
-    expect(missing.text()).toContain("System Settings, then Vault");
-    expect(missing.text()).toContain(
-      "docs.fungi.computer/models/your-own-key/",
+    expect(without.after).toContain("once it is installed");
+    expect(without.after).not.toContain("Settings, then Model keys");
+    expect((await run("has-model", installed, "ready")).after).not.toContain(
+      "No model is connected",
     );
-    const ready = plain();
-    await runTry(
-      [join(root, "has-model"), "--no-open"],
-      effects().fake,
-      ready.ui,
-    );
-    expect(ready.text()).not.toContain("No model is connected");
   });
 
   it("installs no other starter App when the desktop is not ready", async () => {
@@ -1917,6 +1987,58 @@ describe("startup cancellation ownership", () => {
     expect(await readFile(join(directory, ".oyster-owner"), "utf8")).toBe(key);
   });
 
+  it("stops its server when the terminal closes", async () => {
+    const stop = vi.fn(() => Promise.resolve());
+    const fixture = effects({
+      startServer: () => {
+        process.emit("SIGHUP");
+        return Promise.resolve({
+          stop,
+          exited: new Promise<number | null>(() => undefined),
+        });
+      },
+    });
+    const listeners = process.listenerCount("SIGHUP");
+    await runTry([join(root, "hung-up")], fixture.fake, plain().ui);
+    expect(stop).toHaveBeenCalledOnce();
+    expect(fixture.fake.installHello).not.toHaveBeenCalled();
+    expect(process.listenerCount("SIGHUP")).toBe(listeners);
+  });
+
+  it("gives the command that stops an earlier run, only when the port proves it is ours", async () => {
+    let launch = "earlier-launch";
+    const server = createServer((_request, response) => {
+      response.setHeader("X-Oyster-Launch", launch).end();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = z.object({ port: z.number() }).parse(server.address());
+    try {
+      const directory = join(root, "leftover");
+      const args = [directory, "--port", String(port), "--no-open"];
+      await runTry(args, effects().fake, plain().ui);
+      await writeFile(
+        join(directory, ".oyster", "server.json"),
+        JSON.stringify({ pid: 4242, launchId: "earlier-launch" }),
+      );
+      const again = () =>
+        runTry(
+          args,
+          effects({ portFree: () => Promise.resolve(false) }).fake,
+          plain().ui,
+        ).then(
+          () => "started",
+          (cause: unknown) => z.instanceof(TryError).parse(cause).next,
+        );
+      expect(await again()).toContain("stop it with `kill 4242`");
+      // Another program on the port: the saved process id proves nothing.
+      launch = "someone-else";
+      expect(await again()).not.toContain("kill");
+    } finally {
+      server.close();
+    }
+  });
+
   it("adopts a server returned during cancellation before reporting stopped", async () => {
     const stop = vi.fn(() => Promise.resolve());
     const fixture = effects({
@@ -2324,4 +2446,10 @@ it("reports desktop preparation before installation and its failure afterward", 
   });
   await runTry([root, "--no-open"], fixture.fake, plain().ui);
   expect(reports).toContain("tourtois:failed");
+});
+
+it("reset --help prints its usage instead of refusing the option", async () => {
+  const help = plain();
+  await resetLocalOyster(["--help"], help.ui);
+  expect(help.text()).toContain("Usage: oyster reset [directory] [--yes]");
 });

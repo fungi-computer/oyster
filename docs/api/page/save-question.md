@@ -57,3 +57,17 @@ Download pressed right after a click on the host's own header.
 #### Returns
 
 `Element`
+
+---
+
+### shellDialogLayer()
+
+```ts
+function shellDialogLayer(): HTMLElement | null;
+```
+
+Where a shell draws its dialogs: above its windows, below its own toasts.
+
+#### Returns
+
+`HTMLElement` \| `null`

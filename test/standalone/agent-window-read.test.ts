@@ -433,10 +433,12 @@ it("an authenticated Oyster member follow-up releases a live question; host foll
       )
       .toBe(true);
     // The largest message the wire takes passes this door and comes back whole.
+    // A real 1x1 WebP first: a picture nothing can read is not admitted as one.
+    const webp = "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
     const images = Array.from({ length: 12 }, () => ({
       type: "image" as const,
       mimeType: "image/webp",
-      data: "AAAA".repeat(35_000),
+      data: webp + "AAAA".repeat(35_000 - webp.length / 4),
     }));
     const text = "Look at these. ".repeat(600);
     expect(promptBytes(text, images)).toBeGreaterThan(

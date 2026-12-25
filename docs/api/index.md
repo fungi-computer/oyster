@@ -28,10 +28,10 @@ new AppInstanceError(code, options?): AppInstanceError;
 
 ###### Parameters
 
-| Parameter  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code`     | \| `"disabled"` \| `"git_unavailable"` \| `"binding_not_granted"` \| `"binding_unavailable"` \| `"stale_authority"` \| `"release_app_mismatch"` \| `"revoked"` \| `"wrong_computer"` \| `"invalid_owner_state"` \| `"invalid_invocation_facts"` \| `"expired"` \| `"reentrant"` \| `"instance_identity_mismatch"` \| `"instance_owner_mismatch"` \| `"conflicting_owner_state"` \| `"instance_deleted"` \| `"state_schema_migration_unsupported"` \| `"instance_inactive"` \| `"instance_authority_version_mismatch"` \| `"release_no_longer_matches_instance"` \| `"instance_release_mismatch"` \| `"installation_tenant_mismatch"` \| `"backend_load_failed"` \| `"backend_construction_failed"` \| `"ui_mount_failed"` \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` |
-| `options?` | `ErrorOptions`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Parameter  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`     | \| `"disabled"` \| `"git_unavailable"` \| `"binding_not_granted"` \| `"binding_unavailable"` \| `"revoked"` \| `"wrong_computer"` \| `"invalid_owner_state"` \| `"invalid_invocation_facts"` \| `"push_deferred"` \| `"expired"` \| `"reentrant"` \| `"instance_identity_mismatch"` \| `"instance_owner_mismatch"` \| `"conflicting_owner_state"` \| `"stale_authority"` \| `"instance_deleted"` \| `"release_app_mismatch"` \| `"state_schema_migration_unsupported"` \| `"instance_inactive"` \| `"instance_authority_version_mismatch"` \| `"release_no_longer_matches_instance"` \| `"instance_release_mismatch"` \| `"installation_tenant_mismatch"` \| `"backend_load_failed"` \| `"backend_construction_failed"` \| `"ui_mount_failed"` \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` |
+| `options?` | `ErrorOptions`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ###### Returns
 
@@ -63,8 +63,8 @@ Error.name;
 readonly reason:
   | "suspended"
   | "not_found"
-  | "unavailable"
   | "cancelled"
+  | "unavailable"
   | "command_access"
   | "authority_error"
   | "exec_isolation_required"
@@ -81,6 +81,7 @@ readonly reason:
   | "capacity"
   | "permissions_updating"
   | "git_unavailable"
+  | "database_unavailable"
   | "request_too_large"
   | "not_offered"
   | "invalid_principal"
@@ -89,6 +90,7 @@ readonly reason:
   | "app_rail_unconfigured"
   | "app_call_target_unavailable"
   | "app_call_target_ambiguous"
+  | "app_hand_off_refused"
   | "host_unsupported"
   | "app_configuration_failed"
   | "capability_denied"
@@ -108,6 +110,7 @@ readonly reason:
   | "invalid_argument"
   | "media_provider_failure"
   | "media_provider_failure_uncharged"
+  | "method_refused"
   | "protocol"
   | "safety_filter_refused"
   | "selection_changed"
@@ -135,6 +138,7 @@ readonly reason:
   | "bazaar_listing_changed"
   | "bazaar_subscription_exists"
   | "bazaar_checkout_open"
+  | "bazaar_checkout_unconfirmed"
   | "bazaar_payment_checking"
   | "bazaar_seller_not_ready"
   | "bazaar_payment_unavailable"
@@ -149,6 +153,9 @@ readonly reason:
   | "media_spending_unrecorded"
   | "media_billing_unavailable"
   | "media_output_unusable"
+  | "media_output_uncharged"
+  | "media_refused_uncharged"
+  | "media_refused_maybe_charged"
   | "media_output_unretained"
   | "media_operation_unresolved"
   | "media_in_progress"
@@ -167,18 +174,19 @@ readonly code:
   | "git_unavailable"
   | "binding_not_granted"
   | "binding_unavailable"
-  | "stale_authority"
-  | "release_app_mismatch"
   | "revoked"
   | "wrong_computer"
   | "invalid_owner_state"
   | "invalid_invocation_facts"
+  | "push_deferred"
   | "expired"
   | "reentrant"
   | "instance_identity_mismatch"
   | "instance_owner_mismatch"
   | "conflicting_owner_state"
+  | "stale_authority"
   | "instance_deleted"
+  | "release_app_mismatch"
   | "state_schema_migration_unsupported"
   | "instance_inactive"
   | "instance_authority_version_mismatch"
@@ -421,16 +429,6 @@ The lifecycle and admission operations of one App Instance.
 | -------------- |
 | `Host`         |
 
----
-
-### InstanceId
-
-```ts
-type InstanceId = CairnId<"app-instance", "instance">;
-```
-
-A stable App Instance ID minted by [instanceIds](#instanceids).
-
 ## Variables
 
 ### agentAvatarSchema
@@ -635,6 +633,9 @@ const createDiscordInputSchema: ZodObject<
     guildIds: ZodArray<ZodString>;
     channelIds: ZodDefault<ZodArray<ZodString>>;
     persona: ZodDefault<ZodString>;
+    retentionDays: ZodOptional<
+      ZodUnion<readonly [ZodLiteral<7>, ZodLiteral<30>, ZodLiteral<90>]>
+    >;
     botToken: ZodString;
   },
   $strict
@@ -736,6 +737,7 @@ const appInstanceErrorCodeSchema: Literals<
     "binding_not_granted",
     "binding_unavailable",
     "git_unavailable",
+    "push_deferred",
     "expired",
     "reentrant",
     "instance_identity_mismatch",
@@ -767,29 +769,6 @@ const appInstanceErrorCodeSchema: Literals<
 ```
 
 The runtime owns the bounded rejection grammar, including across RPC.
-
----
-
-### instanceIds
-
-```ts
-const instanceIds: Readonly<{
-  instance: IdCodec<"app-instance", "instance", 1>;
-}>;
-```
-
-The Cairn ID family that mints and recognizes App Instance IDs (`instance_…`).
-
----
-
-### instanceIdSchema
-
-```ts
-const instanceIdSchema: Schema.Codec<InstanceId, string>;
-```
-
-Decodes a string into an [InstanceId](#instanceid), rejecting any other ID
-family.
 
 ## Functions
 
@@ -893,9 +872,9 @@ The admitted selection for an installation's Instance.
 
 #### Parameters
 
-| Parameter      | Type                                   |
-| -------------- | -------------------------------------- |
-| `installation` | [`Installation`](apps.md#installation) |
+| Parameter      | Type           |
+| -------------- | -------------- |
+| `installation` | `Installation` |
 
 #### Returns
 
@@ -903,7 +882,7 @@ The admitted selection for an installation's Instance.
 
 | Name               | Type                               | Default value           |
 | ------------------ | ---------------------------------- | ----------------------- |
-| `instanceId`       | [`InstanceId`](#instanceid)        | `instanceIdSchema`      |
+| `instanceId`       | `InstanceId`                       | `instanceIdSchema`      |
 | `owner`            | `object`                           | `ownerSchema`           |
 | `owner.kind`       | `"installation"` \| `"deployment"` | -                       |
 | `owner.id`         | `string`                           | `Schema.NonEmptyString` |

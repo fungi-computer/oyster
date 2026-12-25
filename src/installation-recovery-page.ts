@@ -1,7 +1,7 @@
 import { html } from "hono/html";
 import { recoveryStyle } from "./recovery-style.js";
 import { z } from "zod";
-import type { Installation } from "./apps/installation.js";
+import type { Installation } from "@fungi.computer/nacre/app-permissions";
 import { uiCheckProblem } from "./boot-gate.js";
 import {
   appTestCopySchema,

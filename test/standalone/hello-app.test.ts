@@ -1,6 +1,6 @@
 import { signalProcess } from "../../../../tooling/proof-runner/process-group.mjs";
 import { helloAppScript } from "#hello-app-script";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   helloPage,
   installHelloApp,
@@ -127,18 +127,43 @@ it("does not publish source for an already cancelled request or adopt unrelated 
   }
 });
 
-it("awaits cancellation of an actual first-commit hook and resumes without changing user edits", async () => {
+it("commits Hello whatever the person's signing and hooks ask for", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "hello-signing-"));
+  const home = join(directory, "home");
+  const hooks = join(home, "hooks");
+  try {
+    await mkdir(hooks, { recursive: true });
+    await writeFile(join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", {
+      mode: 0o700,
+    });
+    await writeFile(
+      join(home, ".gitconfig"),
+      `[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = ${hooks}\n`,
+    );
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("GIT_CONFIG_GLOBAL", join(home, ".gitconfig"));
+    expect(
+      await prepareHelloSource(directory, new AbortController().signal),
+    ).toMatch(/^[0-9a-f]{40}$/u);
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("awaits cancellation of a running first-commit step and resumes without changing user edits", async () => {
   const directory = await mkdtemp(join(tmpdir(), "hello-first-commit-"));
   const source = join(directory, "hello-app");
-  const entered = join(directory, "hook-entered");
-  const hook = join(source, ".git/hooks/pre-commit");
+  const entered = join(directory, "filter-entered");
+  // A clean filter runs inside `git add`, holding the index lock.
+  const attributes = join(source, ".git/info/attributes");
   const controller = new AbortController();
   let running: Promise<unknown> | undefined;
   try {
     await mkdir(join(source, "bundle"), { recursive: true });
     execFileSync("git", ["init", "-q", source]);
     await writeFile(join(source, "bundle/index.html"), "my edited Hello");
-    const program = join(directory, "commit-hook.mjs");
+    const program = join(directory, "clean-filter.mjs");
     await writeFile(
       program,
       // Publish readiness only after the PID is complete. Creating the marker
@@ -149,11 +174,14 @@ writeFileSync(entered + ".pending", String(process.pid));
 renameSync(entered + ".pending", entered);
 setInterval(() => {}, 1000);`,
     );
-    await writeFile(
-      hook,
-      `#!/bin/sh\nexec "${process.execPath}" "${program}"\n`,
-      { mode: 0o700 },
-    );
+    execFileSync("git", [
+      "-C",
+      source,
+      "config",
+      "filter.wait.clean",
+      `"${process.execPath}" "${program}"`,
+    ]);
+    await writeFile(attributes, "* filter=wait\n");
     running = prepareHelloSource(directory, controller.signal).catch(
       (cause: unknown) => cause,
     );
@@ -180,7 +208,7 @@ setInterval(() => {}, 1000);`,
     await expect(access(join(source, ".git/index.lock"))).rejects.toMatchObject(
       { code: "ENOENT" },
     );
-    await rm(hook);
+    await rm(attributes);
     expect(
       await prepareHelloSource(directory, new AbortController().signal),
     ).toMatch(/^[0-9a-f]{40}$/u);

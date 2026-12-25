@@ -80,7 +80,7 @@ export function storageHostResult<A>(
     program.pipe(
       Effect.match({
         onSuccess: (value) => ({ kind: "accepted" as const, value }),
-        onFailure: (cause) => ({ kind: "rejected" as const, code: cause.code }),
+        onFailure: (cause) => cause.rejection,
       }),
     ),
   );
@@ -260,6 +260,45 @@ export const storageHostConformance: readonly HostConformanceCase<StorageHostHar
               init.cache === "no-store",
           ),
         );
+      },
+    },
+    {
+      name: "storage accepts a write that follows the write now stored, through native routes",
+      async run(h) {
+        // Each write is sent as an unanswered writer would: without the
+        // revision the earlier one produced.
+        const write = (
+          value: string,
+          names: Readonly<{ writeId?: string; follows?: string }>,
+        ) =>
+          h.page.write({
+            key: "state",
+            scope: "member",
+            basedOn: null,
+            value,
+            ...names,
+          });
+        const first = await write("open", { writeId: "one" });
+        const second = await write("closed", {
+          writeId: "two",
+          follows: "one",
+        });
+        assert.ok(second.revision > first.revision);
+        assert.equal((await h.page.read("state")).value, "closed");
+        await assert.rejects(write("late", { follows: "one" }), {
+          code: "conflict",
+        });
+        // An unnamed write leaves nothing to follow.
+        await h.page.write({
+          key: "state",
+          scope: "member",
+          basedOn: second.revision,
+          value: "unnamed",
+        });
+        await assert.rejects(write("late", { follows: "two" }), {
+          code: "conflict",
+        });
+        assert.equal((await h.page.read("state")).value, "unnamed");
       },
     },
     {

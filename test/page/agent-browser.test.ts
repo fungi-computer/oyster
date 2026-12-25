@@ -117,6 +117,7 @@ it.each([
       shellModuleUrl: null,
       storage: false,
       appsOpen: false,
+      appsFork: false,
       computerId: "computer_stage",
       authorityVersion: 1,
       commands: [command, replacement],

@@ -9,7 +9,7 @@ import {
   type CapabilityOperationDescriptor,
   type DeclaredOperations,
   type Installation,
-} from "./installation.js";
+} from "@fungi.computer/nacre/app-permissions";
 
 /** Qualify backend operations so a same-named browser method grants no backend authority. */
 export function bindingOperationKey(
@@ -35,6 +35,9 @@ export function appCallOperationParts(
     .split(":");
   return { appId, method: method.join(":") };
 }
+
+/** Approval identity for the member's browser source-fork door. */
+export const appForkOperation = "route:apps.fork:fork";
 
 /**
  * What a backend binding operation does: the broker class, effect and required
@@ -87,6 +90,7 @@ export async function deriveDeclaredOperations(
       new Map<string, string>(),
     ]),
   );
+  capabilities.get("apps.fork")?.set(appForkOperation, declarationFingerprint);
   for (const call of declaration.calls ?? [])
     for (const method of call.methods)
       capabilities

@@ -4,7 +4,7 @@ import { basename, dirname, resolve } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { Cli } from "@fungi.computer/lantern";
-import { installationSchema } from "./apps/installation.js";
+import { installationSchema } from "@fungi.computer/nacre/app-permissions";
 import { installPreviewNotes, installQuestion } from "./install-preview.js";
 import { isWaitingForOwner, needsConsentMessage } from "./instance-refusal.js";
 import { installRelease, previewRelease } from "./pack.js";
@@ -97,6 +97,7 @@ export async function installReleaseCommand(
           url,
           key,
           installationId: values["installation-id"],
+          addBack: true,
         });
         if (await isWaitingForOwner(response)) return null;
         const text = await response.text();
