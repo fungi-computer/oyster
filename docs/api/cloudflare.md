@@ -293,6 +293,8 @@ Verified code and its declaration travel together at the copy boundary.
 ```ts
 type CloudflareAppGuest = Readonly<{
   retire: () => void;
+  spend: () => void;
+  spent: () => boolean;
   generation: () => string;
 }>;
 ```
@@ -871,7 +873,8 @@ function createCloudflareInvocationGate<Host, FacetClass>(
 ```
 
 Stop the shared native App facet at cohort drain or revocation. A stop that
-cancelled live calls retires the guest before any later frame connects.
+cancelled live calls, or follows a failed one, retires the guest before any
+later frame connects.
 
 #### Type Parameters
 

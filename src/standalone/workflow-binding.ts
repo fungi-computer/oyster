@@ -1,3 +1,4 @@
+import { workflowBindingResults as workflowResults } from "@fungi.computer/workflows-wire";
 import * as S from "effect/Schema";
 import { z } from "zod";
 import { graphReviewSchema, reviewAnswerSchema } from "@fungi.computer/braid";
@@ -7,25 +8,13 @@ import {
   type WorkflowGitPassGrant,
 } from "@fungi.computer/braid/runtime";
 import {
-  runReply,
-  answerReviewReply,
-  catalogReplySchema,
-  statusReply,
-  cancelReplySchema,
-  runsReplySchema,
+  webhookControlInputSchema,
   runsInputSchema,
-  eventArmReplySchema,
   eventDisarmInputSchema,
-  eventTriggersReplySchema,
-  scheduleArmReplySchema,
   scheduleDisarmInputSchema,
   schedulePauseInputSchema,
-  schedulePauseReplySchema,
   scheduleResumeInputSchema,
-  scheduleResumeReplySchema,
   scheduleListInputSchema,
-  schedulesReplySchema,
-  triggerDisarmReplySchema,
   triggerListInputSchema,
 } from "@fungi.computer/workflows-wire";
 import type { Installation } from "../apps/index.js";
@@ -74,6 +63,8 @@ export type WorkflowRunCalls = Pick<
   | "disarmEventTrigger"
   | "eventTriggers"
   | "runs"
+  | "appWebhookControl"
+  | "startedByPush"
 >;
 export type WorkflowBindingEnv = Readonly<{
   WORKFLOW_RUNS: Readonly<{
@@ -92,6 +83,8 @@ export type WorkflowEventEnv = Readonly<{
 const effectArgs = <A>(schema: S.Codec<A, unknown>) =>
   S.decodeUnknownSync(schema, { onExcessProperty: "error" });
 const workflowArgs = {
+  webhookControl: (args: unknown) =>
+    z.tuple([webhookControlInputSchema]).parse(args),
   catalog: effectArgs(
     S.Tuple([S.Struct({ installationId: S.optionalKey(S.String) })]),
   ),
@@ -115,38 +108,8 @@ const workflowArgs = {
     z.tuple([triggerListInputSchema]).parse(args),
   runs: (args: unknown) => z.tuple([runsInputSchema]).parse(args),
 };
-const workflowResults = {
-  catalog: catalogReplySchema,
-  runGraph: runReply,
-  graphStatus: statusReply,
-  cancel: cancelReplySchema,
-  answerReview: answerReviewReply,
-  armSchedule: scheduleArmReplySchema,
-  disarmSchedule: triggerDisarmReplySchema,
-  pauseSchedule: schedulePauseReplySchema,
-  resumeSchedule: scheduleResumeReplySchema,
-  schedules: schedulesReplySchema,
-  armEventTrigger: eventArmReplySchema,
-  disarmEventTrigger: triggerDisarmReplySchema,
-  eventTriggers: eventTriggersReplySchema,
-  runs: runsReplySchema,
-};
-const workflowMethod = z.enum([
-  "catalog",
-  "runGraph",
-  "graphStatus",
-  "cancel",
-  "answerReview",
-  "armSchedule",
-  "pauseSchedule",
-  "resumeSchedule",
-  "disarmSchedule",
-  "schedules",
-  "armEventTrigger",
-  "disarmEventTrigger",
-  "eventTriggers",
-  "runs",
-]);
+
+const workflowMethod = z.object(workflowResults).keyof();
 /** The guest factory and the live Instance gate consume the same owner grammars. */
 export const workflowFrameMethods = {
   WORKFLOWS: Object.fromEntries(
@@ -293,6 +256,11 @@ export async function dispatchWorkflowBinding(
   const runs = env.WORKFLOW_RUNS.getByName(frame.facts.selection.owner.id);
   let result: unknown;
   switch (method) {
+    case "webhookControl": {
+      const [input] = workflowArgs.webhookControl(args);
+      result = await runs.appWebhookControl(frame.facts, z.json().parse(input));
+      break;
+    }
     case "catalog": {
       const [input] = workflowArgs.catalog(args);
       result = await runs.catalog(frame.facts, input);

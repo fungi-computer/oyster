@@ -422,7 +422,7 @@ read(): Promise<{
   computerId: string;
   name: string;
   size:   | {
-     id: "default" | "small" | "standard-4" | "large";
+     id: "default" | "small" | "large" | "standard-4";
      vcpus: number;
      memoryGib: number;
    }
@@ -466,7 +466,7 @@ Read the selected Computer instrument snapshot.
 ###### Returns
 
 `Promise`\<\{ `computerId`: `string`; `name`: `string`; `size`: \| \{ `id`:
-`"default"` \| `"small"` \| `"standard-4"` \| `"large"`; `vcpus`: `number`;
+`"default"` \| `"small"` \| `"large"` \| `"standard-4"`; `vcpus`: `number`;
 `memoryGib`: `number`; \} \| `null`; `rates`: readonly `object`[]; `runtime`: \|
 \{ `state`: `"running"`; `unsavedFiles?`: \{ `paths`: readonly `string`[];
 `total`: `number`; `failed?`: `number`; \}; \} \| \{ `state`: `"starting"`; \}

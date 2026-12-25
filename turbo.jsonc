@@ -108,6 +108,7 @@
         "$TURBO_ROOT$/tooling/celld-platform/runtime/**",
         "$TURBO_ROOT$/tooling/celld-platform/package.json",
         "$TURBO_ROOT$/apps/tourtois/package.json",
+        "$TURBO_ROOT$/packages/create-fungi-app/template/package.json",
         "$TURBO_ROOT$/packages/stipe/fonts/InstrumentSans-VF-latin.woff2",
         "$TURBO_ROOT$/apps/bonsai/package.json",
         "$TURBO_ROOT$/apps/bonsai/tsconfig*.json",

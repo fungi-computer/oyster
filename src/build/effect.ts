@@ -41,9 +41,18 @@ const relativeEntrySchema = Schema.String.pipe(
   ),
 );
 
+/**
+ * Every Vite an App template has pinned, oldest first. An npm App builds with
+ * the one it pins, so an App made by an older create-fungi-app keeps building.
+ * Add a version here when the template moves; never take one out.
+ */
+export const appViteVersions = ["8.2.2", "8.2.6"] as const;
+
 /** Canonical recipe policy shared by core and the local adapter. */
 export const pinnedRecipeSchema = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["bundled-html", "source-html"])),
+  /** The Vite an npm App pins. Absent means the first template's. */
+  vite: Schema.optionalKey(Schema.Literals(appViteVersions)),
   entry: relativeEntrySchema,
   assets: Schema.optional(assetBuildPolicySchema),
   assetBase: Schema.optionalKey(assetBaseSchema),
@@ -75,15 +84,16 @@ export type AppPublisherCoreConfigInput = Schema.Codec.Encoded<
 >;
 
 const esmToolchain = Object.freeze({ esbuild: "0.28.2" as const });
-const sourceHtmlToolchain = Object.freeze({
-  ...esmToolchain,
-  node: "24.20.0",
-  npm: "11.19.0",
-  vite: "8.2.2",
-  pluginReact: "6.1.1",
-  recipe: "captured-npm-source-html-v1",
-  packageResolution: "captured-browser-module-main-v1",
-});
+const sourceHtmlToolchain = (vite: string) =>
+  Object.freeze({
+    ...esmToolchain,
+    node: "24.20.0",
+    npm: "11.19.0",
+    vite,
+    pluginReact: "6.1.1",
+    recipe: "captured-npm-source-html-v1",
+    packageResolution: "captured-browser-module-main-v1",
+  });
 /**
  * The one pinned toolchain for an App page captured with its pnpm workspace.
  * The App's own manifest declares its page policy and the package graph
@@ -309,8 +319,9 @@ function sha256Digest(value: string): Sha256Digest {
 /** The toolchain this Publisher pins for a recipe of this kind, entry and backend. */
 function currentToolchain(
   recipe: Pick<PinnedRecipe, "kind" | "entry" | "backend">,
+  vite: (typeof appViteVersions)[number] = appViteVersions[0],
 ): Readonly<Record<string, string>> {
-  if (recipe.kind === "source-html") return sourceHtmlToolchain;
+  if (recipe.kind === "source-html") return sourceHtmlToolchain(vite);
   if (recipe.kind === bundledHtmlRecipe.kind)
     return recipe.backend === null
       ? bundledHtmlRecipe.toolchain
@@ -324,15 +335,19 @@ function currentToolchain(
 
 /**
  * Whether a pinned recipe pins this Publisher's current toolchain (its build
- * policy included). An executor refuses any other: a recipe pinned under
- * another policy describes a build this code does not perform.
+ * policy included), with any Vite an App template has pinned. An executor
+ * refuses any other: a recipe pinned under another policy describes a build
+ * this code does not perform.
  */
 export function pinsCurrentToolchain(recipe: PinnedRecipe): boolean {
   const entries = (toolchain: Readonly<Record<string, string>>) =>
     JSON.stringify(
       Object.entries(toolchain).sort(([a], [b]) => a.localeCompare(b)),
     );
-  return entries(currentToolchain(recipe)) === entries(recipe.toolchain);
+  const pinned = entries(recipe.toolchain);
+  return appViteVersions.some(
+    (vite) => entries(currentToolchain(recipe, vite)) === pinned,
+  );
 }
 
 /** Decode and pin one App Publisher configuration, with its recipe digest. */
@@ -393,7 +408,7 @@ export function captureConfig(
       : workspaceHtml
         ? ("html" as const)
         : ("esm" as const),
-    toolchain: currentToolchain(decoded.recipe),
+    toolchain: currentToolchain(decoded.recipe, decoded.recipe.vite),
     maxOutputBytes: decoded.recipe.maxOutputBytes,
     platform:
       decoded.recipe.backend === null

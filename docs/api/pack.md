@@ -333,9 +333,9 @@ retains its original lifetime.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | `Readonly`\<\{ `appId`: `string`; `releaseId?`: `string`; `recipe`: \{ `kind?`: `"bundled-html"` \| `"source-html"`; `entry`: `string`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; `backend`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes`: `number`; \}; `source`: `Readonly`\<\{ `remote`: `string`; `token`: `string`; `sourceRevision`: `string`; \}\>; `packageStoreDirectory?`: `string`; `url`: `string`; `key`: `string`; `installationId`: `string`; \}\> & `Readonly`\<\{ `waitMs?`: `number`; `signal?`: `AbortSignal`; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `input`   | `Readonly`\<\{ `appId`: `string`; `releaseId?`: `string`; `recipe`: \{ `kind?`: `"bundled-html"` \| `"source-html"`; `vite?`: `"8.2.2"` \| `"8.2.6"`; `entry`: `string`; `assets?`: \{ `maxManifestBytes`: `number`; `maxObjects`: `number`; `maxObjectBytes`: `number`; `maxTotalBytes`: `number`; \}; `assetBase?`: `string`; `backend`: \| \{ `entry?`: `string`; `runtime`: \{ `kind`: `"durable-facet"` \| `"region"`; `stateSchema`: `number`; \}; `compatibilityDate`: `string`; `exportName`: `string`; \} \| `null`; `maxOutputBytes`: `number`; \}; `source`: `Readonly`\<\{ `remote`: `string`; `token`: `string`; `sourceRevision`: `string`; \}\>; `packageStoreDirectory?`: `string`; `url`: `string`; `key`: `string`; `installationId`: `string`; \}\> & `Readonly`\<\{ `waitMs?`: `number`; `signal?`: `AbortSignal`; \}\> |
 
 #### Returns
 
@@ -353,6 +353,7 @@ function previewBuiltRelease(input): Promise<{
     | "computer.readFile"
     | "computer.writeFile"
     | "computer.execute"
+    | "apps.call"
     | "approvals"
     | "team.issue-index.read"
     | "agent.list"
@@ -372,7 +373,6 @@ function previewBuiltRelease(input): Promise<{
     | "games:servers"
     | "git.repository"
     | "apps.open"
-    | "apps.call"
     | "app.storage"
     | "app.events.emit"
     | "team.shell"
@@ -393,6 +393,7 @@ function previewBuiltRelease(input): Promise<{
       | "computer.readFile"
       | "computer.writeFile"
       | "computer.execute"
+      | "apps.call"
       | "approvals"
       | "team.issue-index.read"
       | "agent.list"
@@ -412,7 +413,6 @@ function previewBuiltRelease(input): Promise<{
       | "games:servers"
       | "git.repository"
       | "apps.open"
-      | "apps.call"
       | "app.storage"
       | "app.events.emit"
       | "team.shell"
@@ -443,24 +443,24 @@ whether it would update an existing installation.
 
 `Promise`\<\{ `name`: `string`; `capabilities`: readonly ( \| `"computer.list"`
 \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
-\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
+`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
+`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
+`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
+`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"` \| `"billing.read"`)[]; `update`: \| \{
 `installationId`: `string`; `needsApproval`: readonly ( \| `"computer.list"` \|
 `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
-\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
+`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
+`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
+`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
+`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
@@ -478,6 +478,7 @@ function previewRelease(input): Promise<{
     | "computer.readFile"
     | "computer.writeFile"
     | "computer.execute"
+    | "apps.call"
     | "approvals"
     | "team.issue-index.read"
     | "agent.list"
@@ -497,7 +498,6 @@ function previewRelease(input): Promise<{
     | "games:servers"
     | "git.repository"
     | "apps.open"
-    | "apps.call"
     | "app.storage"
     | "app.events.emit"
     | "team.shell"
@@ -518,6 +518,7 @@ function previewRelease(input): Promise<{
       | "computer.readFile"
       | "computer.writeFile"
       | "computer.execute"
+      | "apps.call"
       | "approvals"
       | "team.issue-index.read"
       | "agent.list"
@@ -537,7 +538,6 @@ function previewRelease(input): Promise<{
       | "games:servers"
       | "git.repository"
       | "apps.open"
-      | "apps.call"
       | "app.storage"
       | "app.events.emit"
       | "team.shell"
@@ -581,24 +581,24 @@ Releases once before any install.
 
 `Promise`\<\{ `name`: `string`; `capabilities`: readonly ( \| `"computer.list"`
 \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
-\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
+`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
+`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
+`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
+`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
 `"channels.personal.manage"` \| `"billing.read"`)[]; `update`: \| \{
 `installationId`: `string`; `needsApproval`: readonly ( \| `"computer.list"` \|
 `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
-\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
-`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
-\| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
-`"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
+`"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \|
+`"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
+`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
+`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \|
 `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
 `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
 `"workflow.arm"` \| `"world"` \| `"channels.read"` \|

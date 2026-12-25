@@ -168,11 +168,36 @@ test("supported Node runtime builds captured HTML with the real Vite compiler", 
     encoding: "utf8",
   }).trim();
   t.diagnostic(`Real runtime: ${version}`);
-  execFileSync(
-    node,
-    [program, snapshot, "131072", ".", "html", "./", ".", "false", "", "false"],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  // The program refuses any Vite but the one its recipe names.
+  const { version: vite } = JSON.parse(
+    await readFile(join(snapshot, "node_modules/vite/package.json"), "utf8"),
   );
+  const build = (recipeVite) =>
+    execFileSync(
+      node,
+      [
+        program,
+        snapshot,
+        "131072",
+        ".",
+        "html",
+        "./",
+        ".",
+        "false",
+        "",
+        "false",
+        recipeVite,
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+  assert.throws(
+    () => build("8.0.0"),
+    new RegExp(
+      `This App installed Vite ${RegExp.escape(vite)}, but its build needs 8\\.0\\.0`,
+      "u",
+    ),
+  );
+  build(vite);
   assert.match(
     await readFile(join(snapshot, ".publisher.html"), "utf8"),
     /<p>Compiled on supported Node<\/p>/,

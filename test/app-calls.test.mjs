@@ -1,113 +1,8 @@
+import { approvedBindingGrants } from "../dist/apps/index.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createOyster } from "../dist/host.js";
-import { approvedBindingGrants } from "../dist/apps/index.js";
-import { verifyRelease } from "../dist/release.js";
-import { approvedInstallation } from "../dist/testing/index.js";
-import { computerHost } from "./computer-host.fixture.mjs";
 
-async function fixture({
-  principal = {
-    actor: { kind: "member", memberId: "member-a" },
-    role: "owner",
-  },
-  methods = ["context"],
-  targets = 1,
-  grant = true,
-  onList = null,
-  targetBindings = false,
-  reply = { kind: "ok", value: { text: "hello" } },
-} = {}) {
-  const caller = await computerHost(principal, null, {
-    capabilities: ["apps.call", "agent.list"],
-    backend: { bindings: [{ name: "AGENTS", operations: ["list"] }] },
-    calls: [{ appId: "app_contextprobe", methods }],
-  });
-  const target = await computerHost(
-    principal,
-    null,
-    targetBindings
-      ? {
-          capabilities: ["agent.read"],
-          backend: { bindings: [{ name: "INBOX", operations: ["page"] }] },
-        }
-      : {},
-    [],
-    targetBindings ? ["agent.read"] : [],
-  );
-  const targetDeclaration = (
-    await verifyRelease(
-      target.artifacts,
-      (await target.installations.get("context-probe")).release,
-    )
-  ).declaration;
-  let resolvedPrincipal = principal;
-  const source = await caller.installations.get("context-probe");
-  const targetSource = await target.installations.get("context-probe");
-  const declared = (await verifyRelease(caller.artifacts, source.release))
-    .declaration;
-  const callerInstallation = await approvedInstallation({
-    installationId: "inkcap",
-    instanceId: source.instanceId,
-    release: { ...source.release, appId: "app_inkcap" },
-    declaration: declared,
-    descriptors: [],
-  });
-  if (!grant) callerInstallation.authority.approvedGrants = [];
-  const targetInstallations = Array.from({ length: targets }, (_, i) => ({
-    ...targetSource,
-    installationId: `bonsai-${i}`,
-  }));
-  const rows = [callerInstallation, ...targetInstallations];
-  const calls = [];
-  const host = createOyster({
-    ...caller,
-    auth: { ...caller.auth, resolve: async () => resolvedPrincipal },
-    appToolPolicy: () => ({
-      level: "write",
-      revision: "owner-approved",
-      grantedBy: "member-a",
-    }),
-    artifacts: {
-      get: async (ref) =>
-        (await caller.artifacts.get(ref)) ?? (await target.artifacts.get(ref)),
-    },
-    installations: {
-      get: async (id) => rows.find((row) => row.installationId === id) ?? null,
-      list: async () => {
-        const snapshot = [...rows];
-        onList?.(rows);
-        return snapshot;
-      },
-    },
-    instances: {
-      get: (id) => ({
-        call: async (facts, _api, method, input) => {
-          calls.push({ id, facts, method, input });
-          return { ok: true, value: reply };
-        },
-      }),
-    },
-  });
-  const request = (method = "context", body = "{}") =>
-    host.request(`/apps/inkcap/calls/app_contextprobe/${method}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    });
-  return {
-    request,
-    calls,
-    targetSource,
-    callerInstallation,
-    host,
-    rows,
-    targetDeclaration,
-    setResolved: (value) => {
-      resolvedPrincipal = value;
-    },
-  };
-}
+import { appCallFixture as fixture } from "./app-calls.fixture.mjs";
 
 test("a declared member call reaches only the target with member facts and no caller grants", async () => {
   const {
@@ -413,4 +308,37 @@ test("removed member is refused without consuming the body", async () => {
   assert.equal(response.status, 403);
   assert.equal(bodyReads, 0);
   assert.equal(calls.length, 0);
+});
+
+import {
+  memberAppCallLaws,
+  memberAppCallMutations,
+} from "./member-app-call-laws.mjs";
+for (const law of memberAppCallLaws)
+  test(`Oyster ${law.name}`, async () =>
+    law.run(memberAppCallMutations(await fixture(law.fixtureOptions))));
+
+test("refreshes the member's sole-member attestation during a method body read", async () => {
+  const f = await fixture({
+    principal: {
+      actor: { kind: "member", memberId: "member-a" },
+      role: "owner",
+      soleMember: true,
+    },
+  });
+  const body = new globalThis.ReadableStream(
+    {
+      pull(controller) {
+        f.setResolved({
+          actor: { kind: "member", memberId: "member-a" },
+          role: "owner",
+        });
+        controller.enqueue(new globalThis.TextEncoder().encode("{}"));
+        controller.close();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  assert.equal((await f.request("context", body)).status, 200);
+  assert.equal(f.calls[0].facts.subject.context.soleMember, undefined);
 });

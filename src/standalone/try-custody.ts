@@ -21,6 +21,15 @@ import { dirname, join, sep } from "node:path";
 export const trialOwnerFile = ".oyster-owner";
 const privateBase = () => join(homedir(), ".config", "fungi", "oyster-trials");
 
+const privateDirectories = [".oyster", ".wrangler"] as const;
+const privateFiles = [".dev.vars", ".env", ".env.local"] as const;
+/** What a project only links to; the bytes are in its private store. */
+export const trialPrivateNames: readonly string[] = [
+  trialOwnerFile,
+  ...privateDirectories,
+  ...privateFiles,
+];
+
 /** What `oyster try` runs with: its Worker configuration and runtime links. */
 export const trialRuntimeDirectory = (directory: string) =>
   join(directory, ".oyster", "runtime");
@@ -150,9 +159,9 @@ export async function prepareTrialPrivateState(
       ? ""
       : await readFile(ignorePath, "utf8");
   if (!before.includes(ignored)) await appendFile(ignorePath, ignored);
-  for (const name of [".oyster", ".wrangler"])
+  for (const name of privateDirectories)
     await protect(directory, store, name, "directory");
-  for (const name of [".dev.vars", ".env", ".env.local"])
+  for (const name of privateFiles)
     if (
       lstatSync(join(directory, name), { throwIfNoEntry: false }) !== undefined
     )

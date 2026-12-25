@@ -175,6 +175,7 @@ await test("replay grants and fresh admitted methods are coupled at the facts bo
 await test("one frame latch blocks effects until its sealed claimed origin is admitted", async () => {
   const instanceId = instanceIds.instance.generate();
   const key = await backgroundOriginKey("synthetic-frame-proof-key");
+  const verify = Invocation.verifyBackgroundOrigin(key);
   const origin = await sealBackgroundOrigin(key, {
     instanceId,
     lane: "member:member_one",
@@ -219,15 +220,15 @@ await test("one frame latch blocks effects until its sealed claimed origin is ad
         },
       );
     Invocation.assertBackgroundBinding(frame, "APP_STORAGE");
-    const first = Invocation.admitBackgroundFrame(key, frame, origin);
+    const first = Invocation.admitBackgroundFrame(verify, frame, origin);
     assert.deepEqual(
-      await Invocation.admitBackgroundFrame(key, frame, origin),
+      await Invocation.admitBackgroundFrame(verify, frame, origin),
       { kind: "refused", code: "access_changed" },
     );
     assert.deepEqual(await first, { kind: "admitted" });
     Invocation.assertBackgroundBinding(frame, "GIT");
     assert.deepEqual(
-      await Invocation.admitBackgroundFrame(key, frame, origin),
+      await Invocation.admitBackgroundFrame(verify, frame, origin),
       { kind: "refused", code: "access_changed" },
     );
   });
@@ -236,7 +237,7 @@ await test("one frame latch blocks effects until its sealed claimed origin is ad
     { origin: "unchecked" },
     async (frame) => {
       assert.deepEqual(
-        await Invocation.admitBackgroundFrame(key, frame, {
+        await Invocation.admitBackgroundFrame(verify, frame, {
           ...origin,
           method: "other",
         }),
@@ -253,9 +254,30 @@ await test("one frame latch blocks effects until its sealed claimed origin is ad
       return frame;
     },
   );
-  await assert.rejects(Invocation.admitBackgroundFrame(key, retained, origin), {
-    code: "revoked",
+  // A check without an answer is no refusal: the App hears an error and tries
+  // the job again later, while this frame stays shut.
+  await gate.run(facts, { origin: "unchecked" }, async (frame) => {
+    await assert.rejects(
+      Invocation.admitBackgroundFrame(
+        () => Promise.reject(new Error("the answer was lost")),
+        frame,
+        origin,
+      ),
+      { message: "the answer was lost" },
+    );
+    assert.throws(
+      () => {
+        Invocation.assertBackgroundBinding(frame, "GIT");
+      },
+      { code: "revoked" },
+    );
   });
+  await assert.rejects(
+    Invocation.admitBackgroundFrame(verify, retained, origin),
+    {
+      code: "revoked",
+    },
+  );
   assert.equal(retained.host.origin, "refused");
 });
 
@@ -499,6 +521,73 @@ await test("revocation stops the admitted guest before a later read enters", asy
   } finally {
     held.resolve(undefined);
     await Promise.allSettled([first, next]);
+  }
+});
+
+await test("a read out of time ends alone; the read beside it finishes on the same guest", async () => {
+  const instanceId = instanceIds.instance.generate();
+  const stops: boolean[] = [];
+  const closed: string[] = [];
+  const gate = createInvocationGate({
+    abortGuest: (unusable) => {
+      stops.push(unusable);
+      return Promise.resolve();
+    },
+    close: (frame) => {
+      closed.push(frame.frameId);
+      return Promise.resolve();
+    },
+  });
+  const never = Promise.withResolvers<undefined>();
+  const held = Promise.withResolvers<undefined>();
+  const slow = gate.run(
+    {
+      ...sharedFacts(instanceId, callBy("slow", "read")),
+      deadlineAt: Date.now() + 40,
+    },
+    {},
+    async (frame) => {
+      await never.promise;
+      return frame.frameId;
+    },
+  );
+  const kept = gate.run(
+    sharedFacts(instanceId, callBy("kept", "read")),
+    {},
+    async (frame) => {
+      await held.promise;
+      assert.equal(gate.active(frame.frameId), frame);
+      return "kept";
+    },
+  );
+  const entered: string[] = [];
+  try {
+    await assert.rejects(
+      slow,
+      (error) => error instanceof AppInstanceError && error.code === "expired",
+    );
+    assert.equal(closed.length, 1, "its authority is gone");
+    assert.deepEqual(stops, [], "the guest still serves the other read");
+    // Its guest work may still run, so nobody joins this guest any more.
+    const later = gate.run(
+      sharedFacts(instanceId, callBy("later", "read")),
+      {},
+      () => {
+        entered.push("later");
+        assert.deepEqual(stops, [true]);
+        return Promise.resolve();
+      },
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual([...entered], []);
+    held.resolve(undefined);
+    assert.equal(await kept, "kept");
+    await later;
+    assert.deepEqual(stops, [true, false]);
+  } finally {
+    never.resolve(undefined);
+    held.resolve(undefined);
+    await Promise.allSettled([slow, kept]);
   }
 });
 

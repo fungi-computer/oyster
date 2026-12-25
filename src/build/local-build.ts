@@ -13,6 +13,7 @@ import {
   frozenSnapshotInstallArguments,
   packageScriptArguments,
 } from "./snapshot-package-store.js";
+import { fetchedNpm, pathNpm, type NpmCommand } from "./recipe-npm.js";
 import { createScratch, removeAbandonedScratch } from "./scratch.js";
 import { isInsideSnapshot } from "./snapshot-programs/snapshot-path.js";
 import { sharedTypeScriptCompiler } from "./shared-workspace.js";
@@ -47,7 +48,6 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { stripVTControlCharacters } from "node:util";
 import { tmpdir } from "node:os";
 import {
@@ -71,6 +71,7 @@ import {
 } from "@fungi.computer/puffball";
 import { appIdSchema } from "@fungi.computer/puffball/effect";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as esbuild from "esbuild";
 import { readWantedLockfile, writeWantedLockfile } from "@pnpm/lockfile.fs";
@@ -1258,10 +1259,12 @@ async function checkPinnedWorkspaceToolchain(
     directory: string,
     versions: Readonly<Record<string, string>> | undefined,
     name: string,
-    version: string,
+    version: string | undefined,
   ) => {
-    if (versions?.[name] !== version)
-      throw new Error(`${directory} must pin ${name} ${version}`);
+    if (version === undefined || versions?.[name] !== version)
+      throw new Error(
+        `${directory} must pin ${name} ${version ?? "to a version this Oyster builds with"}`,
+      );
   };
   const root = Schema.decodeUnknownSync(
     Schema.fromJsonString(
@@ -1275,7 +1278,7 @@ async function checkPinnedWorkspaceToolchain(
   );
   root(await readFile(join(sourceSnapshotPath, "package.json"), "utf8"));
   const app = await manifest(html.directory);
-  pinned(html.directory, app.devDependencies, "vite", "8.2.2");
+  pinned(html.directory, app.devDependencies, "vite", recipe.toolchain.vite);
   if (html.react) {
     pinned(html.directory, app.dependencies, "react-dom", "18.3.1");
     pinned(
@@ -1383,7 +1386,7 @@ function htmlProgramArguments(
   snapshot: string,
   recipe: Pick<
     import("./effect.js").PinnedRecipe,
-    "maxOutputBytes" | "format" | "entry"
+    "maxOutputBytes" | "format" | "entry" | "toolchain"
   >,
   page: Readonly<{
     directory: string;
@@ -1403,40 +1406,8 @@ function htmlProgramArguments(
     String(page.react),
     page.shellEntry,
     String(page.startupChunk),
+    recipe.toolchain.vite ?? "",
   ];
-}
-
-/**
- * The recipe's exact npm, whatever npm the person's Node brought: Oyster
- * depends on it. The Computer's bundled builder has no node_modules and uses
- * the npm of its own pinned image.
- */
-async function recipeNpm(
-  version: string,
-): Promise<Readonly<{ command: string; args: readonly string[] }>> {
-  const path = { command: "npm", args: [] };
-  let manifest: string;
-  try {
-    const require = createRequire(import.meta.url);
-    manifest = require.resolve("npm/package.json");
-  } catch (cause) {
-    if (
-      cause instanceof Error &&
-      "code" in cause &&
-      cause.code === "MODULE_NOT_FOUND"
-    )
-      return path;
-    throw cause;
-  }
-  const installed = Schema.decodeUnknownSync(
-    Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
-  )(await readFile(manifest, "utf8"));
-  return installed.version === version
-    ? {
-        command: process.execPath,
-        args: [join(dirname(manifest), "bin/npm-cli.js")],
-      }
-    : path;
 }
 
 function rebuildNpmSnapshot(
@@ -1463,23 +1434,22 @@ function rebuildNpmSnapshot(
       return yield* Effect.fail(
         new Error("The App recipe is missing its npm version."),
       );
-    const npm = yield* Effect.tryPromise({
-      try: () => recipeNpm(requiredNpm),
-      catch: (error) => error,
-    });
-    const foundNpm = (yield* runHtmlCommand(
-      [...npm.args, "--version"],
-      sourceSnapshotPath,
-      env,
-      npm.command,
-      options.onOutput,
-    )).trim();
-    if (foundNpm !== requiredNpm)
-      return yield* Effect.fail(
-        new Error(
-          `This App builds with npm ${requiredNpm}, which Oyster brings along, but only npm ${foundNpm} was found. Run \`npm install\` in the App's directory, then build again.`,
-        ),
-      );
+    const versionOf = (npm: NpmCommand) =>
+      runHtmlCommand(
+        [...npm.args, "--version"],
+        sourceSnapshotPath,
+        env,
+        npm.command,
+        options.onOutput,
+      ).pipe(Effect.map((version) => version.trim()));
+    const onPath = yield* Effect.option(versionOf(pathNpm));
+    const npm =
+      Option.isSome(onPath) && onPath.value === requiredNpm
+        ? pathNpm
+        : yield* Effect.tryPromise({
+            try: () => fetchedNpm(requiredNpm),
+            catch: (error) => error,
+          });
     yield* runHtmlCommand(
       [
         ...npm.args,

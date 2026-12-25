@@ -13,7 +13,7 @@ import { appComputerNamedRefusalsDate } from "@fungi.computer/agar/computer-cont
 const root = fileURLToPath(new URL("../", import.meta.url));
 // The cap below was measured on this wrangler (and its workerd). A different
 // one means the cap has moved: measure it again before trusting this test.
-const measuredWrangler = "4.159.0";
+const measuredWrangler = "4.171.0";
 const installedWrangler = JSON.parse(
   await readFile(`${root}node_modules/wrangler/package.json`, "utf8"),
 ).version;
@@ -24,10 +24,10 @@ assert.equal(
 );
 await mkdir(`${root}.botanical`, { recursive: true });
 const work = await mkdtemp(`${root}.botanical/loader-date-`);
-// workerd 1.20261109.1 (the npm Oyster's wrangler 4.159.0) refuses a guest date
-// past "the newest date supported by this server binary", 2026-11-16 here.
-const newest = "2026-11-16";
-const beyond = "2026-11-17";
+// workerd 1.20261201.1 (the npm Oyster's wrangler 4.171.0) refuses a guest date
+// past "the newest date supported by this server binary", 2026-12-15 here.
+const newest = "2026-12-15";
+const beyond = "2026-12-16";
 const far = "2027-06-01";
 // The cutover date the Hub gates named refusals on must boot on this Oyster.
 const dates = [
@@ -126,7 +126,7 @@ try {
     assert.equal(results[date].booted, false, `${date} is refused`);
     assert.match(
       results[date].error,
-      /newest date supported by this server binary is "2026-11-16"/u,
+      /newest date supported by this server binary is "2026-12-15"/u,
     );
   }
   console.log(

@@ -20,6 +20,7 @@ import { loadLazily } from "../lazy-import.js";
  * decision, not a missing meter; the Hub supplies its Billing owner instead.
  */
 const ownerFundedMeter: BrowserMeter = {
+  covers: () => Promise.resolve(true),
   hold: () => Promise.resolve(),
   start: () => Promise.resolve(),
   settle: () => Promise.resolve(),

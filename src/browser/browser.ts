@@ -56,6 +56,8 @@ import { assertCloudBrowserUrlAllowed } from "./url-policy.js";
  * and settlement never exceeds it.
  */
 export type BrowserMeter = Readonly<{
+  /** Whether credit could cover `maxMs`. Only reads: it holds and moves nothing. */
+  covers: (input: Readonly<{ maxMs: number }>) => Promise<boolean>;
   /** Hold credit for `maxMs`; throws to refuse the execution. */
   hold: (
     input: Readonly<{ executionId: string; maxMs: number }>,
@@ -99,6 +101,9 @@ export type BrowserHost = Readonly<{
   /** Receives code-only failure observations. */
   report: (event: BrowserEvent) => void;
 }>;
+
+/** How often a waiting Team's credit is checked, so none waits in vain. */
+const waitingCreditCheckMs = 30_000;
 
 export type BrowserLimits = Readonly<{
   /**
@@ -175,6 +180,24 @@ const readIds = defineIdFamily({
   version: 1,
   kinds: { read: { prefix: "read" } },
 });
+
+/**
+ * Hold credit for one use. A hold whose answer was lost may have been saved, so
+ * any failure but a refusal gives it back; releasing an unknown id is harmless.
+ */
+async function holdCredit(
+  meter: BrowserMeter,
+  hold: Parameters<BrowserMeter["hold"]>[0],
+  cleanup: (cause: unknown) => void,
+): Promise<void> {
+  try {
+    await meter.hold(hold);
+  } catch (error) {
+    if (!(error instanceof CloudBrowserCreditDenied))
+      await meter.release({ executionId: hold.executionId }).catch(cleanup);
+    throw error;
+  }
+}
 
 export function createBrowser(
   host: BrowserHost,
@@ -534,7 +557,19 @@ export function createBrowser(
     const reads = quickReads();
     const executionId: string = readIds.read.generate();
     const meter = host.meter(owner);
-    await meter.hold({ executionId, maxMs: quickReadTimeoutMs });
+    const cleanup = (cause: unknown) => {
+      host.report({
+        kind: "read_release_failed",
+        teamId: owner.teamId,
+        executionId,
+        cause,
+      });
+    };
+    await holdCredit(
+      meter,
+      { executionId, maxMs: quickReadTimeoutMs },
+      cleanup,
+    );
     const startedAt = now();
     let provided: Readonly<{ result: Result; browserMs: number | null }>;
     try {
@@ -543,14 +578,7 @@ export function createBrowser(
         AbortSignal.any([signal, AbortSignal.timeout(quickReadTimeoutMs)]),
       );
     } catch (error) {
-      await meter.release({ executionId }).catch((cause: unknown) => {
-        host.report({
-          kind: "read_release_failed",
-          teamId: owner.teamId,
-          executionId,
-          cause,
-        });
-      });
+      await meter.release({ executionId }).catch(cleanup);
       throw error;
     }
     await meter.start({ executionId });
@@ -605,7 +633,6 @@ export function createBrowser(
     onCapacityWait?: () => void,
   ): Promise<Lease> {
     const meter = host.meter(owner);
-    await meter.hold({ executionId: leaseId, maxMs: holdMs });
     const cleanup = (cause: unknown) => {
       host.report({
         kind: "open_cleanup_failed",
@@ -614,57 +641,83 @@ export function createBrowser(
         cause,
       });
     };
-    // The provider bills from the session request, so the lease's billed
-    // time starts here, before create, not once it is attached.
-    let openedAt = now();
-    const capacityDeadline = openedAt + 120_000;
-    let sessionId: string;
-    try {
-      for (;;) {
-        signal.throwIfAborted();
-        // Waiting for account capacity is not provider usage. Its clock only
-        // starts with the successful creation attempt, while credit stays held.
-        openedAt = now();
-        try {
-          sessionId = await host.sessions.create(
-            { keepAliveMs: limits.idleTimeoutMs, teamId: owner.teamId },
-            signal,
-          );
-          break;
-        } catch (cause) {
-          if (
-            !(cause instanceof CloudBrowserBudgetFull) ||
-            now() >= capacityDeadline
-          )
-            throw cause;
-          signal.throwIfAborted();
-          onCapacityWait?.();
-          host.report({
-            kind: "capacity_wait",
-            teamId: owner.teamId,
-            executionId: leaseId,
-            cause: new CloudBrowserBudgetFull({
-              budget: cause.budget,
-              retryAfterMs: cause.retryAfterMs,
-              retrying: true,
-            }),
-          });
-          await Effect.runPromise(
-            Effect.sleep(
-              Math.min(
-                Math.max(1, cause.retryAfterMs),
-                30_000,
-                capacityDeadline - now(),
-              ),
-            ),
-            { signal },
-          );
-        }
+    const askedAt = now();
+    let creditSeenAt: number | null = null;
+    /** Say so once, and see at times that the Team can still pay for its turn. */
+    const onWait = async () => {
+      if (creditSeenAt !== null && now() - creditSeenAt < waitingCreditCheckMs)
+        return;
+      if (creditSeenAt === null) onCapacityWait?.();
+      creditSeenAt = now();
+      host.report({
+        kind: "capacity_wait",
+        teamId: owner.teamId,
+        executionId: leaseId,
+        cause: new CloudBrowserBudgetFull({
+          budget: "account",
+          retryAfterMs: waitingCreditCheckMs,
+        }),
+      });
+      const executionId: string = leaseIds.lease.generate();
+      try {
+        // Only a read while the credit is there: a hold here, however short,
+        // could refuse the Team's other work.
+        if (await meter.covers({ maxMs: holdMs })) return;
+        // The credit is gone. The ordinary hold says so, with everything
+        // Billing does for a refused use, such as an automatic refill.
+        await holdCredit(meter, { executionId, maxMs: holdMs }, cleanup);
+      } catch (cause) {
+        if (cause instanceof CloudBrowserCreditDenied) throw cause;
+        cleanup(cause);
+        return;
       }
-    } catch (error) {
-      await meter.release({ executionId: leaseId }).catch(cleanup);
+      await meter.release({ executionId }).catch(cleanup);
+    };
+    // The provider bills from the session request, so the lease's billed
+    // time starts here, before create, not once it is attached. Waiting for a
+    // free browser comes before it and holds no credit.
+    let openedAt: number;
+    let holdId = leaseId;
+    let sessionId: string;
+    for (;;) {
       signal.throwIfAborted();
-      throw error;
+      const { line } = host.sessions;
+      const reservation = await line?.take(
+        { teamId: owner.teamId, askedAt, onWait },
+        signal,
+      );
+      try {
+        await holdCredit(
+          meter,
+          { executionId: holdId, maxMs: holdMs },
+          cleanup,
+        );
+      } catch (error) {
+        if (reservation !== undefined)
+          await line?.giveBack(reservation).catch(cleanup);
+        throw error;
+      }
+      openedAt = now();
+      try {
+        sessionId = await host.sessions.create(
+          {
+            keepAliveMs: limits.idleTimeoutMs,
+            ...(reservation !== undefined && { reservation }),
+          },
+          signal,
+        );
+        break;
+      } catch (error) {
+        await meter.release({ executionId: holdId }).catch(cleanup);
+        holdId = leaseIds.lease.generate();
+        signal.throwIfAborted();
+        // The supplier itself had no room: wait, then ask for a turn again.
+        if (!(error instanceof CloudBrowserBudgetFull)) throw error;
+        await onWait();
+        await Effect.runPromise(Effect.sleep(Math.max(1, error.retryAfterMs)), {
+          signal,
+        });
+      }
     }
     // From here the provider session exists: every failure hands its id to
     // the teardown owner, which retries until the provider confirms it.
@@ -686,18 +739,18 @@ export function createBrowser(
       );
     } catch (error) {
       await abandon(null);
-      await meter.release({ executionId: leaseId }).catch(cleanup);
+      await meter.release({ executionId: holdId }).catch(cleanup);
       throw error;
     }
     try {
       page = await attachPage(client);
     } catch (error) {
       await abandon(client);
-      await meter.release({ executionId: leaseId }).catch(cleanup);
+      await meter.release({ executionId: holdId }).catch(cleanup);
       throw error;
     }
     try {
-      await meter.start({ executionId: leaseId });
+      await meter.start({ executionId: holdId });
     } catch (error) {
       // The meter released its own hold; only the provider session remains.
       await abandon(client);
@@ -708,7 +761,7 @@ export function createBrowser(
       sessionId,
       client,
       page,
-      hold: { executionId: leaseId, startedAt: openedAt },
+      hold: { executionId: holdId, startedAt: openedAt },
       renewingSince: null,
       failure: null,
       timer: undefined,

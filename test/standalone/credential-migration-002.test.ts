@@ -184,10 +184,15 @@ it("migration 002 seals a seeded plaintext webhook key store; current and previo
     bindings: [
       {
         bindingId: "binding",
+        installationId: binding.installationId,
+        workflowId: binding.workflowId,
+        triggerId: binding.triggerId,
+        commit: binding.commit,
         verifier: "fungi-v1",
         creator: "creator",
         generation: 2,
         previousExpiresAt: now + DAY,
+        bindings: binding.bindings,
       },
     ],
     next: null,

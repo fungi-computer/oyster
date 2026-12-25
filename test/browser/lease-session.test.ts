@@ -28,6 +28,7 @@ async function sessionBrowser(
   const background: Promise<void>[] = [];
   const reports: unknown[] = [];
   const meter: BrowserMeter = {
+    covers: () => Promise.resolve(true),
     hold: () => Promise.resolve(),
     start: () => Promise.resolve(),
     release: () => Promise.resolve(),
@@ -250,9 +251,9 @@ it("a real Session shows one browser-capacity wait in its live chat tool output 
     await vi.waitFor(async () => {
       const current = await f.host.agent.session("session-a").read();
       shown = current.toolOutput.map((output) => output.tail).join("\n");
-      expect(shown).toContain("All browsers are busy, trying again.");
+      expect(shown).toContain("Waiting for a free browser.");
     });
-    expect(shown.split("All browsers are busy, trying again.")).toHaveLength(2);
+    expect(shown.split("Waiting for a free browser.")).toHaveLength(2);
     expect(f.provider.acquired).toEqual([]);
     busy = false;
     expect((await running).terminals.at(-1)).toMatchObject({

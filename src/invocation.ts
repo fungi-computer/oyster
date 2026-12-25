@@ -237,9 +237,21 @@ export function assertBackgroundBinding(
     throw new AppInstanceError("revoked");
 }
 
+/** How a host checks one claimed origin: with its own key, or by asking the host that holds it. */
+export type BackgroundOriginVerifier = (
+  claims: Parameters<typeof admitClaimedOrigin>[1],
+  origin: BackgroundOrigin,
+) => Promise<ClaimedJobAdmission>;
+
+/** The check of a host that holds the signing key. */
+export const verifyBackgroundOrigin =
+  (key: CryptoKey): BackgroundOriginVerifier =>
+  (claims, origin) =>
+    admitClaimedOrigin(key, claims, origin);
+
 /** Consume this frame's one origin check before awaiting verification, then retain only its decision. */
 export async function admitBackgroundFrame(
-  key: CryptoKey,
+  verify: BackgroundOriginVerifier,
   frame: InvocationFrame<BackgroundFrameState>,
   raw: unknown,
 ): Promise<ClaimedJobAdmission> {
@@ -254,8 +266,7 @@ export async function admitBackgroundFrame(
   frame.host.origin = "refused";
   const origin = backgroundOriginSchema.safeParse(raw);
   if (!origin.success) return { kind: "refused", code: "access_changed" };
-  const decision = await admitClaimedOrigin(
-    key,
+  const decision = await verify(
     {
       instanceId: frame.facts.instanceId,
       lane: subject.replay.lane,
@@ -271,10 +282,17 @@ export async function admitBackgroundFrame(
 export type InvocationGatePorts<Host> = Readonly<{
   /**
    * Stop the shared guest at cohort drain or revocation, before the last close.
-   * `cancelled` is true when the stop cut live calls short (revocation, expiry,
-   * or a write preempting replay), so the host can retire that guest's isolate.
+   * `unusable` is true when the next frame must not reuse this guest's isolate:
+   * the stop cut live calls short (revocation, expiry, or a write preempting
+   * replay), or one of the guest's calls had failed or run out of time.
    */
-  abortGuest: (cancelled: boolean) => Promise<void>;
+  abortGuest: (unusable: boolean) => Promise<void>;
+  /**
+   * Whether the host has given up on the current guest, after a failed call or
+   * for a new budget. Its live calls finish; no frame joins them, and the guest
+   * stops as unusable before the next one enters.
+   */
+  guestSpent?: () => boolean;
   /** Release the host resources belonging to this completed or revoked frame. */
   close: (frame: InvocationFrame<Host>) => Promise<void>;
   /** Host clock used to enforce the frame deadline; defaults to Date.now. */
@@ -397,33 +415,50 @@ function concurrentRead(facts: InvocationFacts): boolean {
  * runs alone in first-come order. Every finish fences its frame; the last live
  * frame stops the native guest before closing authority and releasing admission.
  * Binding checks alone cannot stop a timer mutating the facet's own SQLite.
- * Revocation, expiry and a verified write preempting replay stop every live frame.
+ * Revocation and a verified write preempting replay stop every live frame. A frame
+ * that fails or runs out of time ends alone: the calls beside it finish, nothing
+ * joins them, and the guest is replaced before the next frame.
  * Arrivals wait for a stopping guest. Once the opening deadline passes, new
  * reads queue exclusively so the current cohort cannot be prolonged forever.
  */
 export function createInvocationGate<Host>(
   ports: InvocationGatePorts<Host>,
 ): InvocationGate<Host> {
+  type LiveFrame = {
+    frame: InvocationFrame<Host>;
+    controller: AbortController;
+    closing?: Promise<void>;
+  };
   const permits = orderedPermits(concurrentReadFrames);
   const now = ports.now ?? Date.now;
   let stopping: Promise<void> | undefined;
   let cohortDeadlineAt: number | undefined;
+  let outlived = false;
+  const live = new Map<string, LiveFrame>();
+  const spent = () => outlived || ports.guestSpent?.() === true;
   const withPermits = <A>(read: boolean, work: () => Promise<A>): Promise<A> =>
     permits(
       () =>
-        read && (cohortDeadlineAt === undefined || now() < cohortDeadlineAt)
+        read &&
+        !(spent() && live.size > 0) &&
+        (cohortDeadlineAt === undefined || now() < cohortDeadlineAt)
           ? 1
           : concurrentReadFrames,
       async () => {
-        while (stopping !== undefined) await stopping;
-        return work();
+        for (;;) {
+          if (stopping !== undefined) await stopping;
+          else if (spent() && live.size === 0) await stopGuest(true);
+          else return work();
+        }
       },
     );
   const stopGuest = (cancelled: boolean): Promise<void> => {
     if (stopping !== undefined) return stopping;
+    const unusable = cancelled || spent();
+    outlived = false;
     let aborted: Promise<void>;
     try {
-      aborted = ports.abortGuest(cancelled);
+      aborted = ports.abortGuest(unusable);
     } catch (cause) {
       aborted = Promise.reject(
         cause instanceof Error
@@ -439,12 +474,6 @@ export function createInvocationGate<Host>(
     return stopped;
   };
   let foregroundWaiting = 0;
-  type LiveFrame = {
-    frame: InvocationFrame<Host>;
-    controller: AbortController;
-    closing?: Promise<void>;
-  };
-  const live = new Map<string, LiveFrame>();
   const finish = (state: LiveFrame, reason: Error): Promise<void> => {
     if (state.closing) return state.closing;
     state.controller.abort(reason);
@@ -545,10 +574,13 @@ export function createInvocationGate<Host>(
           };
           timer = setTimeout(
             () => {
-              // An expired frame's guest may still be running. Each frame's own
-              // run awaits its close, so a failure reaches that caller.
+              // An expired frame's guest work may still be running. It has lost
+              // its authority; the guest stops once the calls beside it end.
+              // Each frame's own run awaits its close, so a failure reaches
+              // that caller.
+              outlived = true;
               void Promise.allSettled([
-                abortAll(new AppInstanceError("expired")),
+                finish(state, new AppInstanceError("expired")),
               ]);
             },
             Math.max(0, deadlineAt - now()),

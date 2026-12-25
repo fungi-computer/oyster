@@ -127,6 +127,15 @@ const {
   createCloudflareInvocationGate,
 } = await import("../dist/cloudflare.js");
 hooks.deregister();
+const readMethod = {
+  description: "Read",
+  input: { type: "object" },
+  output: { type: "object" },
+  effect: "read",
+  requires: [],
+};
+const readMethodFacts = { method: { name: "read.one", effect: "read" } };
+
 function nativeFixture(
   t,
   limits,
@@ -226,7 +235,7 @@ function nativeFixture(
     () => Promise.resolve(),
     guest,
   );
-  const run = (work) =>
+  const run = (work, declared = {}) =>
     gate.run(
       Schema.decodeUnknownSync(invocationFactsSchema)({
         instanceId: selected.instanceId,
@@ -237,6 +246,7 @@ function nativeFixture(
         deadlineAt: Date.now() + APP_INVOCATION_CEILING_MS,
         subject: {
           kind: "call",
+          ...declared,
           context: {
             scope: { kind: "standalone", tenant: "default" },
             computerId: null,
@@ -257,6 +267,7 @@ function nativeFixture(
     probes: construction.probes,
     run,
     revoke: () => gate.revoke(),
+    spend: guest.spend,
     fail: (cause) => {
       failure = cause;
     },
@@ -543,6 +554,68 @@ test("a failed guest invocation is retired so the next frame loads a fresh isola
   assert.equal(fixture.ids[3], fixture.ids[2]);
   assert.equal(fixture.aborts.length, 1);
   assert.equal(logs.length, 1);
+});
+
+test("a failed read lets the reads beside it finish, and the next one gets a fresh isolate", async (t) => {
+  const fixture = nativeFixture(t);
+  await Effect.runPromise(
+    fixture.instance.apply({ ...fixture.selected, status: "enabled" }),
+  );
+  t.mock.method(console, "error", () => undefined);
+  const read = (frame) =>
+    fixture.instance.call(
+      frame,
+      { methods: { "read.one": readMethod } },
+      "read.one",
+      {},
+    );
+  fixture.aborts.length = 0;
+  const [failing, beside] = [fixture.hold(), fixture.hold()];
+  const failed = fixture.run(read, readMethodFacts);
+  const kept = fixture.run(read, readMethodFacts);
+  await Promise.all([failing.entered, beside.entered]);
+  const shared = fixture.ids.at(-1);
+  failing.reject(new Error("one App call threw"));
+  await assert.rejects(failed, AppFailure);
+  assert.equal(fixture.aborts.length, 0, "the read beside it still runs");
+  // A read that arrives now waits: the guest is replaced before it enters.
+  const later = fixture.run(read, readMethodFacts);
+  await setImmediate();
+  assert.equal(fixture.ids.at(-1), shared);
+  beside.release();
+  assert.deepEqual(await kept, { kind: "ok", value: { ok: true } });
+  assert.deepEqual(await later, { kind: "ok", value: { ok: true } });
+  assert.equal(fixture.aborts.length, 1, "retired once, between the two");
+  assert.notEqual(fixture.ids.at(-1), shared);
+});
+
+test("a new budget lets the running calls finish and then replaces the guest once", async (t) => {
+  const fixture = nativeFixture(t);
+  await Effect.runPromise(
+    fixture.instance.apply({ ...fixture.selected, status: "enabled" }),
+  );
+  const read = (frame) =>
+    fixture.instance.call(
+      frame,
+      { methods: { "read.one": readMethod } },
+      "read.one",
+      {},
+    );
+  fixture.aborts.length = 0;
+  const running = fixture.hold();
+  const kept = fixture.run(read, readMethodFacts);
+  await running.entered;
+  fixture.spend();
+  assert.equal(fixture.aborts.length, 0);
+  running.release();
+  assert.deepEqual(await kept, { kind: "ok", value: { ok: true } });
+  assert.equal(fixture.aborts.length, 1);
+  // An idle guest is replaced as well, before the next call enters.
+  const before = fixture.ids.at(-1);
+  fixture.spend();
+  await fixture.run(read, readMethodFacts);
+  assert.equal(fixture.aborts.length, 2);
+  assert.notEqual(fixture.ids.at(-1), before);
 });
 
 test("a frame the gate already stopped never retires the guest a later frame runs on", async (t) => {

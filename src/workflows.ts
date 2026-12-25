@@ -8,6 +8,7 @@ import { appComputerAdmissionRefusalSchema } from "@fungi.computer/agar/computer
 import { causeClass } from "./cause-class.js";
 export {
   createWorkflowWebhooks,
+  type WorkflowWebhookCaller,
   workflowWebhookCommandSchema,
   workflowWebhookControlResponse,
 } from "./webhooks.js";

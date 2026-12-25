@@ -1,7 +1,9 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import { appIdSchema } from "@fungi.computer/puffball/effect";
 import {
+  appViteVersions,
   pinnedRecipeSchema,
   type AppPublisherCoreConfigInput,
 } from "./effect.js";
@@ -10,6 +12,9 @@ import {
 // itself: its Node-only imports stop the Worker from starting on celld.
 
 const manifestPathSchema = pinnedRecipeSchema.fields.entry;
+
+// An App chooses its Vite in devDependencies, never in its build policy.
+const declaredRecipeFields = Struct.omit(pinnedRecipeSchema.fields, ["vite"]);
 
 /**
  * `package.json#fungi.build`. An App manifest (the manifest nearest the
@@ -26,7 +31,7 @@ const manifestPathSchema = pinnedRecipeSchema.fields.entry;
  * refused, so a builder never silently ignores a policy it does not know.
  */
 export const workspaceBuildPolicySchema = Schema.Struct({
-  ...pinnedRecipeSchema.fields,
+  ...declaredRecipeFields,
   entry: Schema.optional(pinnedRecipeSchema.fields.entry),
   backend: Schema.optional(pinnedRecipeSchema.fields.backend),
   maxOutputBytes: Schema.optional(pinnedRecipeSchema.fields.maxOutputBytes),
@@ -52,6 +57,9 @@ const manifestSchema = Schema.fromJsonString(
   Schema.Struct({
     name: Schema.optional(Schema.String),
     dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+    devDependencies: Schema.optional(
+      Schema.Record(Schema.String, Schema.String),
+    ),
     scripts: Schema.optional(Schema.Record(Schema.String, Schema.String)),
     fungi: Schema.optional(
       Schema.Struct({
@@ -88,9 +96,16 @@ export function appBuildRecipe(
   manifest: BuildManifest,
   directory: string,
 ): AppPublisherCoreConfigInput["recipe"] {
-  const recipe = Schema.decodeUnknownSync(pinnedRecipeSchema)(
+  const declared = Schema.decodeUnknownSync(pinnedRecipeSchema)(
     manifest.fungi.build,
   );
+  const vite = appViteVersions.find(
+    (version) => version === manifest.devDependencies?.vite,
+  );
+  const recipe =
+    declared.kind === "source-html" && vite !== undefined
+      ? { ...declared, vite }
+      : declared;
   if (directory === "") return Schema.encodeSync(pinnedRecipeSchema)(recipe);
   const root = Schema.decodeUnknownSync(manifestPathSchema)(directory);
   const backend = recipe.backend;

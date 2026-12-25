@@ -88,10 +88,11 @@ function buildFailureLine(stderr: string): string {
     .split(/\r?\n/u)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
+  const named = lines.findLast((line) =>
+    line.startsWith(candidateFailurePrefix),
+  );
   return (
-    lines.findLast((line) => line.startsWith(candidateFailurePrefix)) ??
-    lines.at(-1) ??
-    ""
+    named?.slice(candidateFailurePrefix.length).trim() ?? lines.at(-1) ?? ""
   );
 }
 

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createBrowser,
+  CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
   CloudBrowserLeasePaused,
   CloudBrowserTimeout,
@@ -57,6 +58,7 @@ function fixture(
   const settled: Parameters<BrowserMeter["settle"]>[0][] = [];
   const reports: BrowserEvent[] = [];
   const meter: BrowserMeter = {
+    covers: () => Promise.resolve(true),
     hold: (input) => {
       order.push("hold");
       held.push(input);
@@ -233,7 +235,7 @@ describe("the one agent browser", () => {
   });
 
   it("does not acquire a session when the hold is refused", async () => {
-    const failure = new Error("hold refused");
+    const failure = new CloudBrowserCreditDenied({ teamId: "team-a" });
     const f = fixture({ holdError: failure });
     await expect(open(f)).rejects.toBe(failure);
     expect(f.order).toEqual(["hold"]);

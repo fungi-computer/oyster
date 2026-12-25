@@ -55,8 +55,7 @@ export class CloudBrowserLeasePaused extends Data.TaggedError(
 }> {}
 
 /** One public wait sentence, also sent through the execution's live output. */
-export const browserCapacityWaitMessage =
-  "All browsers are busy, trying again.";
+export const browserCapacityWaitMessage = "Waiting for a free browser.";
 
 /** Shared Browser Run capacity refused before asking the provider. */
 export class CloudBrowserBudgetFull extends Data.TaggedError(
@@ -64,13 +63,10 @@ export class CloudBrowserBudgetFull extends Data.TaggedError(
 )<{
   readonly budget: "account" | "agent" | "boot";
   readonly retryAfterMs: number;
-  readonly retrying?: boolean;
 }> {
-  /** Plain refusal and the retry time; `budget` keeps which limit for the host. */
+  /** Plain words; `budget` keeps which limit for the host. */
   override get message(): string {
-    return this.retrying
-      ? browserCapacityWaitMessage
-      : "All browsers are busy. Try again in a minute.";
+    return "All browsers are busy. Try again in a minute.";
   }
 }
 

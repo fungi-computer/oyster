@@ -29,12 +29,19 @@ import {
   claimTrialPort,
   createTrialProjectFiles,
   linkTrialSettings,
+  quote,
   refreshTrialRuntime,
   trialDataPort,
 } from "./trial-project.js";
 import { parseTrialArguments, trialRetryPackage } from "./trial-package.js";
 import { startTrialComputer } from "./trial-computer.js";
-import { secretServiceAbsent } from "./secret-service.js";
+import {
+  osKeychain,
+  trialKeyInSettings,
+  trialKeyringFile,
+  trialKeyringSchema,
+  type TrialKeychain,
+} from "./trial-keychain.js";
 import {
   createTrialOwner,
   prepareTrialPrivateState,
@@ -57,7 +64,12 @@ import {
   BackgroundUiChecks,
   InstallationObservationError,
 } from "../installation-client.js";
-import { uiCheckProblem, type UiBootCheckOutcome } from "../boot-gate.js";
+import {
+  lackedCheckBrowser,
+  noCheckBrowserNotice,
+  uiCheckProblem,
+  type UiBootCheckOutcome,
+} from "../boot-gate.js";
 import { createWriteStream, type WriteStream } from "node:fs";
 import {
   chmod,
@@ -135,9 +147,10 @@ const trialWorkerFile =
 const logFile = join(".oyster", "wrangler.log");
 const command = "npx @fungi.computer/oyster try";
 /** Where a stranger learns to add a model key. */
+const computerGuideUrl =
+  "https://docs.fungi.computer/troubleshooting/#files-are-visible-but-a-command-will-not-run";
 const modelKeyGuideUrl = "https://docs.fungi.computer/models/your-own-key/";
 
-const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 const retryCommand = (directory: string, port: number) =>
   `${command} ${quote(directory)} --port ${String(port)}`;
 
@@ -383,35 +396,7 @@ async function waitUntilReady(
   return signal.aborted ? "exited" : "timeout";
 }
 
-const trialKeyringSchema = z.strictObject({
-  activeKeyId: z.string(),
-  keys: z.record(z.string(), z.string()),
-});
 const warnedCredentialFiles = new Set<string>();
-
-/** One OS keychain entry, as `@napi-rs/keyring` exposes it. */
-export type TrialKeychainEntry = Readonly<{
-  getPassword(): Promise<string | null>;
-  setPassword(value: string): Promise<void>;
-}>;
-/** Opens the entry for an account; `undefined` means this host has no keychain. */
-export type TrialKeychain = (
-  account: string,
-) => Promise<TrialKeychainEntry | undefined>;
-
-/**
- * The host's keychain, never the library's nonpersistent keyutils fallback.
- * A Linux session known to have no Secret Service permits a file; a locked or
- * broken keychain does not.
- */
-const osKeychain: TrialKeychain = async (account) =>
-  process.platform === "linux" && (await secretServiceAbsent())
-    ? undefined
-    : new (await import("@napi-rs/keyring")).AsyncEntry(
-        "fungi-oyster-credentials",
-        account,
-        { linux: { store: "secret-service" } },
-      );
 
 /** Convert native dotenv input once, after private custody has retained the key. */
 async function removeTrialCredentialBindings(directory: string): Promise<void> {
@@ -513,7 +498,7 @@ export async function prepareTryModelKeyCustody(
       return keyring;
     };
     const account = await realpath(join(directory, trialOwnerFile));
-    const path = join(dirname(account), "credential-keyring.json");
+    const path = trialKeyringFile(account);
     const entry = await keychain(account);
     const saved = await entry?.getPassword();
     const file = (await exists(path))
@@ -521,21 +506,11 @@ export async function prepareTryModelKeyCustody(
       : undefined;
     const configured = resolveKeyring();
     // Disabled dotenv loading can hide an existing key; never mint a replacement over it.
-    if (configured === undefined)
-      for (const name of [".dev.vars", ".env", ".env.local"]) {
-        const native = join(directory, name);
-        if (
-          (await exists(native)) &&
-          Object.hasOwn(
-            parseEnv(await readFile(native, "utf8")),
-            "OYSTER_CREDENTIAL_KEY",
-          )
-        )
-          throw new TryError(
-            "credential_custody_failed",
-            "An existing wrapping key is not loadable",
-          );
-      }
+    if (configured === undefined && (await trialKeyInSettings(directory)))
+      throw new TryError(
+        "credential_custody_failed",
+        "An existing wrapping key is not loadable",
+      );
     const existing = saved ?? file;
     const keyring = await validate(
       existing === undefined
@@ -1023,6 +998,14 @@ export async function tryOyster(
     const notices: string[] = [];
     // An unproven screen check is said once, in plain words; never as a pass.
     const screenWarnings: string[] = [];
+    // Without a browser no App's screen can be checked: said once for all.
+    const withoutBrowser = new Set<string>();
+    const sayBrowserLacking = (installationId: string) => {
+      const first = withoutBrowser.size === 0;
+      withoutBrowser.add(installationId);
+      if (first && settledStartup && !checksAbort.signal.aborted)
+        ui.info(noCheckBrowserNotice);
+    };
     // Hello and Tourtois are enabled before their screen check: a first run
     // never waits for the browser download. Each check finishes in the
     // background and an unproven screen is said once, whenever that happens.
@@ -1039,6 +1022,10 @@ export async function tryOyster(
         const message = `${firstRunAppName(installationId)} is installed, but ${problem}.`;
         if (!settledStartup) screenWarnings.push(message);
         else if (!checksAbort.signal.aborted) ui.warn(message, screenHint);
+      },
+      withoutBrowser: (installationId) => {
+        unproven.add(installationId);
+        sayBrowserLacking(installationId);
       },
     });
     /** Says what a check that takes longer is waiting for, then that it passed. */
@@ -1074,6 +1061,10 @@ export async function tryOyster(
     const screenCheck =
       (app: string, report: (message: string) => void) =>
       (outcome: UiBootCheckOutcome) => {
+        if (lackedCheckBrowser(outcome)) {
+          sayBrowserLacking(app);
+          return;
+        }
         const problem = uiCheckProblem(outcome);
         if (problem !== null) report(`${app} is installed, but ${problem}.`);
       };
@@ -1271,6 +1262,7 @@ export async function tryOyster(
         "Keep those private files to yourself when sharing the project.",
       );
     for (const warning of screenWarnings) ui.warn(warning, screenHint);
+    if (withoutBrowser.size > 0) ui.info(noCheckBrowserNotice);
     settledStartup = true;
     const desktop = await desktopPromise;
     const desktopReady = desktop === "ready";
@@ -1425,7 +1417,9 @@ export async function tryOyster(
           appId: app.appId,
           state: "needs-runtime",
         });
-        ui.info(`${name} installed: needs a Computer runtime (see ${name})`);
+        ui.info(
+          `${app.displayName} is installed, but it needs the local Computer, which did not start. What you can do: ${computerGuideUrl}`,
+        );
       } else {
         pending.delete(name);
         ui.info(

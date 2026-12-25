@@ -17,6 +17,7 @@ function recordingMeter(refuseHold = false) {
   const calls: unknown[] = [];
   const ids: string[] = [];
   const meter: BrowserMeter = {
+    covers: () => Promise.resolve(true),
     hold: (input) => {
       steps.push("hold");
       calls.push(input);
@@ -151,6 +152,30 @@ describe("quick reads are billed through the host's required meter", () => {
       ),
     ).rejects.toBeInstanceOf(CloudBrowserCreditDenied);
     expect(steps).toEqual(["hold"]);
+  });
+
+  it("gives a hold back when its answer was lost", async () => {
+    const { meter, steps, ids } = recordingMeter();
+    const lost = new Error("Lost answer");
+    const browser = browserWith(
+      {
+        ...meter,
+        hold: async (input) => {
+          await meter.hold(input);
+          throw lost;
+        },
+      },
+      quickReadsFake(steps),
+    );
+    await expect(
+      browser.call(
+        owner,
+        { kind: "links", url: "https://1.1.1.1/" },
+        AbortSignal.timeout(5_000),
+      ),
+    ).rejects.toBe(lost);
+    expect(steps).toEqual(["hold", "release"]);
+    expect(new Set(ids).size).toBe(1);
   });
 
   it("refuses a non-public URL before any hold", async () => {

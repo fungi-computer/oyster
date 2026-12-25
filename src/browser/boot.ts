@@ -700,16 +700,32 @@ export async function checkBootPage(
   target: BootPageTarget,
 ): Promise<BootPageResult> {
   const pinned = pinnedBootUrl(target.origin, target.releaseId);
+  // Waiting in line is part of opening, never of the check's own time.
+  const deadline = AbortSignal.timeout(target.openWithinMs);
+  const line = { waiting: false };
   let sessionId: string;
   try {
+    const reservation = await sessions.line?.take(
+      {
+        askedAt: Date.now(),
+        onWait: () => {
+          line.waiting = true;
+        },
+      },
+      deadline,
+    );
+    line.waiting = false;
     sessionId = await sessions.create(
       {
         keepAliveMs: limits.keepAliveMs,
         allowedDomains: [pinned.parent.hostname],
+        ...(reservation !== undefined && { reservation }),
       },
-      AbortSignal.timeout(target.openWithinMs),
+      deadline,
     );
   } catch (cause) {
+    if (line.waiting && deadline.aborted)
+      return { kind: "refused", code: "boot_browser_account_full" };
     if (cause instanceof CloudBrowserBudgetFull)
       return {
         kind: "refused",

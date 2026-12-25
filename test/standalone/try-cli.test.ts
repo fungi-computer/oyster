@@ -36,9 +36,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   tryOyster,
   prepareTryModelKeyCustody,
-  type TrialKeychain,
   type TryEffects,
 } from "../../src/standalone/try-cli.js";
+import type { TrialKeychain } from "../../src/standalone/trial-keychain.js";
 import {
   trialRuntimeDirectory,
   trialStateDirectory,
@@ -51,6 +51,7 @@ import {
   resolveTrialPackageDirectories,
 } from "../../src/standalone/trial-dependencies.js";
 import { CleanupError } from "../../src/build/process-group.js";
+import { noCheckBrowserNotice } from "../../src/boot-gate.js";
 import { InstallationObservationError } from "../../src/installation-client.js";
 import { freePort, holdPort } from "./free-port.js";
 import { startSignInLink } from "../../src/standalone/sign-in-link.js";
@@ -415,6 +416,9 @@ describe("oyster try", () => {
     );
     expect(output.text()).toContain(
       "The Computer runtime is unavailable (Workspace sandbox unavailable)",
+    );
+    expect(output.text()).toContain(
+      "Shed is installed, but it needs the local Computer, which did not start. What you can do: https://docs.fungi.computer/troubleshooting/#files-are-visible-but-a-command-will-not-run",
     );
     expect(fixture.fake.installDesktop).toHaveBeenCalledOnce();
     expect(fixture.stop).toHaveBeenCalledOnce();
@@ -940,7 +944,7 @@ describe("oyster try", () => {
       },
       installStarter: (app, input) => {
         input.onUiCheck?.(
-          app.installationId === "grove"
+          app.installationId === "grove" || app.installationId === "prints"
             ? { kind: "not_checked", code: "boot_runner_unavailable" }
             : { kind: "passed" },
         );
@@ -962,11 +966,9 @@ describe("oyster try", () => {
         /Hello is installed, but Oyster has not checked that its screen opens: the check did not finish within 10 seconds\./gu,
       ),
     ).toHaveLength(1);
-    expect(
-      text.match(
-        /grove is installed, but Oyster has not checked that its screen opens: the browser that runs the check was not ready, or stopped before it finished\./gu,
-      ),
-    ).toHaveLength(1);
+    // Two Apps met no browser: one calm sentence, not a warning for each.
+    expect(text.split(noCheckBrowserNotice)).toHaveLength(2);
+    expect(text).not.toContain("grove is installed, but");
     expect(text).not.toContain("Tourtois is installed, but");
     expect(text).not.toContain("boot_timeout");
   });
@@ -1101,6 +1103,36 @@ describe("oyster try", () => {
         .toBeGreaterThan(1);
       ref.stop();
       await running;
+    });
+
+    it("says once, for both Apps, that no browser could check them", async () => {
+      stubUiCheck(() =>
+        Promise.resolve(
+          Response.json({
+            kind: "not_checked",
+            code: "boot_runner_unavailable",
+          }),
+        ),
+      );
+      const ref = { stop: () => undefined };
+      const fixture = deferringFixture(ref);
+      const output = plain();
+      const running = runTry(
+        [join(root, "background-no-browser"), "--no-open"],
+        fixture.fake,
+        output.ui,
+      );
+      await expect
+        .poll(() => output.text(), { timeout: 10_000 })
+        .toContain("Oyster is running");
+      await expect
+        .poll(() => output.text(), { timeout: 10_000 })
+        .toContain(noCheckBrowserNotice);
+      ref.stop();
+      await running;
+      expect(output.text().split(noCheckBrowserNotice)).toHaveLength(2);
+      expect(output.text()).not.toContain("is installed, but Oyster has not");
+      expect(output.text()).not.toContain("Checked:");
     });
 
     it("says a failed background check once, in plain words", async () => {

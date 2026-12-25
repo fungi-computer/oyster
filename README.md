@@ -142,8 +142,13 @@ Ctrl-C to stop, and run the same command again in `my-oyster` to restart.
 `--port <number>` picks the port for a new Oyster; one with saved data stays on
 its own. No option of `try` deletes data:
 `npx @fungi.computer/oyster reset my-oyster` does, after it lists what goes and
-you confirm. `--no-open` keeps the browser closed, and `--verbose` streams the
-server logs that otherwise go to `my-oyster/.oyster/`.
+you confirm. `npx @fungi.computer/oyster backup my-oyster` saves a stopped trial
+in one file, and `npx @fungi.computer/oyster restore <file> <new folder>` makes
+an Oyster from it; the
+[backup guide](https://docs.fungi.computer/guides/back-up-and-restore/) says
+what the file holds. Whoever has that file has your Oyster. `--no-open` keeps
+the browser closed, and `--verbose` streams the server logs that otherwise go to
+`my-oyster/.oyster/`.
 
 `try` makes a project with `package.json`, the package's example `worker.ts` and
 `wrangler.jsonc`. It reuses Oyster, Wrangler and the build tool already fetched

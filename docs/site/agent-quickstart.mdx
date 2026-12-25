@@ -19,7 +19,7 @@ node --version
 git --version
 ```
 
-Expect Node `v24` or newer and a Git version. If either is missing or Node is
+Expect Node `v24.2` or newer and a Git version. If either is missing or Node is
 older, install it before continuing.
 
 Keep the next command running in a persistent terminal or your agent runtime's
@@ -29,18 +29,21 @@ managed process session:
 npx --yes @fungi.computer/oyster try --no-open
 ```
 
-It creates `./my-oyster`, installs dependencies, starts Oyster on
-`http://127.0.0.1:8787`, installs Hello and builds Tourtois, the desktop, from
-its public source. `--no-open` lets you open the sign-in link yourself; omit it
-on a person's computer to open their browser automatically.
+It creates `./my-oyster`, starts Oyster on `http://127.0.0.1:8787`, installs
+Hello and builds Tourtois, the desktop, from its public source. `--no-open` lets
+you open the sign-in link yourself; omit it on a person's computer to open their
+browser automatically.
 
-On a fresh install, expect these phases, with timing and progress alongside:
+On a fresh install, expect these phases, with timing and progress alongside.
+Several run at the same time, so their lines mix:
 
 ```text
 Creating my-oyster
-Installing dependencies with npm
+Preparing the local runtime
 Starting Oyster
-Installing Hello and building Tourtois
+Installing Hello
+Installing Tourtois
+Starting the local Computer
 Preparing desktop sign-in
 Oyster is running
 ```
@@ -81,8 +84,9 @@ with `/login` appended and paste the key from `my-oyster/.oyster-owner` into the
 login form. If your agent cannot use a browser on that machine, give the person
 these steps and report that the visible check is still unverified.
 
-The local trial has no Computer, hosted git storage or Workers AI. Opening Hello
-does not prove a cloud deployment or a model reply.
+The trial starts a local Computer, so Shed can run commands. It has no hosted
+git storage or Workers AI, and Agents answer only after a model is connected.
+Opening Hello does not prove a cloud deployment or a model reply.
 
 ## 3. Stop, restart and edit
 
@@ -101,8 +105,8 @@ npx --yes @fungi.computer/oyster try . --no-open
 ```
 
 Use the directory and `--port` you chose if they differ. Expect
-`Restarting the Oyster in …`, then `Installing Hello and checking Tourtois`,
-followed by a new sign-in link. Your owner key and Hello source stay in place.
+`Restarting the Oyster in …`, then the same phases and a new sign-in link. Your
+owner key and Hello source stay in place.
 
 To make the first edit, change the heading in
 `my-oyster/hello-app/bundle/index.html`. Keep the `main.js` script: it tells
@@ -145,9 +149,8 @@ Stop here unless the person wants the next step. These are separate tasks:
   That step needs your own Cloudflare account, paid resources and Docker for the
   Computer image. Do it only when the person asks for hosting.
 
-For manual setup, the ordinary
-[quickstart](https://docs.fungi.computer/oyster/quickstart/) keeps the Wrangler
-commands under **What it does under the hood**. The
-[Oyster concepts](https://docs.fungi.computer/oyster/concepts/) and
+For manual setup, see
+[Start a project without `try`](https://docs.fungi.computer/oyster/api/#start-a-project-without-try).
+The [Oyster concepts](https://docs.fungi.computer/oyster/concepts/) and
 [API reference](https://docs.fungi.computer/oyster/api/) cover custom hosts,
 packing Releases and Git integration.

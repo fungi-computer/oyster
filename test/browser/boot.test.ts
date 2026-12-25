@@ -54,6 +54,34 @@ describe("the boot check opens only its own pinned candidate page", () => {
     },
   );
 
+  it("waits in the line until its deadline, then says every browser was in use", async () => {
+    const peer = bootPeer();
+    const sessions = {
+      ...peer.sessions,
+      line: {
+        take: async (
+          request: Readonly<{ onWait?: () => Promise<void> | void }>,
+          signal: AbortSignal,
+        ): Promise<string> => {
+          await request.onWait?.();
+          return new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () => {
+              reject(new Error("Stopped", { cause: signal.reason }));
+            });
+          });
+        },
+        giveBack: () => Promise.resolve(),
+      },
+    };
+    await expect(
+      checkBootPage(sessions, target({ deadlineAt: Date.now() + 50 })),
+    ).resolves.toEqual({
+      kind: "refused",
+      code: "boot_browser_account_full",
+    });
+    expect(peer.created).toEqual([]);
+  });
+
   it("ignores a foreign Chromium context's page when judging its own boot", async () => {
     const peer = bootPeer({
       contextId: "staging-boot",

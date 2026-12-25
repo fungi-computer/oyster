@@ -13,8 +13,6 @@ import {
   reportCatchFailure,
 } from "@fungi.computer/agar/host-contract";
 import { createDesktopNotices } from "@fungi.computer/agar/notices";
-import { appApiMethodNameSchema } from "@fungi.computer/puffball/app";
-import { appIdSchema } from "@fungi.computer/puffball/effect";
 import {
   createBrowserActionHandler,
   type AskToSave,
@@ -44,7 +42,11 @@ import {
   type AppSetup,
   type CapabilityDirectory,
 } from "@fungi.computer/agar";
-import { AppBackendHost, AppMethodsHost } from "@fungi.computer/agar/app-host";
+import {
+  AppBackendHost,
+  AppMethodsHost,
+  AppCallsHost,
+} from "@fungi.computer/agar/app-host";
 import { appStorage } from "@fungi.computer/agar/storage";
 import { approvals } from "@fungi.computer/agar/approvals";
 import { oysterStorageHandle } from "./storage.js";
@@ -271,49 +273,6 @@ function oysterMethods(
       url: computerTargetUrl(url + encodeURIComponent(name), computerTarget),
     }),
   });
-}
-
-/** A member-only declared deputy; identity and approval are rechecked by the host route. */
-class Calls extends RpcTarget {
-  constructor(
-    readonly base: string,
-    readonly signal: AbortSignal,
-    readonly computerTarget?: string,
-  ) {
-    super();
-  }
-  async call(
-    appId: string,
-    method: string,
-    input: string,
-  ): Promise<WhistleJsonValue> {
-    const target = Schema.decodeUnknownSync(appIdSchema)(appId);
-    const name = Schema.decodeUnknownSync(appApiMethodNameSchema)(method);
-    const body = Schema.decodeUnknownSync(Schema.String)(input);
-    if (new TextEncoder().encode(body).byteLength > 64 * 1024)
-      throw new AppError("App method input is too large", {
-        code: "INVALID_ARGUMENT",
-        retryable: false,
-      });
-    Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(body);
-    return answer(
-      await fetch(
-        computerTargetUrl(
-          `${this.base}${encodeURIComponent(target)}/${encodeURIComponent(name)}`,
-          this.computerTarget,
-        ),
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body,
-          credentials: "same-origin",
-          cache: "no-store",
-          redirect: "error",
-          signal: this.signal,
-        },
-      ),
-    );
-  }
 }
 
 const denied = () =>
@@ -896,7 +855,14 @@ export async function oysterAppCapabilities(
           return [
             Promise.resolve({
               ...appsCall,
-              handle: new Calls(base, options.signal, options.computerTarget),
+              handle: new AppCallsHost({
+                signal: options.signal,
+                resolve: (appId, method) =>
+                  computerTargetUrl(
+                    `${base}${encodeURIComponent(appId)}/${encodeURIComponent(method)}`,
+                    options.computerTarget,
+                  ),
+              }),
             }),
           ];
         }

@@ -2131,6 +2131,7 @@ for (const expected of ["installed", "needs_consent"]) {
             candidate,
             owner.actor.memberId,
             "bonsai",
+            false,
           );
           assert.equal(refused.status, 409, jobId);
           assert.deepEqual(registry.get("my-app"), before);
@@ -2189,6 +2190,7 @@ for (const expected of ["installed", "needs_consent"]) {
             selection.release,
             owner.actor.memberId,
             selection.caller ?? "bonsai",
+            false,
           );
           assert.equal(refused.status, 409, selection.reason);
           assert.deepEqual(
@@ -2224,6 +2226,7 @@ for (const expected of ["installed", "needs_consent"]) {
                 candidate,
                 owner.actor.memberId,
                 "bonsai",
+                false,
               ),
               registry.installWorkflowBuild(
                 build.jobId,
@@ -2231,6 +2234,7 @@ for (const expected of ["installed", "needs_consent"]) {
                 candidate,
                 owner.actor.memberId,
                 "bonsai",
+                false,
               ),
             ]),
         );

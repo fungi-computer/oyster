@@ -16,11 +16,18 @@ export {
   type PublisherTemplateSeedReceipts,
 } from "./seed-receipt.js";
 export {
-  readTeamAppSeedProvenance,
+  readTeamAppBuildSource,
   privateTeamBuildSource,
+  RepositoryAppInvalidError,
   TeamAppSourceError,
-  type TeamAppSeedProvenance,
+  type TeamAppBuildSource,
 } from "./team-source.js";
+export {
+  readRepositoryApp,
+  withinHostSizes,
+  type RepositoryApp,
+  type RepositoryCommitFiles,
+} from "./repository-app.js";
 export {
   parseTemplateSeedClaim,
   recordTemplateSeed,

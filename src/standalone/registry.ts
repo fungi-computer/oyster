@@ -1,3 +1,4 @@
+import { replacedByNewerVersion } from "@fungi.computer/agar/build-on-merge";
 import * as Redacted from "effect/Redacted";
 import { agentDirectoryForScope } from "./agent-directory.js";
 import type { StandaloneAgentsEnv } from "./agents.js";
@@ -33,6 +34,7 @@ import {
   templateRepositoryForApp,
   type AppSourceForkResult,
   type TemplateSeedClaim,
+  readRepositoryApp,
 } from "../source/index.js";
 import {
   exchangeOysterTemplateGit,
@@ -55,7 +57,6 @@ import {
 } from "../app-builds.js";
 import { buildJobsFromOlderOyster } from "../older-oyster-store.js";
 import type { TeamAppCandidateManifest } from "../build-contract.js";
-import { readBuildManifest, appBuildRecipe } from "../build/build-manifest.js";
 import type { BuildGitEvent } from "../build-egress.js";
 import type { ContentObjectOwner } from "../build/content-objects.js";
 import { standaloneTenancy, type StandaloneTenancyEnv } from "./tenancy.js";
@@ -135,6 +136,7 @@ export type StandaloneRegistryRpc = {
     release: Release,
     memberId: string,
     callerInstallationId: string,
+    newestOnly: boolean,
   ): ReturnType<StandaloneRegistry["installWorkflowBuild"]>;
 };
 
@@ -814,31 +816,20 @@ export abstract class StandaloneRegistry
     );
     const [head] = await repository.log({ ref: "main", limit: 1, offset: 0 });
     if (head === undefined) return { kind: "invalid_app" };
-    const tree = await repository.readTree(head.treeHash);
-    const entry = tree?.find(
-      (item) => item.name === "package.json" && item.type === "blob",
-    );
-    if (entry === undefined) return { kind: "invalid_app" };
-    const blob = await repository.readBlob(entry.hash);
-    // Package metadata is a bounded input; this is not an App build-output budget.
-    if (blob === null || blob.size > 1_048_576) return { kind: "invalid_app" };
-    const packageJson = await blob.text();
-    let app;
-    try {
-      const manifest = readBuildManifest(packageJson);
-      if (
-        manifest.fungi.appId === undefined ||
-        manifest.fungi.build === undefined
-      )
-        return { kind: "invalid_app" };
-      app = {
-        appId: manifest.fungi.appId,
-        recipe: appBuildRecipe(manifest, ""),
-      };
-    } catch (cause) {
-      if (Schema.isSchemaError(cause)) return { kind: "invalid_app" };
-      throw cause;
-    }
+    const read = await readRepositoryApp({
+      readRoot: () => repository.readTree(head.treeHash),
+      readText: async (hash, maxBytes) => {
+        const blob = await repository.readBlob(hash);
+        if (blob === null) return null;
+        return blob.size > maxBytes
+          ? { tooLarge: true }
+          : { text: await blob.text() };
+      },
+    });
+    // This host has no other issuer of App identities.
+    if (read.kind === "invalid_app" || read.app.appId === undefined)
+      return { kind: "invalid_app" };
+    const app = { appId: read.app.appId, recipe: read.app.recipe };
     const registered = (await this.#appBuilds()).registerRepositorySource({
       appId: app.appId,
       location: {
@@ -869,6 +860,8 @@ export abstract class StandaloneRegistry
     workflow?: {
       requestId: string;
       installationId?: string;
+      /** A push started it: build only while its commit is still main. */
+      newestOnly?: boolean;
     };
   }): Promise<OysterBuildStartResult> {
     try {
@@ -893,6 +886,8 @@ export abstract class StandaloneRegistry
         request.requestId = input.workflow.requestId;
         if (input.workflow.installationId !== undefined)
           request.installAt = input.workflow.installationId;
+        if (input.workflow.newestOnly === true)
+          request.main = () => this.#sourceMain(builds, input.appId);
       }
       const { build, run } = await builds.start(request);
       this.ctx.waitUntil(run());
@@ -902,6 +897,22 @@ export abstract class StandaloneRegistry
         return { kind: "refused", reason: cause.reason };
       throw cause;
     }
+  }
+
+  /** The commit the main of an App's own repository is at now. */
+  async #sourceMain(
+    builds: OysterAppBuilds,
+    appId: string,
+  ): Promise<string | null> {
+    const location = builds.readSource(appId)?.location;
+    if (location?.kind !== "installation") return null;
+    const shared = await standaloneTenancy(this.#env);
+    const scope = tenantScope(shared.tenantId, this.#env.OYSTER_ORIGIN);
+    const repository = await artifactsOf(this.#env).get(
+      scope.repositoryPrefix(location.installationId) + location.repository,
+    );
+    const [head] = await repository.log({ ref: "main", limit: 1, offset: 0 });
+    return head === undefined ? null : `git:${head.hash}`;
   }
 
   /** The calling installation's existing source record, never a registration. */
@@ -967,6 +978,8 @@ export abstract class StandaloneRegistry
     release: Release,
     memberId: string,
     callerInstallationId: string,
+    /** A push started the run: install only while its commit is still main. */
+    newestOnly: boolean,
   ) {
     const builds = await this.#appBuilds();
     const build = builds.read(jobId);
@@ -985,72 +998,78 @@ export abstract class StandaloneRegistry
     const shared = await standaloneTenancy(this.#env);
     if ((await shared.owner())?.actor.memberId !== memberId)
       return { status: 403, body: { error: "Workflow authority revoked" } };
-    await builds.install(jobId, async (release, installationId) => {
-      const owner = await shared.owner();
-      if (owner?.actor.memberId !== memberId)
-        return {
-          kind: "failed",
-          installationId,
-          detail: "App owner unavailable",
-        };
-      const scope = tenantScope(shared.tenantId, this.#env.OYSTER_ORIGIN);
-      const root = await this.hostFor(scope);
-      // Use the in-process owner port; do not RPC this registry back into itself.
-      const host: OysterHost = {
-        ...root,
-        installations: {
-          ...root.installations,
-          get: (id) => Promise.resolve(this.get(id)),
-          generation: () => Promise.resolve(this.generation()),
-          // Only the owner's journal commits; nothing here writes around it.
-          compareAndPut: () =>
-            Promise.reject(
-              new Error("Workflow installation commits only through its owner"),
+    await builds.install(
+      jobId,
+      async (release, installationId) => {
+        const owner = await shared.owner();
+        if (owner?.actor.memberId !== memberId)
+          return {
+            kind: "failed",
+            installationId,
+            detail: "App owner unavailable",
+          };
+        const scope = tenantScope(shared.tenantId, this.#env.OYSTER_ORIGIN);
+        const root = await this.hostFor(scope);
+        // Use the in-process owner port; do not RPC this registry back into itself.
+        const host: OysterHost = {
+          ...root,
+          installations: {
+            ...root.installations,
+            get: (id) => Promise.resolve(this.get(id)),
+            generation: () => Promise.resolve(this.generation()),
+            // Only the owner's journal commits; nothing here writes around it.
+            compareAndPut: () =>
+              Promise.reject(
+                new Error(
+                  "Workflow installation commits only through its owner",
+                ),
+              ),
+            operations: installationOperationsPort(
+              (request) => this.installationOperation(request),
+              { tenantId: scope.tenantId, origin: scope.origin },
             ),
-          operations: installationOperationsPort(
-            (request) => this.installationOperation(request),
-            { tenantId: scope.tenantId, origin: scope.origin },
-          ),
-        },
-      };
-      const principal = await host.auth.resolve(owner.actor);
-      if (principal === null)
+          },
+        };
+        const principal = await host.auth.resolve(owner.actor);
+        if (principal === null)
+          return {
+            kind: "failed",
+            installationId,
+            detail: "App owner unavailable",
+          };
+        const { installOrSelect } = await loadLazily(
+          () => import("../host.js"),
+          "Oyster's installation host",
+        );
+        const response = await installOrSelect(
+          host,
+          installationId,
+          release,
+          principal,
+          "install-or-select",
+          "workflow",
+          // One retained owner command per build: a retry observes it.
+          "workflow-build:" + jobId,
+        );
+        if (response.ok) return { kind: "installed", installationId };
+        const body: unknown = await response.json();
+        if (
+          Schema.is(Schema.Struct({ error: Schema.Literal("needs_consent") }))(
+            body,
+          )
+        )
+          return { kind: "needs_consent", installationId };
         return {
           kind: "failed",
           installationId,
-          detail: "App owner unavailable",
+          detail:
+            "Automatic installation refused (HTTP " +
+            String(response.status) +
+            ")",
         };
-      const { installOrSelect } = await loadLazily(
-        () => import("../host.js"),
-        "Oyster's installation host",
-      );
-      const response = await installOrSelect(
-        host,
-        installationId,
-        release,
-        principal,
-        "install-or-select",
-        "workflow",
-        // One retained owner command per build: a retry observes it.
-        "workflow-build:" + jobId,
-      );
-      if (response.ok) return { kind: "installed", installationId };
-      const body: unknown = await response.json();
-      if (
-        Schema.is(Schema.Struct({ error: Schema.Literal("needs_consent") }))(
-          body,
-        )
-      )
-        return { kind: "needs_consent", installationId };
-      return {
-        kind: "failed",
-        installationId,
-        detail:
-          "Automatic installation refused (HTTP " +
-          String(response.status) +
-          ")",
-      };
-    });
+      },
+      newestOnly ? () => this.#sourceMain(builds, build.appId) : undefined,
+    );
     const outcome = builds.read(jobId)?.installation;
     switch (outcome?.kind) {
       case "installed":
@@ -1067,7 +1086,10 @@ export abstract class StandaloneRegistry
           },
         };
       case "failed":
-        return { status: 503, body: { error: outcome.detail } };
+        return {
+          status: outcome.detail === replacedByNewerVersion ? 409 : 503,
+          body: { error: outcome.detail },
+        };
       default:
         // Another installer holds this owner: the Workflow waits and retries.
         return { status: 202, body: { pending: true } };

@@ -82,6 +82,7 @@ export {
   browserRunSessions,
   onboxBrowserSessions,
   type BrowserBinding,
+  type BrowserLine,
   type BrowserSessions,
   type CdpConnect,
 } from "./sessions.js";

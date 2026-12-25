@@ -65,6 +65,11 @@ export {
   type AppUpdateVersion,
 } from "./app-update-host-conformance.js";
 export {
+  buildOnMergeHostConformance,
+  type BuildOnMergeHostHarness,
+  type BuildOnMergeOutcome,
+} from "./build-on-merge-host-conformance.js";
+export {
   agentPageFixture,
   assertAgentPageContract,
 } from "./page-capability-contract.js";

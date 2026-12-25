@@ -440,8 +440,8 @@
     "projectFixture": "test/stranger/first-app.mjs"
   },
   "consumerDevDependencies": {
-    "semver": "7.8.5",
-    "@cloudflare/workers-types": "5.20261109.1",
+    "semver": "7.8.6",
+    "@cloudflare/workers-types": "5.20261201.1",
     "@types/node": "24.13.3",
     "@types/react": "18.3.3",
     "@types/react-dom": "18.3.3",

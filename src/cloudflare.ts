@@ -812,6 +812,14 @@ export function createCloudflareAppTestCopies<FacetClass>(
 export type CloudflareAppGuest = Readonly<{
   /** Abort the `app` facet and load the next one from a fresh isolate. */
   retire: () => void;
+  /**
+   * Let the calls inside finish, then retire. The invocation gate admits no
+   * frame beside them and retires the guest before the next one enters, so a
+   * failed call never cancels its neighbours.
+   */
+  spend: () => void;
+  /** Whether the current guest waits to be retired. */
+  spent: () => boolean;
   /** Loader id suffix of the current isolate generation; empty until a retirement. */
   generation: () => string;
 }>;
@@ -827,8 +835,14 @@ export function cloudflareAppGuest(
   facets: Pick<AppInstanceContext<unknown>["facets"], "abort">,
 ): CloudflareAppGuest {
   let generation = "";
+  let spent = false;
   return {
+    spend: () => {
+      spent = true;
+    },
+    spent: () => spent,
     retire: () => {
+      spent = false;
       generation = `:${guestGenerations.generation.generate()}`;
       facets.abort("app", new AppInstanceError("revoked"));
     },
@@ -838,7 +852,8 @@ export function cloudflareAppGuest(
 
 /**
  * Stop the shared native App facet at cohort drain or revocation. A stop that
- * cancelled live calls retires the guest before any later frame connects.
+ * cancelled live calls, or follows a failed one, retires the guest before any
+ * later frame connects.
  */
 export function createCloudflareInvocationGate<Host, FacetClass>(
   ctx: Pick<AppInstanceContext<FacetClass>, "facets">,
@@ -846,8 +861,9 @@ export function createCloudflareInvocationGate<Host, FacetClass>(
   guest: CloudflareAppGuest,
 ): InvocationGate<Host> {
   return createInvocationGate({
-    abortGuest: (cancelled) => {
-      if (cancelled) guest.retire();
+    guestSpent: guest.spent,
+    abortGuest: (unusable) => {
+      if (unusable) guest.retire();
       else ctx.facets.abort("app", new AppInstanceError("revoked"));
       return Promise.resolve();
     },
@@ -903,7 +919,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
   const instanceId = ctx.id.name;
   if (!instanceId) throw new Error("Named Instance required");
   /**
-   * A failure that came back through the App facet keeps its identity, retires
+   * A failure that came back through the App facet keeps its identity, spends
    * the guest, and its possibly guest-authored text never reaches host logs.
    * Host refusal codes stay host-owned and keep the guest.
    */
@@ -913,10 +929,9 @@ export function createCloudflareAppInstance<FacetClass, Host>(
       "backend_execution" | "git_push" | "background_refusal" | "region_event",
     cause: unknown,
   ): Error => {
-    // The gate already retired the shared guest when it cancelled this frame
-    // (revocation, expiry, or a write preempting replay). Its late failure may
-    // land after a successor frame connected to the fresh guest, so retiring
-    // again here would revoke that successor's call.
+    // The gate ended this frame, so it has already replaced the shared guest
+    // (revocation, or a write preempting replay) or will before the next frame
+    // enters (expiry). A late failure must not spend a successor's guest.
     if (frame.signal.aborted) {
       if (!(cause instanceof AppInstanceError))
         void logAppInstanceFailure(stage, cause);
@@ -932,7 +947,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
         });
       return cause;
     }
-    guest.retire();
+    guest.spend();
     // The host classifies and reports what it owns, after this facet.
     if (cause instanceof Error && hostOwned(frame, cause))
       return guestFailure(cause);
@@ -1055,7 +1070,7 @@ export function createCloudflareAppInstance<FacetClass, Host>(
         } catch (error) {
           // The Loader and facet are host platform: the Instance operation's
           // owner reports this once as our own failure.
-          guest.retire();
+          guest.spend();
           throw error;
         }
         // A host that cannot mint its binding stubs refuses the frame by code;

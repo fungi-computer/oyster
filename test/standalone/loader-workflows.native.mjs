@@ -1,11 +1,8 @@
+import { runWorkflowWebhookConformance } from "../workflow-webhook-conformance.mjs";
 import { log, error } from "node:console";
 import assert from "node:assert/strict";
 
 import { buildAppDeclaration } from "@fungi.computer/agar/backend-declaration";
-import { createHmac } from "node:crypto";
-import { z } from "zod";
-import { contentDigest } from "@fungi.computer/braid";
-import { runListItemSchema } from "@fungi.computer/workflows-wire";
 import { workflowNativeFixture, until } from "./workflow-native.fixture.mjs";
 import { appBackend as workflowsBackend } from "../../../../apps/trellis/backend/methods.ts";
 import workflowsMetadata from "../../../../apps/trellis/package.json" with { type: "json" };
@@ -26,31 +23,10 @@ const fixture = await workflowNativeFixture({
         entrypoint: "CanonicalRoot",
       },
     ];
-    // Local maintained rate bindings; production is closed without operator policy.
-    config.ratelimits = [
-      {
-        name: "WORKFLOW_WEBHOOK_HOST_RATE",
-        namespace_id: "901",
-        simple: { limit: 100, period: 60 },
-      },
-      {
-        name: "WORKFLOW_WEBHOOK_BINDING_RATE",
-        namespace_id: "902",
-        simple: { limit: 100, period: 60 },
-      },
-    ];
   },
 });
-const {
-  config,
-  origin,
-  auth,
-  provider,
-  runtime,
-  call,
-  approve,
-  installFirstParty,
-} = fixture;
+const { origin, auth, provider, runtime, call, approve, installFirstParty } =
+  fixture;
 try {
   await installFirstParty("trellis", workflowsDeclaration);
   await approve("trellis");
@@ -59,7 +35,11 @@ try {
       format: "fungi.workflow/v1",
       title: "Native saved copy",
       apps: {},
-      input: { type: "object", properties: {}, additionalProperties: false },
+      input: {
+        type: "object",
+        properties: { count: { type: "number" } },
+        additionalProperties: false,
+      },
       nodes: [],
       edges: [],
       output: {},
@@ -70,7 +50,13 @@ try {
           cron: { expression: "0 0 * * *", timeZone: "UTC" },
           input: {},
         },
-        { id: "hook", on: "webhook", input: {} },
+        {
+          id: "hook",
+          on: "webhook",
+          input: {
+            count: { from: { node: "$input", port: "body" }, path: "/count" },
+          },
+        },
       ],
     },
     layout: {},
@@ -146,101 +132,49 @@ try {
   log(
     `PASS ${runtime}: actual Trellis publication/index and same-installation Git/Artifacts/Instance schedule admission`,
   );
-  // Only after the existing producer and live trigger owner have succeeded
-  // does this assertion name the missing external-webhook behavior.
-  const webhook = await globalThis.fetch(
-    `${origin}/api/installations/trellis/workflows/webhooks`,
-    {
-      method: "POST",
-      headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        operation: "create",
-        target: {
-          ...target,
-          installationId: "trellis",
-          triggerId: "hook",
-          digest: await contentDigest(document.definition),
+  await runWorkflowWebhookConformance({
+    commit: published.commit,
+    deliveryOrigin: "https://oyster.test",
+    create: async (verifier) => {
+      const response = await globalThis.fetch(
+        `${origin}/apps/trellis/methods/webhookControl`,
+        {
+          method: "POST",
+          headers: { ...auth, "content-type": "application/json" },
+          body: JSON.stringify({
+            operation: "create",
+            target: { ...target, triggerId: "hook" },
+            verifier,
+          }),
         },
-        computerId: config.vars.OYSTER_COMPUTER_ID,
-        verifier: "github",
-      }),
+      );
+      assert.equal(response.status, 200);
+      assert.equal(
+        response.headers.get("cache-control"),
+        "no-store",
+        "one-time signing keys must not be cached",
+      );
+      return response.json();
     },
-  );
-  assert.equal(webhook.status, 200, "published Workflow webhook control");
-  assert.equal(webhook.headers.get("cache-control"), "no-store");
-  const disclosure = z
-    .strictObject({
-      kind: z.literal("created"),
-      bindingId: z.string().min(1),
-      installationId: z.literal("trellis"),
-      secret: z.string().min(1),
-    })
-    .parse(await webhook.json());
+    list: () => call("trellis", "webhookControl", { operation: "list" }),
+    revoke: (bindingId) =>
+      call("trellis", "webhookControl", { operation: "revoke", bindingId }),
+    deliver: (bindingId, body, headers) =>
+      globalThis.fetch(
+        `${origin}/api/installations/trellis/workflows/webhooks/${bindingId}`,
+        { method: "POST", body, headers },
+      ),
+    runs: () => call("trellis", "listRuns", { workflowId: "pond" }),
+    restart: () => fixture.restart(),
+    settle: (runId) =>
+      until(
+        () => call("trellis", "runStatus", { runId }),
+        (status) => status.status === "complete",
+        "signed workflow completes",
+      ),
+  });
   log(
-    `PASS ${runtime}: published Workflow owner creates a no-store webhook disclosure`,
-  );
-  const body = "{}";
-  const signature = createHmac("sha256", disclosure.secret)
-    .update(body)
-    .digest("hex");
-  const deliver = () =>
-    globalThis.fetch(
-      `${origin}/api/installations/trellis/workflows/webhooks/${disclosure.bindingId}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-GitHub-Delivery": "b2d64a8a-9890-4d91-a38b-000000000001",
-          "X-Hub-Signature-256": `sha256=${signature}`,
-        },
-        body,
-      },
-    );
-  const readRuns = async () =>
-    z
-      .array(runListItemSchema)
-      .parse(await call("trellis", "listRuns", { workflowId: "pond" }));
-  const accepted = await deliver();
-  const runs = await until(
-    readRuns,
-    (rows) => rows.some((row) => row.triggerId === "hook"),
-    "native webhook starts its durable Braid run",
-  );
-  const [run] = runs.filter((row) => row.triggerId === "hook");
-  assert.equal(run.source, "event");
-  assert.equal(run.commit, published.commit);
-  await until(
-    () => call("trellis", "runStatus", { runId: run.runId }),
-    (status) => status.status === "complete",
-    "native webhook run completes in its real engine",
-  );
-  assert.equal(runs.filter((row) => row.triggerId === "hook").length, 1);
-  log(
-    `Observed ${runtime}: recovery completed one signed-delivery run after native wake acknowledgement loss; HTTP ${accepted.status}`,
-  );
-  assert.equal(
-    accepted.status,
-    202,
-    "durable signed admission survives a lost native wake acknowledgement",
-  );
-  assert.equal(accepted.headers.get("cache-control"), "no-store");
-  const receipt = z
-    .strictObject({ accepted: z.literal(true), deliveryId: z.string().min(1) })
-    .parse(await accepted.json());
-  // Restart the actual local Worker over its own persisted state. A replay
-  // must retain the same run, not manufacture another engine or reservation.
-  await fixture.restart();
-  const replay = await deliver();
-  assert.equal(replay.status, 202);
-  assert.equal(replay.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await replay.json(), receipt);
-  const replayed = (await readRuns()).filter((row) => row.triggerId === "hook");
-  assert.deepEqual(
-    replayed.map((row) => row.runId),
-    [run.runId],
-  );
-  log(
-    `PASS ${runtime}: lost native wake acknowledgement remains accepted; recovery completes one Braid run; restart/replay preserves delivery and run identity`,
+    `PASS ${runtime}: shared webhook conformance through the actual Trellis App and standalone host`,
   );
 } catch (cause) {
   error(fixture.diagnostics());

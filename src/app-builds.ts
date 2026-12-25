@@ -16,6 +16,10 @@
  * (the same objects a packed upload writes), verifies the Release like any
  * installed one, and records it; installing it is a separate owner act.
  */
+import {
+  isNewestMain,
+  replacedByNewerVersion,
+} from "@fungi.computer/agar/build-on-merge";
 import * as Schema from "effect/Schema";
 import { base64url } from "jose";
 import {
@@ -196,13 +200,18 @@ export type OysterBuildObservation = Readonly<{
 
 /** Known preflight refusals, before a job or Computer run exists. */
 export type OysterBuildStartReason =
-  "invalid_revision" | "no_source" | "not_template_seed" | "no_backend";
+  | "invalid_revision"
+  | "no_source"
+  | "not_template_seed"
+  | "no_backend"
+  | "replaced";
 export const oysterBuildStartMessages = {
   invalid_revision:
     "Source revision must be git: followed by a full commit hash",
   no_source: "App has no build source",
   no_backend: "No hosted build backend is attached to this Computer",
   not_template_seed: "Revision is not a seed of this App's template",
+  replaced: replacedByNewerVersion,
 } satisfies Readonly<Record<OysterBuildStartReason, string>>;
 
 /** Local typed failure. The registry turns it into data before a DO RPC. */
@@ -653,6 +662,8 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
     installAt?: string;
     /** One host-owned Workflow node reuses its job, including after restart. */
     requestId?: string;
+    /** Main now, for a build a push started: only its newest commit counts. */
+    main?: () => Promise<string | null>;
   }): Promise<
     Readonly<{ build: OysterBuildView; run: () => Promise<OysterBuildView> }>
   > {
@@ -698,6 +709,11 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
         build: view(required(existing)),
         run: () => Promise.resolve(view(required(existing))),
       };
+    if (
+      input.main !== undefined &&
+      !isNewestMain(sourceRevision, await input.main())
+    )
+      throw new OysterBuildStartError("replaced");
     if ((await options.computer.port.buildBackend()).kind === "no_backend")
       throw new OysterBuildStartError("no_backend");
     const jobId = `build_${randomHex(16)}`;
@@ -929,6 +945,8 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
         release: Release,
         installationId: string,
       ) => Promise<Exclude<OysterBuildInstallation, { kind: "pending" }>>,
+      /** Main now, for a build a push started; asked directly before installing. */
+      main?: () => Promise<string | null>,
     ): Promise<boolean> {
       const job = readJob(jobId);
       const release = readRelease(jobId);
@@ -943,7 +961,15 @@ export function createOysterAppBuilds(options: OysterAppBuildOptions) {
       try {
         let outcome: Exclude<OysterBuildInstallation, { kind: "pending" }>;
         try {
-          outcome = await decide(release, job.installation.installationId);
+          outcome =
+            main !== undefined &&
+            !isNewestMain(job.source_revision, await main())
+              ? {
+                  kind: "failed",
+                  installationId: job.installation.installationId,
+                  detail: replacedByNewerVersion,
+                }
+              : await decide(release, job.installation.installationId);
         } catch {
           outcome = {
             kind: "failed",

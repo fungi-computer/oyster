@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { constants, DatabaseSync } from "node:sqlite";
 import { fileURLToPath, URL } from "node:url";
+import { replacedByNewerVersion } from "@fungi.computer/agar/build-on-merge";
 import * as Effect from "effect/Effect";
 import { base64url } from "jose";
 import { createHash } from "node:crypto";
@@ -57,6 +58,10 @@ import {
 } from "../src/app-builds.js";
 import { buildJobDiagnostic, createBuildJobLog } from "../src/build/job-log.js";
 import { standaloneBuildRoutes } from "../src/standalone/builds.js";
+import {
+  buildOnMergeHostConformance,
+  type BuildOnMergeHostHarness,
+} from "../src/testing/build-on-merge-host-conformance.js";
 import { serveHost } from "../src/authorization.js";
 import type { OysterAuthResult } from "../src/host.js";
 import {
@@ -1628,9 +1633,7 @@ it("fails a definite RPC refusal with its bounded reason and permits retry", asy
   });
   expect((await run()).status).toBe("failed");
   expect(builds.read(build.jobId)?.status).toBe("failed");
-  expect(builds.read(build.jobId)?.detail).toContain(
-    "Caused by: authority revoked",
-  );
+  expect(builds.read(build.jobId)?.detail).toContain("authority revoked");
   expect(builds.read(build.jobId)?.detail).not.toContain("secret-raw");
   expect(builds.admitBuild(build.jobId, computerObjectId)).toBeNull();
   expect(
@@ -2405,3 +2408,135 @@ it("a reopened repository status finds its latest job without a remembered job i
     reopen().latestRepositoryBuild("bonsai", "other-repository"),
   ).toBeNull();
 });
+
+/** Oyster's build owner over its real store; the Workflow's two calls into it
+ * are made here in the Workflow's order. */
+function mergeHarness(): BuildOnMergeHostHarness {
+  type How = Parameters<BuildOnMergeHostHarness["finishBuild"]>[1];
+  let main: string | null = null;
+  let running: string | null = null;
+  const jobs = new Map<string, string>();
+  const ends = new Map<string, (how: How) => void>();
+  const asksForMore = new Set<string>();
+  const runs = new Map<string, Promise<unknown>>();
+  const refused = new Map<string, string>();
+  const commitOf = (jobId: string) =>
+    [...jobs].find(([, job]) => job === jobId)?.[0] ?? "";
+  const { builds } = fixture(async ({ jobId, command }) => {
+    const commit = commitOf(jobId);
+    const how = await new Promise<How>((resolve) => {
+      ends.set(commit, resolve);
+    });
+    const credentialId =
+      builds.admitBuild(jobId, computerObjectId)?.credentialId ?? "";
+    if (how !== "works" && how !== "asks for more") {
+      await builds.record({
+        kind: "build-status",
+        jobId,
+        credentialId,
+        status: "failed",
+        detail: how.breaks,
+      });
+      return 2;
+    }
+    if (how === "asks for more") asksForMore.add(commit);
+    await builds.submitCandidate(
+      jobId,
+      {
+        ...candidate,
+        provenance: {
+          ...candidate.provenance,
+          sourceRevision: parseSourceRevision(`git:${commit}`),
+        },
+      },
+      grantOf(command),
+      credentialId,
+    );
+    await builds.record({
+      kind: "build-status",
+      jobId,
+      credentialId,
+      status: "succeeded",
+      detail: null,
+    });
+    return 0;
+  });
+  const readMain = () => Promise.resolve(main === null ? null : `git:${main}`);
+  const read = (commit: string) => builds.read(jobs.get(commit) ?? "none");
+  return {
+    moveMain: (commit) => {
+      main = commit;
+    },
+    deliverPush: async (commit) => {
+      try {
+        const { build, run } = await builds.start({
+          appId,
+          sourceRevision: `git:${commit}`,
+          requestedBy: "owner-1",
+          installAt: "my-fixture",
+          requestId: `push-${commit}`,
+          main: readMain,
+        });
+        jobs.set(commit, build.jobId);
+        runs.set(commit, run());
+        await vi.waitFor(() => {
+          expect(ends.has(commit)).toBe(true);
+        });
+      } catch (cause) {
+        if (!(cause instanceof Error)) throw cause;
+        refused.set(commit, cause.message);
+      }
+    },
+    finishBuild: async (commit, how) => {
+      ends.get(commit)?.(how);
+      await runs.get(commit);
+    },
+    settle: async () => {
+      for (const [commit, jobId] of jobs)
+        await builds.install(
+          jobId,
+          (release, installationId) => {
+            if (asksForMore.has(commit))
+              return Promise.resolve({ kind: "needs_consent", installationId });
+            running = release.artifact.provenance.sourceRevision.slice(4);
+            return Promise.resolve({ kind: "installed", installationId });
+          },
+          readMain,
+        );
+    },
+    running: () => Promise.resolve(running),
+    outcome: (commit) => {
+      const reason = refused.get(commit);
+      if (reason !== undefined)
+        return Promise.resolve({
+          kind:
+            reason === replacedByNewerVersion
+              ? ("replaced" as const)
+              : ("failed" as const),
+          reason,
+        });
+      const build = read(commit);
+      const installation = build?.installation;
+      if (build === null)
+        return Promise.resolve({ kind: "none", reason: null });
+      if (build.status === "running" || installation?.kind === "pending")
+        return Promise.resolve({ kind: "building", reason: null });
+      if (installation?.kind === "installed")
+        return Promise.resolve({ kind: "installed", reason: null });
+      if (installation?.kind === "needs_consent")
+        return Promise.resolve({ kind: "needs-permission", reason: null });
+      const detail =
+        installation?.kind === "failed" ? installation.detail : build.detail;
+      return Promise.resolve({
+        kind: detail === replacedByNewerVersion ? "replaced" : "failed",
+        reason: detail,
+      });
+    },
+    [Symbol.asyncDispose]: () => Promise.resolve(),
+  };
+}
+for (const law of buildOnMergeHostConformance)
+  it(`Oyster: ${law.name}`, async () => {
+    await using host = mergeHarness();
+    await law.run(host);
+  });

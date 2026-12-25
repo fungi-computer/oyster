@@ -28,10 +28,10 @@ new AppInstanceError(code, options?): AppInstanceError;
 
 ###### Parameters
 
-| Parameter  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code`     | \| `"disabled"` \| `"binding_not_granted"` \| `"binding_unavailable"` \| `"stale_authority"` \| `"invalid_owner_state"` \| `"invalid_invocation_facts"` \| `"revoked"` \| `"wrong_computer"` \| `"expired"` \| `"reentrant"` \| `"instance_identity_mismatch"` \| `"instance_owner_mismatch"` \| `"conflicting_owner_state"` \| `"instance_deleted"` \| `"release_app_mismatch"` \| `"state_schema_migration_unsupported"` \| `"instance_inactive"` \| `"instance_authority_version_mismatch"` \| `"release_no_longer_matches_instance"` \| `"instance_release_mismatch"` \| `"installation_tenant_mismatch"` \| `"backend_load_failed"` \| `"backend_construction_failed"` \| `"ui_mount_failed"` \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` |
-| `options?` | `ErrorOptions`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Parameter  | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`     | \| `"disabled"` \| `"git_unavailable"` \| `"binding_not_granted"` \| `"binding_unavailable"` \| `"stale_authority"` \| `"release_app_mismatch"` \| `"revoked"` \| `"wrong_computer"` \| `"invalid_owner_state"` \| `"invalid_invocation_facts"` \| `"expired"` \| `"reentrant"` \| `"instance_identity_mismatch"` \| `"instance_owner_mismatch"` \| `"conflicting_owner_state"` \| `"instance_deleted"` \| `"state_schema_migration_unsupported"` \| `"instance_inactive"` \| `"instance_authority_version_mismatch"` \| `"release_no_longer_matches_instance"` \| `"instance_release_mismatch"` \| `"installation_tenant_mismatch"` \| `"backend_load_failed"` \| `"backend_construction_failed"` \| `"ui_mount_failed"` \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` |
+| `options?` | `ErrorOptions`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ###### Returns
 
@@ -80,12 +80,15 @@ readonly reason:
   | "starting"
   | "capacity"
   | "permissions_updating"
+  | "git_unavailable"
   | "request_too_large"
   | "not_offered"
   | "invalid_principal"
   | "wrong_team"
   | "actor_not_allowed"
   | "app_rail_unconfigured"
+  | "app_call_target_unavailable"
+  | "app_call_target_ambiguous"
   | "host_unsupported"
   | "app_configuration_failed"
   | "capability_denied"
@@ -161,20 +164,21 @@ The shared failure cause, independent of Error subclass identity across RPC.
 ```ts
 readonly code:
   | "disabled"
+  | "git_unavailable"
   | "binding_not_granted"
   | "binding_unavailable"
   | "stale_authority"
-  | "invalid_owner_state"
-  | "invalid_invocation_facts"
+  | "release_app_mismatch"
   | "revoked"
   | "wrong_computer"
+  | "invalid_owner_state"
+  | "invalid_invocation_facts"
   | "expired"
   | "reentrant"
   | "instance_identity_mismatch"
   | "instance_owner_mismatch"
   | "conflicting_owner_state"
   | "instance_deleted"
-  | "release_app_mismatch"
   | "state_schema_migration_unsupported"
   | "instance_inactive"
   | "instance_authority_version_mismatch"
@@ -731,6 +735,7 @@ const appInstanceErrorCodeSchema: Literals<
     "disabled",
     "binding_not_granted",
     "binding_unavailable",
+    "git_unavailable",
     "expired",
     "reentrant",
     "instance_identity_mismatch",

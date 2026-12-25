@@ -1,5 +1,92 @@
 # @fungi.computer/oyster
 
+## 0.95.0
+
+### Minor Changes
+
+- Changes since 0.94.0:
+
+  - fix(workflows): keep a team's alarm free of webhook setup
+  - fix(workflows): let webhooks take turns and alert when one falls behind
+  - fix(oyster): refuse a backup entry whose name has an empty step
+  - perf(apps): load the desktop from fewer files
+  - fix(oyster): never save or leave behind a half Oyster
+  - fix(oyster): let one failed App call end without its neighbours
+  - fix(oyster): keep which Apps had no browser to check them
+  - fix(trellis): say why a webhook change was refused
+  - fix(oyster): restore links that lead through other links
+  - fix(oyster): say calmly what a trial cannot check or start
+  - fix(oyster): start a failed build with the innermost cause
+  - fix(oyster): say why a build failed before the steps it passed through
+  - fix(oyster): keep one flooded webhook from holding up the others
+  - feat(oyster): back up and restore a local Oyster in one file
+  - fix(deps): update undici, the MCP server, Wrangler, semver and smol-toml
+  - fix(oyster): publish the Vite versions in the build reference
+  - fix(oyster): tell a package.json's text from a too large one
+  - fix(oyster): fetch the build's npm instead of shipping it
+  - fix(tourtois): leave Zod's language files out of the backend
+  - fix(oyster): name the App in the install question
+  - feat(oyster): install only the newest main commit after a merge
+  - feat(publisher): register an App from a Team's own project
+  - feat(sdk): give the reason a folder is not saved
+  - fix(oyster): build npm Apps with the Vite they pin
+  - fix(oyster): match the agent quick start to what the trial prints
+  - fix(apps): run members' saved work and git pushes for hosted apps
+  - fix(hub): keep a browser place and its credit clear after a lost answer
+  - fix(hub): only read a waiting team's credit
+  - feat(hub): give the next free browser to the team with the fewest open
+  - feat(hub): say why an attached folder is not being saved
+  - fix(oyster): keep a Git outage in a workflow a host fault
+  - fix(git): name a Git outage instead of blaming the App host
+  - fix(apps): enforce method approval and explain project file limits
+  - fix(hub): preserve admitted capabilities across window mounts
+  - fix(ui): fence claimed actions and qualify project file opening
+  - feat(hub): open project files through approved app calls
+  - feat(trellis): receive signed workflow webhooks
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.51.0
+  - @fungi.computer/braid@0.10.0
+  - @fungi.computer/burrow@0.3.3
+  - @fungi.computer/carrier@0.5.4
+  - @fungi.computer/computer@0.28.0
+  - @fungi.computer/darkroom@0.15.5
+  - @fungi.computer/knapsack@0.6.8
+  - @fungi.computer/mycelium@0.6.39
+  - @fungi.computer/nacre@0.20.1
+  - @fungi.computer/parakeet@0.29.0
+  - @fungi.computer/puffball@0.28.0
+  - @fungi.computer/session-wire@0.1.0
+  - @fungi.computer/shiitake@0.31.0
+  - @fungi.computer/veil@0.15.3
+  - @fungi.computer/watchdog@0.5.0
+  - @fungi.computer/workflows-wire@0.8.0
+  - @fungi.computer/seam@0.2.33
+  - @fungi.computer/computer-contract@0.7.1
+  - @fungi.computer/shiitake-extensions@0.18.1
+  - @fungi.computer/caps@0.27.9
+  - @fungi.computer/forage@0.9.1
+  - @fungi.computer/zookeeper@0.2.1
+  - @fungi.computer/approvals@0.7.1
+  - @fungi.computer/bird-dog@0.3.30
+
 ## 0.94.0
 
 ### Minor Changes

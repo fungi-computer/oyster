@@ -608,6 +608,7 @@ async function fixture(
         })
       : {
           ...declaration,
+          displayName: "Field Notes",
           capabilities: capabilities ?? [
             "computer.readFile",
             "computer.writeFile",
@@ -830,6 +831,8 @@ it("previews an update as keeping its grants, naming what newly waits for approv
   });
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({
+    // The name its owner knows, not the App id.
+    name: "Field Notes",
     update: { installationId: "notes", needsApproval: ["computer.writeFile"] },
   });
 });

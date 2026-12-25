@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { Cli } from "@fungi.computer/lantern";
-import { installPreviewNotes } from "../install-preview.js";
+import { installPreviewNotes, installQuestion } from "../install-preview.js";
 import {
   installReleaseCommand,
   installReleaseUsage,
@@ -241,7 +241,10 @@ export async function installApps(
           ui.note(note.title, [...note.lines]);
         if (values.yes === true) return true;
         const answer = await ui.confirm({
-          message: `Install ${String(previews.length)} built App${previews.length === 1 ? "" : "s"} with these permissions${failed.length > 0 ? ` (${String(failed.length)} failed)` : ""}?`,
+          message: installQuestion(
+            previews,
+            failed.length > 0 ? ` (${String(failed.length)} failed)` : "",
+          ),
         });
         return answer === true;
       },
@@ -298,11 +301,14 @@ export async function runInstallAppsCli(
   if (command === "--help" || command === "-h") {
     const { tryUsage } = await import("./try-cli.js");
     const { resetUsage } = await import("./trial-reset.js");
+    const { backupUsage, restoreUsage } = await import("./trial-backup-cli.js");
     const { stopComputersUsage } = await import("./stop-computers-cli.js");
     process.stdout.write(
       [
         tryUsage,
         resetUsage,
+        backupUsage,
+        restoreUsage,
         usage,
         installReleaseUsage,
         stopComputersUsage,
@@ -312,6 +318,8 @@ export async function runInstallAppsCli(
   } else if (
     command !== "try" &&
     command !== "reset" &&
+    command !== "backup" &&
+    command !== "restore" &&
     command !== "stop-computers" &&
     command !== "install-apps" &&
     command !== "install"
@@ -322,6 +330,18 @@ export async function runInstallAppsCli(
     const { resetLocalOyster } = await import("./trial-reset.js");
     const ui = new Cli({ brand: "fungi" });
     await resetLocalOyster(rest, ui).catch((cause: unknown) => {
+      reportTryFailure(cause, ui);
+      process.exitCode = 1;
+    });
+  } else if (command === "backup" || command === "restore") {
+    const { backupLocalOyster, restoreLocalOyster } =
+      await import("./trial-backup-cli.js");
+    const ui = new Cli({ brand: "fungi" });
+    await (
+      command === "backup"
+        ? backupLocalOyster(rest, ui)
+        : restoreLocalOyster(rest, ui)
+    ).catch((cause: unknown) => {
       reportTryFailure(cause, ui);
       process.exitCode = 1;
     });

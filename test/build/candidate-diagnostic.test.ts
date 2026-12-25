@@ -18,11 +18,26 @@ it("shows a bounded, redacted builder exception and its causes", () => {
     },
   );
   const detail = candidateFailureDiagnostic(thrown);
-  expect(detail).toContain("compile failed");
-  expect(detail).toContain("Caused by: install failed");
-  expect(detail).toContain("Caused by: registry refused");
+  expect(detail).toMatch(
+    /^registry refused \(install failed; compile failed bearer /u,
+  );
   expect(detail).not.toContain("secret-123456789012345678901234");
   expect(detail.length).toBeLessThanOrEqual(200);
+});
+
+it("starts with the innermost cause, however many steps passed it on", () => {
+  const steps = ["one", "two", "three", "four", "five"];
+  const thrown = steps.reduce(
+    (cause, step) => new Error(step, { cause }),
+    new Error("disk full"),
+  );
+  expect(candidateFailureDiagnostic(thrown)).toBe("disk full (one; two)");
+});
+
+it("ends when an error is its own cause", () => {
+  const thrown = new Error("loop");
+  thrown.cause = thrown;
+  expect(candidateFailureDiagnostic(thrown)).toBe("loop (loop; loop)");
 });
 
 async function failedCommandDiagnostic(script: string) {
@@ -41,7 +56,7 @@ it("reports the HTML command error after a long warning", async () => {
   const diagnostic = await failedCommandDiagnostic(
     'console.error("w".repeat(300)); throw new Error("real failure X")',
   );
-  expect(diagnostic).toContain("HTML command exited 1: Error: real failure X");
+  expect(diagnostic).toBe("Error: real failure X (HTML command exited 1)");
 });
 
 it("names the signal that killed the HTML command", async () => {
@@ -54,7 +69,7 @@ it("keeps the final command explanation and drops earlier warnings", async () =>
     'console.error("w".repeat(300)); console.error("Could not compile main.ts\\nMissing import\\n"); process.exitCode = 2',
   );
   expect(diagnostic).toBe(
-    "HTML command exited 2: Could not compile main.ts Missing import",
+    "Could not compile main.ts Missing import (HTML command exited 2)",
   );
 });
 
@@ -82,7 +97,7 @@ it("names the bundler's reason and place, not its closing stack", async () => {
       `process.stderr.write(${JSON.stringify(printed)}); process.exitCode = 1`,
     );
     expect(diagnostic).toMatch(
-      /^HTML command exited 1: Unexpected token \(.*App\.ts:2:16\)$/u,
+      /^Unexpected token \(.*App\.ts:2:16\) \(HTML command exited 1\)$/u,
     );
   } finally {
     await rm(root, { recursive: true, force: true });

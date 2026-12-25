@@ -1,22 +1,19 @@
+import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 import { z } from "zod";
 
-const limitsSchema = z.strictObject({
-  bodyBytes: z
-    .number()
-    .int()
-    .positive()
-    .max(1024 * 1024),
-  headerBytes: z
-    .number()
-    .int()
-    .positive()
-    .max(32 * 1024),
-  headerCount: z.number().int().positive().max(128),
-  readMilliseconds: z.number().int().positive().max(30_000),
-});
-
-/** A private defensive ceiling, not a sender-controlled policy or spend cap. */
-export type WebhookIngressLimits = z.output<typeof limitsSchema>;
+/** What one request may hold in memory; no sender or Team can raise it. */
+const limits = {
+  bodyBytes: 1024 * 1024,
+  headerBytes: 32 * 1024,
+  headerCount: 128,
+  readMilliseconds: 10_000,
+  /** Requests read at once; the next one waits its turn, it is not refused. */
+  bodiesAtOnce: 32,
+  /** So a flood at one address leaves room for a Team's other webhooks. */
+  bodiesAtOncePerAddress: 8,
+};
+export type WebhookIngressLimits = typeof limits;
 export type WebhookDelivery = Readonly<{
   bindingId: string;
   headers: Headers;
@@ -24,26 +21,32 @@ export type WebhookDelivery = Readonly<{
 }>;
 export type WebhookAdmission =
   | Readonly<{ status: "accepted"; deliveryId: string }>
-  | Readonly<{ status: "refused" }>;
+  | Readonly<{
+      status: "refused";
+      reason:
+        "authentication_failed" | "binding_unavailable" | "invalid_payload";
+    }>;
 
-const failureResponse = (error: "refused" | "unavailable") =>
+const failureResponse = (
+  error: "refused" | "unavailable",
+  reason = error === "unavailable" ? "service_unavailable" : "invalid_request",
+) =>
   Response.json(
-    { error },
+    { error, reason },
     {
       status: error === "refused" ? 403 : 503,
       headers: { "cache-control": "no-store" },
     },
   );
-export const workflowWebhookRefusal = () => failureResponse("refused");
+export const workflowWebhookRefusal = (
+  error: "refused" | "unavailable" = "refused",
+) => failureResponse(error);
 const readFailureKind = (cause: unknown) =>
   cause instanceof Error && cause.name === "AbortError"
     ? "aborted"
     : "read_failed";
 
 type ReadFailure = (kind: "aborted" | "read_failed") => void;
-type HostAdmission =
-  | Readonly<{ status: "admitted"; release: () => void }>
-  | Readonly<{ status: "refused" | "unavailable" }>;
 
 function headersWithinLimits(headers: Headers, limits: WebhookIngressLimits) {
   let count = 0;
@@ -120,66 +123,64 @@ async function readBoundedBody(
 }
 
 /**
- * The public representation boundary. Rate admission and streaming limits run
- * before ANY binding access. The private owner verifies and durably admits;
- * this port cannot read, disclose or choose a key, actor or Computer.
+ * The public representation boundary. A stranger who does not hold a webhook's
+ * address is refused here, before a byte of the body is read; the private owner
+ * then verifies the signature and durably admits. This port cannot read,
+ * disclose or choose a key, actor or Computer. No rate or run count refuses the
+ * sender of a known address.
  */
 export function workflowWebhookIngress(options: {
-  limits: WebhookIngressLimits;
-  hostLease(): Promise<null | (() => void)>;
+  /** Tests shrink these; every host uses the same ones. */
+  limits?: Partial<WebhookIngressLimits>;
+  /** Whether the address names a webhook that is on; no key is opened. */
+  known(bindingId: string): boolean;
   deliver(delivery: WebhookDelivery): Promise<WebhookAdmission>;
   /** Count a fixed failure category; never log producer-controlled error text. */
   reportReadFailure(kind: "aborted" | "read_failed"): void;
   /** Fixed operational counter only; private owner errors may contain secrets. */
   reportOwnerFailure(): void;
 }) {
-  const limits = limitsSchema.parse(options.limits);
-  const admitHost = async (): Promise<HostAdmission> => {
-    try {
-      const release = await options.hostLease();
-      return release === null
-        ? { status: "refused" }
-        : { status: "admitted", release };
-    } catch {
-      options.reportOwnerFailure();
-      return { status: "unavailable" };
-    }
-  };
-  const deliver = async (
-    delivery: WebhookDelivery,
-  ): Promise<WebhookAdmission | Readonly<{ status: "unavailable" }>> => {
-    try {
-      return await options.deliver(delivery);
-    } catch {
-      options.reportOwnerFailure();
-      return { status: "unavailable" };
-    }
+  const bounds = { ...limits, ...options.limits };
+  const reading = Semaphore.makeUnsafe(bounds.bodiesAtOnce);
+  const readingAt = new Map<string, Semaphore.Semaphore>();
+  const read = (bindingId: string, request: Request) => {
+    const address =
+      readingAt.get(bindingId) ??
+      Semaphore.makeUnsafe(bounds.bodiesAtOncePerAddress);
+    readingAt.set(bindingId, address);
+    return Effect.promise(() =>
+      readBoundedBody(request, bounds, (kind) => {
+        options.reportReadFailure(kind);
+      }),
+    ).pipe(
+      (body) => reading.withPermit(body),
+      (body) => address.withPermit(body),
+      Effect.runPromise,
+    );
   };
   return async (bindingId: string, request: Request): Promise<Response> => {
-    const admission = await admitHost();
-    if (admission.status !== "admitted")
-      return failureResponse(admission.status);
-    const { release } = admission;
     try {
       if (request.method !== "POST") return workflowWebhookRefusal();
-      if (!headersWithinLimits(request.headers, limits))
+      if (!options.known(bindingId))
+        return failureResponse("refused", "authentication_failed");
+      if (!headersWithinLimits(request.headers, bounds))
         return workflowWebhookRefusal();
-      const body = await readBoundedBody(request, limits, (kind) => {
-        options.reportReadFailure(kind);
-      });
+      const body = await read(bindingId, request);
       if (body === null) return workflowWebhookRefusal();
-      const outcome = await deliver({
+      const outcome = await options.deliver({
         bindingId,
         headers: request.headers,
         body,
       });
-      if (outcome.status !== "accepted") return failureResponse(outcome.status);
-      return Response.json(
-        { accepted: true, deliveryId: outcome.deliveryId },
-        { status: 202, headers: { "cache-control": "no-store" } },
-      );
-    } finally {
-      release();
+      return outcome.status === "refused"
+        ? failureResponse("refused", outcome.reason)
+        : Response.json(
+            { accepted: true, deliveryId: outcome.deliveryId },
+            { status: 202, headers: { "cache-control": "no-store" } },
+          );
+    } catch {
+      options.reportOwnerFailure();
+      return workflowWebhookRefusal("unavailable");
     }
   };
 }

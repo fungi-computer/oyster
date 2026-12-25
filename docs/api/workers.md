@@ -306,9 +306,9 @@ Read a bounded page for the current member of the pinned native home.
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pin`                     | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                                             |
 | `actor`                   | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                                                     |
-| `input`                   | \{ `readsFingerprint?`: `true`; `state?`: \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
+| `input`                   | \{ `readsFingerprint?`: `true`; `state?`: \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
 | `input.readsFingerprint?` | `true`                                                                                                                                                                                                                                    |
-| `input.state?`            | \| `"denied"` \| `"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                        |
+| `input.state?`            | \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                        |
 | `input.cursor?`           | `string`                                                                                                                                                                                                                                  |
 | `input.limit?`            | `number`                                                                                                                                                                                                                                  |
 
@@ -352,7 +352,7 @@ approvalGet(
          };
         title: string;
         subject?: {
-           origin: "host" | "app";
+           origin: "app" | "host";
            displayName: string;
            operationLabel: string;
         };
@@ -366,8 +366,8 @@ approvalGet(
      authorityFence: string;
      reversibility: "reversible" | "irreversible-external";
      state:   | "denied"
-        | "pending"
         | "expired"
+        | "pending"
         | "requested"
         | "approved"
         | "claimed"
@@ -382,8 +382,8 @@ approvalGet(
         kind: "policy";
       }
         | null;
-     reason:   | "pending"
-        | "expired"
+     reason:   | "expired"
+        | "pending"
         | "not-found"
         | "not-eligible"
         | "already-answered"
@@ -432,15 +432,15 @@ Read one member-scoped view; the native home resolves membership again.
 `access`: `"write"` \| `"external"`; `description`: \{ `source?`: \| \{ `kind`:
 `"session"`; \} \| \{ `kind`: `"channel"`; `provider`: `string`; `via?`:
 readonly `string`[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly `string`[];
-\}; `title`: `string`; `subject?`: \{ `origin`: `"host"` \| `"app"`;
+\}; `title`: `string`; `subject?`: \{ `origin`: `"app"` \| `"host"`;
 `displayName`: `string`; `operationLabel`: `string`; \}; `fields?`: readonly
 `object`[]; `omittedFields?`: `number`; `summary?`: `string`; `inputBytes`:
 `number`; `inputSha256`: `string`; \}; `evidence?`: readonly `object`[];
 `authorityFence`: `string`; `reversibility`: `"reversible"` \|
-`"irreversible-external"`; `state`: \| `"denied"` \| `"pending"` \| `"expired"`
+`"irreversible-external"`; `state`: \| `"denied"` \| `"expired"` \| `"pending"`
 \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"`
 \| `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \}
-\| \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"pending"` \| `"expired"`
+\| \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"expired"` \| `"pending"`
 \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
 `"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
@@ -461,8 +461,8 @@ approvalAnswer(
 ): Promise<
   | Readonly<{
   kind: "refused";
-  reason:   | "pending"
-     | "expired"
+  reason:   | "expired"
+     | "pending"
      | "not-found"
      | "not-eligible"
      | "already-answered"
@@ -508,7 +508,7 @@ approvalAnswer(
             };
            title: string;
            subject?: {
-              origin: "host" | "app";
+              origin: "app" | "host";
               displayName: string;
               operationLabel: string;
            };
@@ -522,8 +522,8 @@ approvalAnswer(
         authorityFence: string;
         reversibility: "reversible" | "irreversible-external";
         state:   | "denied"
-           | "pending"
            | "expired"
+           | "pending"
            | "requested"
            | "approved"
            | "claimed"
@@ -538,8 +538,8 @@ approvalAnswer(
            kind: "policy";
          }
            | null;
-        reason:   | "pending"
-           | "expired"
+        reason:   | "expired"
+           | "pending"
            | "not-found"
            | "not-eligible"
            | "already-answered"
@@ -587,8 +587,8 @@ Persist an eligible answer and attempt its native decision work once.
 
 ###### Returns
 
-`Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"pending"` \|
-`"expired"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
+`Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"expired"` \|
+`"pending"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
 `"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
 `"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
@@ -600,15 +600,15 @@ Persist an eligible answer and attempt its native decision work once.
 `description`: \{ `source?`: \| \{ `kind`: `"session"`; \} \| \{ `kind`:
 `"channel"`; `provider`: `string`; `via?`: readonly ...[]; \} \| \{ `kind`:
 `"unknown"`; `via?`: readonly ...[]; \}; `title`: `string`; `subject?`: \{
-`origin`: `"host"` \| `"app"`; `displayName`: `string`; `operationLabel`:
+`origin`: `"app"` \| `"host"`; `displayName`: `string`; `operationLabel`:
 `string`; \}; `fields?`: readonly `object`[]; `omittedFields?`: `number`;
 `summary?`: `string`; `inputBytes`: `number`; `inputSha256`: `string`; \};
 `evidence?`: readonly `object`[]; `authorityFence`: `string`; `reversibility`:
 `"reversible"` \| `"irreversible-external"`; `state`: \| `"denied"` \|
-`"pending"` \| `"expired"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
+`"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
 `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{ `kind`:
 `"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \| `null`;
-`reason`: \| `"pending"` \| `"expired"` \| `"not-found"` \| `"not-eligible"` \|
+`reason`: \| `"expired"` \| `"pending"` \| `"not-found"` \| `"not-eligible"` \|
 `"already-answered"` \| `"stale-revision"` \| `"declined"` \| `"fenced"` \|
 `"not-granted"` \| `"read-only"` \| `"not-executed"` \| `"in-flight"` \|
 `"outcome-unknown"` \| `"identity-conflict"` \| `null`; `withdrawalCause?`:
@@ -629,8 +629,8 @@ approvalSetAutoApprove(
 ): Promise<
   | Readonly<{
   kind: "refused";
-  reason:   | "pending"
-     | "expired"
+  reason:   | "expired"
+     | "pending"
      | "not-found"
      | "not-eligible"
      | "already-answered"
@@ -681,8 +681,8 @@ it.
 
 ###### Returns
 
-`Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"pending"` \|
-`"expired"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
+`Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"expired"` \|
+`"pending"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
 `"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
 `"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
@@ -733,8 +733,8 @@ approvalSetFullAccess(
 ): Promise<
   | Readonly<{
   kind: "refused";
-  reason:   | "pending"
-     | "expired"
+  reason:   | "expired"
+     | "pending"
      | "not-found"
      | "not-eligible"
      | "already-answered"
@@ -777,8 +777,8 @@ Only the live Oyster owner turns Full access on or off.
 
 ###### Returns
 
-`Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"pending"` \|
-`"expired"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
+`Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"expired"` \|
+`"pending"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
 `"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
 `"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
@@ -1380,7 +1380,7 @@ command for the caller's tenant scope.
 
 | Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | \| \{ `action`: `"recovery"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `action`: `"admit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `input`: \| \{ `requestId`: `string`; `installationId`: `string`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"install-or-select"` \| `"install-or-remint"` \| `"create-only"`; `firstRunUiCheck?`: `boolean`; `origin`: `"workflow"` \| `"owner-direct"`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"rollback"`; `origin`: `"owner-direct"`; \} \| \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; `declaredOperationsDigest`: `Sha256Digest`; `asksDigest`: `Sha256Digest`; `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"accept-update"`; `origin`: `"owner-direct"`; \}; \} \| \{ `action`: `"read"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; \} \| \{ `action`: `"await"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; `waitMs`: `number`; \} \| \{ `action`: `"progress"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `phase`: \| `"queued"` \| `"downloading"` \| `"checking"` \| `"preparing"` \| `"activating"` \| `"done"`; \} \| \{ `action`: `"load"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"held-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `action`: `"decline-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `answered`: \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; \}; \} \| \{ `action`: `"hold"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"plan"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installation`: \{ `installationId`: `string`; `instanceId`: [`InstanceId`](index.md#instanceid) \| `null`; `appId`: `AppId`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `authority`: \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; \}; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \}; `hasBackend`: `boolean`; \} \| \{ `action`: `"commit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `uiCheck`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"failed"`; `code`: `"ui_check_failed"`; `cause`: `string`; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"` \| `"boot_deferred"`; \} \| `null`; \} \| \{ `action`: `"claim-ui-check"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `releaseId`: `string`; \} \| \{ `action`: `"settle-ui-check"`; `token`: `string`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `releaseId`: `string`; `outcome`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"failed"`; `code`: `"ui_check_failed"`; `cause`: `string`; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"` \| `"boot_deferred"`; \} \| `null`; \} |
+| `input`   | \| \{ `action`: `"recovery"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `action`: `"admit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `input`: \| \{ `requestId`: `string`; `installationId`: `string`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"install-or-select"` \| `"install-or-remint"` \| `"create-only"`; `firstRunUiCheck?`: `boolean`; `origin`: `"workflow"` \| `"owner-direct"`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"rollback"`; `origin`: `"owner-direct"`; \} \| \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; `declaredOperationsDigest`: `Sha256Digest`; `asksDigest`: `Sha256Digest`; `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"accept-update"`; `origin`: `"owner-direct"`; \}; \} \| \{ `action`: `"read"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; \} \| \{ `action`: `"await"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; `waitMs`: `number`; \} \| \{ `action`: `"progress"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `phase`: \| `"queued"` \| `"downloading"` \| `"checking"` \| `"preparing"` \| `"activating"` \| `"done"`; \} \| \{ `action`: `"load"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"held-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `action`: `"decline-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `answered`: \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; \}; \} \| \{ `action`: `"hold"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"plan"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installation`: \{ `installationId`: `string`; `instanceId`: [`InstanceId`](index.md#instanceid) \| `null`; `appId`: `AppId`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `authority`: \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; \}; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \}; `hasBackend`: `boolean`; \} \| \{ `action`: `"commit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `uiCheck`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"failed"`; `code`: `"ui_check_failed"`; `cause`: `string`; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"` \| `"boot_deferred"`; \} \| `null`; \} \| \{ `action`: `"claim-ui-check"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `releaseId`: `string`; \} \| \{ `action`: `"settle-ui-check"`; `token`: `string`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `releaseId`: `string`; `outcome`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"failed"`; `code`: `"ui_check_failed"`; `cause`: `string`; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"` \| `"boot_deferred"`; \} \| `null`; \} |
 
 ###### Returns
 
@@ -1602,7 +1602,7 @@ storageRead(
    key
 ): Promise<AppStorageResult<{
   value: Json;
-  source: "team" | "member" | "none";
+  source: "member" | "none" | "team";
   team:   | {
      value: Json;
      revision: number;
@@ -1629,9 +1629,9 @@ Read one key for the authenticated root owner, under fresh App admission.
 
 ###### Returns
 
-`Promise`\<`AppStorageResult`\<\{ `value`: `Json`; `source`: `"team"` \|
-`"member"` \| `"none"`; `team`: \| \{ `value`: `Json`; `revision`: `number`; \}
-\| `null`; `member`: \| \{ `value`: `Json`; `revision`: `number`; \} \| `null`;
+`Promise`\<`AppStorageResult`\<\{ `value`: `Json`; `source`: `"member"` \|
+`"none"` \| `"team"`; `team`: \| \{ `value`: `Json`; `revision`: `number`; \} \|
+`null`; `member`: \| \{ `value`: `Json`; `revision`: `number`; \} \| `null`;
 `canWriteTeam`: `boolean`; \}\>\>
 
 ##### storageWrite()
@@ -1654,10 +1654,10 @@ Write one declared key for the authenticated root owner.
 | ---------------- | ------------------------------------------------------------------------------------------------------- |
 | `installationId` | `string`                                                                                                |
 | `ownerId`        | `string`                                                                                                |
-| `input`          | \{ `value`: `Json`; `key`: `string`; `scope`: `"team"` \| `"member"`; `basedOn`: `number` \| `null`; \} |
+| `input`          | \{ `value`: `Json`; `key`: `string`; `scope`: `"member"` \| `"team"`; `basedOn`: `number` \| `null`; \} |
 | `input.value`    | `Json`                                                                                                  |
 | `input.key`      | `string`                                                                                                |
-| `input.scope`    | `"team"` \| `"member"`                                                                                  |
+| `input.scope`    | `"member"` \| `"team"`                                                                                  |
 | `input.basedOn`  | `number` \| `null`                                                                                      |
 
 ###### Returns
@@ -1684,9 +1684,9 @@ Reset one declared layer for the authenticated root owner.
 | ---------------- | -------------------------------------------------------------------------------------- |
 | `installationId` | `string`                                                                               |
 | `ownerId`        | `string`                                                                               |
-| `input`          | \{ `key`: `string`; `scope`: `"team"` \| `"member"`; `basedOn`: `number` \| `null`; \} |
+| `input`          | \{ `key`: `string`; `scope`: `"member"` \| `"team"`; `basedOn`: `number` \| `null`; \} |
 | `input.key`      | `string`                                                                               |
-| `input.scope`    | `"team"` \| `"member"`                                                                 |
+| `input.scope`    | `"member"` \| `"team"`                                                                 |
 | `input.basedOn`  | `number` \| `null`                                                                     |
 
 ###### Returns
@@ -1716,9 +1716,9 @@ layer already there.
 | ---------------- | ------------------------------------------------------------------------ |
 | `installationId` | `string`                                                                 |
 | `ownerId`        | `string`                                                                 |
-| `input`          | \{ `key`: `string`; `scope`: `"team"` \| `"member"`; `value`: `Json`; \} |
+| `input`          | \{ `key`: `string`; `scope`: `"member"` \| `"team"`; `value`: `Json`; \} |
 | `input.key`      | `string`                                                                 |
-| `input.scope`    | `"team"` \| `"member"`                                                   |
+| `input.scope`    | `"member"` \| `"team"`                                                   |
 | `input.value`    | `Json`                                                                   |
 
 ###### Returns
@@ -1827,6 +1827,7 @@ list(): Readonly<{
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
+           | "apps.call"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -1846,7 +1847,6 @@ list(): Readonly<{
            | "games:servers"
            | "git.repository"
            | "apps.open"
-           | "apps.call"
            | "app.storage"
            | "app.events.emit"
            | "team.shell"
@@ -1903,18 +1903,17 @@ Every installation record.
 `"floating"`; `authority`: \{ `authorityVersion`: `number`;
 `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly
 `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
-`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"`
+\| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
 `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
 `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
 \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
 `"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`;
-`operations`: readonly `string`[]; `fingerprints`:
+`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
+`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
+`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`;
+`capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`:
 `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"`
 \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`:
 \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{
@@ -1952,6 +1951,7 @@ get(installationId):
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
+           | "apps.call"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -1971,7 +1971,6 @@ get(installationId):
            | "games:servers"
            | "git.repository"
            | "apps.open"
-           | "apps.call"
            | "app.storage"
            | "app.events.emit"
            | "team.shell"
@@ -2035,18 +2034,17 @@ One installation record, or `null`.
 `"floating"`; `authority`: \{ `authorityVersion`: `number`;
 `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly
 `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
-`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"`
+\| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
 `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
 `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
 \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
 `"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`;
-`operations`: readonly `string`[]; `fingerprints`:
+`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
+`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
+`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`;
+`capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`:
 `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: \| `"tenant-scope"`
 \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`:
 \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{
@@ -3421,6 +3419,7 @@ run(): Promise<
               | "computer.readFile"
               | "computer.writeFile"
               | "computer.execute"
+              | "apps.call"
               | "approvals"
               | "team.issue-index.read"
               | "agent.list"
@@ -3440,7 +3439,6 @@ run(): Promise<
               | "games:servers"
               | "git.repository"
               | "apps.open"
-              | "apps.call"
               | "app.storage"
               | "app.events.emit"
               | "team.shell"
@@ -3548,18 +3546,17 @@ Execute the retained command these props name, in its tenant scope.
 `"floating"`; `authority`: \{ `authorityVersion`: `number`;
 `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly
 `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
-`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"computer.writeFile"` \| `"computer.execute"` \| `"apps.call"` \| `"approvals"`
+\| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
 `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
 `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
 \| `"agent.send"` \| `"computer.create"` \| `"llm.generation"` \|
 `"media.generation"` \| `"media.share"` \| `"games:servers"` \|
-`"git.repository"` \| `"apps.open"` \| `"apps.call"` \| `"app.storage"` \|
-`"app.events.emit"` \| `"team.shell"` \| `"marketplace.browse"` \|
-`"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \|
-`"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"`; `capabilityApproved`: `true`;
-`operations`: readonly `string`[]; `fingerprints`:
+`"git.repository"` \| `"apps.open"` \| `"app.storage"` \| `"app.events.emit"` \|
+`"team.shell"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
+`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
+`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"`;
+`capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`:
 `Readonly`\<`Record`\<`string`, `string`\>\>; `resources`: `"tenant-scope"` \|
 readonly `Readonly`\<...\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{
 `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`:

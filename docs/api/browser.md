@@ -371,8 +371,7 @@ Shared Browser Run capacity refused before asking the provider.
 #### Extends
 
 - `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `budget`: `"agent"` \|
-  `"boot"` \| `"account"`; `retryAfterMs`: `number`; `retrying?`: `boolean`;
-  \}\>
+  `"boot"` \| `"account"`; `retryAfterMs`: `number`; \}\>
 
 #### Constructors
 
@@ -384,12 +383,11 @@ new CloudBrowserBudgetFull(args): CloudBrowserBudgetFull;
 
 ###### Parameters
 
-| Parameter           | Type                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `args`              | \{ `budget`: `"agent"` \| `"boot"` \| `"account"`; `retryAfterMs`: `number`; `retrying?`: `boolean`; \} |
-| `args.budget`       | `"agent"` \| `"boot"` \| `"account"`                                                                    |
-| `args.retryAfterMs` | `number`                                                                                                |
-| `args.retrying?`    | `boolean`                                                                                               |
+| Parameter           | Type                                                                            |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `args`              | \{ `budget`: `"agent"` \| `"boot"` \| `"account"`; `retryAfterMs`: `number`; \} |
+| `args.budget`       | `"agent"` \| `"boot"` \| `"account"`                                            |
+| `args.retryAfterMs` | `number`                                                                        |
 
 ###### Returns
 
@@ -403,7 +401,6 @@ Data.TaggedError(
 )<{
   readonly budget: "account" | "agent" | "boot";
   readonly retryAfterMs: number;
-  readonly retrying?: boolean;
 }>.constructor
 ```
 
@@ -433,18 +430,6 @@ readonly retryAfterMs: number;
 Data.TaggedError("CloudBrowserBudgetFull").retryAfterMs;
 ```
 
-##### retrying?
-
-```ts
-readonly optional retrying?: boolean;
-```
-
-###### Inherited from
-
-```ts
-Data.TaggedError("CloudBrowserBudgetFull").retrying;
-```
-
 #### Accessors
 
 ##### message
@@ -455,7 +440,7 @@ Data.TaggedError("CloudBrowserBudgetFull").retrying;
 get message(): string;
 ```
 
-Plain refusal and the retry time; `budget` keeps which limit for the host.
+Plain words; `budget` keeps which limit for the host.
 
 ###### Returns
 
@@ -546,8 +531,8 @@ No backend is configured (credentials absent, or the feature is paused).
 
 #### Extends
 
-- `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `reason`: `"paused"` \|
-  `"unconfigured"`; \}\>
+- `YieldableError`\<`this`\> & `object` & `Readonly`\<\{ `reason`:
+  `"unconfigured"` \| `"paused"`; \}\>
 
 #### Constructors
 
@@ -561,8 +546,8 @@ new CloudBrowserUnavailable(args): CloudBrowserUnavailable;
 
 | Parameter     | Type                                            |
 | ------------- | ----------------------------------------------- |
-| `args`        | \{ `reason`: `"paused"` \| `"unconfigured"`; \} |
-| `args.reason` | `"paused"` \| `"unconfigured"`                  |
+| `args`        | \{ `reason`: `"unconfigured"` \| `"paused"`; \} |
+| `args.reason` | `"unconfigured"` \| `"paused"`                  |
 
 ###### Returns
 
@@ -583,7 +568,7 @@ Data.TaggedError(
 ##### reason
 
 ```ts
-readonly reason: "paused" | "unconfigured";
+readonly reason: "unconfigured" | "paused";
 ```
 
 ###### Inherited from
@@ -598,6 +583,7 @@ Data.TaggedError("CloudBrowserUnavailable").reason;
 
 ```ts
 type BrowserMeter = Readonly<{
+  covers: (input) => Promise<boolean>;
   hold: (input) => Promise<void>;
   start: (input) => Promise<void>;
   settle: (input) => Promise<void>;
@@ -1202,10 +1188,28 @@ caller (`browser.ts`) owns the deadline through `signal`.
 
 ---
 
+### BrowserLine
+
+```ts
+type BrowserLine = Readonly<{
+  take: (request, signal) => Promise<string>;
+  giveBack: (reservation) => Promise<void>;
+}>;
+```
+
+The line for a host whose browsers can all be in use. `take` waits, without a
+time limit, until a browser is free for this caller and keeps it for them; it
+ends early only when `signal` aborts or `onWait` throws, and then leaves the
+line.
+
+---
+
 ### BrowserSessions
 
 ```ts
-type BrowserSessions = Readonly<{}>;
+type BrowserSessions = Readonly<{
+  line?: BrowserLine;
+}>;
 ```
 
 The provider half of the host port. Each step is separate so `createBrowser`

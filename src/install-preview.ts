@@ -22,6 +22,22 @@ const lines = (rows: InstallConfirmation["granted"]) =>
       `${row.label}: ${row.description}${row.warning === null ? "" : ` ${row.warning}`} (${row.apps.join(", ")})`,
   );
 
+/** The question under that list. It names permissions only when there are any. */
+export function installQuestion(
+  previews: readonly InstallPreview[],
+  detail = "",
+): string {
+  const [only] = previews;
+  const one = previews.length === 1 && only !== undefined;
+  const what = one ? only.name : `${String(previews.length)} Apps`;
+  const asksNothing = previews.every(
+    ({ capabilities, update }) => update === null && capabilities.length === 0,
+  );
+  return asksNothing
+    ? `Install ${what}${detail}? ${one ? "It asks" : "They ask"} for no permissions.`
+    : `Install ${what} with these permissions${detail}?`;
+}
+
 /**
  * The one list an owner confirms: a fresh install grants by the shared rule;
  * an update that asks for more waits, and lists what the owner would approve.

@@ -395,6 +395,17 @@ export function isDeferredUiCheck(outcome: UiBootCheckOutcome): boolean {
   return outcome.kind === "not_checked" && outcome.code === "boot_deferred";
 }
 
+/** Whether nothing is wrong with the App: the host only had no browser to check it. */
+export function lackedCheckBrowser(outcome: UiBootCheckOutcome): boolean {
+  return (
+    outcome.kind === "not_checked" && outcome.code === "boot_runner_unavailable"
+  );
+}
+
+/** Said once for all Apps, never as a warning: see `lackedCheckBrowser`. */
+export const noCheckBrowserNotice =
+  "Oyster could not use a browser here to check that your Apps open, so open each one from the Apps menu to see it working.";
+
 const notMountedBecause = {
   unexpected_candidate_request: "it asked for something outside the App",
   response_status: "one of its files answered with an error",

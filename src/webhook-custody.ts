@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { CredentialError } from "@fungi.computer/veil/credential-store";
 import {
+  armedWith,
   armedWorkflowTriggerSchema,
   type ArmedWorkflowTrigger,
 } from "@fungi.computer/braid/runtime";
@@ -20,11 +21,8 @@ import type {
   SecretSealer,
 } from "./credential-migration-002.js";
 
-export const workflowWebhookVerifierSchema = z.enum([
-  "fungi-v1",
-  "github",
-  "standard-webhooks",
-]);
+export { webhookVerifierSchema as workflowWebhookVerifierSchema } from "@fungi.computer/workflows-wire";
+import { webhookVerifierSchema as workflowWebhookVerifierSchema } from "@fungi.computer/workflows-wire";
 export type WorkflowWebhookVerifier = z.output<
   typeof workflowWebhookVerifierSchema
 >;
@@ -280,7 +278,28 @@ export function workflowWebhookCustody<Principal>(options: {
       replace(stored, next) ? change.result : refused,
     );
   };
+  const summary = (row: z.output<typeof recordSchema>, actor: string) => ({
+    bindingId: row.id,
+    installationId: row.binding.installationId,
+    workflowId: row.binding.workflowId,
+    triggerId: row.binding.triggerId,
+    // The chat it reports to is shown only to the member who armed it.
+    ...armedWith({ kind: "member", memberId: actor }, row.binding),
+    verifier: row.verifier,
+    creator: row.creator,
+    generation: row.current.generation,
+    previousExpiresAt: row.previous?.expiresAt ?? null,
+  });
   return {
+    async binding(principal: Principal, bindingId: string) {
+      const actor = await options.owner(principal);
+      if (actor === null) return null;
+      await ready();
+      const stored = read(idSchema.parse(bindingId));
+      return stored === null
+        ? null
+        : summary(recordSchema.parse(JSON.parse(stored.record)), actor);
+    },
     async create(
       principal: Principal,
       bindingId: string,
@@ -330,6 +349,42 @@ export function workflowWebhookCustody<Principal>(options: {
         };
       });
     },
+    /**
+     * Point the trigger's existing webhook at a newly armed version. Its
+     * address and keys stay, so the sender changes nothing; null when none of
+     * this verifier is on.
+     */
+    async rearm(
+      principal: Principal,
+      verifier: WorkflowWebhookVerifier,
+      rawBinding: ArmedWorkflowTrigger,
+    ) {
+      const creator = await options.owner(principal);
+      if (creator === null) return refused;
+      const binding = armedWorkflowTriggerSchema.parse(rawBinding);
+      if (binding.armedBy !== creator || binding.armedVia !== null)
+        return refused;
+      await ready();
+      const raw = sql
+        .exec(
+          `SELECT id FROM oyster_workflow_webhook_keys
+            WHERE json_extract(record, '$.binding.installationId')=?
+              AND json_extract(record, '$.binding.workflowId')=?
+              AND json_extract(record, '$.binding.triggerId')=?
+              AND json_extract(record, '$.verifier')=? LIMIT 1`,
+          binding.installationId,
+          binding.workflowId,
+          binding.triggerId,
+          verifier,
+        )
+        .toArray()[0];
+      if (raw === undefined) return null;
+      const { id } = z.object({ id: idSchema }).parse(raw);
+      return withOwnedBinding(principal, id, (row) => ({
+        next: { ...row, creator, binding },
+        result: { kind: "kept" as const, bindingId: id },
+      }));
+    },
     async rotate(principal: Principal, bindingId: string) {
       return withOwnedBinding(principal, bindingId, (row, actor) => {
         if (row.previous !== null && row.previous.expiresAt > options.now())
@@ -367,28 +422,28 @@ export function workflowWebhookCustody<Principal>(options: {
         return { kind: "revoked" as const };
       });
     },
-    async list(principal: Principal, after: string | null = null) {
-      if ((await options.owner(principal)) === null)
-        return { bindings: [], next: null };
+    async list(
+      principal: Principal,
+      after: string | null = null,
+      installationId?: string,
+    ) {
+      const actor = await options.owner(principal);
+      if (actor === null) return { bindings: [], next: null };
       await ready();
       const cursor = after === null ? "" : idSchema.parse(after);
       const rows = sql
         .exec(
-          "SELECT record FROM oyster_workflow_webhook_keys WHERE id>? ORDER BY id LIMIT 101",
+          "SELECT record FROM oyster_workflow_webhook_keys WHERE id>? AND (? IS NULL OR json_extract(record, '$.binding.installationId')=?) ORDER BY id LIMIT 101",
           cursor,
+          installationId ?? null,
+          installationId ?? null,
         )
         .toArray();
       const bindings = rows.slice(0, 100).map((raw) => {
         const row = recordSchema.parse(
           JSON.parse(z.object({ record: z.string() }).parse(raw).record),
         );
-        return {
-          bindingId: row.id,
-          verifier: row.verifier,
-          creator: row.creator,
-          generation: row.current.generation,
-          previousExpiresAt: row.previous?.expiresAt ?? null,
-        };
+        return summary(row, actor);
       });
       return {
         bindings,
@@ -398,11 +453,13 @@ export function workflowWebhookCustody<Principal>(options: {
     verification: {
       /** Final owner-store check for an already verified durable reservation. */
       isActive(bindingId: string): boolean {
+        const id = idSchema.safeParse(bindingId);
         return (
+          id.success &&
           sql
             .exec(
               "SELECT id FROM oyster_workflow_webhook_keys WHERE id=?",
-              idSchema.parse(bindingId),
+              id.data,
             )
             .toArray().length > 0
         );
@@ -442,6 +499,8 @@ export function workflowWebhookCustody<Principal>(options: {
         return {
           status: "ok" as const,
           eventId: deliveryIdentity(row.verifier, eventId, delivery.body),
+          senderEventId:
+            row.verifier === "fungi-v1" ? hash(delivery.body) : eventId,
           binding: row.binding,
         };
       },

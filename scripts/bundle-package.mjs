@@ -757,9 +757,6 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
     // Audit executable module URLs before dependency pruning. No generic URL
     // rewriting: Node CLI and Computer bundles intentionally keep their layouts.
     const oysterUrlOwners = new Set([
-      // It looks up the npm dependency by name, which every chunk of this
-      // package finds; bundled into another program, PATH's npm answers.
-      "dist/build/local-build.js",
       "dist/standalone/trial-project.js",
       "dist/standalone/local-desktop.js",
       "dist/standalone/try-worker.js",
@@ -906,7 +903,7 @@ export async function bundleOysterPackage({ source, stage, output, truffle }) {
       );
     // These are resolved and linked from the fetched runtime, rather than
     // imported as JavaScript. Retain the actual tool packages once.
-    for (const tool of ["wrangler", "pnpm", "npm"])
+    for (const tool of ["wrangler", "pnpm"])
       note(tool, join(source, "package.json"), "runtime:trial-command-tool");
     const byOwner = new Map();
     for (const use of evidence) {

@@ -1,3 +1,4 @@
+import type { OysterJson } from "../host.js";
 import type { GraphStartRequest } from "@fungi.computer/braid/runtime";
 import { createCodemodeSandbox } from "@fungi.computer/mycelium/workers";
 import { DurableObject } from "cloudflare:workers";
@@ -95,15 +96,6 @@ export type StandaloneWorkflowEnv = OysterGitWorkerEnv &
   StandaloneTenancyEnv &
   GraphWorkflowBindings & {
     WORKFLOW_RUNS: DurableObjectNamespace<StandaloneWorkflowRunsBase>;
-    WORKFLOW_WEBHOOK_HOST_RATE?: Pick<RateLimit, "limit">;
-    WORKFLOW_WEBHOOK_BINDING_RATE?: Pick<RateLimit, "limit">;
-    /** Trusted configuration; absent admission closes the new webhook surface. */
-    WORKFLOW_WEBHOOK_POLICY?: {
-      limits: Parameters<typeof createWorkflowWebhooks>[0]["limits"];
-      concurrency: Parameters<
-        typeof createWorkflowWebhooks
-      >[0]["abuse"]["concurrency"];
-    };
   };
 /** Schedule time and the native alarm instant that delivers a due time. */
 export type StandaloneScheduleClock = Readonly<{
@@ -276,14 +268,10 @@ export abstract class StandaloneWorkflowRunsBase<
             };
           },
         };
-        let webhooks: ReturnType<
-          typeof createWorkflowWebhooks<TenantPrincipal>
-        > | null = null;
         const wake = async () => {
-          const due = [
-            schedules.nextWake(),
-            webhooks?.nextWake() ?? null,
-          ].filter((value): value is number => value !== null);
+          const due = [schedules.nextWake(), webhooks.nextWake()].filter(
+            (value): value is number => value !== null,
+          );
           if (due.length === 0) await ctx.storage.deleteAlarm();
           else
             await ctx.storage.setAlarm(
@@ -298,55 +286,50 @@ export abstract class StandaloneWorkflowRunsBase<
             console.error("Standalone Workflow schedule failed", source, cause);
           },
         });
-        if (
-          env.WORKFLOW_WEBHOOK_HOST_RATE !== undefined &&
-          env.WORKFLOW_WEBHOOK_BINDING_RATE !== undefined &&
-          env.WORKFLOW_WEBHOOK_POLICY !== undefined
-        )
-          webhooks = createWorkflowWebhooks<TenantPrincipal>({
-            sql: ctx.storage.sql,
-            transactionSync: (body) => ctx.storage.transactionSync(body),
-            sealer: instanceSecretSealer({
-              owner: ctx.storage,
-              // This object is the library's; its keys open only for it.
-              ownerId: libraryId,
-              env,
-            }),
-            now: () => this.scheduleClock.now(),
-            scope: { host: env.OYSTER_ORIGIN, tenant: libraryId },
-            owner: async (principal) => {
-              const current = await shared.owner();
-              return principal.actor.kind === "member" &&
-                current?.actor.memberId === principal.actor.memberId
-                ? principal.actor.memberId
-                : null;
-            },
-            runs: triggers.runs,
-            triggers: triggers.triggers,
-            launch: async (run) => {
-              const stored = triggers.runs.graph.read(run.runId);
-              if (stored === null)
-                throw new Error("Reserved Workflow run is missing");
-              // Recover the existing run's dispatch context after a crash between
-              // durable admission and the standalone adapter's caller write.
-              owner.recordTriggerCaller(
-                run.runId,
-                stored.actorId,
-                stored.computerId,
-              );
-              await this.launch(libraryId, run);
-            },
-            abuse: {
-              hostRate: env.WORKFLOW_WEBHOOK_HOST_RATE,
-              bindingRate: env.WORKFLOW_WEBHOOK_BINDING_RATE,
-              concurrency: env.WORKFLOW_WEBHOOK_POLICY.concurrency,
-            },
-            limits: env.WORKFLOW_WEBHOOK_POLICY.limits,
-            wake,
-            reportFailure: () => {
-              console.error("Standalone Workflow webhook failed");
-            },
-          });
+        const webhooks = createWorkflowWebhooks<TenantPrincipal>({
+          sql: ctx.storage.sql,
+          transactionSync: (body) => ctx.storage.transactionSync(body),
+          sealer: instanceSecretSealer({
+            owner: ctx.storage,
+            // This object is the library's; its keys open only for it.
+            ownerId: libraryId,
+            env,
+          }),
+          now: () => this.scheduleClock.now(),
+          scope: { host: env.OYSTER_ORIGIN, tenant: libraryId },
+          owner: (principal) => this.#webhookOwnerMember(principal),
+          runs: triggers.runs,
+          triggers: triggers.triggers,
+          launch: async (run) => {
+            const stored = triggers.runs.graph.read(run.runId);
+            if (stored === null)
+              throw new Error("Reserved Workflow run is missing");
+            // Recover the existing run's dispatch context after a crash between
+            // durable admission and the standalone adapter's caller write.
+            owner.recordTriggerCaller(
+              run.runId,
+              stored.actorId,
+              stored.computerId,
+            );
+            await this.launch(libraryId, run);
+          },
+          wake,
+          reportFailure: () => {
+            console.error("Standalone Workflow webhook failed");
+          },
+          reportBacklog: ({ bindingId, waiting, oldestAt }) => {
+            console.warn(
+              JSON.stringify({
+                event: "workflow_webhook_backlog",
+                level: "warn",
+                library: libraryId,
+                webhookId: bindingId,
+                waiting,
+                since: oldestAt,
+              }),
+            );
+          },
+        });
         return {
           schedules,
           webhooks,
@@ -423,7 +406,7 @@ export abstract class StandaloneWorkflowRunsBase<
       this.composed.then(async ({ libraryTriggers }) => {
         const libraryId = this.libraryId();
         if (libraryId !== null)
-          await libraryTriggers(libraryId).webhooks?.recover();
+          await libraryTriggers(libraryId).webhooks.recover();
       }),
     );
     this.owner = this.composed.then(({ owner }) => owner);
@@ -569,6 +552,35 @@ export abstract class StandaloneWorkflowRunsBase<
       }
     }
   }
+  /** Live App frame admission supplies the library; shared custody owns all controls. */
+  async appWebhookControl(
+    facts: InvocationFacts,
+    input: OysterJson,
+  ): Promise<OysterJson> {
+    const { owner, libraryTriggers, computerId } = await this.composed;
+    const admitted = await owner.admitInvocation(facts, "webhookControl");
+    const webhooks = libraryTriggers(admitted.libraryId).webhooks;
+    const shared = await standaloneTenancy(this.env);
+    const principal = await shared.owner();
+    if (principal === null) return { error: "unavailable" };
+    return S.decodeUnknownSync(S.Json)(
+      await webhooks.appControl(principal, input, {
+        memberId:
+          admitted.context.actor.kind === "member"
+            ? admitted.context.actor.memberId
+            : null,
+        workflow: admitted.context.workflow !== undefined,
+        installationId: admitted.libraryId,
+        computerId: computerId ?? null,
+        authority: () => Promise.resolve(admitted.installationAuthority),
+        endpoint: (bindingId) =>
+          new URL(
+            `/api/installations/${encodeURIComponent(admitted.libraryId)}/workflows/webhooks/${encodeURIComponent(bindingId)}`,
+            this.env.OYSTER_ORIGIN,
+          ).href,
+      }),
+    );
+  }
   async armSchedule(facts: InvocationFacts, input: TriggerArmTarget) {
     return (await this.library(facts, "armSchedule")).schedules.arm(
       facts,
@@ -632,7 +644,7 @@ export abstract class StandaloneWorkflowRunsBase<
     const libraryId = this.libraryId();
     if (libraryId === null) return;
     await libraryTriggers(libraryId).schedules.alarm();
-    await libraryTriggers(libraryId).webhooks?.recover();
+    await libraryTriggers(libraryId).webhooks.recover();
   }
   /** Signed traffic uses the native fetch interface; no sender principal is accepted. */
   override async fetch(request: Request): Promise<Response> {
@@ -640,21 +652,22 @@ export abstract class StandaloneWorkflowRunsBase<
       .all("/webhooks/:bindingId", async (context) => {
         const { libraryTriggers } = await this.composed;
         const libraryId = this.libraryId();
-        const webhooks =
-          libraryId === null ? null : libraryTriggers(libraryId).webhooks;
-        return webhooks === null
+        return libraryId === null
           ? workflowWebhookRefusal()
-          : webhooks.receive(context.req.param("bindingId"), context.req.raw);
+          : libraryTriggers(libraryId).webhooks.receive(
+              context.req.param("bindingId"),
+              context.req.raw,
+            );
       })
       .fetch(request);
   }
-  async #isWebhookOwner(principal: TenantPrincipal) {
+  async #webhookOwnerMember(principal: TenantPrincipal) {
     const shared = await standaloneTenancy(this.env);
     const current = await shared.owner();
-    return (
-      principal.actor.kind === "member" &&
+    return principal.actor.kind === "member" &&
       current?.actor.memberId === principal.actor.memberId
-    );
+      ? principal.actor.memberId
+      : null;
   }
   /** Root-authenticated owner RPC; command data cannot nominate an actor or pin. */
   async webhookControl(
@@ -662,13 +675,12 @@ export abstract class StandaloneWorkflowRunsBase<
     installationId: string,
     raw: unknown,
   ): Promise<Response> {
-    if (!(await this.#isWebhookOwner(principal)))
+    if ((await this.#webhookOwnerMember(principal)) === null)
       return workflowWebhookRefusal();
     const parsed = workflowWebhookCommandSchema.safeParse(raw);
     if (!parsed.success) return workflowWebhookRefusal();
     const { owner, libraryTriggers } = await this.composed;
     const webhooks = libraryTriggers(installationId).webhooks;
-    if (webhooks === null) return workflowWebhookRefusal();
     return workflowWebhookControlResponse(
       webhooks,
       principal,
@@ -848,6 +860,11 @@ export abstract class StandaloneWorkflowRunsBase<
     if (run?.teamId !== installationId)
       return { kind: "refused", reason: "denied" };
     return this.cancelRun(runId);
+  }
+  /** Whether the host started this run for an accepted push, by itself. */
+  async startedByPush(runId: string): Promise<boolean> {
+    const run = (await this.owner).store.read(runId);
+    return run?.source === "event" && run.trigger === undefined;
   }
   /** Host-only MCP control reopens the configured owner's authority on every call. */
   async control(

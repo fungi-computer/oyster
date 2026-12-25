@@ -107,3 +107,13 @@ export {
   permissionCatalog,
   type PermissionCatalogEntry,
 } from "./catalog.js";
+
+export {
+  callMemberApp,
+  admitsMemberAppCall,
+  hasMemberAppCalls,
+  type MemberAppCallPort,
+  type MemberAppCallSelection,
+} from "./member-call.js";
+
+export { readAppMethodInput, AppMethodInputTooLarge } from "./method-input.js";

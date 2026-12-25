@@ -1,3 +1,4 @@
+import { workflowWebhookRefusal as refused } from "../webhook-ingress.js";
 import type { BlankEnv } from "hono/types";
 import { door, owner, routes, type Routes } from "../authorization.js";
 import { bodyLimit } from "hono/body-limit";
@@ -5,12 +6,6 @@ import * as Schema from "effect/Schema";
 import { workflowWebhookCommandSchema } from "../webhooks.js";
 import type { OysterEnv, OysterHost } from "../host.js";
 import type { StandaloneWorkflowEnv } from "./workflows.js";
-
-const refused = () =>
-  Response.json(
-    { error: "refused" },
-    { status: 403, headers: { "cache-control": "no-store" } },
-  );
 
 /** Address an existing library, never use an opaque binding ID as a DO name. */
 async function libraryExists(
@@ -75,6 +70,8 @@ export function standaloneWorkflowWebhookControls(
         command.data,
       );
     },
-    { middleware: [bodyLimit({ maxSize: 64 * 1024, onError: refused })] },
+    {
+      middleware: [bodyLimit({ maxSize: 64 * 1024, onError: () => refused() })],
+    },
   );
 }

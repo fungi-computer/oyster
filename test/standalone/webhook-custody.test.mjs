@@ -100,6 +100,47 @@ function signed(key, now, text = '{"action":"opened"}') {
   };
 }
 
+test("switching to a new version keeps the address and key of the trigger's webhook", async () => {
+  const f = fixture();
+  try {
+    const owner = f.open();
+    assert.equal(
+      await owner.rearm("owner", "fungi-v1", capturedBinding),
+      null,
+      "nothing to keep before the first one",
+    );
+    const { secret } = await owner.create(
+      "owner",
+      "binding",
+      "fungi-v1",
+      capturedBinding,
+    );
+    const newer = { ...capturedBinding, commit: "d".repeat(40) };
+    assert.deepEqual(await owner.rearm("owner", "fungi-v1", newer), {
+      kind: "kept",
+      bindingId: "binding",
+    });
+    const verified = await f
+      .open()
+      .verification.verify(signed(secret, f.now()));
+    assert.equal(verified.status, "ok");
+    assert.equal(verified.binding.commit, newer.commit);
+    // Another sender or trigger has a webhook of its own.
+    assert.equal(await owner.rearm("owner", "github", newer), null);
+    assert.equal(
+      await owner.rearm("owner", "fungi-v1", { ...newer, triggerId: "other" }),
+      null,
+    );
+    // Only a manager may move it, and only as the member who arms it.
+    for (const principal of ["stranger", "successor"])
+      assert.deepEqual(await owner.rearm(principal, "fungi-v1", newer), {
+        kind: "refused",
+      });
+  } finally {
+    f.close();
+  }
+});
+
 test("key provisioning durably captures the admitted binding, not caller-supplied authority at intake", async () => {
   const f = fixture();
   try {

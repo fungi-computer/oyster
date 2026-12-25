@@ -23,6 +23,8 @@ export type TryErrorCode =
   | "desktop_setup_failed"
   | "sign_in_failed"
   | "starter_unavailable"
+  | "backup_failed"
+  | "backup_invalid"
   | "cleanup_failed"
   | "startup_failed"
   | "unknown_failure";

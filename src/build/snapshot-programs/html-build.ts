@@ -6,12 +6,14 @@ import manifest from "../../../package.json" with { type: "json" };
 //
 // argv: snapshot, maximum bytes, App directory, format, asset base, entry
 // directory, whether the React plugin is enabled, shell module entry ("" for
-// none), whether startup code ships as one chunk.
+// none), whether startup code ships as one chunk, the Vite version the recipe
+// pins.
 import { Buffer } from "node:buffer";
 import { writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, version } from "vite";
+import { shellChunkGroups } from "./shell-chunks.js";
 import { isInsideSnapshot } from "./snapshot-path.js";
 import { requireSupportedNode, supportedNodeRange } from "../node-runtime.js";
 
@@ -26,6 +28,7 @@ function programArguments() {
     reactEnabled,
     shellEntry,
     startupChunk,
+    viteVersion,
   ] = process.argv.slice(2);
   if (
     snapshot === undefined ||
@@ -36,10 +39,11 @@ function programArguments() {
     entryDirectory === undefined ||
     reactEnabled === undefined ||
     shellEntry === undefined ||
-    startupChunk === undefined
+    startupChunk === undefined ||
+    viteVersion === undefined
   )
     throw new Error(
-      "HTML build requires a snapshot, bound, App directory, format, asset base, entry directory, React flag, shell entry and startup chunk flag",
+      "HTML build requires a snapshot, bound, App directory, format, asset base, entry directory, React flag, shell entry, startup chunk flag and Vite version",
     );
   return {
     snapshot,
@@ -51,6 +55,7 @@ function programArguments() {
     reactEnabled,
     shellEntry,
     startupChunk,
+    viteVersion,
   };
 }
 const {
@@ -63,6 +68,7 @@ const {
   reactEnabled,
   shellEntry,
   startupChunk,
+  viteVersion,
 } = programArguments();
 const reactPlugins =
   reactEnabled === "true"
@@ -101,7 +107,10 @@ const chunkOutput =
   splitAssets && startupChunk === "true"
     ? {
         codeSplitting: {
-          groups: [{ name: "startup", tags: ["$initial" as const] }],
+          groups:
+            shellEntry === ""
+              ? [{ name: "startup", tags: ["$initial" as const] }]
+              : shellChunkGroups(join(snapshot, appDirectory, shellEntry)),
         },
       }
     : { inlineDynamicImports: !splitAssets };
@@ -114,8 +123,10 @@ const singleFilePlugins = splitAssets
     ];
 const maxBytes = Number(maximum);
 requireSupportedNode(process.versions.node, supportedNodeRange(manifest));
-if (version !== "8.2.2")
-  throw new Error("Captured Vite version differs from the recipe");
+if (version !== viteVersion)
+  throw new Error(
+    `This App installed Vite ${version}, but its build needs ${viteVersion}. Pin a Vite this Oyster builds with in devDependencies and update the lockfile.`,
+  );
 const result = await build({
   root: join(snapshot, entryDirectory),
   configFile: false,

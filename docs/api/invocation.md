@@ -107,11 +107,37 @@ This frame's one claimed-origin decision; never carried into another frame.
 
 ---
 
+### BackgroundOriginVerifier
+
+```ts
+type BackgroundOriginVerifier = (
+  claims,
+  origin,
+) => Promise<ClaimedJobAdmission>;
+```
+
+How a host checks one claimed origin: with its own key, or by asking the host
+that holds it.
+
+#### Parameters
+
+| Parameter | Type                                                 |
+| --------- | ---------------------------------------------------- |
+| `claims`  | `Parameters`\<_typeof_ `admitClaimedOrigin`\>\[`1`\] |
+| `origin`  | `BackgroundOrigin`                                   |
+
+#### Returns
+
+`Promise`\<`ClaimedJobAdmission`\>
+
+---
+
 ### InvocationGatePorts
 
 ```ts
 type InvocationGatePorts<Host> = Readonly<{
-  abortGuest: (cancelled) => Promise<void>;
+  abortGuest: (unusable) => Promise<void>;
+  guestSpent?: () => boolean;
   close: (frame) => Promise<void>;
   now?: () => number;
 }>;
@@ -687,11 +713,31 @@ claiming/settling.
 
 ---
 
+### verifyBackgroundOrigin()
+
+```ts
+function verifyBackgroundOrigin(key): BackgroundOriginVerifier;
+```
+
+The check of a host that holds the signing key.
+
+#### Parameters
+
+| Parameter | Type        |
+| --------- | ----------- |
+| `key`     | `CryptoKey` |
+
+#### Returns
+
+[`BackgroundOriginVerifier`](#backgroundoriginverifier)
+
+---
+
 ### admitBackgroundFrame()
 
 ```ts
 function admitBackgroundFrame(
-  key,
+  verify,
   frame,
   raw,
 ): Promise<
@@ -712,7 +758,7 @@ only its decision.
 
 | Parameter | Type                                                                                     |
 | --------- | ---------------------------------------------------------------------------------------- |
-| `key`     | `CryptoKey`                                                                              |
+| `verify`  | [`BackgroundOriginVerifier`](#backgroundoriginverifier)                                  |
 | `frame`   | [`InvocationFrame`](#invocationframe)\<[`BackgroundFrameState`](#backgroundframestate)\> |
 | `raw`     | `unknown`                                                                                |
 
@@ -732,10 +778,12 @@ function createInvocationGate<Host>(ports): InvocationGate<Host>;
 One Instance shares up to eight verified foreground reads; all other work runs
 alone in first-come order. Every finish fences its frame; the last live frame
 stops the native guest before closing authority and releasing admission. Binding
-checks alone cannot stop a timer mutating the facet's own SQLite. Revocation,
-expiry and a verified write preempting replay stop every live frame. Arrivals
-wait for a stopping guest. Once the opening deadline passes, new reads queue
-exclusively so the current cohort cannot be prolonged forever.
+checks alone cannot stop a timer mutating the facet's own SQLite. Revocation and
+a verified write preempting replay stop every live frame. A frame that fails or
+runs out of time ends alone: the calls beside it finish, nothing joins them, and
+the guest is replaced before the next frame. Arrivals wait for a stopping guest.
+Once the opening deadline passes, new reads queue exclusively so the current
+cohort cannot be prolonged forever.
 
 #### Type Parameters
 

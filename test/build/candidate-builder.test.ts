@@ -444,7 +444,7 @@ it.each([
     status: 403,
     body: "",
     reason:
-      "Team candidate report_failed; Caused by: the Hub refused the build report (HTTP 403)",
+      "the Hub refused the build report (HTTP 403) (Team candidate report_failed)",
   },
   {
     name: "bodyless 503",
@@ -452,7 +452,7 @@ it.each([
     status: 503,
     body: "",
     reason:
-      "Team candidate report_failed; Caused by: the Hub refused the build report (HTTP 503)",
+      "the Hub refused the build report (HTTP 503) (Team candidate report_failed)",
   },
   {
     name: "malformed refusal JSON",

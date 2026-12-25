@@ -825,16 +825,21 @@ export class ComputerDO
     const owners = createFleetBacking(this.state.storage).localOwners(
       this.#id(),
     );
-    return described.map((backend) => ({
-      id: backend.id,
-      kind: backend.kind,
-      status: backend.status,
-      queuePosition: null,
-      hostId: backend.hostId ?? null,
-      hostLabel: backend.hostLabel ?? null,
-      folderLabel: backend.folderLabel ?? null,
-      detachable: owners.get(backend.id) === actor,
-    }));
+    return described.map((backend) => {
+      const view = {
+        id: backend.id,
+        kind: backend.kind,
+        status: backend.status,
+        queuePosition: null,
+        hostId: backend.hostId ?? null,
+        hostLabel: backend.hostLabel ?? null,
+        folderLabel: backend.folderLabel ?? null,
+        detachable: owners.get(backend.id) === actor,
+      };
+      return backend.saveProblem === undefined
+        ? view
+        : { ...view, saveProblem: backend.saveProblem };
+    });
   }
 
   /** Attach the owner's machine; a replay of the same request returns it. */

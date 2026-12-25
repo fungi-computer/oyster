@@ -1200,6 +1200,7 @@ export function createStandaloneWorkflowHost(
           case "boot_browser_account_full":
           case "boot_browser_capacity_full":
           case "binding_unavailable":
+          case "git_unavailable":
           case "reentrant":
           case "conflicting_owner_state":
           case "invalid_owner_state":

@@ -20,6 +20,10 @@ import { appIdSchema, releaseSchema } from "@fungi.computer/puffball/effect";
 import { gitRepositoryNameSchema } from "@fungi.computer/puffball/git-representation";
 import type { TenantPrincipal, TenantScope } from "../tenant.js";
 import type { StandaloneComputerEnv } from "./computer.js";
+import type { WorkflowBindingEnv } from "./workflow-binding.js";
+
+/** The registry owns builds; a run's own library says what started it. */
+export type StandaloneAppBuildsEnv = StandaloneComputerEnv & WorkflowBindingEnv;
 
 /** The calling tenant's registry owns its App builds. */
 const buildRegistry = (env: StandaloneComputerEnv, scope: TenantScope) =>
@@ -117,6 +121,23 @@ function callerOwner(frame: InvocationFrame): TenantPrincipal {
   return { actor: subject.context.actor, role: "owner" };
 }
 
+/** A build started by a push counts only while its commit is main's newest. */
+async function startedByPush(
+  env: StandaloneAppBuildsEnv,
+  frame: InvocationFrame,
+): Promise<boolean> {
+  const { selection, subject } = frame.facts;
+  if (
+    subject.kind !== "call" ||
+    subject.context.workflow === undefined ||
+    selection.owner.kind !== "installation"
+  )
+    return false;
+  return env.WORKFLOW_RUNS.getByName(selection.owner.id).startedByPush(
+    subject.context.workflow.runId,
+  );
+}
+
 async function responseResult(
   response: Response,
 ): Promise<Readonly<{ status: number; body: unknown }>> {
@@ -125,7 +146,7 @@ async function responseResult(
 
 /** Called only after the Instance resolves the captured frame and current grants. */
 export async function dispatchAppsBuildsBinding(
-  env: StandaloneComputerEnv,
+  env: StandaloneAppBuildsEnv,
   scope: TenantScope,
   frame: InvocationFrame,
   props: FrameBindingProps,
@@ -246,6 +267,7 @@ export async function dispatchAppsBuildsBinding(
       };
       if (input.installationId !== undefined)
         request.workflow.installationId = input.installationId;
+      request.workflow.newestOnly = await startedByPush(env, frame);
     }
     let result;
     try {
@@ -321,6 +343,7 @@ export async function dispatchAppsBuildsBinding(
         release,
         requestedBy,
         frame.facts.selection.owner.id,
+        await startedByPush(env, frame),
       );
       frame.signal.throwIfAborted();
       return Schema.decodeUnknownSync(Schema.Json)(result);

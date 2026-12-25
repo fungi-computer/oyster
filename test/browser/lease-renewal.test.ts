@@ -45,6 +45,7 @@ function ledger(credit: number) {
   const used = () =>
     [...holds.values()].reduce((sum, { elapsedMs }) => sum + elapsedMs, 0);
   const own: BrowserMeter = {
+    covers: () => Promise.resolve(true),
     hold: ({ executionId, maxMs }) => {
       if (credit - used() - open().length * holdMs < maxMs)
         return Promise.reject(
@@ -82,6 +83,7 @@ function ledger(credit: number) {
     },
   };
   const meter: BrowserMeter = {
+    covers: () => Promise.resolve(true),
     hold: (input) => (script.hold ?? own.hold)(input),
     start: (input) => (script.start ?? own.start)(input),
     settle: (input) => (script.settle ?? own.settle)(input),

@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { releaseSchema } from "@fungi.computer/puffball/effect";
 import {
   isDeferredUiCheck,
+  lackedCheckBrowser,
   uiBootCheckOutcomeSchema,
   uiCheckProblem,
   type UiBootCheckOutcome,
@@ -40,7 +41,8 @@ export function reportUiCheck(
  * background. A caller hands every recorded outcome to `settle`: a deferred
  * one starts its check (never twice for one installation), anything else goes
  * to `report` at once. `report` hears each unproven screen once, in plain
- * words. `done` joins every started check; it never rejects, and an aborted
+ * words; `withoutBrowser` hears the ones only a missing browser left unproven.
+ * `done` joins every started check; it never rejects, and an aborted
  * signal ends the checks silently.
  */
 export class BackgroundUiChecks {
@@ -53,6 +55,7 @@ export class BackgroundUiChecks {
       signal: AbortSignal;
       /** Called with the problem sentence, or the check's failure reason. */
       report: (installationId: string, problem: string) => void;
+      withoutBrowser: (installationId: string) => void;
     }>,
   ) {}
 
@@ -61,15 +64,14 @@ export class BackgroundUiChecks {
     if (this.#started.has(installationId)) return;
     this.#started.add(installationId);
     if (!isDeferredUiCheck(outcome)) {
-      const problem = uiCheckProblem(outcome);
-      if (problem !== null) this.input.report(installationId, problem);
+      this.#tell(installationId, outcome);
       return;
     }
     const { signal, report } = this.input;
     const running = this.#run(installationId)
       .then(
-        (problem) => {
-          if (problem !== null) report(installationId, problem);
+        (outcome) => {
+          if (outcome !== null) this.#tell(installationId, outcome);
         },
         (cause: unknown) => {
           if (!signal.aborted)
@@ -92,8 +94,17 @@ export class BackgroundUiChecks {
     this.settle(installationId, { kind: "not_checked", code: "boot_deferred" });
   }
 
-  /** The unproven-screen problem the check found, or null when it passed. */
-  async #run(installationId: string): Promise<string | null> {
+  #tell(installationId: string, outcome: UiBootCheckOutcome): void {
+    if (lackedCheckBrowser(outcome)) {
+      this.input.withoutBrowser(installationId);
+      return;
+    }
+    const problem = uiCheckProblem(outcome);
+    if (problem !== null) this.input.report(installationId, problem);
+  }
+
+  /** What the check found, or null when there is nothing to tell from it. */
+  async #run(installationId: string): Promise<UiBootCheckOutcome | null> {
     const response = await fetch(
       new URL(
         `/api/installations/${encodeURIComponent(installationId)}/ui-check`,
@@ -105,15 +116,18 @@ export class BackgroundUiChecks {
         signal: this.input.signal,
       },
     );
-    if (response.status === 409)
-      return "the screen check is still running from your last try; it will report next time";
+    if (response.status === 409) {
+      this.input.report(
+        installationId,
+        "the screen check is still running from your last try; it will report next time",
+      );
+      return null;
+    }
     // The owner says no check is owed, including when a newer Release replaced it.
     if (response.status === 404) return null;
     if (!response.ok)
       throw new Error(`the check answered HTTP ${String(response.status)}`);
-    return uiCheckProblem(
-      uiBootCheckOutcomeSchema.parse(await response.json()),
-    );
+    return uiBootCheckOutcomeSchema.parse(await response.json());
   }
 
   /** The installations whose check has not finished yet. */

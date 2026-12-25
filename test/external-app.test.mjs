@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeAppPublisherRecipe } from "../src/build/effect.ts";
+import {
+  appViteVersions,
+  normalizeAppPublisherRecipe,
+  pinsCurrentToolchain,
+} from "../src/build/effect.ts";
+import {
+  appBuildRecipe,
+  readBuildManifest,
+} from "../src/build/build-manifest.ts";
 import * as Effect from "effect/Effect";
 import * as build from "../src/build/local-build.ts";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import process from "node:process";
+import { URL } from "node:url";
 
 test("an external npm App uses the canonical HTML and backend builder without a monorepo entry", () => {
   const captured = normalizeAppPublisherRecipe({
@@ -34,6 +43,49 @@ test("an external npm App uses the canonical HTML and backend builder without a 
   assert.equal(captured.recipe.entry, "index.html");
   assert.equal(captured.recipe.backend.entry, "src/backend/index.ts");
   assert.equal(captured.recipe.toolchain.vite, "8.2.2");
+});
+
+test("an npm App builds with the Vite it pins, from the first template to today's", async () => {
+  const template = JSON.parse(
+    await readFile(
+      new URL("../../create-fungi-app/template/package.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.equal(template.devDependencies.vite, appViteVersions.at(-1));
+  const pinned = (vite) =>
+    normalizeAppPublisherRecipe({
+      appId: "app_starter",
+      recipe: appBuildRecipe(
+        readBuildManifest(
+          JSON.stringify({
+            ...template,
+            devDependencies: { ...template.devDependencies, vite },
+          }),
+        ),
+        "",
+      ),
+    });
+  for (const vite of appViteVersions) {
+    const { recipe } = pinned(vite);
+    assert.equal(recipe.toolchain.vite, vite);
+    assert.equal(pinsCurrentToolchain(recipe), true);
+  }
+  // The recipe an Oyster stored for an App made with create-fungi-app 0.0.422.
+  // Another digest would refuse that App's next build.
+  assert.equal(
+    pinned("8.2.2").buildRecipeDigest,
+    "sha256:4b718e590c0c1f6da125b5aef912665e47f0419f4ff779b4e9e5c786e80138b8",
+  );
+  // Any other pin keeps the first template's recipe; its build names the Vite.
+  assert.equal(pinned("8.4.6").recipe.toolchain.vite, "8.2.2");
+  assert.equal(
+    pinsCurrentToolchain({
+      ...pinned("8.2.2").recipe,
+      toolchain: { ...pinned("8.2.2").recipe.toolchain, vite: "8.4.6" },
+    }),
+    false,
+  );
 });
 
 test("local App authoring captures saved files without changing customer Git history or capturing secrets", async () => {
@@ -80,7 +132,7 @@ test("an npm App builds with Oyster's own npm, whatever npm the person has", asy
     const app = join(directory, "app");
     await mkdir(bin);
     await mkdir(app);
-    // The npm that Node 24.24 brings; it must never be asked.
+    // The npm that Node 24.24 brings; it must never build.
     await writeFile(join(bin, "npm"), "#!/bin/sh\necho 11.21.3\n", {
       mode: 0o755,
     });

@@ -12,6 +12,7 @@ import {
   trialStateDirectory,
   trialWorkerConfigurationFile,
 } from "./try-custody.js";
+import { portFree } from "./free-port.js";
 import { TryError } from "./try-error.js";
 
 // What a trial folder holds, and who may change it. The files a person deploys
@@ -87,6 +88,10 @@ export async function linkTrialSettings(directory: string): Promise<void> {
   }
 }
 
+/** One argument of a command a person can paste into a shell. */
+export const quote = (value: string) =>
+  "'" + value.replaceAll("'", "'\"'\"'") + "'";
+
 const originFile = (directory: string) => join(directory, ".oyster", "origin");
 const trialOrigin = (port: number) => `http://127.0.0.1:${String(port)}`;
 
@@ -127,6 +132,20 @@ export async function claimTrialPort(
   await mkdir(join(directory, ".oyster"), { recursive: true });
   await writeFile(originFile(directory), `${trialOrigin(port)}\n`);
   return trialOrigin(port);
+}
+
+/** Refuse work on saved data that a running Oyster may be writing. */
+export async function requireStoppedTrial(
+  directory: string,
+  next: string,
+): Promise<void> {
+  const port = await trialDataPort(directory);
+  if (port !== undefined && port !== null && !(await portFree(port)))
+    throw new TryError(
+      "port_unavailable",
+      `A program is using port ${String(port)}, so this Oyster may still be running.`,
+      next,
+    );
 }
 
 /** The one place a trial's saved data is deleted. */

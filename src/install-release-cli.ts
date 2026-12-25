@@ -5,7 +5,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 import { Cli } from "@fungi.computer/lantern";
 import { installationSchema } from "./apps/installation.js";
-import { installPreviewNotes } from "./install-preview.js";
+import { installPreviewNotes, installQuestion } from "./install-preview.js";
 import { isWaitingForOwner, needsConsentMessage } from "./instance-refusal.js";
 import { installRelease, previewRelease } from "./pack.js";
 
@@ -79,7 +79,7 @@ export async function installReleaseCommand(
     ui.note(note.title, [...note.lines]);
   if (values.yes !== true) {
     const answer = await ui.confirm({
-      message: `Install ${String(previews.length)} App${previews.length === 1 ? "" : "s"} with these permissions?`,
+      message: installQuestion(previews),
     });
     if (answer !== true)
       throw new Error(

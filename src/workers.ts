@@ -173,6 +173,7 @@ import {
   regionAdmissionRequest,
   assertBackgroundBinding,
   admitBackgroundFrame,
+  verifyBackgroundOrigin,
   type BackgroundFrameState,
   type InvocationFacts,
   type InvocationFrame,
@@ -1156,7 +1157,11 @@ export const oysterBindings: OysterBindingTable<OysterWorkerEnv> = {
         return { kind: "refused", code: "access_changed" };
       const key = await host.backgroundOriginKey();
       frame.signal.throwIfAborted();
-      const decision = await admitBackgroundFrame(key, frame, origin);
+      const decision = await admitBackgroundFrame(
+        verifyBackgroundOrigin(key),
+        frame,
+        origin,
+      );
       frame.signal.throwIfAborted();
       return decision;
     },

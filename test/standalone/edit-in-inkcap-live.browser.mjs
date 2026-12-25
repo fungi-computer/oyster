@@ -16,6 +16,7 @@ import {
   launchIsolatedChromium,
   portsOf,
 } from "../../../../tooling/proof-runner/isolated-chromium.mjs";
+import { fileContent } from "@fungi.computer/agar/roles/files";
 import { installRelease } from "@fungi.computer/oyster/pack";
 import { mintComputerRequestId } from "@fungi.computer/computer-contract";
 import { startTrialComputer } from "../../dist/standalone/trial-computer.js";
@@ -32,6 +33,7 @@ import {
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
+const projectFilesOnly = process.env.EDIT_IN_INKCAP_PROJECT_FILES_ONLY === "1";
 const shots = process.env.EDIT_IN_INKCAP_SHOTS;
 assert.ok(shots, "Set EDIT_IN_INKCAP_SHOTS to the review screenshot directory");
 await mkdir(shots, { recursive: true });
@@ -180,6 +182,30 @@ async function restoreApp(page, name) {
   }
 }
 
+async function readReadme() {
+  const response = await globalThis.fetch(
+    `${origin}/apps/bonsai/methods/files.read`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        repo: "koi-pond",
+        ref: "main",
+        path: "README.md",
+      }),
+    },
+  );
+  assert.equal(
+    response.status,
+    200,
+    "The ordinary member door must read the real repository file",
+  );
+  return fileContent.parse(await response.json());
+}
+
 async function runProof() {
   try {
     let ready = false;
@@ -195,47 +221,50 @@ async function runProof() {
       if (!ready) await delay(250);
     }
     assert.ok(ready, "Local Oyster did not start");
-    // A person's Team has a Computer; attach the same local one oyster try
-    // attaches, from this tree's packed install as the trial proofs do, so
-    // Inkcap's Explorer shows its files rather than "Computer offline".
-    const packing = globalThis.performance.now();
-    const bootstrap = `${work}/trial-bootstrap`;
-    await mkdir(`${bootstrap}/tarballs`, { recursive: true });
-    await installPackedTrial(
-      bootstrap,
-      await packTrialTree(`${bootstrap}/tarballs`),
-    );
-    const runtimeCli = `${bootstrap}/node_modules/@fungi.computer/oyster/dist/local-computer/dist/computer-cli.js`;
-    await chmod(runtimeCli, 0o755);
-    process.env.FUNGI_LOCAL_COMPUTER = runtimeCli;
-    const attaching = globalThis.performance.now();
-    computer = await startTrialComputer({
-      directory: `${work}/trial`,
-      url: origin,
-      key,
-      signal: new globalThis.AbortController().signal,
-    });
-    // The owner's Start (Tourtois Computers' own route) answers running once
-    // the attached machine serves the Team's Computer.
-    const started = await globalThis.fetch(
-      `${origin}/api/computers/workspace/start`,
-      { method: "POST", headers: { Authorization: `Bearer ${key}` } },
-    );
-    assert.equal(started.status, 200, await started.clone().text());
-    assert.deepEqual(await started.json(), { state: "running" });
-    // The fleet's own name for the Computer, which the Explorer root must show.
-    const fleet = await globalThis.fetch(`${origin}/api/computers`, {
-      headers: { Authorization: `Bearer ${key}` },
-    });
-    assert.equal(fleet.status, 200, await fleet.clone().text());
-    const { computers } = await fleet.json();
-    const workspaceName = computers.find(
-      (entry) => entry.computerId === "workspace",
-    )?.name;
-    assert.ok(workspaceName, "the fleet names the workspace Computer");
-    log(
-      `Local Computer: packed in ${String(Math.round(attaching - packing))} ms, running in ${String(Math.round(globalThis.performance.now() - attaching))} ms`,
-    );
+    let workspaceName;
+    if (!projectFilesOnly) {
+      // A person's Team has a Computer; attach the same local one oyster try
+      // attaches, from this tree's packed install as the trial proofs do, so
+      // Inkcap's Explorer shows its files rather than "Computer offline".
+      const packing = globalThis.performance.now();
+      const bootstrap = `${work}/trial-bootstrap`;
+      await mkdir(`${bootstrap}/tarballs`, { recursive: true });
+      await installPackedTrial(
+        bootstrap,
+        await packTrialTree(`${bootstrap}/tarballs`),
+      );
+      const runtimeCli = `${bootstrap}/node_modules/@fungi.computer/oyster/dist/local-computer/dist/computer-cli.js`;
+      await chmod(runtimeCli, 0o755);
+      process.env.FUNGI_LOCAL_COMPUTER = runtimeCli;
+      const attaching = globalThis.performance.now();
+      computer = await startTrialComputer({
+        directory: `${work}/trial`,
+        url: origin,
+        key,
+        signal: new globalThis.AbortController().signal,
+      });
+      // The owner's Start (Tourtois Computers' own route) answers running once
+      // the attached machine serves the Team's Computer.
+      const started = await globalThis.fetch(
+        `${origin}/api/computers/workspace/start`,
+        { method: "POST", headers: { Authorization: `Bearer ${key}` } },
+      );
+      assert.equal(started.status, 200, await started.clone().text());
+      assert.deepEqual(await started.json(), { state: "running" });
+      // The fleet's own name for the Computer, which the Explorer root must show.
+      const fleet = await globalThis.fetch(`${origin}/api/computers`, {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      assert.equal(fleet.status, 200, await fleet.clone().text());
+      const { computers } = await fleet.json();
+      workspaceName = computers.find(
+        (entry) => entry.computerId === "workspace",
+      )?.name;
+      assert.ok(workspaceName, "the fleet names the workspace Computer");
+      log(
+        `Local Computer: packed in ${String(Math.round(attaching - packing))} ms, running in ${String(Math.round(globalThis.performance.now() - attaching))} ms`,
+      );
+    }
     for (const installationId of installations) {
       const installed = await installRelease({
         directory: releases.get(installationId),
@@ -261,40 +290,42 @@ async function runProof() {
       ownerKeyFile: keyFile,
       phase: "prepare",
     });
-    // A Team's Computer already holds the person's files before they open
-    // Inkcap: seed a text file through Inkcap's own writeFile method and a video
-    // (which that method cannot carry; it is UTF-8 text only) through the
-    // Computer's direct content door, before opening Inkcap on the
-    // Computer rather than through a repository handoff.
-    const auth = { Authorization: `Bearer ${key}` };
-    const markdown = "# Notes\n\nSeeded for the demo E2E proof.\n";
-    const wroteNotes = await globalThis.fetch(
-      `${origin}/apps/inkcap/methods/writeFile`,
-      {
-        method: "POST",
-        headers: { ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          path: "/workspace/notes.md",
-          content: markdown,
-        }),
-      },
-    );
-    const notesReply = await wroteNotes.text();
-    assert.equal(wroteNotes.status, 200, notesReply);
-    // Inkcap's CC0 test clip; read, not fetched, and never committed a
-    // second time here.
-    const clip = await readFile(
-      `${repository}apps/inkcap/test/fixtures/flower.mp4`,
-    );
-    const wroteClip = await globalThis.fetch(
-      `${origin}/files/content?path=/workspace/clip.mp4`,
-      {
-        method: "PUT",
-        headers: { ...auth, "X-Oyster-Installation": "inkcap" },
-        body: clip,
-      },
-    );
-    assert.equal(wroteClip.status, 204, await wroteClip.text());
+    if (!projectFilesOnly) {
+      // A Team's Computer already holds the person's files before they open
+      // Inkcap: seed a text file through Inkcap's own writeFile method and a video
+      // (which that method cannot carry; it is UTF-8 text only) through the
+      // Computer's direct content door, before opening Inkcap on the
+      // Computer rather than through a repository handoff.
+      const auth = { Authorization: `Bearer ${key}` };
+      const markdown = "# Notes\n\nSeeded for the demo E2E proof.\n";
+      const wroteNotes = await globalThis.fetch(
+        `${origin}/apps/inkcap/methods/writeFile`,
+        {
+          method: "POST",
+          headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            path: "/workspace/notes.md",
+            content: markdown,
+          }),
+        },
+      );
+      const notesReply = await wroteNotes.text();
+      assert.equal(wroteNotes.status, 200, notesReply);
+      // Inkcap's CC0 test clip; read, not fetched, and never committed a
+      // second time here.
+      const clip = await readFile(
+        `${repository}apps/inkcap/test/fixtures/flower.mp4`,
+      );
+      const wroteClip = await globalThis.fetch(
+        `${origin}/files/content?path=/workspace/clip.mp4`,
+        {
+          method: "PUT",
+          headers: { ...auth, "X-Oyster-Installation": "inkcap" },
+          body: clip,
+        },
+      );
+      assert.equal(wroteClip.status, 204, await wroteClip.text());
+    }
     browser = await launchIsolatedChromium(chromium, portsOf(origin), {
       headless: true,
     });
@@ -335,6 +366,11 @@ async function runProof() {
         await page.screenshot({
           path: `${shots}/bonsai-code-${width}-${theme}.png`,
         });
+        const source = await readReadme();
+        assert.ok(
+          source.text,
+          "Real Git must contain a README before opening Inkcap",
+        );
         await edit.click();
         const inkcap = appFrame(page, "Inkcap");
         const editor = inkcap.getByRole("textbox", {
@@ -342,6 +378,10 @@ async function runProof() {
           exact: true,
         });
         await expect(editor).toBeVisible({ timeout: 30_000 });
+        await expect(editor).toHaveText(source.text, {
+          useInnerText: true,
+          timeout: 30_000,
+        });
         await page.screenshot({
           path: `${shots}/inkcap-open-${width}-${theme}.png`,
         });
@@ -372,6 +412,23 @@ async function runProof() {
           await sync.click();
         }
         await expect(unsynced).toHaveCount(0, { timeout: 60_000 });
+        await expect
+          .poll(
+            async () => {
+              const saved = await readReadme();
+              return (
+                saved.pending === undefined &&
+                saved.text?.startsWith(source.text) === true &&
+                saved.text.includes(line)
+              );
+            },
+            {
+              timeout: 60_000,
+              message:
+                "Real Git must contain the person's editor change with no pending edit",
+            },
+          )
+          .toBe(true);
         await page.screenshot({
           path: `${shots}/bonsai-synced-${width}-${theme}.png`,
         });
@@ -383,6 +440,18 @@ async function runProof() {
         );
         await page.close();
       }
+
+    if (projectFilesOnly) {
+      assert.deepEqual(
+        errors,
+        [],
+        "The repository handoff must have no page errors",
+      );
+      log(
+        `PASS Oyster project files: real README read and saved, ${String(run)} size/theme variants. Shots: ${shots}`,
+      );
+      return true;
+    }
 
     // Row 10, 52 (local part), 53, 54: the History tab, Inkcap's own
     // Computer Explorer (no repository open request, unlike the handoff
@@ -619,7 +688,7 @@ async function runProof() {
         })),
       );
       await writeFile(
-        `${work}/browser-dom.json`,
+        `${shots}/browser-dom.json`,
         redact(JSON.stringify(frames, null, 2)),
       );
     }
@@ -633,7 +702,7 @@ async function runProof() {
     worker.kill("SIGTERM");
     await stopped;
     await provider.close();
-    await writeFile(`${work}/worker.log`, redact(output), { mode: 0o600 });
+    await writeFile(`${shots}/worker.log`, redact(output), { mode: 0o600 });
   }
 }
 if (await runProof()) proofWork.pass();

@@ -25,12 +25,35 @@ import { CloudBrowserUpstreamError } from "./errors.js";
  */
 
 export type AcquireOptions = Readonly<{
-  /** Agent admission identity; absent for host boot checks. */
-  teamId?: string;
+  /** The place taken in the host's `line`; absent when the host has none. */
+  reservation?: string;
   /** Browser Run idle keep-alive (10s–20min); Chromium has no equivalent. */
   keepAliveMs: number;
   /** Browser Run provider guardrail; Chromium relies on its caller's URL gate. */
   allowedDomains?: readonly string[];
+}>;
+
+/**
+ * The line for a host whose browsers can all be in use. `take` waits, without
+ * a time limit, until a browser is free for this caller and keeps it for them;
+ * it ends early only when `signal` aborts or `onWait` throws, and then leaves
+ * the line.
+ */
+export type BrowserLine = Readonly<{
+  /** Wait for a turn; the answer names the place kept for this caller. */
+  take: (
+    request: Readonly<{
+      /** The Team that waits; absent for host boot checks. */
+      teamId?: string;
+      /** When this caller first asked, so asking again keeps its place. */
+      askedAt: number;
+      /** Called after every ask that found no free browser. */
+      onWait?: () => Promise<void> | void;
+    }>,
+    signal: AbortSignal,
+  ) => Promise<string>;
+  /** Free a taken place that no provider session was asked for. */
+  giveBack: (reservation: string) => Promise<void>;
 }>;
 
 /**
@@ -39,6 +62,8 @@ export type AcquireOptions = Readonly<{
  * moment it exists, including when its CDP connect then fails.
  */
 export type BrowserSessions = Readonly<{
+  /** Present when browsers are shared; `create` then needs its reservation. */
+  line?: BrowserLine;
   /** Create one provider session; resolves its provider id. @internal */
   create: (options: AcquireOptions, signal: AbortSignal) => Promise<string>;
   /** Connect the CDP socket of a created session, bounded by `signal`. @internal */

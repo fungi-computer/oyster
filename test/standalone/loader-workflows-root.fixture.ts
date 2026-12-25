@@ -15,15 +15,6 @@ export class StandaloneWorkflowRuns extends WorkflowRuns {
       ...env,
       // Webhook signing keys rest only in the library's envelope.
       OYSTER_CREDENTIAL_KEY: "E".repeat(43),
-      WORKFLOW_WEBHOOK_POLICY: {
-        limits: {
-          bodyBytes: 64 * 1024,
-          headerBytes: 16 * 1024,
-          headerCount: 64,
-          readMilliseconds: 5000,
-        },
-        concurrency: { hostConcurrency: 20, bindingConcurrency: 4 },
-      },
     });
     const setAlarm = ctx.storage.setAlarm.bind(ctx.storage);
     let loseWakeAcknowledgement = true;

@@ -1,3 +1,8 @@
+import {
+  readAppMethodInput,
+  AppMethodInputTooLarge,
+} from "./apps/method-input.js";
+import { callMemberApp, hasMemberAppCalls } from "./apps/member-call.js";
 import { installationDeadlineMs } from "./installation-progress.js";
 import {
   AppMethodRefused,
@@ -622,24 +627,6 @@ const installRequestSchema = Schema.Struct({
   ),
 });
 const maxBackendBody = 1024 * 1024;
-const maxMethodBody = 64 * 1024;
-class MethodBodyTooLarge extends Error {}
-
-async function methodInput(request: Request): Promise<OysterJson> {
-  let bytes = 0;
-  const body = request.body?.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        bytes += chunk.byteLength;
-        if (bytes > maxMethodBody) throw new MethodBodyTooLarge();
-        controller.enqueue(chunk);
-      },
-    }),
-  );
-  return Schema.decodeUnknownSync(Schema.Json)(
-    await new Response(body ?? null).json(),
-  );
-}
 
 function escapeHtml(value: string): string {
   return value
@@ -742,10 +729,13 @@ function noStoreRefusal(status: number, error: string): Response {
 /** An App's typed refusal keeps its code and caller-facing message. */
 function methodResponse(reply: AppMethodReply): Response {
   return reply.kind === "ok"
-    ? Response.json(reply.value)
+    ? Response.json(reply.value, { headers: { "cache-control": "no-store" } })
     : Response.json(
         { error: reply.code, message: reply.message },
-        { status: appMethodRefusalStatus[reply.code] },
+        {
+          status: appMethodRefusalStatus[reply.code],
+          headers: { "cache-control": "no-store" },
+        },
       );
 }
 
@@ -1888,7 +1878,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       )
         return refusal(422, "invalid_release");
       return Response.json({
-        name: release.appId,
+        name: appDisplayName(declaration) ?? release.appId,
         capabilities: declaration.capabilities,
         update:
           // A deleted id is retired: installing it again is a fresh install.
@@ -2256,9 +2246,9 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         return noStoreRefusal(404, "This App declares no methods");
       let input: OysterJson;
       try {
-        input = await methodInput(context.req.raw);
+        input = await readAppMethodInput(context.req.raw);
       } catch (error) {
-        return error instanceof MethodBodyTooLarge
+        return error instanceof AppMethodInputTooLarge
           ? noStoreRefusal(413, "Request too large")
           : noStoreRefusal(400, "Method input must be JSON");
       }
@@ -2801,21 +2791,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         capabilities.push({ id, version, base, methods });
       }
     }
-    if (
-      principal.actor.kind === "member" &&
-      (declaration?.calls?.length ?? 0) > 0 &&
-      declaration?.calls?.some((call) =>
-        call.methods.some(
-          (method) =>
-            admits(facts, {
-              kind: "capability-route",
-              capability: "apps.call",
-              operation: appCallOperation(call.appId, method),
-              effect: "write",
-            }).kind === "admitted",
-        ),
-      )
-    ) {
+    if (hasMemberAppCalls(facts)) {
       capabilities.push({
         ...appCallsDescriptor,
         base: `/apps/${encodeURIComponent(installation.installationId)}/calls/`,
@@ -3154,9 +3130,9 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     if (release.api === null) return methodRefusal("not_offered");
     let input: OysterJson;
     try {
-      input = await methodInput(request);
+      input = await readAppMethodInput(request);
     } catch (error) {
-      if (error instanceof MethodBodyTooLarge)
+      if (error instanceof AppMethodInputTooLarge)
         return methodRefusal("request_too_large");
       return methodRefusal("invalid_argument");
     }
@@ -3197,6 +3173,10 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         return statedInstanceRefusal({ code: cause.code });
       throw cause;
     }
+    if (recheck !== undefined) {
+      const current = await recheck();
+      if (current instanceof Response) return current;
+    }
     const result = await host.instances
       .get(selectionOf(installation).instanceId, limits)
       .call(facts, release.api, name, input);
@@ -3227,98 +3207,71 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     "/apps/:caller/calls/:appId/:method",
     member(),
     async (context, { principal }) => {
-      const caller = await host.installations.get(context.req.param("caller"));
-      if (caller?.status !== "enabled") return refusal(404, "Not found");
       const appId = context.req.param("appId");
       const method = context.req.param("method");
-      const allows = async (
+      let currentPrincipal: TenantPrincipal = principal;
+      const select = async (
         installation: Installation,
         member: TenantPrincipal,
       ) => {
         const release = await releaseOf(installation.release);
-        if (
-          !release.declaration?.calls?.some(
-            (call) => call.appId === appId && call.methods.includes(method),
-          )
-        )
-          return false;
-        return (
-          admits(await gateFacts(installation, release, member), {
-            kind: "capability-route",
-            capability: "apps.call",
-            operation: appCallOperation(appId, method),
-            effect: "write",
-          }).kind === "admitted"
-        );
+        return {
+          id: installation.installationId,
+          releaseId: installation.release.releaseId,
+          facts: await gateFacts(installation, release, member),
+          value: { installation, release },
+        };
       };
-      if (!(await allows(caller, principal)))
-        return refusal(403, "app_call_not_allowed");
-      const targets = (await host.installations.list()).filter(
-        (installation) =>
-          installation.status === "enabled" &&
-          installation.release.appId === appId,
-      );
-      if (targets.length !== 1)
-        return refusal(
-          409,
-          targets.length === 0
-            ? "app_call_target_unavailable"
-            : "app_call_target_ambiguous",
-        );
-      const target = targets[0];
-      if (target === undefined)
-        return refusal(409, "app_call_target_unavailable");
-      const release = await releaseOf(target.release);
-      const admittedMember = invocationCallerContext(
-        principal,
-        host.computerId ?? null,
-        host.tenantId,
-      );
-      const recheck = async (): Promise<TenantPrincipal | Response> => {
-        const fresh = await host.auth.resolve(admittedMember.actor);
-        if (fresh === null) return refusal(403, "app_call_member_only");
-        const currentMember = invocationCallerContext(
-          fresh,
-          host.computerId ?? null,
-          host.tenantId,
-        );
-        if (
-          currentMember.actor.kind !== "member" ||
-          currentMember.actor.memberId !== oysterPrincipalId(principal) ||
-          currentMember.role !== admittedMember.role
-        )
-          return refusal(403, "app_call_member_only");
-        const [currentCaller, currentTarget] = await Promise.all([
-          host.installations.get(caller.installationId),
-          host.installations.get(target.installationId),
-        ]);
-        if (
-          currentCaller?.status !== "enabled" ||
-          currentCaller.authority.authorityVersion !==
-            caller.authority.authorityVersion ||
-          currentCaller.release.artifact.artifactDigest !==
-            caller.release.artifact.artifactDigest ||
-          !(await allows(currentCaller, fresh))
-        )
-          return refusal(403, "app_call_not_allowed");
-        if (
-          currentTarget?.status !== "enabled" ||
-          currentTarget.authority.authorityVersion !==
-            target.authority.authorityVersion ||
-          currentTarget.release.releaseId !== target.release.releaseId ||
-          currentTarget.release.artifact.artifactDigest !==
-            target.release.artifact.artifactDigest
-        )
-          return refusal(403, "stale_authority");
-        return fresh;
-      };
-      return executeMethod(
-        target,
-        release,
-        principal,
+      return callMemberApp(
+        {
+          principal: {
+            actor: principal.actor,
+            role: "role" in principal ? principal.role : null,
+          },
+          async read(includeTargets) {
+            const fresh = await host.auth.resolve(
+              invocationCallerContext(
+                principal,
+                host.computerId ?? null,
+                host.tenantId,
+              ).actor,
+            );
+            if (fresh === null)
+              return { principal: null, caller: null, targets: [] };
+            currentPrincipal = fresh;
+            const caller = await host.installations.get(
+              context.req.param("caller"),
+            );
+            const rows = includeTargets
+              ? (await host.installations.list()).filter(
+                  (row) =>
+                    row.status === "enabled" && row.release.appId === appId,
+                )
+              : [];
+            return {
+              principal: {
+                actor: fresh.actor,
+                role: "role" in fresh ? fresh.role : null,
+              },
+              caller:
+                caller?.status === "enabled"
+                  ? await select(caller, fresh)
+                  : null,
+              targets: await Promise.all(rows.map((row) => select(row, fresh))),
+            };
+          },
+          execute: ({ installation, release }, recheck) =>
+            executeMethod(
+              installation,
+              release,
+              currentPrincipal,
+              method,
+              context.req.raw,
+              async () => (await recheck()) ?? currentPrincipal,
+            ),
+        },
+        appId,
         method,
-        context.req.raw,
-        recheck,
       );
     },
   );

@@ -1,11 +1,17 @@
+import {
+  webhookControlInputSchema,
+  webhookControlReplySchema,
+} from "@fungi.computer/workflows-wire";
 import { defineIdFamily } from "@fungi.computer/cairn/id";
 import { z } from "zod";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import {
   armedWorkflowTriggerSchema,
   workflowTriggerTargetSchema,
   type createTeamWorkflowRuns,
+  type WebhookBacklog,
   type createTeamWorkflowTriggers,
   type WorkflowInstallationAuthority,
   type WorkflowTriggerTarget,
@@ -19,9 +25,7 @@ import {
 import {
   workflowWebhookIngress,
   type WebhookAdmission,
-  type WebhookIngressLimits,
 } from "./webhook-ingress.js";
-import { workflowWebhookAbuse } from "./webhook-abuse.js";
 import { credentialMigration002 } from "./credential-migration-002.js";
 
 const ids = defineIdFamily({
@@ -31,6 +35,7 @@ const ids = defineIdFamily({
 });
 const cargoSchema = z.strictObject({
   binding: armedWorkflowTriggerSchema,
+  eventId: z.string().min(1).max(256),
   body: z.json(),
   headers: z.partialRecord(
     z.enum(["content-type", "x-github-event"]),
@@ -38,6 +43,8 @@ const cargoSchema = z.strictObject({
   ),
 });
 const bindingId = z.string().min(1).max(256);
+/** An event normally starts within seconds; five minutes is falling behind. */
+const backlogMilliseconds = 5 * 60 * 1000;
 export const workflowWebhookCommandSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z.literal("create"),
@@ -92,6 +99,14 @@ export async function workflowWebhookControlResponse<Principal>(
   return Response.json(result, { headers: { "cache-control": "no-store" } });
 }
 
+/** Host-attested caller facts, never fields accepted from App arguments. */
+export type WorkflowWebhookCaller = Readonly<{
+  memberId: string | null;
+  workflow: boolean;
+  installationId: string;
+  computerId: string | null;
+}>;
+
 /**
  * Host-owned composition: custody verifies, Braid reserves/maps/starts, and the
  * host's ordinary idempotent launch ensures its recorded engine instance.
@@ -107,8 +122,10 @@ export function createWorkflowWebhooks<Principal>(
       ReturnType<typeof createTeamWorkflowRuns>,
       | "reserveWebhookDelivery"
       | "pendingWebhookDeliveries"
+      | "webhookBacklogs"
       | "completeWebhookDelivery"
       | "nextWebhookWake"
+      | "lastWebhookDelivery"
       | "graph"
     >;
     triggers: Pick<
@@ -116,11 +133,11 @@ export function createWorkflowWebhooks<Principal>(
       "arm" | "fire"
     >;
     launch: Parameters<typeof createTeamWorkflowTriggers>[0]["launch"];
-    abuse: Omit<Parameters<typeof workflowWebhookAbuse>[0], "scope">;
-    limits: WebhookIngressLimits;
     /** Recompute the native alarm from ALL host-owned wake sources. */
     wake(): Promise<void>;
     reportFailure(): void;
+    /** Tells the operator that a webhook falls behind; nobody is refused. */
+    reportBacklog(backlog: WebhookBacklog): void;
   },
 ) {
   // Migration 002 seals plaintext keys before any row is read or written.
@@ -136,15 +153,23 @@ export function createWorkflowWebhooks<Principal>(
       if (Result.isFailure(sealed)) options.reportFailure();
     },
   );
-  const abuse = workflowWebhookAbuse({
-    ...options.abuse,
-    scope: options.scope,
-  });
   let recovering = false;
+  const backlogReported = new Map<string, number>();
+  const reportBacklogs = () => {
+    const at = options.now();
+    for (const backlog of options.runs.webhookBacklogs(
+      options.scope,
+      backlogMilliseconds,
+    )) {
+      const last = backlogReported.get(backlog.bindingId);
+      if (last !== undefined && at - last < backlogMilliseconds) continue;
+      backlogReported.set(backlog.bindingId, at);
+      options.reportBacklog(backlog);
+    }
+  };
   const nextWake = () => options.runs.nextWebhookWake(options.scope);
   const receive = workflowWebhookIngress({
-    limits: options.limits,
-    hostLease: () => abuse.hostLease(),
+    known: (bindingId) => custody.verification.isActive(bindingId),
     reportReadFailure: () => {
       options.reportFailure();
     },
@@ -152,19 +177,24 @@ export function createWorkflowWebhooks<Principal>(
       options.reportFailure();
     },
     async deliver(delivery) {
-      if (!(await abuse.bindingAdmission(delivery.bindingId)))
-        return { status: "refused" };
       const verified = await custody.verification.verify(delivery);
-      if (verified.status !== "ok") return { status: "refused" };
-      const body = z
-        .json()
-        .parse(
-          JSON.parse(
-            new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
-              delivery.body,
-            ),
-          ),
-        );
+      if (verified.status !== "ok")
+        return { status: "refused", reason: "authentication_failed" };
+      let text: string;
+      try {
+        text = new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: false,
+        }).decode(delivery.body);
+      } catch {
+        return { status: "refused", reason: "invalid_payload" };
+      }
+      const decoded = Schema.decodeUnknownResult(
+        Schema.fromJsonString(Schema.Json),
+      )(text);
+      if (decoded._tag === "Failure")
+        return { status: "refused", reason: "invalid_payload" };
+      const body = decoded.success;
       const headers = Object.fromEntries(
         ["content-type", "x-github-event"].flatMap((name) => {
           const value = delivery.headers.get(name);
@@ -173,12 +203,12 @@ export function createWorkflowWebhooks<Principal>(
       );
       const cargo = cargoSchema.parse({
         binding: verified.binding,
+        eventId: verified.senderEventId,
         body,
         headers,
       });
       const reserved = options.transactionSync(() => {
-        if (!custody.verification.isActive(delivery.bindingId))
-          return { kind: "refused" as const };
+        if (!custody.verification.isActive(delivery.bindingId)) return null;
         return options.runs.reserveWebhookDelivery({
           scope: {
             installationId: cargo.binding.installationId,
@@ -192,10 +222,10 @@ export function createWorkflowWebhooks<Principal>(
             eventId: verified.eventId,
           },
           cargo: z.json().parse(cargo),
-          limits: abuse.concurrency,
         });
       });
-      if (reserved.kind === "refused") return { status: "refused" };
+      if (reserved === null)
+        return { status: "refused", reason: "binding_unavailable" };
       const accepted: WebhookAdmission = {
         status: "accepted",
         deliveryId: reserved.reservationId,
@@ -211,7 +241,7 @@ export function createWorkflowWebhooks<Principal>(
       return accepted;
     },
   });
-  return {
+  const webhooks = {
     receive,
     nextWake,
     async create(
@@ -231,11 +261,14 @@ export function createWorkflowWebhooks<Principal>(
       );
       if (armed.kind !== "armed") return armed;
       if (armed.trigger.on !== "webhook") return { kind: "refused" as const };
-      return custody.create(
-        principal,
-        ids.binding.generate(),
-        verifier,
-        armed.binding,
+      return (
+        (await custody.rearm(principal, verifier, armed.binding)) ??
+        custody.create(
+          principal,
+          ids.binding.generate(),
+          verifier,
+          armed.binding,
+        )
       );
     },
     rotate: (principal: Principal, bindingId: string) =>
@@ -246,6 +279,80 @@ export function createWorkflowWebhooks<Principal>(
       custody.revoke(principal, bindingId),
     list: (principal: Principal, after: string | null = null) =>
       custody.list(principal, after),
+    /** Owner-only App controls share custody and arming with the host HTTP controls. */
+    async appControl(
+      principal: Principal,
+      raw: unknown,
+      frame: WorkflowWebhookCaller & {
+        authority(): Promise<WorkflowInstallationAuthority>;
+        endpoint(bindingId: string): string;
+      },
+    ): Promise<z.output<typeof webhookControlReplySchema>> {
+      const refused = {
+        kind: "refused" as const,
+        reason: "You do not have permission to manage workflow webhooks.",
+      };
+      if (frame.workflow)
+        return {
+          kind: "refused",
+          reason:
+            "Manage signing keys directly in the App, not from a workflow run.",
+        };
+      const ownerId = await options.owner(principal);
+      if (
+        frame.memberId === null ||
+        ownerId === null ||
+        ownerId !== frame.memberId
+      )
+        return refused;
+      const command = webhookControlInputSchema.parse(raw);
+      if (command.operation === "create") {
+        if (frame.computerId === null)
+          return {
+            kind: "refused" as const,
+            reason: "Choose a Computer before creating a webhook.",
+          };
+        const result = await webhooks.create(
+          principal,
+          { ...command.target, installationId: frame.installationId },
+          frame.computerId,
+          await frame.authority(),
+          command.verifier,
+        );
+        return webhookControlReplySchema.parse(
+          result.kind === "created" || result.kind === "kept"
+            ? { ...result, url: frame.endpoint(result.bindingId) }
+            : result,
+        );
+      }
+      if (command.operation === "list") {
+        const page = await custody.list(
+          principal,
+          command.after,
+          frame.installationId,
+        );
+        return webhookControlReplySchema.parse({
+          ...page,
+          bindings: page.bindings.map((row) => ({
+            ...row,
+            url: frame.endpoint(row.bindingId),
+            lastDelivery: options.runs.lastWebhookDelivery(
+              options.scope,
+              row.bindingId,
+            ),
+          })),
+        });
+      }
+      const binding = await custody.binding(principal, command.bindingId);
+      if (binding?.installationId !== frame.installationId)
+        return {
+          kind: "refused" as const,
+          reason: "Webhook binding is not available in this installation.",
+        };
+      return webhookControlReplySchema.parse(
+        await custody[command.operation](principal, command.bindingId),
+      );
+    },
     async recover() {
       if (recovering) return;
       recovering = true;
@@ -266,26 +373,55 @@ export function createWorkflowWebhooks<Principal>(
                     runId: row.runId,
                     planDigest: run.plan.planDigest,
                   });
+                  const delivery = run.trigger?.webhookDelivery;
+                  if (delivery === undefined)
+                    throw new Error(
+                      "Webhook run has no admitted delivery identity",
+                    );
+                  options.runs.completeWebhookDelivery(row.reservationId, {
+                    eventId: delivery.eventId,
+                    status: "started",
+                    reason: null,
+                  });
                 } else {
                   const cargo = cargoSchema.parse(row.cargo);
                   const active = () =>
                     custody.verification.isActive(row.delivery.bindingId);
-                  if (active())
-                    await options.triggers.fire(
-                      cargo.binding,
-                      row.reservationId,
-                      {
-                        body: cargo.body,
-                        headers: cargo.headers,
-                        eventId: row.delivery.eventId,
-                      },
-                      {
-                        admitBinding: active,
-                        reservationId: row.reservationId,
-                      },
-                    );
+                  const fired = active()
+                    ? await options.triggers.fire(
+                        cargo.binding,
+                        row.reservationId,
+                        {
+                          body: cargo.body,
+                          headers: cargo.headers,
+                          eventId: row.delivery.eventId,
+                        },
+                        {
+                          admitBinding: active,
+                          reservationId: row.reservationId,
+                          webhookDelivery: {
+                            deliveryId: row.reservationId,
+                            eventId: cargo.eventId,
+                            bindingId: row.delivery.bindingId,
+                          },
+                        },
+                      )
+                    : {
+                        kind: "refused" as const,
+                        reason:
+                          "The webhook was revoked before its run started.",
+                      };
+                  options.runs.completeWebhookDelivery(row.reservationId, {
+                    eventId: cargo.eventId,
+                    status:
+                      fired.kind === "refused"
+                        ? "refused"
+                        : fired.kind === "ignored"
+                          ? "ignored"
+                          : "started",
+                    reason: fired.kind === "refused" ? fired.reason : null,
+                  });
                 }
-                options.runs.completeWebhookDelivery(row.reservationId);
               }),
             ),
           );
@@ -295,10 +431,12 @@ export function createWorkflowWebhooks<Principal>(
             options.reportFailure();
           }
         }
+        reportBacklogs();
       } finally {
         recovering = false;
         await options.wake();
       }
     },
   };
+  return webhooks;
 }

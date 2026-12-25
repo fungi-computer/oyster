@@ -3,9 +3,11 @@ import { z } from "zod";
 import {
   createBrowser,
   CloudBrowserBudgetFull,
+  CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
   CloudBrowserUpstreamError,
   type BrowserMeter,
+  type BrowserLine,
   type BrowserSessions,
   type LeaseOwner,
 } from "../../src/browser/index.js";
@@ -28,6 +30,7 @@ const openSchema = z.object({ leaseId: z.string() });
 function settlingMeter() {
   const settled: string[] = [];
   const meter: BrowserMeter = {
+    covers: () => Promise.resolve(true),
     hold: () => Promise.resolve(),
     start: () => Promise.resolve(),
     release: () => Promise.resolve(),
@@ -312,115 +315,190 @@ describe("a provider session that never connected is still owned", () => {
   });
 });
 
-it("waits for shared browser capacity without billing the waiting time", async () => {
+/** A shared host's line that keeps its caller waiting until `free` is called. */
+function sharedLine() {
+  let waiting = true;
+  const take = vi.fn<BrowserLine["take"]>(async (request, stop) => {
+    while (waiting) {
+      stop.throwIfAborted();
+      await request.onWait?.();
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 3_000);
+        stop.addEventListener("abort", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    return "place";
+  });
+  const giveBack = vi.fn<BrowserLine["giveBack"]>().mockResolvedValue();
+  return {
+    line: { take, giveBack },
+    free: () => {
+      waiting = false;
+    },
+  };
+}
+
+it("waits without a time limit, holding no credit, then bills only the browser", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(0);
   const fake = provider();
-  let providerStartedAt = 0;
-  const create = vi
-    .fn<BrowserSessions["create"]>()
-    .mockRejectedValueOnce(
-      new CloudBrowserBudgetFull({ budget: "account", retryAfterMs: 30_000 }),
-    )
-    .mockImplementation((...args) => {
-      providerStartedAt = Date.now();
-      return fake.sessions.create(...args);
-    });
+  const shared = sharedLine();
+  const held = new Set<string>();
+  const hold = vi.fn<BrowserMeter["hold"]>(({ executionId }) => {
+    held.add(executionId);
+    return Promise.resolve();
+  });
   const settled: Parameters<BrowserMeter["settle"]>[0][] = [];
   const meter: BrowserMeter = {
-    ...settlingMeter().meter,
+    covers: () => Promise.resolve(true),
+    hold,
+    start: () => Promise.resolve(),
+    release: ({ executionId }) => {
+      held.delete(executionId);
+      return Promise.resolve();
+    },
     settle: (input) => {
       settled.push(input);
       return Promise.resolve();
     },
   };
-  const browser = browserOver({ ...fake.sessions, create }, meter);
-  const opening = browser.call(owner, { kind: "open", url: null }, signal).then(
-    (value) => ({ value }),
-    (error: unknown) => ({ error }),
+  const onWait = vi.fn();
+  const create = vi.fn(fake.sessions.create);
+  const browser = browserOver(
+    { ...fake.sessions, create, line: shared.line },
+    meter,
   );
-  await vi.waitFor(() => {
-    expect(create).toHaveBeenCalledTimes(1);
-  });
-  expect(fake.acquired).toHaveLength(0);
-  await vi.advanceTimersByTimeAsync(30_000);
-  const outcome = await opening;
-  expect(outcome).not.toHaveProperty("error");
-  if (!("value" in outcome)) throw new Error("Browser did not open");
-  const { leaseId } = openSchema.parse(outcome.value);
-  vi.setSystemTime(providerStartedAt + 5_000);
+  const opening = browser.call(
+    owner,
+    { kind: "open", url: null },
+    signal,
+    onWait,
+  );
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(create).not.toHaveBeenCalled();
+  // Not even for a moment: a short hold could refuse the Team's other work.
+  expect(hold).not.toHaveBeenCalled();
+  expect(onWait).toHaveBeenCalledTimes(1);
+  shared.free();
+  await vi.advanceTimersByTimeAsync(3_000);
+  const { leaseId } = openSchema.parse(await opening);
+  expect(create.mock.calls[0]?.[0]).toMatchObject({ reservation: "place" });
+  expect(held.size).toBe(1);
+  await vi.advanceTimersByTimeAsync(5_000);
   await browser.call(owner, { kind: "close", leaseId }, signal);
-  expect(create).toHaveBeenCalledTimes(2);
-  expect(fake.acquired).toHaveLength(1);
   expect(settled).toMatchObject([{ elapsedMs: 5_000 }]);
 });
 
-it("bounds account-capacity waits and releases the hold without starting paid work", async () => {
+it("leaves the line when the Team runs out of credit while it waits", async () => {
   vi.useFakeTimers();
-  vi.setSystemTime(0);
   const fake = provider();
-  const hold = vi.fn<BrowserMeter["hold"]>().mockResolvedValue();
-  const start = vi.fn<BrowserMeter["start"]>().mockResolvedValue();
-  const release = vi.fn<BrowserMeter["release"]>().mockResolvedValue();
-  const create = vi
-    .fn<BrowserSessions["create"]>()
-    .mockRejectedValue(
-      new CloudBrowserBudgetFull({ budget: "account", retryAfterMs: 30_000 }),
-    );
+  const shared = sharedLine();
+  const denied = new CloudBrowserCreditDenied({ teamId: owner.teamId });
+  const covers = vi
+    .fn<BrowserMeter["covers"]>()
+    .mockResolvedValueOnce(true)
+    .mockResolvedValue(false);
+  const hold = vi.fn<BrowserMeter["hold"]>().mockRejectedValue(denied);
   const browser = browserOver(
-    { ...fake.sessions, create },
-    {
-      ...settlingMeter().meter,
-      hold,
-      start,
-      release,
-    },
+    { ...fake.sessions, line: shared.line },
+    { ...settlingMeter().meter, covers, hold },
   );
   const result = browser
     .call(owner, { kind: "open", url: null }, signal)
     .catch((cause: unknown) => cause);
-  await vi.waitFor(() => {
-    expect(create).toHaveBeenCalledTimes(1);
-  });
-  await vi.advanceTimersByTimeAsync(120_000);
-  const cause = await result;
-  expect(cause).toBeInstanceOf(CloudBrowserBudgetFull);
-  expect(cause).toHaveProperty(
-    "message",
-    "All browsers are busy. Try again in a minute.",
-  );
-  expect(create).toHaveBeenCalledTimes(5);
-  expect(hold).toHaveBeenCalledTimes(1);
-  expect(start).not.toHaveBeenCalled();
-  expect(release).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(27_000);
+  expect(covers).toHaveBeenCalledTimes(1);
+  expect(hold).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(await result).toBe(denied);
   expect(fake.acquired).toHaveLength(0);
 });
 
-it("Stop cancels a capacity wait and releases its hold without a later open", async () => {
+it("gives a taken place back when the Team cannot pay for its turn", async () => {
+  const fake = provider();
+  const shared = sharedLine();
+  shared.free();
+  const denied = new CloudBrowserCreditDenied({ teamId: owner.teamId });
+  const browser = browserOver(
+    { ...fake.sessions, line: shared.line },
+    { ...settlingMeter().meter, hold: () => Promise.reject(denied) },
+  );
+  await expect(
+    browser.call(owner, { kind: "open", url: null }, signal),
+  ).rejects.toBe(denied);
+  expect(shared.line.giveBack).toHaveBeenCalledWith("place");
+  expect(fake.acquired).toHaveLength(0);
+});
+
+it("gives the place and the credit back when the answer to the hold was lost", async () => {
+  const fake = provider();
+  const shared = sharedLine();
+  shared.free();
+  const held = new Set<string>();
+  const lost = new Error("Lost answer");
+  const browser = browserOver(
+    { ...fake.sessions, line: shared.line },
+    {
+      ...settlingMeter().meter,
+      hold: ({ executionId }) => {
+        held.add(executionId);
+        return Promise.reject(lost);
+      },
+      release: ({ executionId }) => {
+        held.delete(executionId);
+        return Promise.resolve();
+      },
+    },
+  );
+  await expect(
+    browser.call(owner, { kind: "open", url: null }, signal),
+  ).rejects.toBe(lost);
+  expect(held.size).toBe(0);
+  expect(shared.line.giveBack).toHaveBeenCalledWith("place");
+});
+
+it("asks for a turn again, at its old place, when the supplier itself is full", async () => {
+  vi.useFakeTimers();
+  const fake = provider();
+  const shared = sharedLine();
+  shared.free();
+  const create = vi
+    .fn<BrowserSessions["create"]>()
+    .mockRejectedValueOnce(
+      new CloudBrowserBudgetFull({ budget: "account", retryAfterMs: 30_000 }),
+    )
+    .mockImplementation(fake.sessions.create);
+  const browser = browserOver(
+    { ...fake.sessions, create, line: shared.line },
+    settlingMeter().meter,
+  );
+  const opening = browser.call(owner, { kind: "open", url: null }, signal);
+  await vi.advanceTimersByTimeAsync(30_000);
+  openSchema.parse(await opening);
+  const [first, second] = shared.line.take.mock.calls;
+  expect(second?.[0].askedAt).toBe(first?.[0].askedAt);
+});
+
+it("Stop ends the wait without a later open", async () => {
   vi.useFakeTimers();
   const abort = new AbortController();
   const fake = provider();
-  const release = vi.fn<BrowserMeter["release"]>().mockResolvedValue();
-  const create = vi
-    .fn<BrowserSessions["create"]>()
-    .mockRejectedValue(
-      new CloudBrowserBudgetFull({ budget: "account", retryAfterMs: 30_000 }),
-    );
+  const shared = sharedLine();
   const browser = browserOver(
-    { ...fake.sessions, create },
-    { ...settlingMeter().meter, release },
+    { ...fake.sessions, line: shared.line },
+    settlingMeter().meter,
   );
   const result = browser
     .call(owner, { kind: "open", url: null }, abort.signal)
     .catch((cause: unknown) => cause);
-  await vi.waitFor(() => {
-    expect(create).toHaveBeenCalledTimes(1);
-  });
+  await vi.advanceTimersByTimeAsync(1);
   abort.abort();
   expect(await result).toBe(abort.signal.reason);
+  shared.free();
   await vi.advanceTimersByTimeAsync(120_000);
-  expect(create).toHaveBeenCalledTimes(1);
-  expect(release).toHaveBeenCalledTimes(1);
   expect(fake.acquired).toHaveLength(0);
 });
 

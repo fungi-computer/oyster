@@ -479,20 +479,7 @@ test("Workflows admits an onGitPush lifecycle frame without a forged call contex
 });
 
 test("standalone webhook control admits its current owner for an empty metadata list and refuses another member claiming owner role", async (t) => {
-  const limiter = { limit: async () => ({ success: true }) };
-  const { runs, ownerPrincipal, created } = await libraryFixture(t, {
-    WORKFLOW_WEBHOOK_HOST_RATE: limiter,
-    WORKFLOW_WEBHOOK_BINDING_RATE: limiter,
-    WORKFLOW_WEBHOOK_POLICY: {
-      limits: {
-        bodyBytes: 65536,
-        headerBytes: 8192,
-        headerCount: 32,
-        readMilliseconds: 1000,
-      },
-      concurrency: { hostConcurrency: 2, bindingConcurrency: 1 },
-    },
-  });
+  const { runs, ownerPrincipal, created } = await libraryFixture(t);
   const ownerReply = await runs.webhookControl(ownerPrincipal, "trellis", {
     operation: "list",
   });
@@ -509,24 +496,25 @@ test("standalone webhook control admits its current owner for an empty metadata 
   );
   assert.equal(foreignReply.status, 403);
   assert.equal(foreignReply.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await foreignReply.json(), { error: "refused" });
+  assert.deepEqual(await foreignReply.json(), {
+    error: "refused",
+    reason: "invalid_request",
+  });
   assert.equal(created.length, 0);
 });
 
-test("standalone webhook admission stays closed when abuse configuration is absent", async (t) => {
-  const { runs, ownerPrincipal, created } = await libraryFixture(t);
-  const control = await runs.webhookControl(ownerPrincipal, "trellis", {
-    operation: "list",
-  });
-  assert.equal(control.status, 403);
-  assert.equal(control.headers.get("cache-control"), "no-store");
+test("a library nobody has used refuses every webhook address", async (t) => {
+  const { runs, created } = await libraryFixture(t);
   for (const method of ["GET", "POST"]) {
     const response = await runs.fetch(
       new globalThis.Request("https://owner.test/webhooks/binding", { method }),
     );
     assert.equal(response.status, 403);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await response.json(), { error: "refused" });
+    assert.deepEqual(await response.json(), {
+      error: "refused",
+      reason: "invalid_request",
+    });
   }
   assert.equal(created.length, 0);
 });
@@ -556,7 +544,10 @@ test("standalone webhook routing addresses only an existing library, forwards to
       { method: "POST", body: "{}" },
     );
     assert.equal(response.status, 403);
-    assert.deepEqual(await response.json(), { error: "refused" });
+    assert.deepEqual(await response.json(), {
+      error: "refused",
+      reason: "invalid_request",
+    });
   }
   assert.deepEqual(addresses, []);
   const response = await routes.request(
@@ -566,7 +557,10 @@ test("standalone webhook routing addresses only an existing library, forwards to
   assert.deepEqual(addresses, ["trellis"]);
   assert.equal(response.status, 403);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await response.json(), { error: "refused" });
+  assert.deepEqual(await response.json(), {
+    error: "refused",
+    reason: "invalid_request",
+  });
   const controls = serveHost(
     standaloneWorkflowWebhookControls(env, () => Promise.resolve(host)),
     () => Promise.resolve({ kind: "admitted", principal: ownerPrincipal }),
@@ -577,7 +571,7 @@ test("standalone webhook routing addresses only an existing library, forwards to
     { method: "POST", body: JSON.stringify({ operation: "list" }) },
   );
   assert.deepEqual(addresses, ["trellis", "trellis"]);
-  assert.equal(control.status, 403);
+  assert.equal(control.status, 200);
   assert.equal(control.headers.get("cache-control"), "no-store");
 });
 
@@ -621,7 +615,10 @@ test("standalone webhook control refuses malformed JSON without addressing its n
   const response = await f.request("{");
   assert.equal(response.status, 403);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await response.json(), { error: "refused" });
+  assert.deepEqual(await response.json(), {
+    error: "refused",
+    reason: "invalid_request",
+  });
   assert.deepEqual(f.addresses, []);
   assert.equal(f.control.mock.callCount(), 0);
 });
@@ -636,7 +633,10 @@ test("standalone webhook control refuses schema-invalid bodies without addressin
     const response = await f.request(JSON.stringify(command));
     assert.equal(response.status, 403);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await response.json(), { error: "refused" });
+    assert.deepEqual(await response.json(), {
+      error: "refused",
+      reason: "invalid_request",
+    });
     assert.deepEqual(f.addresses, []);
     assert.equal(f.control.mock.callCount(), 0);
   }
@@ -645,11 +645,9 @@ test("standalone webhook control refuses schema-invalid bodies without addressin
 test("standalone webhook control forwards a valid decoded command to its native owner", async (t) => {
   const f = await webhookControlRouteFixture(t);
   const response = await f.request(JSON.stringify({ operation: "list" }));
-  // This fixture's native owner has no abuse configuration and still closes
-  // the surface. Decoding must not replace or bypass that owner admission.
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await response.json(), { error: "refused" });
+  assert.deepEqual(await response.json(), { bindings: [], next: null });
   assert.deepEqual(f.addresses, ["trellis"]);
   assert.equal(f.control.mock.callCount(), 1);
   assert.deepEqual(f.control.mock.calls[0].arguments, [

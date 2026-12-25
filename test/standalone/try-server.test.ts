@@ -12,10 +12,8 @@ import { watch, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  tryEffects,
-  type TrialKeychain,
-} from "../../src/standalone/try-cli.js";
+import { tryEffects } from "../../src/standalone/try-cli.js";
+import type { TrialKeychain } from "../../src/standalone/trial-keychain.js";
 
 /** A faithful in-memory keychain: these laws are about the server child, not the OS store. */
 function memoryKeychain(): TrialKeychain {

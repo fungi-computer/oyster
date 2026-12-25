@@ -1,4 +1,5 @@
 import { standaloneAppSet, type StarterApp } from "../../src/starter-apps.js";
+import { noCheckBrowserNotice } from "../../src/boot-gate.js";
 import * as Schema from "effect/Schema";
 import {
   afterAll,
@@ -981,7 +982,7 @@ it("warns about each App whose recorded UI check did not pass, and still install
             droppedCount: 0,
           },
         }
-      : installationId === "grove"
+      : installationId === "grove" || installationId === "prints"
         ? { kind: "not_checked", code: "boot_runner_unavailable" }
         : { kind: "passed" },
   );
@@ -995,8 +996,11 @@ it("warns about each App whose recorded UI check did not pass, and still install
   const warnings = reports.filter((line) => line.startsWith("Warning:")).sort();
   expect(warnings).toEqual([
     "Warning: bonsai is installed, but its screen did not open when Oyster checked it: its script threw an error.",
-    "Warning: grove is installed, but Oyster has not checked that its screen opens: the browser that runs the check was not ready, or stopped before it finished.",
   ]);
+  // A missing browser is no fault of an App: said once, without a warning.
+  expect(reports.filter((line) => line === noCheckBrowserNotice)).toHaveLength(
+    1,
+  );
 });
 
 it("provisions ordinary capabilities and approves shell access only for the chosen dashboard", async () => {

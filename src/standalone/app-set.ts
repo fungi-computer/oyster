@@ -9,7 +9,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { olderOysterStoreCode } from "../older-oyster-store.js";
-import { uiCheckProblem } from "../boot-gate.js";
+import {
+  lackedCheckBrowser,
+  noCheckBrowserNotice,
+  uiCheckProblem,
+} from "../boot-gate.js";
 import {
   installationNotActivatedMessage,
   needsConsentMessage,
@@ -452,6 +456,7 @@ export async function installStandaloneAppSet(
   };
   const installed = new Map<string, InstalledStarterApp>();
   const failures = new Map<string, string>();
+  let browserLacking = false;
   const fail = (app: StarterApp, cause: unknown) => {
     const reason = cause instanceof Error ? cause.message : String(cause);
     failures.set(app.installationId, reason);
@@ -628,10 +633,15 @@ export async function installStandaloneAppSet(
       `${operation.creation === "replacement" ? "Replaced" : "Installed"} ${name} from its build ${build.jobId}`,
     );
     // Report-only UI check: never blocks, but the owner sees it here.
-    const problem =
-      operation.uiCheck === null ? null : uiCheckProblem(operation.uiCheck);
-    if (problem !== null)
-      options.report(`Warning: ${name} is installed, but ${problem}.`);
+    if (operation.uiCheck !== null && lackedCheckBrowser(operation.uiCheck)) {
+      if (!browserLacking) options.report(noCheckBrowserNotice);
+      browserLacking = true;
+    } else {
+      const problem =
+        operation.uiCheck === null ? null : uiCheckProblem(operation.uiCheck);
+      if (problem !== null)
+        options.report(`Warning: ${name} is installed, but ${problem}.`);
+    }
     const phases =
       build.detail === null
         ? undefined

@@ -20,7 +20,7 @@ import {
   AppSourceForkError,
   parseTemplateSeedClaim,
   recordTemplateSeed,
-  readTeamAppSeedProvenance,
+  readTeamAppBuildSource,
   selfHostTemplateNaming,
   hostedTemplateNaming,
   type TemplateSeedClaim,
@@ -32,6 +32,19 @@ import {
   createOysterAppRegistrations,
   createOysterArtifactsRepositoryMetadataStore,
 } from "../src/app-sources.js";
+
+/** Seeded Apps never read a recipe from a commit. */
+const noProjects = {
+  commitFiles: () => {
+    throw new Error("A seeded App read its recipe from a commit");
+  },
+  hostSizes: {
+    maxManifestBytes: 1,
+    maxObjects: 1,
+    maxObjectBytes: 1,
+    maxTotalBytes: 1,
+  },
+};
 
 const platformAppId: AppId = parseAppId("app_shedproof");
 const teamId = "team_orchid";
@@ -670,25 +683,27 @@ it("keeps a self-host store's existing template-<app> registrations working unde
       recipe,
       buildRecipeDigest,
     });
-    const provenance = await readTeamAppSeedProvenance({
+    const provenance = await readTeamAppBuildSource({
       appId: platformAppId,
       teamId,
       registry: fixtures.registry,
       naming: selfHostTemplateNaming,
       readSeedReceipt: fixtures.receipts.read,
       readDefaultBranchHead: fixtures.artifacts.readDefaultBranchHead,
+      ...noProjects,
     });
     expect(provenance.sourceRevision).toBe(`git:${head}`);
-    expect(provenance.source.templateSeed.revision).toBe(`git:${head}`);
+    expect(provenance.source.templateSeed?.revision).toBe(`git:${head}`);
     // Under the hosted scheme the same registration reads as a fork pinned to
     // its original seed: the schemes are separate, never mixed.
-    const hosted = await readTeamAppSeedProvenance({
+    const hosted = await readTeamAppBuildSource({
       appId: platformAppId,
       teamId,
       registry: fixtures.registry,
       naming: hostedTemplateNaming,
       readSeedReceipt: fixtures.receipts.read,
       readDefaultBranchHead: fixtures.artifacts.readDefaultBranchHead,
+      ...noProjects,
     }).catch((cause: unknown) => cause);
     expect(hosted).toBeInstanceOf(Error);
   } finally {

@@ -162,7 +162,7 @@ it("records the builder's bounded failure detail instead of its exit kind alone"
     output: {
       exitCode: 1,
       stderr:
-        "Team App source/build failed: compile failed; Caused by: install failed bearer secret-123456789012345678901234\n",
+        "Team App source/build failed: install failed bearer secret-123456789012345678901234 (compile failed)\n",
     },
   });
   await f.publisher.run({
@@ -172,7 +172,8 @@ it("records the builder's bounded failure detail instead of its exit kind alone"
   });
   const stored = await f.publisher.read("job-1");
   expect(stored?.status).toBe("failed");
-  expect(stored?.detail).toContain("compile failed; Caused by: install failed");
+  expect(stored?.detail).toMatch(/install failed/u);
+  expect(stored?.detail).not.toContain("Team App source/build failed");
   expect(stored?.detail).not.toContain("secret-123456789012345678901234");
   expect(stored?.detail?.length).toBeLessThanOrEqual(200);
 });
@@ -183,7 +184,7 @@ it("stores report_failed with the HTTP status for a bodyless Hub refusal", async
     output: {
       exitCode: 1,
       stderr:
-        "Team App source/build failed: Team candidate report_failed; Caused by: the Hub refused the build report (HTTP 403)\n",
+        "Team App source/build failed: the Hub refused the build report (HTTP 403) (Team candidate report_failed)\n",
     },
   });
   await f.publisher.run({ jobId: "job-1", command: "build", timeoutMs: 4_000 });
