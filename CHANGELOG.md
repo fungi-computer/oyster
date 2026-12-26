@@ -1,5 +1,29 @@
 # @fungi.computer/oyster
 
+## 0.99.1
+
+### Patch Changes
+
+- Changes since 0.99.0:
+
+  - Updated starter Apps for the Terrarium release.
+  - Updated starter Apps for the Agar release.
+
+- Updated dependencies
+  - @fungi.computer/agar@0.54.0
+  - @fungi.computer/braid@0.10.3
+  - @fungi.computer/computer@0.29.2
+  - @fungi.computer/darkroom@0.15.9
+  - @fungi.computer/knapsack@0.6.11
+  - @fungi.computer/nacre@0.21.2
+  - @fungi.computer/parakeet@0.30.4
+  - @fungi.computer/session-wire@0.1.3
+  - @fungi.computer/shiitake@0.31.4
+  - @fungi.computer/workflows-wire@0.8.3
+  - @fungi.computer/computer-contract@0.7.4
+  - @fungi.computer/shiitake-extensions@0.18.5
+  - @fungi.computer/zookeeper@0.2.5
+
 ## 0.99.0
 
 ### Minor Changes
