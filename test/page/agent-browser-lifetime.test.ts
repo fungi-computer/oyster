@@ -493,11 +493,13 @@ it("opens Apps and files through the selected window's native routing and withdr
       {
         appId: "inkcap",
         origin: "agent",
+        askedBy: "agent",
         intent: { kind: "navigate", params: [] },
       },
       {
         role: "files",
         origin: "agent",
+        askedBy: "agent",
         intent: {
           kind: "navigate",
           params: [{ key: "path", value: "/notes/README.md" }],

@@ -1,5 +1,31 @@
 # @fungi.computer/oyster
 
+## 0.99.2
+
+### Patch Changes
+
+- Changes since 0.99.1:
+
+  - fix(nacre): keep older shells opening Apps under the new host
+  - fix(nacre): say who every App open is for
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.54.1
+  - @fungi.computer/nacre@0.21.3
+  - @fungi.computer/braid@0.10.4
+  - @fungi.computer/computer@0.29.3
+  - @fungi.computer/darkroom@0.15.10
+  - @fungi.computer/knapsack@0.6.12
+  - @fungi.computer/parakeet@0.30.5
+  - @fungi.computer/session-wire@0.1.4
+  - @fungi.computer/shiitake@0.31.5
+  - @fungi.computer/workflows-wire@0.8.4
+  - @fungi.computer/caps@0.28.0
+  - @fungi.computer/computer-contract@0.7.5
+  - @fungi.computer/shiitake-extensions@0.18.6
+  - @fungi.computer/zookeeper@0.2.6
+
 ## 0.99.1
 
 ### Patch Changes

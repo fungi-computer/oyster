@@ -10,7 +10,7 @@ import { AppApprovalsHandle } from "../approval-handles.js";
 import {
   appsCall,
   appsOpen,
-  type AppOpenRouting,
+  type AppOpenDestination,
 } from "@fungi.computer/agar/apps";
 import {
   legacyToastFor,
@@ -488,7 +488,7 @@ export type OysterAppConnectionOptions = Readonly<{
   /** How this page asks about a save; a shell's own dialog layer by default. */
   askToSave?: AskToSave;
   /** Present only where a shell can route opens; used when the Release declares `apps.open`. */
-  appOpen?: AppOpenRouting;
+  appOpen?: AppOpenDestination;
   /** Member source-fork routing when this host exposes the installed App source owner. */
   appFork?: {
     /** The host's existing source owner, reached as this member. */

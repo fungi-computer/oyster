@@ -1,6 +1,9 @@
 import { AppOpenController } from "@fungi.computer/agar/host";
 import { AppError } from "@fungi.computer/agar/errors";
-import type { AppOpenRouting } from "@fungi.computer/agar/apps";
+import type {
+  AppOpenDestination,
+  AppOpenRouting,
+} from "@fungi.computer/agar/apps";
 import { appOpenCommands } from "@fungi.computer/agar/app-open-commands";
 import { createWhistle } from "@fungi.computer/whistle";
 import type {
@@ -96,7 +99,7 @@ export class OysterAgentBrowserHost {
   mount(
     frame: HTMLIFrameElement,
     commands: Pick<WhistleRuntime, "snapshot" | "execute">,
-    apps?: AppOpenRouting,
+    apps?: AppOpenDestination,
   ): () => void {
     if (this.#disposed) return () => undefined;
     if (this.#windows.has(frame))

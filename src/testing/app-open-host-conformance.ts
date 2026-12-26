@@ -4,6 +4,7 @@ import {
   appsOpen,
   openApp,
   type AppOpenInput,
+  type AttributedAppOpen,
 } from "@fungi.computer/agar/apps";
 import type { HostConformanceCase } from "./approval-host-conformance.js";
 
@@ -11,7 +12,7 @@ import type { HostConformanceCase } from "./approval-host-conformance.js";
 export type AppOpenHostHarness = Disposable & {
   capabilities: CapabilityDirectory;
   mount: AbortController;
-  opened: AppOpenInput[];
+  opened: AttributedAppOpen[];
   roles: string[];
 };
 
@@ -34,7 +35,11 @@ export const appOpenHostConformance: readonly HostConformanceCase<AppOpenHostHar
           },
         };
         await openApp(host.capabilities, navigation);
-        assert.deepEqual(host.opened, [input, navigation]);
+        // An App's own open reaches the shell as the person's.
+        assert.deepEqual(host.opened, [
+          { ...input, askedBy: "person" },
+          { ...navigation, askedBy: "person" },
+        ]);
         const page = host.capabilities.require(appsOpen);
         assert.deepEqual(await page.role("files"), { displayName: "Inkcap" });
         assert.equal(await page.role("unfilled"), null);

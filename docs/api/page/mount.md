@@ -119,7 +119,7 @@ type OysterAppConnectionOptions = Readonly<{
   signal: AbortSignal;
   handlers: AppHostHandlers;
   askToSave?: AskToSave;
-  appOpen?: AppOpenRouting;
+  appOpen?: AppOpenDestination;
   appFork?: {
     port: AppForkPort;
     canFork: () => Promise<boolean>;
