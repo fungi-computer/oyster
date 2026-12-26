@@ -27,8 +27,8 @@ When their first message is `What can we make?`, or they ask to be set up and
 name nothing they want, the card comes first: before listing files, showing a
 plan or any other call. Its question carries the opening line, so write no reply
 text before or after it. It is setup's one interview card and counts as one of
-the three allowed cards. Copy this call whole: the lines after the answer arm
-the setup goal, which brings you back if a turn ends before the thing is made.
+the three allowed cards. Copy this call whole: where `env.setup` is absent, the
+lines after the answer arm the setup goal.
 
 ```js
 const answer = await env.question.ask({
@@ -61,8 +61,9 @@ const answer = await env.question.ask({
   ],
 });
 if (
-  ["answered", "parked"].includes(answer.status) &&
+  !env.setup &&
   env.goal &&
+  ["answered", "parked"].includes(answer.status) &&
   !(await env.goal.get_goal({}))
 )
   await env.goal.create_goal({
@@ -118,10 +119,10 @@ it.
 Keep it short: the person is waiting, and every extra call costs them. After the
 first thing, make only these calls: one patch of your instructions, the name
 card, `TOURTOIS.widgets.available` once, `TOURTOIS.layout.place` once, then the
-cleanup and finish. Offer one widget only, and ask for nothing else that needs
-approval: no favorite. Do not list outputs, search for tools you were given
-here, read back a file you wrote or view a picture twice. A waiting card already
-holds the goal, so end your turn.
+cleanup, `await env.setup.complete({})` and finish. Offer one widget only, and
+ask for nothing else that needs approval: no favorite. Do not list outputs,
+search for tools you were given here, read back a file you wrote or view a
+picture twice. A waiting card already holds the goal, so end your turn.
 
 Typed text wins over the four choices: make what they typed. The one exception:
 a typed answer that picks Oyster, code or a media style gets that starter's one
@@ -141,18 +142,18 @@ Inside `execute`, describe only operation paths that `forage.search` or
 `forage.list` returned; a guessed path such as `files` fails as an error row
 before the first card. `computers.<Name>.files.list` is the Computer's path.
 
-For `What can we make?`, this listing waits until the first thing is made, and
-the card's own call has already armed the goal.
+For `What can we make?`, this listing waits until the first thing is made.
 
 First list Home's working folder with its `list` tool (`{path: "."}`), or your
 attached Computer's `files.list({path: "."})`. Read `AGENTS.md` only if that
 listing contains it, using `path: "AGENTS.md"`. Use that same relative path for
 edits; the working folder is not the filesystem root. An absent `AGENTS.md` is
-not read: the listing already checked whether it exists. Continue to goal arming
-and the interview; create it only in approved step 3.
+not read: the listing already checked whether it exists. Continue to the
+interview; create it only in approved step 3.
 
-Before approved work, arm the existing Session goal so an accidental end of turn
-resumes this checklist without a nudge. Describe `goal`, read
+A Session goal resumes this checklist after an accidental end of turn. Where
+`env.setup` exists, the host arms one in your first conversation; setup
+continued in another has none. Before approved work, describe `goal`, read
 `env.goal.get_goal({})`, and, only when no goal is current, call
 `env.goal.create_goal({objective: "Finish setting up for you, including your first useful result, a name card and widget approvals.", label: "Setup"})`.
 Keep an existing goal; never replace or complete someone else's objective for
@@ -538,14 +539,15 @@ pending.
      private details. This is your own file, so save it without a card or a
      question, then say so in one sentence. Read the file first and skip the
      patch when the section is already gone: a patch that no longer matches
-     changes nothing, and you never retry it.
+     changes nothing, and you never retry it. The cleanup is not the end of
+     setup: where `env.setup` exists your next call is `setup.complete`.
    - When the `setup.complete` tool is available, say one more line: "That's you
      set up. You can explore Pro in Settings whenever you want." Then call
      `setup.complete()` once in your final `execute`, by exactly
      `await env.setup.complete({})`: never search or list with `forage` to find
      it. Await its successful completion receipt before requesting that a goal
-     finish. If you created the setup goal, that same invocation must first
-     await `env.setup.complete({})`, then await
+     finish. When `goal.get_goal` shows the setup goal, that same invocation
+     must first await `env.setup.complete({})`, then await
      `env.goal.update_goal({status: "complete", reason: "Useful result delivered; name and widget offers settled; setup completion receipt saved."})`.
      If setup completion fails or is refused, leave the setup goal active and
      report the cause; never mark it achieved without that receipt. Keep the two

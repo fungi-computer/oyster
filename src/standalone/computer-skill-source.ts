@@ -54,6 +54,22 @@ export type PlatformSkillName =
       : never
     : never;
 
+/**
+ * The built-in skills a self-hosted Oyster lists: those whose tools it has. The
+ * cloud browser exists only where the Oyster binds one.
+ */
+export const standalonePlatformSkills = (
+  host: Readonly<{ cloudBrowser: boolean }>,
+): readonly PlatformSkillName[] => [
+  "debug-fungi",
+  "fungible-computing",
+  "make-media",
+  "setup-fungi",
+  ...(host.cloudBrowser ? (["use-cloud-browser"] as const) : []),
+  "use-execute",
+  "use-fungi-apps",
+];
+
 /** Built-in skills have no Computer path; this prefix says so. */
 const builtInDirectory = (name: string) => `built-in: ${name}`;
 

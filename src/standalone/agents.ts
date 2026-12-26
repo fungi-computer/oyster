@@ -137,6 +137,7 @@ import {
 import {
   computerSkillsEmpty,
   createComputerSkillSource,
+  standalonePlatformSkills,
 } from "./computer-skill-source.js";
 import { createComputerWork } from "../computer-work.js";
 import { channelSessionDoor } from "./channel-session-door.js";
@@ -835,6 +836,12 @@ const instructions = [
   "Be direct and brief. Say plainly when you cannot do something.",
 ].join("\n");
 
+/** Added outside channel conversations: a visitor owns nothing and has no desktop. */
+const ownerInstructions = [
+  "Your own voice, instructions and skills are your owner's to change. When your owner dislikes how you work, offer to change it and load the fungible-computing skill.",
+  "To show a result, you may open an App or a file on their screen with ui.open_app or ui.open_file: only in their own desktop conversation, once, and never to pull them away while they are typing.",
+].join("\n");
+
 /** A row of this agent's own inbox, before the directory names the agent. */
 export type AgentInboxRows = Readonly<{
   rows: readonly OysterSessionRow[];
@@ -1044,7 +1051,8 @@ export abstract class StandaloneAgentBase<
   }
   /** Shiitake calls instructions.load at the start of the actual model turn.
    * Capture that command before any asynchronous guidance can change the
-   * handoff version; participant projection otherwise hides its reply. A
+   * handoff version; participant projection otherwise hides its reply. The
+   * owner's Sessions add what is theirs to change and how to show it. A
    * visitor's Session adds the fixed channel rules and the owner's persona to
    * the Agent's own instructions, never replacing them. */
   protected channelInstructions(
@@ -1055,7 +1063,13 @@ export abstract class StandaloneAgentBase<
         const conversation = this.channelConversations().sessionConversation(
           input.sessionId,
         );
-        if (conversation === null) return source.load(input);
+        if (conversation === null) {
+          const own = await source.load(input);
+          return {
+            revision: own.revision,
+            text: `${own.text}\n\n${ownerInstructions}`,
+          };
+        }
         this.channelConversations().captureTurn(
           input.sessionId,
           input.commandId,
@@ -2239,7 +2253,7 @@ export abstract class StandaloneAgentBase<
     const { appApprovalInstructions } = await import("../mcp.js");
     const first = await this.firstConversation();
     return {
-      revision: first === null ? "oyster-7" : "oyster-7+first-conversation",
+      revision: first === null ? "oyster-8" : "oyster-8+first-conversation",
       text:
         instructions +
         "\n" +
@@ -2654,7 +2668,9 @@ export abstract class StandaloneAgentBase<
       conversationAgents.source(this.controlDirectory()),
       {
         source: createComputerSkillSource({
-          platform: ["debug-fungi", "fungible-computing", "setup-fungi"],
+          platform: standalonePlatformSkills({
+            cloudBrowser: this.env.BROWSER !== undefined,
+          }),
           work: this.computerWork,
           memberGuidance: async (sessionId, commandId) => {
             try {

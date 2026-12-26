@@ -533,6 +533,24 @@ describe("the Agent a website runs on", () => {
     };
     expect(await denied("visitor-session")).not.toContain(true);
     expect(await denied("owner-session")).not.toContain(true);
+    const source = options.instructions;
+    const load = async (sessionId: string) =>
+      (
+        await source.load({
+          sessionId,
+          commandId: "command",
+          signal: new AbortController().signal,
+        })
+      ).text;
+    // What the owner may change, and their screen, are never a visitor's.
+    const ownerOnly = ["are your owner's to change", "ui.open_app"];
+    const visitorText = await load("visitor-session");
+    const ownerText = await load("owner-session");
+    for (const words of ownerOnly) {
+      expect(ownerText).toContain(words);
+      expect(visitorText).not.toContain(words);
+    }
+    expect(visitorText).toContain("personal Oyster");
     const paused = await f.directory.websiteUpdate(owner, f.binding.bindingId, {
       expectedVersion: f.binding.authorityVersion,
       lifecycle: "suspended",

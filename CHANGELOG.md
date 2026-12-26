@@ -1,5 +1,30 @@
 # @fungi.computer/oyster
 
+## 0.99.0
+
+### Minor Changes
+
+- Changes since 0.98.0:
+
+  - fix(oyster): keep owner guidance out of visitor Sessions
+  - feat(oyster): the Agent knows Fungi is yours to change, and how to show
+    things
+  - fix(hub): recheck a held setup goal and let a later chat arm its own
+  - feat(oyster): platform skills for pages and Team Apps
+  - fix(hub): arm the setup goal in the host, not in the model's card code
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/parakeet@0.30.3
+  - @fungi.computer/shiitake-extensions@0.18.4
+  - @fungi.computer/veil@0.16.1
+  - @fungi.computer/darkroom@0.15.8
+  - @fungi.computer/shiitake@0.31.3
+  - @fungi.computer/zookeeper@0.2.4
+
 ## 0.98.0
 
 ### Minor Changes

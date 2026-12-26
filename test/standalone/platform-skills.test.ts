@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { seedStarterHome } from "../../src/starter-agent.js";
 import { platformSkillFiles } from "../../src/platform-skills.generated.js";
+import { standalonePlatformSkills } from "../../src/standalone/computer-skill-source.js";
 import { renderPlatformSkills } from "../../scripts/platform-skills.mjs";
 
 describe("the built-in skill bundle", () => {
@@ -127,10 +128,14 @@ describe("the built-in skill bundle", () => {
     );
     expect(card).toHaveLength(1);
     let asked: { questions: unknown } | undefined;
-    const goalAfter = async (status: string) => {
+    const goalAfter = async (
+      status: string,
+      setup?: Readonly<{ complete: () => void }>,
+    ) => {
       let goal: unknown;
       await runInNewContext(`(async () => {\n${card[0] ?? ""}\n})()`, {
         env: {
+          setup,
           question: {
             ask: (call: { questions: unknown }) => {
               asked = call;
@@ -150,9 +155,14 @@ describe("the built-in skill bundle", () => {
     // A declined or expired card arms nothing.
     for (const status of ["declined", "expired"])
       expect(await goalAfter(status)).toBeUndefined();
-    // The answer arms the goal in the same call, so a short turn comes back.
-    for (const status of ["answered", "parked"])
+    for (const status of ["answered", "parked"]) {
+      // With no receipt to ask for, the answer arms the goal in the same call.
       expect(await goalAfter(status)).toMatchObject({ label: "Setup" });
+      // A host with a receipt arms it itself, so the card never does.
+      expect(
+        await goalAfter(status, { complete: () => undefined }),
+      ).toBeUndefined();
+    }
     // The tool's own schema accepts it, and the words are the approved ones.
     expect(questionAskInput.safeParse(asked).success).toBe(true);
     expect(asked).toEqual({
@@ -203,6 +213,10 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain('path: "site" }');
     // The first result buys no extra card.
     expect(text).toContain("no favorite");
+    // The short list of calls names the receipt, so cleanup is not the end.
+    expect(text).toContain(
+      "then the cleanup, `await env.setup.complete({})` and finish",
+    );
     expect(text).toContain("Leave `visibility` out unless they ask");
     // A failed publish is said, not checked by listing, and links nowhere.
     expect(text).toContain("Do not call `sites.list` or `sites.get`");
@@ -294,6 +308,38 @@ describe("the built-in skill bundle", () => {
     );
     expect(computing?.content).toContain(".agents/skills/debug-fungi/SKILL.md");
     expect(computing?.content).toContain("`skill.load` returns yours");
+  });
+
+  it("ships the page and Team App skills, with the gitTeam steps in one place", () => {
+    const text = (name: string) =>
+      (
+        platformSkillFiles.find(({ path }) => path === `${name}/SKILL.md`)
+          ?.content ?? ""
+      ).replace(/\s+/gu, " ");
+    // The owner's question, and the two limits a page must be told about.
+    expect(text("publish-pages")).toContain("Was that an app or a page?");
+    expect(text("publish-pages")).toContain(
+      "Load anything from other websites",
+    );
+    expect(text("publish-pages")).toContain("Make outgoing requests");
+    expect(text("publish-pages")).toContain('path: "sites.publish"');
+    expect(text("build-team-apps")).toContain("`gitTeam.resetDashboard`");
+    // Standalone Oyster has no gitTeam, so the skill it lists never names it.
+    expect(text("fungible-computing")).not.toContain("gitTeam");
+  });
+
+  it("lists on a self-hosted Oyster only the skills whose tools it has", () => {
+    const hubOnly = ["publish-pages", "build-team-apps"];
+    const listed = standalonePlatformSkills({ cloudBrowser: true });
+    for (const name of hubOnly) expect(listed).not.toContain(name);
+    expect(listed).toContain("use-cloud-browser");
+    expect(standalonePlatformSkills({ cloudBrowser: false })).not.toContain(
+      "use-cloud-browser",
+    );
+    const shipped = new Set(
+      platformSkillFiles.map(({ path }) => path.split("/")[0]),
+    );
+    for (const name of listed) expect(shipped).toContain(name);
   });
 
   it("ships setup-fungi: at most 3 ordinary cards, propose then act, then hand off once", () => {
@@ -567,6 +613,10 @@ describe("the built-in skill bundle", () => {
       platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
         ?.content ?? "";
     expect(text).toContain("env.setup.complete({})");
+    // The cleanup step says it is not the end of setup.
+    expect(text.replace(/\s+/gu, " ")).toContain(
+      "where `env.setup` exists your next call is `setup.complete`",
+    );
     expect(text).toContain(
       "You can explore Pro in Settings whenever you want.",
     );
