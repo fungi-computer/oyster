@@ -725,9 +725,20 @@ describe("starter Agent laws", () => {
     expect(seeded).toContain("AGENTS.md and load");
     expect(seeded).not.toContain("computer://");
     // The Agent keeps its own instructions current, and never saves secrets.
-    expect(seeded).toContain("## About my person");
-    expect(seeded).toContain("## Keeping this file up to date");
-    expect(seeded).toContain("Never save secrets");
+    // What stays and what the Agent rewrites are two sections.
+    const [rules = "", about = ""] = seeded
+      .slice(seeded.indexOf("## House rules (keep)"))
+      .split("## About my person and how we work (mine to rewrite)");
+    expect(rules).toContain("## House rules (keep)");
+    expect(rules).toContain("## Keeping this file up to date");
+    expect(rules).toContain("approval card");
+    expect(rules).toContain("seed phrase, private key or exchange password");
+    expect(rules).toContain("Place no live trades");
+    expect(rules).toContain("cannot load anything from other websites");
+    expect(rules).toContain("plain words");
+    expect(rules).toContain("Never save secrets");
+    expect(rules).toMatch(/When setup is done, and again whenever/u);
+    expect(about).toContain("Empty until setup");
     homes.set("AGENTS.md", "mine");
     await seedStarterHome(writeIfMissing);
     expect(homes.get("AGENTS.md")).toBe("mine");

@@ -425,6 +425,12 @@ try {
     "the old chat's turn settles",
   );
   assert.match(said(oldChat), /old oak tree/u);
+  const offered = async (headers) =>
+    (await call("/agents", { headers })).find(
+      (item) => item.agentId === agentId,
+    ).mayArchive;
+  // Releases before Archive do not say whether an App may archive.
+  const hadArchive = (await offered(grove)) === true;
 
   // Two Apps the owner approved, and one the owner then took drawing from.
   const probe = new URL("./workflow-probe/index.fixture.ts", import.meta.url);
@@ -613,33 +619,36 @@ try {
   });
   assert.equal(set.state, "succeeded", JSON.stringify(set));
   assert.ok((await starterGrants()).includes("approvals"));
-  // Archive is a call this Oyster added to a permission both Apps already held.
-  // Nobody decided the starter's by hand, so setup above granted it.
+  // Archive is a call added to a permission both Apps already held. Nobody
+  // decided the starter's by hand, so setup above leaves it granted.
   const starterApp = { ...owner, "X-Oyster-Installation": "grove" };
-  const offered = async (headers) =>
-    (await call("/agents", { headers })).find(
-      (item) => item.agentId === agentId,
-    ).mayArchive;
   assert.equal(await offered(starterApp), true);
   await call(`/agents/${agentId}/archive`, { headers: starterApp, body: {} });
   await call(`/agents/${agentId}/unarchive`, { headers: starterApp, body: {} });
-  // The owner approved "chat" by hand: setting it up again adds nothing and
-  // asks them for exactly the new calls.
-  assert.equal(await offered(grove), false);
-  const chatApp = (await call("/api/installations")).find(
-    ({ installationId }) => installationId === "chat",
-  );
-  const asked = await installOnOyster({
-    url: origin,
-    key: ownerKey,
-    installationId: "chat",
-    release: chatApp.release,
-  });
-  assert.notEqual(asked.state, "succeeded", JSON.stringify(asked));
-  const [waiting] = (await call("/api/app-updates")).updates;
-  assert.equal(waiting.installationId, "chat");
-  assert.match(JSON.stringify(waiting.update.asks), /archive/iu);
-  assert.equal(await offered(grove), false);
+  if (hadArchive) {
+    // The owner approved "chat" by hand, Archive included: it keeps it.
+    assert.equal(await offered(grove), true);
+    await call(`/agents/${agentId}/archive`, { headers: grove, body: {} });
+    await call(`/agents/${agentId}/unarchive`, { headers: grove, body: {} });
+  } else {
+    // The owner approved "chat" by hand: setting it up again adds nothing and
+    // asks them for exactly the new calls.
+    assert.equal(await offered(grove), false);
+    const chatApp = (await call("/api/installations")).find(
+      ({ installationId }) => installationId === "chat",
+    );
+    const asked = await installOnOyster({
+      url: origin,
+      key: ownerKey,
+      installationId: "chat",
+      release: chatApp.release,
+    });
+    assert.notEqual(asked.state, "succeeded", JSON.stringify(asked));
+    const [waiting] = (await call("/api/app-updates")).updates;
+    assert.equal(waiting.installationId, "chat");
+    assert.match(JSON.stringify(waiting.update.asks), /archive/iu);
+    assert.equal(await offered(grove), false);
+  }
   // The schedule keeps starting its armed workflow, with nothing re-armed.
   await until(
     stamps,

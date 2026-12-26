@@ -11,6 +11,7 @@ import { questionAskInput } from "@fungi.computer/shiitake-extensions/question/a
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
+import { seedStarterHome } from "../../src/starter-agent.js";
 import { platformSkillFiles } from "../../src/platform-skills.generated.js";
 import { renderPlatformSkills } from "../../scripts/platform-skills.mjs";
 
@@ -205,6 +206,15 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain("at most 3 ordinary `question.ask` cards");
     expect(text).toContain('"Do it", "Change something", "Skip"');
     expect(text).toContain('Delete the "First conversation" section');
+    // Setup ends by rewriting the Agent's own part of its instructions.
+    const prose = text.replace(/\s+/gu, " ");
+    expect(prose).toContain(
+      'rewrite the "About my person and how we work (mine to rewrite)" section',
+    );
+    expect(prose).toContain(
+      'Keep "House rules (keep)" and every line your person wrote exactly as they are',
+    );
+    expect(prose).toContain("save it without a card or a question");
     expect(text).toContain("call `setup.complete()` once");
     // GitHub connections are off, so setup offers no connection.
     expect(text).toContain("never offer it");
@@ -286,11 +296,9 @@ describe("the built-in skill bundle", () => {
     );
     // One media attempt for the whole setup; failures cannot create a retry card.
     expect(text).toContain(
-      "at most ONE sample attempt across images and videos",
+      "at most ONE sample attempt across images, videos and music",
     );
-    expect(text).toContain(
-      "Never retry, switch models, or try the other medium",
-    );
+    expect(text).toContain("Never retry, switch models, or try another medium");
     expect(text).toContain(
       "A failed, denied or expired generation spends that attempt",
     );
@@ -326,6 +334,12 @@ describe("the built-in skill bundle", () => {
     expect(text).toMatch(
       /where your name is the one in your instructions \("Your name is …"\), copied verbatim and never guessed/u,
     );
+    // Music is offered, and words in a picture go to the model that draws them.
+    expect(text).toContain("`PRINTS.generateSound`");
+    expect(text).toContain("an audio model whose `audio.mode` is `music`");
+    expect(text).toContain('the image model whose label says "strong text"');
+    // The one price setup may state, so it agrees with the host's guidance.
+    expect(text).toContain("One exception, which wins over this rule");
     // A Prints setup points at the methods and does not send the Agent hunting.
     expect(text).toMatch(/`PRINTS\.setFavorite`.*`PRINTS\.listFavorites`/u);
     expect(text).toMatch(
@@ -458,4 +472,24 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain("even when the person declines the upgrade offer");
     expect(text).not.toContain("To keep going with me, start Pro");
   });
+});
+
+it("gives setup the seeded house rules word for word, so it never invents any", async () => {
+  let seeded = "";
+  await seedStarterHome((content) => {
+    seeded = content;
+    return Promise.resolve();
+  });
+  const collapse = (value: string) => value.replace(/\s+/gu, " ").trim();
+  const rules = seeded.slice(
+    seeded.indexOf("## House rules (keep)"),
+    seeded.indexOf("## About my person and how we work"),
+  );
+  expect(rules).toContain("Never save another person's private details.");
+  const skill = collapse(
+    platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
+      ?.content ?? "",
+  );
+  expect(skill).toContain(collapse(rules));
+  expect(skill).toContain("add no rule of your own");
 });

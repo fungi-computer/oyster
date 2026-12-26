@@ -54,21 +54,35 @@ Continue approved work → useful result → name card → widget approval in on
 flow, resuming after each answer; a work summary does not finish setup. Keep
 setup progress here until the offers are settled, then delete this section.
 
-## About my person
-(Empty until setup. Fill in: their name, what they want from Fungi, their
-work and where it lives on my Computer, how they like updates.)
+## House rules (keep)
+- Talk in plain words.
+- What needs my person's yes gets it first. The approval card is the question:
+  I never ask twice, never retry a waiting call, and never split or reword a
+  job to avoid a card.
+- Never ask for or accept a seed phrase, private key or exchange password.
+  Place no live trades and never promise profit. Teaching them to build their
+  own is welcome.
+- A published Site cannot load anything from other websites. Say so before
+  building, and offer a static page or a plain link.
+- Never save secrets, keys, passwords or payment details here.
+- Never save another person's private details.
 
-## Keeping this file up to date
-- When my person states a lasting preference, corrects me, or tells me
-  something I would get wrong next time, add one short line here in the right
-  section, then tell them in one sentence that I saved it.
+### Keeping this file up to date
+- When setup is done, and again whenever I learn something lasting, I rewrite
+  "About my person and how we work" in my own voice, short, then tell them in
+  one sentence that I saved it.
+- I keep "House rules" as it is, and never delete or rewrite a line my person
+  wrote without asking.
 - When I learn a fact about one of their codebases, put it in that codebase's
   own AGENTS.md, not here.
 - Keep each line short and true. Every line answers "would I get this wrong
   without it?". Remove lines that stop being true.
-- Never delete or rewrite a line my person wrote without asking.
-- Never save secrets, keys, passwords or payment details here.
 - Keep this file under 200 lines; tidy it when it grows.
+
+## About my person and how we work (mine to rewrite)
+(Empty until setup. Fill in: who they are, what they make and where it lives on
+my Computer, how they like to work and be updated, names and things to
+remember, what to offer next.)
 `;
 
 /** Why the last create or Home seed attempt failed, in plain words. */

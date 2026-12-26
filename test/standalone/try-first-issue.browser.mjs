@@ -144,13 +144,8 @@ try {
   await open("Bonsai");
   // Bonsai's views and primary command sit in the window header, outside its
   // frame.
+  // Setup granted the starter Apps their Git access, so nothing asks here.
   let bonsai = await appFrame("Bonsai", "No repositories yet");
-  await page
-    .getByRole("button", { name: "Approve Git access", exact: true })
-    .click();
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-  // With Git approved and no repository yet, Bonsai's home says so.
-  bonsai = await appFrame("Bonsai", "No repositories yet");
   // Bonsai's home asks for a repository name in its New repository dialog.
   await page
     .getByRole("button", { name: "New repository", exact: true })

@@ -108,7 +108,7 @@ type ImageTools = ReturnType<typeof createAgentImageTools>;
 /** Tool descriptions stay within Forage's public description limit. */
 export const AGENT_IMAGE_DESCRIPTIONS = {
   module:
-    "Look at saved images on attached Computers. Generate images and videos through installed App tools such as Prints, discovered with forage.search/list/describe.",
+    "Look at saved images on attached Computers. Generate images, videos and music through installed App tools such as Prints, discovered with forage.search/list/describe.",
   view: "Look at one image ({ computer, path }) on a Computer you are attached to. The image is fitted (at most 1024 px and 256 KB) and attached to this execute call's result for you to see; the call returns { imageRef, path, bytes, shrunk? }; shrunk names the original size when the image was made smaller. At most 8 images per execute call.",
 } as const;
 

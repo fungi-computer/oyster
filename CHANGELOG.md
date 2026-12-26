@@ -1,5 +1,23 @@
 # @fungi.computer/oyster
 
+## 0.97.0
+
+### Minor Changes
+
+- Changes since 0.96.1:
+
+  - fix(agents): save no other person's details, and give setup the house rules
+  - fix(agents): keep the cleanup patch's no-retry rule
+  - feat(agents): the starter rewrites its own instructions after setup
+  - fix(agents): tighten site visibility wording and count media requests once
+  - fix(agents): put it online means public, and keep trading paper only
+  - fix(agents): fit the first conversation to memes, music and sites
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/parakeet@0.30.1
+
 ## 0.96.1
 
 ### Patch Changes
