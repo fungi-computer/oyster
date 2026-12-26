@@ -416,6 +416,7 @@ const refusalText = {
     "This operation is no longer allowed. Review its permissions in Fungi.",
   "read-only": "This operation is read-only and cannot be approved here.",
   "not-executed": "It didn't run. Open Fungi to see why.",
+  unfinished: "It didn't finish. Open Fungi to see why.",
   pending: "This request is still waiting for a decision.",
   "in-flight": "This request is already being processed.",
   "outcome-unknown":
@@ -549,13 +550,15 @@ export function discordApprovalOutcome(record: ApprovalRecord) {
         ? "Fungi could not confirm the operation's result. Check it in Fungi before retrying."
         : record.state === "applied"
           ? "The approved operation completed. Open Fungi for details."
-          : record.state === "denied"
-            ? record.reason === "declined"
-              ? "Denied by the owner. Nothing ran."
-              : record.by === null
-                ? "The request could not run. Nothing was run. Open Fungi for details."
-                : "The request was approved, but could not run. Nothing was run. Open Fungi for details."
-            : "The request expired. Nothing was run.";
+          : record.reason === "unfinished"
+            ? "The operation did not finish. Open Fungi for details."
+            : record.state === "denied"
+              ? record.reason === "declined"
+                ? "Denied by the owner. Nothing ran."
+                : record.by === null
+                  ? "The request could not run. Nothing was run. Open Fungi for details."
+                  : "The request was approved, but could not run. Nothing was run. Open Fungi for details."
+              : "The request expired. Nothing was run.";
   return {
     content,
     withReply: false,

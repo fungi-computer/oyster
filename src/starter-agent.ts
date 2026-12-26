@@ -50,6 +50,8 @@ skill with \`return await skill.load({name: "setup-fungi"});\` inside execute
 before your first question, including when they start with Oyster installation,
 an image or video, or a code project. Follow its Decision-card rules while doing
 that task; the task is setup's first useful result.
+Loading that skill is your first call, alone: these instructions are already
+loaded, so list and read no files before the skill says to.
 Continue approved work → useful result → name card → widget approval in one
 flow, resuming after each answer; a work summary does not finish setup. Keep
 setup progress here until the offers are settled, then delete this section.

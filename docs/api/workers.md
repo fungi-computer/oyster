@@ -302,15 +302,15 @@ Read a bounded page for the current member of the pinned native home.
 
 ###### Parameters
 
-| Parameter                 | Type                                                                                                                                                                                                                                      |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pin`                     | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                                             |
-| `actor`                   | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                                                     |
-| `input`                   | \{ `readsFingerprint?`: `true`; `state?`: \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
-| `input.readsFingerprint?` | `true`                                                                                                                                                                                                                                    |
-| `input.state?`            | \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                        |
-| `input.cursor?`           | `string`                                                                                                                                                                                                                                  |
-| `input.limit?`            | `number`                                                                                                                                                                                                                                  |
+| Parameter                 | Type                                                                                                                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pin`                     | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                                                            |
+| `actor`                   | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                                                                    |
+| `input`                   | \{ `readsFingerprint?`: `true`; `state?`: \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
+| `input.readsFingerprint?` | `true`                                                                                                                                                                                                                                                   |
+| `input.state?`            | \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                        |
+| `input.cursor?`           | `string`                                                                                                                                                                                                                                                 |
+| `input.limit?`            | `number`                                                                                                                                                                                                                                                 |
 
 ###### Returns
 
@@ -371,6 +371,7 @@ approvalGet(
         | "requested"
         | "approved"
         | "claimed"
+        | "waiting"
         | "applied"
         | "withdrawn"
         | "outcome_unknown";
@@ -393,6 +394,7 @@ approvalGet(
         | "not-granted"
         | "read-only"
         | "not-executed"
+        | "unfinished"
         | "in-flight"
         | "outcome-unknown"
         | "identity-conflict"
@@ -438,18 +440,19 @@ readonly `string`[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly `string`[];
 `number`; `inputSha256`: `string`; \}; `evidence?`: readonly `object`[];
 `authorityFence`: `string`; `reversibility`: `"reversible"` \|
 `"irreversible-external"`; `state`: \| `"denied"` \| `"expired"` \| `"pending"`
-\| `"requested"` \| `"approved"` \| `"claimed"` \| `"applied"` \| `"withdrawn"`
-\| `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \}
-\| \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"expired"` \| `"pending"`
-\| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
+\| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \|
+`"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`:
+`string`; \} \| \{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"expired"` \|
+`"pending"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
-`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
-`"identity-conflict"` \| `null`; `withdrawalCause?`: `"restarted"` \|
-`"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
-`"channel_approval_limit"`; `denialNote?`: `string`; `requestedAt`: `number`;
-`expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
-`fingerprint?`: `string` \| `null`; `inputJson`: `string` \| `null`;
-`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \} \| `null`\>
+`"read-only"` \| `"not-executed"` \| `"unfinished"` \| `"in-flight"` \|
+`"outcome-unknown"` \| `"identity-conflict"` \| `null`; `withdrawalCause?`:
+`"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`:
+`"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
+`requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
+`revision`: `number`; \}; `fingerprint?`: `string` \| `null`; `inputJson`:
+`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \}
+\| `null`\>
 
 ##### approvalAnswer()
 
@@ -472,6 +475,7 @@ approvalAnswer(
      | "not-granted"
      | "read-only"
      | "not-executed"
+     | "unfinished"
      | "in-flight"
      | "outcome-unknown"
      | "identity-conflict";
@@ -528,6 +532,7 @@ approvalAnswer(
            | "requested"
            | "approved"
            | "claimed"
+           | "waiting"
            | "applied"
            | "withdrawn"
            | "outcome_unknown";
@@ -550,6 +555,7 @@ approvalAnswer(
            | "not-granted"
            | "read-only"
            | "not-executed"
+           | "unfinished"
            | "in-flight"
            | "outcome-unknown"
            | "identity-conflict"
@@ -591,34 +597,35 @@ Persist an eligible answer and attempt its native decision work once.
 `Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"expired"` \|
 `"pending"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
-`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
-`"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
-`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; `stands?`:
-`"denied"` \| `"approved"` \| `"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`:
-`"answered"`; `view`: \{ `record`: \{ `recordId`: `string`; `requester`: \{
-`principalId`: `string`; `agentId`: `string` \| `null`; `sessionId`: `string` \|
-`null`; `displayName`: `string`; \}; `module`: `string`; `operation`: `string`;
-`access`: `"write"` \| `"external"`; `description`: \{ `source?`: \| \{ `kind`:
-`"session"`; \} \| \{ `kind`: `"channel"`; `provider`: `string`; `via?`:
-readonly ...[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly ...[]; \};
-`title`: `string`; `subject?`: \{ `origin`: `"app"` \| `"host"`; `displayName`:
-`string`; `operationLabel`: `string`; \}; `fields?`: readonly `object`[];
-`omittedFields?`: `number`; `summary?`: `string`; `inputBytes`: `number`;
-`inputSha256`: `string`; \}; `evidence?`: readonly `object`[]; `authorityFence`:
-`string`; `reversibility`: `"reversible"` \| `"irreversible-external"`; `state`:
-\| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \|
-`"claimed"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{
+`"read-only"` \| `"not-executed"` \| `"unfinished"` \| `"in-flight"` \|
+`"outcome-unknown"` \| `"identity-conflict"`; `denialNote?`: `string`;
+`refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
+`"channel_approval_limit"`; `stands?`: `"denied"` \| `"approved"` \|
+`"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`: `"answered"`; `view`: \{ `record`:
+\{ `recordId`: `string`; `requester`: \{ `principalId`: `string`; `agentId`:
+`string` \| `null`; `sessionId`: `string` \| `null`; `displayName`: `string`;
+\}; `module`: `string`; `operation`: `string`; `access`: `"write"` \|
+`"external"`; `description`: \{ `source?`: \| \{ `kind`: `"session"`; \} \| \{
+`kind`: `"channel"`; `provider`: `string`; `via?`: readonly ...[]; \} \| \{
+`kind`: `"unknown"`; `via?`: readonly ...[]; \}; `title`: `string`; `subject?`:
+\{ `origin`: `"app"` \| `"host"`; `displayName`: `string`; `operationLabel`:
+`string`; \}; `fields?`: readonly `object`[]; `omittedFields?`: `number`;
+`summary?`: `string`; `inputBytes`: `number`; `inputSha256`: `string`; \};
+`evidence?`: readonly `object`[]; `authorityFence`: `string`; `reversibility`:
+`"reversible"` \| `"irreversible-external"`; `state`: \| `"denied"` \|
+`"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
+`"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{
 `kind`: `"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \|
 `null`; `reason`: \| `"expired"` \| `"pending"` \| `"not-found"` \|
 `"not-eligible"` \| `"already-answered"` \| `"stale-revision"` \| `"declined"`
 \| `"fenced"` \| `"not-granted"` \| `"read-only"` \| `"not-executed"` \|
-`"in-flight"` \| `"outcome-unknown"` \| `"identity-conflict"` \| `null`;
-`withdrawalCause?`: `"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`;
-`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; `denialNote?`:
-`string`; `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
-`revision`: `number`; \}; `fingerprint?`: `string` \| `null`; `inputJson`:
-`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \};
-\}\>\>
+`"unfinished"` \| `"in-flight"` \| `"outcome-unknown"` \| `"identity-conflict"`
+\| `null`; `withdrawalCause?`: `"restarted"` \| `"call-ended"`;
+`refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
+`"channel_approval_limit"`; `denialNote?`: `string`; `requestedAt`: `number`;
+`expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
+`fingerprint?`: `string` \| `null`; `inputJson`: `string` \| `null`;
+`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \}; \}\>\>
 
 ##### approvalSetAutoApprove()
 
@@ -641,6 +648,7 @@ approvalSetAutoApprove(
      | "not-granted"
      | "read-only"
      | "not-executed"
+     | "unfinished"
      | "in-flight"
      | "outcome-unknown"
      | "identity-conflict";
@@ -686,13 +694,13 @@ it.
 `Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"expired"` \|
 `"pending"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
-`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
-`"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
-`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; `stands?`:
-`"denied"` \| `"approved"` \| `"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`:
-`"updated"`; `rule`: \{ `scope`: \{ `agentId`: `string` \| `null`; \}; `family`:
-\{ `module`: `string` \| `null`; `access`: `"write"` \| `"external"`; \};
-`enabled`: `boolean`; \}; \}\>\>
+`"read-only"` \| `"not-executed"` \| `"unfinished"` \| `"in-flight"` \|
+`"outcome-unknown"` \| `"identity-conflict"`; `denialNote?`: `string`;
+`refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
+`"channel_approval_limit"`; `stands?`: `"denied"` \| `"approved"` \|
+`"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`; `rule`: \{ `scope`:
+\{ `agentId`: `string` \| `null`; \}; `family`: \{ `module`: `string` \| `null`;
+`access`: `"write"` \| `"external"`; \}; `enabled`: `boolean`; \}; \}\>\>
 
 ##### approvalGetFullAccess()
 
@@ -747,6 +755,7 @@ approvalSetFullAccess(
      | "not-granted"
      | "read-only"
      | "not-executed"
+     | "unfinished"
      | "in-flight"
      | "outcome-unknown"
      | "identity-conflict";
@@ -784,12 +793,13 @@ Only the live Oyster owner turns Full access on or off.
 `Promise`\< \| `Readonly`\<\{ `kind`: `"refused"`; `reason`: \| `"expired"` \|
 `"pending"` \| `"not-found"` \| `"not-eligible"` \| `"already-answered"` \|
 `"stale-revision"` \| `"declined"` \| `"fenced"` \| `"not-granted"` \|
-`"read-only"` \| `"not-executed"` \| `"in-flight"` \| `"outcome-unknown"` \|
-`"identity-conflict"`; `denialNote?`: `string`; `refusalDetail?`: `string`;
-`refusalCode?`: `"too_large"` \| `"channel_approval_limit"`; `stands?`:
-`"denied"` \| `"approved"` \| `"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`:
-`"updated"`; `state`: \{ `agentId`: `string`; `enabled`: `boolean`;
-`exceptions`: readonly `object`[]; `canSet`: `boolean`; \}; \}\>\>
+`"read-only"` \| `"not-executed"` \| `"unfinished"` \| `"in-flight"` \|
+`"outcome-unknown"` \| `"identity-conflict"`; `denialNote?`: `string`;
+`refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
+`"channel_approval_limit"`; `stands?`: `"denied"` \| `"approved"` \|
+`"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`; `state`: \{
+`agentId`: `string`; `enabled`: `boolean`; `exceptions`: readonly `object`[];
+`canSet`: `boolean`; \}; \}\>\>
 
 ##### installationOperation()
 

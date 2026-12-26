@@ -1,5 +1,49 @@
 # @fungi.computer/oyster
 
+## 0.98.0
+
+### Minor Changes
+
+- Changes since 0.97.0:
+
+  - fix(oyster): a first song's reply skips the saved file's long name
+  - fix(oyster): a first song is asked for once and arrives as a message
+  - fix(oyster): arm setup only for a taken card and keep a first Site Team-only
+  - fix(approvals): satisfy lint, types and API docs for waiting work
+  - fix(approvals): keep asking a pending app method until it settles
+  - fix(oyster): link only a published Site and never list Sites to check
+  - fix(oyster): wait for the first result, pass the layout revision and offer
+    one widget
+  - fix(oyster): publish a first Site from its own folder and spend less on the
+    first result
+  - fix(oyster): keep the first conversation going until something is made
+  - fix(oyster): show the picture the first thing made
+  - fix(oyster): name the tools the first thing is made with
+  - fix(oyster): let a typed code, Oyster or media answer get its one card
+  - feat(grove): open a new team's first conversation with something to make
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.53.0
+  - @fungi.computer/approvals@0.7.3
+  - @fungi.computer/darkroom@0.15.7
+  - @fungi.computer/parakeet@0.30.2
+  - @fungi.computer/shiitake-extensions@0.18.3
+  - @fungi.computer/braid@0.10.2
+  - @fungi.computer/computer@0.29.1
+  - @fungi.computer/knapsack@0.6.10
+  - @fungi.computer/nacre@0.21.1
+  - @fungi.computer/session-wire@0.1.2
+  - @fungi.computer/shiitake@0.31.2
+  - @fungi.computer/workflows-wire@0.8.2
+  - @fungi.computer/computer-contract@0.7.3
+  - @fungi.computer/zookeeper@0.2.3
+
 ## 0.97.0
 
 ### Minor Changes

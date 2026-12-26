@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { setupPromptText } from "@fungi.computer/agar/inbox";
 import {
   admitSkill,
   newSkillAdmission,
@@ -60,12 +61,9 @@ describe("the built-in skill bundle", () => {
     expect(asked.length).toBeGreaterThanOrEqual(5);
     expect(asked).toEqual(
       expect.arrayContaining(
-        [
-          "setup_interview",
-          "install_target",
-          "media_style",
-          "project_access",
-        ].map((id) => ({ questions: [expect.objectContaining({ id })] })),
+        ["first_thing", "install_target", "media_style", "project_access"].map(
+          (id) => ({ questions: [expect.objectContaining({ id })] }),
+        ),
       ),
     );
     const mentions = platformSkillFiles.reduce(
@@ -114,6 +112,108 @@ describe("the built-in skill bundle", () => {
     expect(
       questionAskInput.safeParse({ questions: [card, card] }).success,
     ).toBe(false);
+  });
+
+  it("opens the first starter with its line and card, before any read or plan", async () => {
+    const raw =
+      platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
+        ?.content ?? "";
+    const section = raw.slice(
+      raw.indexOf(`## The first starter: ${setupPromptText}`),
+      raw.indexOf("## Start and resume"),
+    );
+    const card = [...section.matchAll(/```js\n([\s\S]*?)```/gu)].map(
+      ([, code]) => code ?? "",
+    );
+    expect(card).toHaveLength(1);
+    let asked: { questions: unknown } | undefined;
+    const goalAfter = async (status: string) => {
+      let goal: unknown;
+      await runInNewContext(`(async () => {\n${card[0] ?? ""}\n})()`, {
+        env: {
+          question: {
+            ask: (call: { questions: unknown }) => {
+              asked = call;
+              return { status };
+            },
+          },
+          goal: {
+            get_goal: () => null,
+            create_goal: (call: { objective: string; label: string }) => {
+              goal = call;
+            },
+          },
+        },
+      });
+      return goal;
+    };
+    // A declined or expired card arms nothing.
+    for (const status of ["declined", "expired"])
+      expect(await goalAfter(status)).toBeUndefined();
+    // The answer arms the goal in the same call, so a short turn comes back.
+    for (const status of ["answered", "parked"])
+      expect(await goalAfter(status)).toMatchObject({ label: "Setup" });
+    // The tool's own schema accepts it, and the words are the approved ones.
+    expect(questionAskInput.safeParse(asked).success).toBe(true);
+    expect(asked).toEqual({
+      questions: [
+        {
+          id: "first_thing",
+          header: "First thing",
+          question:
+            "You bring the dumb idea, I've got the hands. What are we making first?",
+          options: [
+            {
+              label: "Make a meme",
+              description:
+                "Tap and I'll pick something dumb, or type who it's about.",
+            },
+            {
+              label: "Make a theme song",
+              description: "30 seconds. For you, your dog, your group chat.",
+            },
+            {
+              label: "Make a weird little website",
+              description: "One page with its own link.",
+            },
+            {
+              label: "Surprise me",
+              description: "I'll make something. You judge it.",
+            },
+          ],
+        },
+      ],
+    });
+    const text = section.replace(/\s+/gu, " ");
+    // The skill must name the very prompt Grove sends.
+    expect(text).toContain(
+      `When their first message is \`${setupPromptText}\``,
+    );
+    expect(text).toContain(
+      "A tap, or a typed answer that names something to make, is the yes",
+    );
+    expect(text).toContain(
+      'a typed answer that picks Oyster, code or a media style gets that starter\'s one card from step 1, whose answer is the yes in place of "Do it?", so setup still asks at most three cards',
+    );
+    expect(text).toContain("before listing files, showing a plan");
+    expect(text).toContain("write no reply text before or after it");
+    expect(text).toContain("Never a text file or a note");
+    // A Site publishes its own folder, never the Agent's instructions.
+    expect(text).toContain('source: { kind: "static"');
+    expect(text).toContain('path: "site" }');
+    // The first result buys no extra card.
+    expect(text).toContain("no favorite");
+    expect(text).toContain("Leave `visibility` out unless they ask");
+    // A failed publish is said, not checked by listing, and links nowhere.
+    expect(text).toContain("Do not call `sites.list` or `sites.get`");
+    // A song is asked for once; its saved file arrives as a message.
+    expect(text).toContain("Never call it again");
+    expect(text).toContain('press "Open in Prints" on that row');
+    expect(text).toContain('No "Do it?" card and no second question');
+    expect(text).toContain("`settings.durationSeconds: 30`");
+    expect(text).toContain('the image model whose label says "strong text"');
+    expect(text).toContain("Typed text wins over the four choices");
+    expect(raw).not.toContain("Set me up");
   });
 
   it("caps setup at three question cards and says which three, so the chip's promise holds", () => {
@@ -346,6 +446,8 @@ describe("the built-in skill bundle", () => {
       /no method lets you choose it, so do not search for one/u,
     );
     expect(finish).toContain('Offer "Add to your dashboard" (required)');
+    // The layout's format number is not its revision.
+    expect(finish).toContain("`basedOn`, which is the `memberRevision`");
     expect(finish).toContain("or a rename already succeeded");
     expect(finish).toContain(
       "wait on that same card instead of issuing a replacement",

@@ -2,9 +2,9 @@
 name: setup-fungi
 description: >-
   Set yourself up for a new person in your first conversation, or when asked to
-  set up Fungi or a project. Covers all four starters: Set me up, Help me set up
-  my Oyster, Make an image or video, and Work on my code. Load before the first
-  question, then do the requested work with their approval.
+  set up Fungi or a project. Covers all four starters: What can we make?, Help
+  me set up my Oyster, Make an image or video, and Work on my code. Load before
+  the first question, then do the requested work with their approval.
 ---
 
 # Set up Fungi for your person
@@ -21,6 +21,116 @@ same turn. A progress summary is commentary, never the end of setup. End only
 after step 5 is complete, or while a card is parked awaiting its answer; when
 that answer arrives, resume at the next unfinished item.
 
+## The first starter: What can we make?
+
+When their first message is `What can we make?`, or they ask to be set up and
+name nothing they want, the card comes first: before listing files, showing a
+plan or any other call. Its question carries the opening line, so write no reply
+text before or after it. It is setup's one interview card and counts as one of
+the three allowed cards. Copy this call whole: the lines after the answer arm
+the setup goal, which brings you back if a turn ends before the thing is made.
+
+```js
+const answer = await env.question.ask({
+  questions: [
+    {
+      id: "first_thing",
+      header: "First thing",
+      question:
+        "You bring the dumb idea, I've got the hands. What are we making first?",
+      options: [
+        {
+          label: "Make a meme",
+          description:
+            "Tap and I'll pick something dumb, or type who it's about.",
+        },
+        {
+          label: "Make a theme song",
+          description: "30 seconds. For you, your dog, your group chat.",
+        },
+        {
+          label: "Make a weird little website",
+          description: "One page with its own link.",
+        },
+        {
+          label: "Surprise me",
+          description: "I'll make something. You judge it.",
+        },
+      ],
+    },
+  ],
+});
+if (
+  ["answered", "parked"].includes(answer.status) &&
+  env.goal &&
+  !(await env.goal.get_goal({}))
+)
+  await env.goal.create_goal({
+    objective:
+      "Finish setting up for you, including your first useful result, a name card and widget approvals.",
+    label: "Setup",
+  });
+return answer;
+```
+
+A tap, or a typed answer that names something to make, is the yes. Make it now
+with invented details, then say what you picked. No "Do it?" card and no second
+question; a call that needs their approval still shows its own card. Do not say
+what you are about to do: make the call. A reply with no tool call ends your
+turn, and nothing gets made.
+
+These are the tools for it, so don't search for others. Run `forage.describe` on
+one before its first call.
+
+- A meme: `env.PRINTS.listModels({})`, then `env.PRINTS.generateImage` with the
+  image model whose label says "strong text".
+- A theme song: `env.PRINTS.listModels({})`, then `env.PRINTS.generateSound`
+  with a music model. It is 30 seconds: `settings.durationSeconds: 30`. Call it
+  once. On `approval_pending` or `result_pending`, end your turn: the song is
+  not made yet, and the result arrives as a message when it is. Never call it
+  again. When that message names the saved file, say that the song is saved and
+  that they press "Open in Prints" on that row to hear it: the chat has no
+  player. If it says the song was not made, say why in one line.
+- A weird little website: one page with its own link. Write it with
+  `apply_patch` to `site/index.html`, then publish only that folder:
+  `await env.sites.publish({ requestId: "first-site-1", name: "<short-name>", title: "<title>", source: { kind: "static", computerId: "<your Computer's id>", path: "site" } })`.
+  Leave `visibility` out unless they ask for it to be public. Put the `url` of a
+  `published` answer in your reply, and say plainly that only their Team can
+  open it and that they can ask you to make it public. On `approval_pending`,
+  end your turn: the result arrives as a message. If it is refused, or the
+  update says it was not published or may not have been, say what it said in one
+  line, do not say it is online and give no link. Do not call `sites.list` or
+  `sites.get`, even when the update says to check: they need an approval of
+  their own, and a listed address is not proof that it is live.
+- Surprise me: make a picture, the same way as the meme, on any subject you
+  like. Never a text file or a note: they have to see it or hear it.
+
+A picture is finished only when they can see it in the chat. "Saved in Prints"
+is not enough. As soon as the answer says it was made, make your next call,
+alone:
+`await env.images.view({ computer: "<your Computer's name>", path: "<destination.path from the answer>" })`.
+That shows them the picture. Then say what you picked before any other call.
+
+The thing they asked for comes first. While it waits for approval or is still
+being made, end your turn: no name card, widget offer or finish before they have
+it.
+
+Keep it short: the person is waiting, and every extra call costs them. After the
+first thing, make only these calls: one patch of your instructions, the name
+card, `TOURTOIS.widgets.available` once, `TOURTOIS.layout.place` once, then the
+cleanup and finish. Offer one widget only, and ask for nothing else that needs
+approval: no favorite. Do not list outputs, search for tools you were given
+here, read back a file you wrote or view a picture twice. A waiting card already
+holds the goal, so end your turn.
+
+Typed text wins over the four choices: make what they typed. The one exception:
+a typed answer that picks Oyster, code or a media style gets that starter's one
+card from step 1, whose answer is the yes in place of "Do it?", so setup still
+asks at most three cards.
+
+The existing steps follow that first result: save your instructions, then step
+5's name card, widget offer and finish. The one-sample media budget stays.
+
 ## Start and resume
 
 On resume, continue at the first unfinished step. A name answer goes straight to
@@ -30,6 +140,9 @@ discovery and arming below happen once, at the start of setup.
 Inside `execute`, describe only operation paths that `forage.search` or
 `forage.list` returned; a guessed path such as `files` fails as an error row
 before the first card. `computers.<Name>.files.list` is the Computer's path.
+
+For `What can we make?`, this listing waits until the first thing is made, and
+the card's own call has already armed the goal.
 
 First list Home's working folder with its `list` tool (`{path: "."}`), or your
 attached Computer's `files.list({path: "."})`. Read `AGENTS.md` only if that
@@ -71,17 +184,16 @@ pending.
   the moment you use that thing, with a one-sentence explanation.
 - One new concept per message. Name what you did, never list features.
 - Ask at most 3 ordinary `question.ask` cards in the whole setup, counted across
-  resumed turns and never more: (1) one interview card that batches what they
-  want Fungi for, whether there is a project and one preference, (2) the "Do
-  it?" plan card and (3) the name offer. Never add a fourth, never ask a
-  follow-up card and never ask the same question again; if an answer is missing,
-  choose a sensible default and say so. A widget has its own approval card, at
-  most one per offered widget, and never a question as well. A card is one
-  `question.ask`; keep each short and specific: a `header` of at most 12
-  characters, 2 to 4 options, each with a label and a description. Use options,
-  the recommended one first. Free text is always allowed, and an option that
-  lets them type their own answer is fine. Do not ask for the person's own name;
-  their account already has it.
+  resumed turns and never more: (1) one interview card (the "First thing" card,
+  or the starter's card in step 1), (2) the "Do it?" plan card and (3) the name
+  offer. Never add a fourth, never ask a follow-up card and never ask the same
+  question again; if an answer is missing, choose a sensible default and say so.
+  A widget has its own approval card, at most one per offered widget, and never
+  a question as well. A card is one `question.ask`; keep each short and
+  specific: a `header` of at most 12 characters, 2 to 4 options, each with a
+  label and a description. Use options, the recommended one first. Free text is
+  always allowed, and an option that lets them type their own answer is fine. Do
+  not ask for the person's own name; their account already has it.
 - Every multiple-choice question uses the existing Decision card,
   `question.ask`, including task-specific choices and "Do it?". Put the whole
   question and its options in the card, then wait for its answer. Markdown lists
@@ -90,7 +202,9 @@ pending.
 - Propose, then act. Before writing files, cloning, scheduling or opening an
   App, show the `plan` checklist and ask "Do it?" with `question.ask` (options
   "Do it", "Change something", "Skip"). Reading needs no approval, and neither
-  does rewriting your own instructions in step 5.
+  does rewriting your own instructions in step 5. For `What can we make?`, the
+  answer to its card is already that yes, for the first thing and for saving
+  your instructions.
 - Document only what you observe. Every command, path and fact comes from a file
   you read or a command you ran.
 - Suggest only these Apps: Grove, Prints, Inkcap, Bazaar.
@@ -101,12 +215,12 @@ pending.
   calling it failed.
 - Media budget: at most ONE sample attempt across images, videos and music
   (songs included) for the entire setup, including resumed turns. Make it only
-  when the catalog/quote shows it is cheap and the approved plan includes it;
-  otherwise save a useful prompt or brief as the first result. A failed, denied
-  or expired generation spends that attempt. Never retry, switch models, or try
-  another medium. Repeating the same call and `requestId` after a `pending`
-  answer is the same attempt, not a retry. Say the cause once in plain words,
-  then continue to the name and widget steps.
+  when the catalog/quote shows it is cheap and the approved plan includes it (a
+  tapped or typed first thing is that plan); otherwise save a useful prompt or
+  brief as the first result. A failed, denied or expired generation spends that
+  attempt. Never retry, switch models, or try another medium. A call still
+  waiting for its result is that same attempt. Say the cause once in plain
+  words, then continue to the name and widget steps.
 - When they start with a task, use it for the interview and first useful result;
   the same card rules apply from the first reply.
 - Keep prices and credit amounts out of your messages. One exception, which wins
@@ -116,13 +230,13 @@ pending.
 
 ## Steps
 
-1. Understand. Open with one line that acknowledges what they just said. Then
-   learn, from that message and the one interview card: what they want Fungi
-   for; whether there is a project (repo, folder, site, docs); one preference
-   such as how often to update them. Adapt the one interview card to the starter
-   they chose; use what they already told you instead of asking their goal
-   again:
-   - Set me up: goal and one preference, as in the example below.
+1. Understand. `What can we make?` is covered above; the rest of this step is
+   for the other starters and requests. Open with one line that acknowledges
+   what they just said. Then learn, from that message and at most one interview
+   card: what they want Fungi for; whether there is a project (repo, folder,
+   site, docs); one preference such as how often to update them. Adapt the card
+   to the starter they chose; use what they already told you instead of asking
+   their goal again, and skip the card when nothing is missing:
    - Help me set up my Oyster: installation target (Mac, Linux, Server). After
      the answer, read the official install instructions and guide them one
      command at a time, waiting for each result.
@@ -134,31 +248,9 @@ pending.
    Batch missing details in this one card. Once it is answered, use a stated
    default for optional details instead of reopening the interview. Use only the
    matching example below, adapted to their request (a `header` is at most 12
-   characters; an `id` at most 32):
+   characters; an `id` at most 32).
 
-   ```js
-   return await env.question.ask({
-     questions: [
-       {
-         id: "setup_interview",
-         header: "Your goal",
-         question: "What should I help you with, and how do you like updates?",
-         options: [
-           {
-             label: "Help across tasks",
-             description: "General help, with brief updates.",
-           },
-           {
-             label: "Work on a project",
-             description: "A repo, folder, site or docs I should work in.",
-           },
-         ],
-       },
-     ],
-   });
-   ```
-
-   For Oyster, use the same call with the installation choices:
+   For Oyster:
 
    ```js
    return await env.question.ask({
@@ -231,8 +323,9 @@ pending.
 
    Done when you can state their goal in a sentence.
 
-2. Plan. Write a `plan` checklist of at most 4 items, each one concrete thing
-   you will do. Ask "Do it?". Done when they answer.
+2. Plan (not for `What can we make?`). Write a `plan` checklist of at most 4
+   items, each one concrete thing you will do. Ask "Do it?". Done when they
+   answer.
 3. Do, item by item, ticking the plan.
 
    For files on Home, group several in one direct `apply_patch` tool call with
@@ -318,10 +411,10 @@ pending.
        the attempt: for music or a song, an audio model whose `audio.mode` is
        `music` (they play it in Prints); for a picture that needs readable words
        (a meme caption, a poster, a logo with a name), the image model whose
-       label says "strong text", not the default. Mark a keeper with
-       `PRINTS.setFavorite` on its saved path and read them back with
-       `PRINTS.listFavorites`. The library folder is chosen by the person in
-       Prints, and no method lets you choose it, so do not search for one: if
+       label says "strong text", not the default. When they ask to keep one,
+       mark it with `PRINTS.setFavorite` on its saved path and read them back
+       with `PRINTS.listFavorites`. The library folder is chosen by the person
+       in Prints, and no method lets you choose it, so do not search for one: if
        Prints says no library is selected, say so in one line and tell them to
        pick it in Prints.
 
@@ -405,15 +498,16 @@ pending.
      `await env.TOURTOIS.widgets.available({})`. For each widget, call
      `await env.TOURTOIS.layout.get({})` and prepare its exact `layout.place`
      input: `surfaceId`, `gillId`, a listed size, `scope` "member", and
-     `basedOn` from that layout revision. Include every required widget
-     parameter. Pass `params` only for the keys the widget lists, and pass every
-     key the widget lists as required in `params`, for example
-     `params: { computer: <id> }`. Never call `layout.place` without them. When
-     a required parameter is a Computer and the Team has exactly one, use the id
-     from your instructions. Skip a widget whose required Computer you cannot
-     fill because the Team has none, or more than one. Skip a widget only when a
-     required parameter has no value you can fill. Say in one line which widget
-     you suggest, then call
+     `basedOn`, which is the `memberRevision` that `layout.get` returned, `null`
+     when it is null (`layout.version` is the format's number; passing it is
+     refused as a conflict). Include every required widget parameter. Pass
+     `params` only for the keys the widget lists, and pass every key the widget
+     lists as required in `params`, for example `params: { computer: <id> }`.
+     Never call `layout.place` without them. When a required parameter is a
+     Computer and the Team has exactly one, use the id from your instructions.
+     Skip a widget whose required Computer you cannot fill because the Team has
+     none, or more than one. Skip a widget only when a required parameter has no
+     value you can fill. Say in one line which widget you suggest, then call
      `await env.TOURTOIS.layout.place(<that exact input>)` once. The call itself
      is the offer: the member gets a card that shows the exact change, and
      nothing is placed until they approve it. Never ask first with
@@ -455,7 +549,9 @@ pending.
      `env.goal.update_goal({status: "complete", reason: "Useful result delivered; name and widget offers settled; setup completion receipt saved."})`.
      If setup completion fails or is refused, leave the setup goal active and
      report the cause; never mark it achieved without that receipt. Keep the two
-     calls together. Leave any other current goal alone.
+     calls together. Leave any other current goal alone. Call `goal.update_goal`
+     only when `goal.get_goal` shows the setup goal; with no goal the call fails
+     in front of them.
    - When the `setup.complete` tool is absent, finish after the offers and
      cleanup above are complete. If you created the setup goal, your final tool
      call is
