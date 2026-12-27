@@ -1,5 +1,6 @@
 import type { TerminalRefusal } from "./terminal-access.js";
 import { appBackendCallMaxBytes } from "@fungi.computer/agar/apps";
+import { addressKey } from "@fungi.computer/nacre/app-directory";
 import { builtInAccessOf, isStarterInstallation } from "./starter-apps.js";
 import { installationDeadlineMs } from "@fungi.computer/nacre/app-permissions";
 import {
@@ -125,6 +126,7 @@ import * as Schema from "effect/Schema";
 import * as Result from "effect/Result";
 import { type BackgroundSyncRefusal } from "@fungi.computer/puffball/background-replay";
 import {
+  appRoleOfCallTarget,
   emptyAppDeclaration,
   hasPlainName,
   appDisplayName,
@@ -3476,10 +3478,22 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
             const caller = await host.installations.get(
               context.req.param("caller"),
             );
+            // A job's target is its holder in the directory Settings shows.
+            const role = appRoleOfCallTarget(appId);
+            const holder =
+              includeTargets && role !== null
+                ? (await host.workbench?.directory())?.roles[role]?.surfaceId
+                : undefined;
             const rows = includeTargets
               ? (await host.installations.list()).filter(
                   (row) =>
-                    row.status === "enabled" && row.release.appId === appId,
+                    row.status === "enabled" &&
+                    (role === null
+                      ? row.release.appId === appId
+                      : addressKey({
+                          kind: "installation",
+                          installationId: row.installationId,
+                        }) === holder),
                 )
               : [];
             return {

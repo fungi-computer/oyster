@@ -90,6 +90,8 @@ readonly reason:
   | "app_rail_unconfigured"
   | "app_call_target_unavailable"
   | "app_call_target_ambiguous"
+  | "app_repositories_unfilled"
+  | "app_store_unfilled"
   | "app_hand_off_refused"
   | "host_unsupported"
   | "app_configuration_failed"

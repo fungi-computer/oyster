@@ -754,6 +754,8 @@ function fillableRoles(
   | "sessions"
   | "terminal"
   | "pages"
+  | "repositories"
+  | "store"
 )[];
 ```
 
@@ -769,7 +771,7 @@ A full-access role is fillable only while its capability is approved.
 #### Returns
 
 readonly ( \| `"files"` \| `"settings"` \| `"shell"` \| `"inbox"` \| `"media"`
-\| `"sessions"` \| `"terminal"` \| `"pages"`)[]
+\| `"sessions"` \| `"terminal"` \| `"pages"` \| `"repositories"` \| `"store"`)[]
 
 ---
 

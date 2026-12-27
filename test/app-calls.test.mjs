@@ -100,6 +100,34 @@ test("missing or ambiguous target Apps refuse without dispatch", async () => {
   }
 });
 
+test("a call for a job reaches the built-in App beside a copy, and no copy takes it up", async () => {
+  const holder = (installationId, appId) => ({ installationId, appId });
+  const job = (holders) => ({
+    target: "role:repositories",
+    role: "repositories",
+    holders,
+  });
+  const beside = await fixture({
+    job: job([
+      holder("bonsai-copy", "app_bonsai_copy"),
+      holder("bonsai", "app_bonsai"),
+    ]),
+  });
+  assert.equal((await beside.request()).status, 200);
+  assert.deepEqual(
+    beside.calls.map(({ id }) => id),
+    [beside.rows.find((row) => row.installationId === "bonsai").instanceId],
+  );
+
+  const copies = await fixture({
+    job: job([holder("bonsai-copy", "app_bonsai_copy")]),
+  });
+  const refused = await copies.request();
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /repositories/u);
+  assert.equal(copies.calls.length, 0);
+});
+
 test("declared calls still require current installation approval", async () => {
   const { request, calls, host } = await fixture({ grant: false });
   assert.equal((await request()).status, 403);

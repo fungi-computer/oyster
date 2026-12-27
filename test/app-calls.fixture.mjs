@@ -1,3 +1,7 @@
+import { DatabaseSync } from "node:sqlite";
+import { instanceIds } from "@fungi.computer/nacre/app-permissions";
+import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
+import { createOysterRootData } from "../dist/root-data.js";
 import { createOyster } from "../dist/host.js";
 import { verifyRelease } from "../dist/release.js";
 import { approvedInstallation } from "../dist/testing/index.js";
@@ -14,12 +18,15 @@ export async function appCallFixture({
   onList = null,
   targetBindings = false,
   targetApi,
+  // The job the caller asks for in place of one App's id, and the
+  // installations that can do it.
+  job = null,
   reply = { kind: "ok", value: { text: "hello" } },
 } = {}) {
   const caller = await computerHost(principal, null, {
     capabilities: ["apps.call", "agent.list"],
     backend: { bindings: [{ name: "AGENTS", operations: ["list"] }] },
-    calls: [{ appId: "app_contextprobe", methods }],
+    calls: [{ appId: job?.target ?? "app_contextprobe", methods }],
   });
   const targetDisplay = {};
   if (targetBindings) {
@@ -29,6 +36,7 @@ export async function appCallFixture({
     };
   }
   if (targetApi !== undefined) targetDisplay.api = targetApi;
+  if (job !== null) targetDisplay.roles = [job.role];
   const target = await computerHost(
     principal,
     null,
@@ -55,10 +63,18 @@ export async function appCallFixture({
     descriptors: [],
   });
   if (!grant) callerInstallation.authority.approvedGrants = [];
-  const targetInstallations = Array.from({ length: targets }, (_, i) => ({
-    ...targetSource,
-    installationId: `bonsai-${i}`,
-  }));
+  const targetInstallations =
+    job === null
+      ? Array.from({ length: targets }, (_, i) => ({
+          ...targetSource,
+          installationId: `bonsai-${i}`,
+        }))
+      : job.holders.map(({ installationId, appId }) => ({
+          ...targetSource,
+          installationId,
+          instanceId: instanceIds.instance.generate(),
+          release: { ...targetSource.release, appId },
+        }));
   const rows = [callerInstallation, ...targetInstallations];
   const calls = [];
   let targetReads = 0;
@@ -66,6 +82,28 @@ export async function appCallFixture({
     get: async (ref) =>
       (await caller.artifacts.get(ref)) ?? (await target.artifacts.get(ref)),
   };
+  const installations = {
+    get: async (id) => rows.find((row) => row.installationId === id) ?? null,
+    list: async () => {
+      targetReads += 1;
+      const snapshot = [...rows];
+      onList?.(rows);
+      return snapshot;
+    },
+  };
+  const rootData =
+    job === null
+      ? undefined
+      : createOysterRootData({
+          artifacts,
+          installations,
+          resolveRelease: async (release) => ({
+            declaration: (await verifyRelease(artifacts, release)).declaration,
+            ui: { kind: "html" },
+          }),
+          sql: fromNodeSqlite(new DatabaseSync(":memory:")).sql,
+          commit: (body) => body(),
+        });
   const host = createOyster({
     ...caller,
     auth: { ...caller.auth, resolve: async () => resolvedPrincipal },
@@ -75,15 +113,8 @@ export async function appCallFixture({
       grantedBy: "member-a",
     }),
     artifacts,
-    installations: {
-      get: async (id) => rows.find((row) => row.installationId === id) ?? null,
-      list: async () => {
-        targetReads += 1;
-        const snapshot = [...rows];
-        onList?.(rows);
-        return snapshot;
-      },
-    },
+    installations,
+    workbench: rootData,
     instances: {
       get: (id) => ({
         call: async (facts, _api, method, input) => {
@@ -100,7 +131,8 @@ export async function appCallFixture({
       body,
     };
     if (body instanceof globalThis.ReadableStream) init.duplex = "half";
-    return host.request(`/apps/inkcap/calls/app_contextprobe/${method}`, init);
+    const to = encodeURIComponent(job?.target ?? "app_contextprobe");
+    return host.request(`/apps/inkcap/calls/${to}/${method}`, init);
   };
   return {
     request,

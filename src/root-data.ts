@@ -1,4 +1,8 @@
-import { standaloneAppSet, starterName } from "./starter-apps.js";
+import {
+  isStarterInstallation,
+  standaloneAppSet,
+  starterName,
+} from "./starter-apps.js";
 import {
   ReleaseError,
   storedRootPresentation,
@@ -144,6 +148,10 @@ export function createOysterRootData(options: OysterRootDataOptions) {
                 surfaceId,
                 availability,
                 roles,
+                builtIn: isStarterInstallation(
+                  installation.installationId,
+                  installation.release.appId,
+                ),
               };
               return {
                 entry: appDirectoryEntrySchema.parse(entry),

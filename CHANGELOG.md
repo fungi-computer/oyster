@@ -1,5 +1,42 @@
 # @fungi.computer/oyster
 
+## 0.101.0
+
+### Minor Changes
+
+- Changes since 0.100.0:
+
+  - fix(hub): judge setup's widget offer and note by what they are
+  - fix(hub): never let an App nobody chose take a job another App asks for
+  - fix(hub): give a job one holder that settings and calls agree on
+  - feat(hub): finish setup only when every step is on record
+  - feat(apps): ask for the job an App does, not for our App by name
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.56.0
+  - @fungi.computer/darkroom@0.15.13
+  - @fungi.computer/nacre@0.22.0
+  - @fungi.computer/puffball@0.30.0
+  - @fungi.computer/shiitake-extensions@0.20.0
+  - @fungi.computer/braid@0.10.7
+  - @fungi.computer/computer@0.29.6
+  - @fungi.computer/knapsack@0.6.15
+  - @fungi.computer/parakeet@0.32.1
+  - @fungi.computer/session-wire@0.2.1
+  - @fungi.computer/shiitake@0.33.1
+  - @fungi.computer/workflows-wire@0.8.7
+  - @fungi.computer/forage@0.10.2
+  - @fungi.computer/mycelium@0.6.42
+  - @fungi.computer/computer-contract@0.7.8
+  - @fungi.computer/zookeeper@0.2.9
+  - @fungi.computer/veil@0.17.1
+
 ## 0.100.0
 
 ### Minor Changes

@@ -47,7 +47,7 @@ export async function seedStarterHome(
  * The Home AGENTS.md a new Team's Agent starts with. It says nothing about
  * money; the person and the Agent both edit it from here on.
  */
-const starterHomeInstructions = `# Shiitake's instructions
+export const starterHomeInstructions = `# Shiitake's instructions
 
 These are my standing instructions. They live on my Computer at
 AGENTS.md and load at the start of every conversation. Read or patch

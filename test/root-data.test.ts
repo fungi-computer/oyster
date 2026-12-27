@@ -505,6 +505,8 @@ await describe("standalone Oyster workbench data", async () => {
           terminal: { surfaceId: null, chosen: false },
           pages: { surfaceId: null, chosen: false },
           settings: { surfaceId: null, chosen: false },
+          repositories: { surfaceId: null, chosen: false },
+          store: { surfaceId: null, chosen: false },
         },
       });
     } finally {

@@ -7,6 +7,7 @@ import {
   parseSha256Digest,
   type Release,
 } from "@fungi.computer/puffball";
+import { standaloneAppSet } from "./starter-apps.js";
 import {
   defaultAssetPolicy,
   verifyRelease,
@@ -386,7 +387,12 @@ export function defersFirstRunUiCheck(
     input.isNewInstallation &&
     input.trialLaunchId !== undefined &&
     ((input.installationId === "hello" && input.appId === "app_hello") ||
-      (input.installationId === "tourtois" && input.appId === "app_tourtois"))
+      standaloneAppSet.some(
+        (app) =>
+          app.dashboard === true &&
+          app.installationId === input.installationId &&
+          app.appId === input.appId,
+      ))
   );
 }
 

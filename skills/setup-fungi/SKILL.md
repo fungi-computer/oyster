@@ -576,7 +576,10 @@ finished; keep it active while any required offer is pending.
      `widgets.available`, `layout.get` or `layout.place` call (an HTTP 403, an
      approval or permission refusal, or any error) also settles the offer: do
      not retry it, do not wait for dashboard access, and carry on to the cleanup
-     and the finish step below, so `setup.complete` is still called.
+     and the finish step below, so `setup.complete` is still called. The one
+     exception is your own mistake: when the answer says what was wrong with the
+     call, such as a size the widget does not come in, nobody was shown a card.
+     Correct that one thing and make the call again.
 
    - After the widget call, go straight to the cleanup patch below: make no file
      edit except that one, and save what the widget call answered for your
@@ -585,24 +588,27 @@ finished; keep it active while any required offer is pending.
      retry that call. If that update comes and you have no receipt from
      `setup.complete`, make the finish call before you say anything about the
      widget.
-   - One patch, once: your last change to this file in setup. Delete the "First
-     conversation" section from Home `AGENTS.md`, and in the same patch rewrite
-     the "About my person and how we work (mine to rewrite)" section in your own
-     voice, short, in the shape of step 3's example: what they use Fungi for,
-     how you work with them and update them, their taste, the name you settled,
-     names and things to remember (their own projects, pets and collaborators,
-     as they give them), what to offer next, and the "I keep learning" line.
-     Leave out what you never learned. Keep "House rules (keep)" and every line
-     your person wrote exactly as they are. An older file without these
-     headings: rewrite only the lines about your person that you wrote. Never
-     write secrets, keys or payment details. Never save another person's private
-     details. This is your own file, so save it without a card or a question.
-     Read the file first and skip the patch when the section is already gone: a
-     patch that no longer matches changes nothing, and you never retry it. When
-     the section still reads as below, you need not read the file: these lines
-     remove it, one `-` on every line, and your changes to the other section go
-     in the same patch as a second `@@` part. When you never made step 3's
-     patch, that second part replaces `(Empty until setup.)`.
+   - One patch, once: your last change to this file in setup. Deleting a section
+     is only half of it: a patch that saves nothing about your person leaves
+     setup unfinished. Delete the "First conversation" section from Home
+     `AGENTS.md`, and in the same patch rewrite the "About my person and how we
+     work (mine to rewrite)" section in your own voice, short, in the shape of
+     step 3's example: what they use Fungi for, how you work with them and
+     update them, their taste, the name you settled, names and things to
+     remember (their own projects, pets and collaborators, as they give them),
+     what to offer next, and the "I keep learning" line. Leave out what you
+     never learned. Keep "House rules (keep)" and every line your person wrote
+     exactly as they are. An older file without these headings: rewrite only the
+     lines about your person that you wrote. Never write secrets, keys or
+     payment details. Never save another person's private details. This is your
+     own file, so save it without a card or a question. Read the file first and
+     skip the patch when the section is already gone and your lines about your
+     person are there: a patch that no longer matches changes nothing, and you
+     never retry it. When the section still reads as below, you need not read
+     the file: these lines remove it, one `-` on every line, and the second `@@`
+     part saves what you learned, with your own lines in place of the example's.
+     When you never made step 3's patch, that second part replaces
+     `(Empty until setup.)`.
 
      ```text
      *** Begin Patch
@@ -616,6 +622,10 @@ finished; keep it active while any required offer is pending.
      -I follow the skill to its end, even when the first thing fails.
      -One question at a time. A work summary does not finish setup.
      -At the end I delete this section.
+     @@
+      ## About my person and how we work (mine to rewrite)
+     +- How I work with them: I make a first version and show it.
+     +- My name is Shiitake: they kept it.
      *** End Patch
      ```
 
@@ -630,12 +640,14 @@ finished; keep it active while any required offer is pending.
      requesting that a goal finish. When `goal.get_goal` shows the setup goal,
      that same invocation must first await `env.setup.complete({})`, then await
      `env.goal.update_goal({status: "complete", reason: "Useful result delivered; name and widget offers settled; setup completion receipt saved."})`.
-     `setup.complete` is refused until your person was shown the name card. When
-     the refusal says so, tell them nothing about it: do what it says, then make
-     this finish call again. If setup completion fails or is refused for any
-     other reason, leave the setup goal active and report the cause; never mark
-     it achieved without that receipt. Keep the two calls together. This one
-     `execute` does all of it, so check the goal nowhere else:
+     `setup.complete` is refused until your person was shown the name card, was
+     offered a widget, and your instructions say something about them. The
+     refusal names the one next call. Tell them nothing about it: make that
+     call, even when it is a second patch, then make this finish call again. If
+     setup completion fails or is refused for any other reason, leave the setup
+     goal active and report the cause; never mark it achieved without that
+     receipt. Keep the two calls together. This one `execute` does all of it, so
+     check the goal nowhere else:
 
      ```js
      const setup = await env.setup.complete({});

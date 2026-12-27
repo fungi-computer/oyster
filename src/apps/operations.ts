@@ -1,5 +1,6 @@
 import {
   appBackendBindingOperation,
+  isAppRoleCallTarget,
   type AppBackendBindingName,
   type AppDeclaration,
 } from "@fungi.computer/puffball/app";
@@ -30,10 +31,14 @@ export function appCallOperationParts(
   operation: string,
 ): Readonly<{ appId: string; method: string }> | null {
   if (!operation.startsWith(appCallPrefix)) return null;
-  const [appId = "", ...method] = operation
-    .slice(appCallPrefix.length)
-    .split(":");
-  return { appId, method: method.join(":") };
+  const rest = operation.slice(appCallPrefix.length);
+  // A role target is itself two words: "role:repositories".
+  const words = rest.split(":");
+  const targetWords = isAppRoleCallTarget(rest) ? 2 : 1;
+  return {
+    appId: words.slice(0, targetWords).join(":"),
+    method: words.slice(targetWords).join(":"),
+  };
 }
 
 /** Approval identity for the member's browser source-fork door. */

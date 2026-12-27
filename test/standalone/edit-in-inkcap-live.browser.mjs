@@ -396,7 +396,7 @@ async function runProof() {
         const answered = page.waitForResponse(
           (response) =>
             new URL(response.url()).pathname.endsWith(
-              "/calls/app_bonsai/files.save",
+              "/calls/role%3Arepositories/files.save",
             ),
           { timeout: 30_000 },
         );

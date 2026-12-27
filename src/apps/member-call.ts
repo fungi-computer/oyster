@@ -1,4 +1,11 @@
-import { AppFailureCodec } from "@fungi.computer/agar/failure";
+import {
+  AppFailureCodec,
+  type AppFailureReason,
+} from "@fungi.computer/agar/failure";
+import {
+  appRoleOfCallTarget,
+  type AppCallRole,
+} from "@fungi.computer/puffball/app";
 import type { HostPrincipal } from "@fungi.computer/nacre/app-permissions";
 import { admits, type GateFacts } from "./gate.js";
 import { appCallOperation } from "./operations.js";
@@ -63,6 +70,12 @@ const sameFence = <T>(
     actual.operations === expected.operations
   );
 };
+
+/** What a call for a job nobody holds says. */
+const unfilled = {
+  repositories: "app_repositories_unfilled",
+  store: "app_store_unfilled",
+} as const satisfies Record<AppCallRole, AppFailureReason>;
 
 /** Whether this member may use one exact declared and install-approved deputy operation. */
 export function admitsMemberAppCall(
@@ -134,11 +147,14 @@ export async function callMemberApp<T>(
     (target) => target.facts.installation.status === "enabled",
   );
   const target = targets[0];
+  const job = appRoleOfCallTarget(appId);
   if (targets.length !== 1 || target === undefined)
     return AppFailureCodec.toResponse({
       reason:
         targets.length === 0
-          ? "app_call_target_unavailable"
+          ? job === null
+            ? "app_call_target_unavailable"
+            : unfilled[job]
           : "app_call_target_ambiguous",
       retryable: false,
     });
