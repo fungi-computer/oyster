@@ -1,5 +1,36 @@
 # @fungi.computer/oyster
 
+## 0.99.3
+
+### Patch Changes
+
+- Changes since 0.99.2:
+
+  - Updated starter Apps for the Grove release.
+  - Updated starter Apps for the Terrarium release.
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Whistle release.
+  - Updated starter Apps for the Shiitake release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/parakeet@0.31.0
+  - @fungi.computer/shiitake@0.32.0
+  - @fungi.computer/whistle@0.8.0
+  - @fungi.computer/shiitake-extensions@0.18.7
+  - @fungi.computer/zookeeper@0.2.7
+  - @fungi.computer/agar@0.54.2
+  - @fungi.computer/caps@0.28.1
+  - @fungi.computer/knapsack@0.6.13
+  - @fungi.computer/nacre@0.21.4
+  - @fungi.computer/braid@0.10.5
+  - @fungi.computer/computer@0.29.4
+  - @fungi.computer/darkroom@0.15.11
+  - @fungi.computer/session-wire@0.1.5
+  - @fungi.computer/workflows-wire@0.8.5
+  - @fungi.computer/computer-contract@0.7.6
+
 ## 0.99.2
 
 ### Patch Changes
