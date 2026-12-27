@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.101.1
+
+### Patch Changes
+
+- Changes since 0.101.0:
+
+  - fix(hub): keep setup refusals and account ids away from people
+  - fix(hub): keep the App's view of a Hub refusal while naming its cause
+  - fix(hub): report the Hub's own reason when a bound call is refused
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.57.0
+  - @fungi.computer/approvals@0.8.0
+  - @fungi.computer/nacre@0.22.1
+  - @fungi.computer/parakeet@0.33.0
+  - @fungi.computer/braid@0.10.8
+  - @fungi.computer/computer@0.29.7
+  - @fungi.computer/darkroom@0.15.14
+  - @fungi.computer/knapsack@0.6.16
+  - @fungi.computer/session-wire@0.2.2
+  - @fungi.computer/shiitake@0.33.2
+  - @fungi.computer/workflows-wire@0.8.8
+  - @fungi.computer/computer-contract@0.7.9
+  - @fungi.computer/shiitake-extensions@0.20.1
+  - @fungi.computer/zookeeper@0.2.10
+
 ## 0.101.0
 
 ### Minor Changes
