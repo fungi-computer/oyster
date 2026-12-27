@@ -752,7 +752,7 @@ export const invocationFacts = {
     const current = await admittedKeyCallerContext(
       ports,
       context,
-      { appId: authority.selection.appId, declaration: ports.declaration },
+      ports.declaration,
       input.grantorMemberId,
     );
     return invocationFacts.fromCaller(authority, current, deadline);
@@ -874,7 +874,7 @@ export function keyCallerContext(
 async function admittedKeyCallerContext(
   host: Pick<OysterHost, "keys">,
   context: AppMethodCallContext,
-  target: Readonly<{ appId: string; declaration: AppDeclaration | null }>,
+  declaration: AppDeclaration | null,
   grantorMemberId?: string,
 ): Promise<AppMethodCallContext> {
   if (context.actor.kind !== "team-key") return context;
@@ -886,11 +886,8 @@ async function admittedKeyCallerContext(
     throw new AppInstanceError("revoked");
   const current = keyCallerContext(context, key);
   if (
-    repositoryScopeSupport(
-      target.appId,
-      target.declaration,
-      current.repositoryScope,
-    ) === "unsupported"
+    repositoryScopeSupport(declaration, current.repositoryScope) ===
+    "unsupported"
   )
     throw new AppMethodRefused("repository_scope_unsupported");
   return current;
@@ -910,10 +907,7 @@ export async function admittedMethodCallerFacts(
 ): Promise<InvocationFacts> {
   if (release.api?.methods[method.name]?.effect !== method.effect)
     throw new Error("Invocation method is not verified by the Release");
-  context = await admittedKeyCallerContext(host, context, {
-    appId: installation.release.appId,
-    declaration: release.declaration,
-  });
+  context = await admittedKeyCallerContext(host, context, release.declaration);
   let origin: BackgroundOrigin | undefined;
   if (method.effect === "write" && mayDefer(context, ancestry)) {
     if (host.backgroundOriginKey === undefined)

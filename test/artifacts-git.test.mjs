@@ -1059,7 +1059,7 @@ test("repos.get binding sequence reuses only its verified frame backend and reop
   assert.equal(refused.status, 403);
   assert.equal(
     await refused.text(),
-    "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.",
+    "This App's release doesn't support scoped keys yet; update the App or use an unscoped key.",
   );
   assert.equal(
     providerReads,

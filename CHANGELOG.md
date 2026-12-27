@@ -1,5 +1,67 @@
 # @fungi.computer/oyster
 
+## 0.100.0
+
+### Minor Changes
+
+- Changes since 0.99.3:
+
+  - fix(hub): finish setup only once the person was shown the name card
+  - fix(oyster): leave Flux 2 out when its gateway settings are missing
+  - fix(apps): keep our deployment settings and internal paths out of an App
+    copy
+  - fix(oyster): finish setup before any words that would end the turn
+  - fix(apps): keep private code out of an App copy
+  - fix(darkroom): send flux 2 pictures through the gateway as a form
+  - fix(oyster): say what Fungi is first, and finish setup in fewer calls
+  - fix: accept a Computer by any name an Agent is shown
+  - fix(prints): widget pictures are small re-encodes and videos are never read
+  - fix(oyster): a scoped key reaches only its own runs and one failing repo
+    list is named
+  - fix(oyster): enforce a key's repository scope by what a release holds, not
+    its app id
+  - fix(prints): show pictures and prompt titles in the recent outputs widget
+  - fix(settings): move forking an app off the desktop into settings
+  - fix(oyster): order the first picture for someone who does not know Fungi
+  - fix(oyster): ask one personal question before making, and show the lost a
+    picture
+  - fix(oyster): finish setup when the first thing fails
+  - feat(hub): open a new Team's first chat with one question
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.55.0
+  - @fungi.computer/braid@0.10.6
+  - @fungi.computer/computer@0.29.5
+  - @fungi.computer/darkroom@0.15.12
+  - @fungi.computer/gills@0.4.3
+  - @fungi.computer/knapsack@0.6.14
+  - @fungi.computer/nacre@0.21.5
+  - @fungi.computer/parakeet@0.32.0
+  - @fungi.computer/puffball@0.29.1
+  - @fungi.computer/session-wire@0.2.0
+  - @fungi.computer/shiitake-extensions@0.19.0
+  - @fungi.computer/shiitake@0.33.0
+  - @fungi.computer/veil@0.17.0
+  - @fungi.computer/workflows-wire@0.8.6
+  - @fungi.computer/computer-contract@0.7.7
+  - @fungi.computer/forage@0.10.1
+  - @fungi.computer/mycelium@0.6.41
+  - @fungi.computer/zookeeper@0.2.8
+
 ## 0.99.3
 
 ### Patch Changes

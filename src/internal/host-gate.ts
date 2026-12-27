@@ -78,7 +78,6 @@ export async function hostGateFacts(
   );
   return {
     repositoryScope: repositoryScopeSupport(
-      installation.release.appId,
       release.declaration,
       authority.kind === "key" && authority.key !== null
         ? keyRepositoryScope(authority.key)

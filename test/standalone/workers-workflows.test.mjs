@@ -1807,3 +1807,102 @@ for (const [method, replies] of [
       assert.throws(() => decodeResult(reply));
   });
 }
+
+test("a repository-scoped key reads and cancels only the runs it started", async (t) => {
+  let terminated = 0;
+  const keys = new Map();
+  const library = await libraryFixture(t, {
+    KEYS: {
+      getByName: () => ({ live: async (keyId) => keys.get(keyId) ?? null }),
+    },
+    GRAPH_WORKFLOWS: {
+      create: async () => undefined,
+      get: async () => ({
+        status: async () => ({ status: "running" }),
+        terminate: async () => {
+          terminated++;
+        },
+      }),
+    },
+  });
+  const use = {
+    capability: "apps.use",
+    targets: { kind: "selected", ids: ["trellis"] },
+  };
+  const scoped = {
+    capability: "repos.use",
+    targets: { kind: "selected", ids: ["bonsai/pond"] },
+  };
+  for (const [keyId, grants] of [
+    ["morel", [use, scoped]],
+    ["enoki", [use, scoped]],
+    ["plain", [use]],
+  ])
+    keys.set(keyId, { ...liveKey(library.ownerId, grants), keyId });
+  const published = {
+    workflowId: "review",
+    commit: "a".repeat(40),
+    digest: await contentDigest(library.definition),
+  };
+  const start = async (facts, requestId) => {
+    const result = await library.runs.start(facts, {
+      requestId,
+      definition: library.definition,
+      bindings: {},
+      input: {},
+      published,
+    });
+    assert.equal(result.kind, "started", JSON.stringify(result));
+    return result.runId;
+  };
+  /** The frame facts a host seals for a key that chose repositories. */
+  const scopedFacts = async (keyId) => {
+    const facts = await library.keyFacts(keyId);
+    return {
+      ...facts,
+      subject: {
+        ...facts.subject,
+        context: {
+          ...facts.subject.context,
+          repositoryScope: { kind: "selected", ids: ["bonsai/pond"] },
+          repositoryInstallationId: "trellis",
+        },
+      },
+    };
+  };
+  const morel = await scopedFacts("morel");
+  const enoki = await scopedFacts("enoki");
+  const plain = await library.keyFacts("plain");
+  const own = await start(morel, "by-morel");
+  const members = await start(library.facts, "by-member");
+
+  // A run id is no authority: someone else's run reads like a missing one.
+  for (const [facts, runId] of [
+    [morel, members],
+    [enoki, own],
+  ]) {
+    assert.deepEqual(await library.runs.status(facts, { runId }), {
+      error: "not_found",
+    });
+    assert.deepEqual(await library.runs.cancel(facts, { runId }), {
+      kind: "refused",
+      reason: "denied",
+    });
+  }
+  assert.equal(terminated, 0);
+
+  // Its own run, and every run for callers without a repository scope.
+  for (const [facts, runId] of [
+    [morel, own],
+    [library.facts, own],
+    [plain, members],
+  ])
+    assert.equal((await library.runs.status(facts, { runId })).runId, runId);
+  assert.deepEqual(await library.runs.cancel(morel, { runId: own }), {
+    kind: "cancelled",
+  });
+  assert.deepEqual(await library.runs.cancel(plain, { runId: members }), {
+    kind: "cancelled",
+  });
+  assert.equal(terminated, 2);
+});

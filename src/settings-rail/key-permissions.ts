@@ -15,11 +15,17 @@ export type OysterKeyPermission = Readonly<{
 export async function keyPermissions(
   oyster: OysterCalls,
 ): Promise<readonly OysterKeyPermission[]> {
-  const [apps, repositories, computers] = await Promise.all([
+  const [apps, { repositories, failed }, computers] = await Promise.all([
     appsOf(oyster),
     repositoriesOf(oyster),
     computersOf(oyster),
   ]);
+  // The label reaches every key form; the hint adds why, where it is shown.
+  const missing =
+    failed.length === 0
+      ? ""
+      : ` (couldn't list those in ${failed.map(({ app }) => app).join(", ")})`;
+  const why = failed.map(({ app, reason }) => ` ${app}: ${reason}`).join("");
   return [
     {
       capability: "apps.read",
@@ -37,9 +43,9 @@ export async function keyPermissions(
     },
     {
       capability: "repos.use",
-      label: "Limit repositories",
+      label: `Limit repositories${missing}`,
       icon: "read",
-      hint: "Only the repositories you choose, and this key's own copies of them. It also needs access to Bonsai.",
+      hint: `Only the repositories you choose, and this key's own copies of them. It also needs access to the App that holds them.${why}`,
       targets: repositories,
     },
     {

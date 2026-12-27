@@ -159,6 +159,22 @@ try {
     const message = "This key can't use that repository";
     assert.equal(direct.status, 403);
     assert.equal((await direct.json()).message, message);
+    // The library is a repository of its own, and this key did not choose it.
+    for (const [method, input] of [
+      ["listWorkflows", { limit: 10 }],
+      ["loadWorkflow", { workflowId, at: "draft" }],
+    ]) {
+      const library = await globalThis.fetch(
+        `${host.origin}/apps/trellis/methods/${method}`,
+        {
+          method: "POST",
+          headers: { ...keyHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+      );
+      assert.equal(library.status, 403, method);
+      assert.equal((await library.json()).message, message, method);
+    }
     const terminal = async (repo) => {
       const args = {
         workflowId,

@@ -136,6 +136,8 @@ export function createOysterRootData(options: OysterRootDataOptions) {
               };
               if (declaration?.calls !== undefined)
                 entry.calls = declaration.calls;
+              if (declaration?.repositoryScopedKeys === true)
+                entry.repositoryScopedKeys = true;
               // Built from the declaration's own typed roles, not the
               // directory entry's widened (string[]) projection of them.
               const candidate: RoleCandidate = {

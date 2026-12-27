@@ -78,6 +78,10 @@ export type OysterMediaEnv = Readonly<{
    * The background retry owner already reads this same binding
    * name for its own provider, so one var wires both doors. */
   AI_GATEWAY_ID?: string;
+  /** With the token below, lets multipart models (Flux 2) use that gateway. */
+  AI_GATEWAY_ACCOUNT_ID?: string;
+  /** Host secret; only the gateway call receives it. */
+  AI_GATEWAY_AUTH_TOKEN?: string;
 }>;
 
 // Workspace selection runs per request; the Images binding owns one live pipeline.
@@ -145,12 +149,12 @@ export function workersMedia(
       voiceNamespace,
     );
   routes.get("/describe", computer(), async (context, { principal }) => {
-    const response = await service(principal).request("http://media/models");
+    const models = await offeredModels(env, service(principal));
     return context.json(
       Schema.decodeUnknownSync(mediaGenerationDescriptionSchema)({
         computerId,
         canGenerate: cloudflareAccountReady(env),
-        models: await response.json(),
+        models,
       }),
     );
   });
@@ -337,6 +341,22 @@ export function workspaceMediaRemove(
 }
 
 /** Both the HTTP capability and guest binding construct the existing Darkroom service. */
+/**
+ * The models this Oyster can run. A multipart model (Flux 2) goes over the
+ * gateway's REST API, so without its account and token it is not offered and
+ * Prints starts on a model that works.
+ */
+async function offeredModels(
+  env: OysterMediaEnv,
+  service: ReturnType<typeof standaloneMediaService>,
+) {
+  const response = await service.request("http://media/models");
+  const models = mediaModelsSchema.parse(await response.json());
+  return env.AI_GATEWAY_ACCOUNT_ID && env.AI_GATEWAY_AUTH_TOKEN
+    ? models
+    : models.filter((model) => model.input.transport !== "multipart");
+}
+
 function standaloneMediaService(
   env: OysterMediaEnv,
   actorId: string,
@@ -399,6 +419,7 @@ function standaloneMediaService(
     env.AI_GATEWAY_ID === undefined
       ? undefined
       : { gateway: { id: env.AI_GATEWAY_ID } },
+    env,
   );
   const limit = dailyLimitMilliunits(env);
   const host = {
@@ -406,7 +427,8 @@ function standaloneMediaService(
     operations: env.MEDIA_OPERATION,
     voices: openVoiceLibrary(voiceNamespace, env.MEDIA_OPERATION),
     provider,
-    gatewayUnavailableHelp: "Set AI_GATEWAY_ID in your Oyster's configuration.",
+    gatewayUnavailableHelp:
+      "Set AI_GATEWAY_ID in your Oyster's configuration. Flux 2 pictures also need AI_GATEWAY_ACCOUNT_ID and AI_GATEWAY_AUTH_TOKEN.",
     ownerPaysModel: true,
     destination: admittedDestination,
   };
@@ -503,9 +525,8 @@ export async function dispatchMediaBinding(
   );
   let response: Response;
   if (input.operation === "models") {
-    const catalog = await service.request("/models");
     response = Response.json(
-      mediaModelsSchema.parse(await catalog.json()).map((model) => ({
+      (await offeredModels(env, service)).map((model) => ({
         ...model,
         priceEstimate: estimateMediaModel(model),
       })),

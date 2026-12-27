@@ -92,9 +92,9 @@ export function keyRepositoryScope(
   };
 }
 
-/** Plain cause shared by App and Git admission for a scoped key's older Release. */
+/** Plain cause shared by App and Git admission for a Release without scoped-key support. */
 export const repositoryScopeUnsupportedMessage =
-  "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.";
+  "This App's release doesn't support scoped keys yet; update the App or use an unscoped key.";
 
 /** Why an App method call from a host-admitted caller was refused. */
 export class AppMethodRefused extends Error {
@@ -114,16 +114,20 @@ export class AppMethodRefused extends Error {
   }
 }
 
-/** A verified Release must opt in before a scoped key may enter its Bonsai code. */
+/**
+ * A scoped key may enter a Release that holds repositories only when the
+ * Release declares that it enforces the key's scope itself. Decided from the
+ * declaration alone, never from which App it is.
+ */
 export function repositoryScopeSupport(
-  appId: string,
   declaration: AppDeclaration | null | undefined,
   scope: AppMethodCallContext["repositoryScope"],
 ): "supported" | "unsupported" | undefined {
-  if (appId !== "app_bonsai" || scope === undefined) return undefined;
-  return declaration?.repositoryScopedKeys === true
-    ? "supported"
-    : "unsupported";
+  if (scope === undefined) return undefined;
+  if (declaration?.repositoryScopedKeys === true) return "supported";
+  return declaration?.backend?.bindings.some(({ name }) => name === "GIT")
+    ? "unsupported"
+    : undefined;
 }
 
 /** Agent access is scoped to the granted Agent ids, never inferred from App grants. */

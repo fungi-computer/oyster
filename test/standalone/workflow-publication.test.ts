@@ -304,8 +304,16 @@ async function fixture(
     displayName: "Runtime probe",
     icon: "prints",
   };
-  if (keyOptions !== null && keyOptions.unsupported !== true)
-    probeMetadata = { ...probeMetadata, repositoryScopedKeys: true };
+  if (keyOptions !== null)
+    probeMetadata =
+      keyOptions.unsupported === true
+        ? // It holds repositories and says nothing about enforcing a key's scope.
+          {
+            ...probeMetadata,
+            capabilities: [...probeMetadata.capabilities, "git.repository"],
+            backend: { bindings: [{ name: "GIT", operations: ["read"] }] },
+          }
+        : { ...probeMetadata, repositoryScopedKeys: true };
   const probe = await install("probe", probeMetadata);
   const installations = [installation, probe];
   let allowGit = true;
@@ -2195,7 +2203,7 @@ it("key revocation at dispatch is a terminal typed refusal", async () => {
   }
 });
 
-it("an unsupported Bonsai node ends with its named terminal refusal before execution", async () => {
+it("a node on a Release without scoped-key support ends with its named terminal refusal before execution", async () => {
   const f = await fixture(true, true, undefined, undefined, {
     live: () => Promise.resolve(workflowKey),
     unsupported: true,
@@ -2206,7 +2214,7 @@ it("an unsupported Bonsai node ends with its named terminal refusal before execu
       kind: "refused",
       code: "repository_scope_unsupported",
       message:
-        "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.",
+        "This App's release doesn't support scoped keys yet; update the App or use an unscoped key.",
     });
     expect(f.calls).toHaveLength(0);
   } finally {

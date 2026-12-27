@@ -16,12 +16,17 @@ import { createShellAppAccess } from "./app-access.js";
 import { createSettingsWindowHost } from "./settings-window-host.js";
 import { createWindowLaunchTracker } from "./window-launch.js";
 import { computerTargetUrl } from "../computer-target.js";
+import { computerSlots } from "../computer.js";
 import {
   childInstallationAddress,
   childMatchesLaunch,
   sharedRead,
 } from "./child-selection.js";
-import { createGillClient } from "@fungi.computer/gills";
+import {
+  createGillClient,
+  gillThumbnailQuery,
+  readGillThumbnail,
+} from "@fungi.computer/gills";
 import { addressKey } from "@fungi.computer/nacre/app-directory";
 import { createRoot } from "react-dom/client";
 import { Alert } from "@fungi.computer/caps/components/alert";
@@ -31,6 +36,7 @@ import {
   readHostRefusal,
   type AppPermissions,
   type AppSetup,
+  readAppFailure,
 } from "@fungi.computer/agar";
 import { frameFocusRaiser } from "@fungi.computer/agar/host";
 import { appRightStates } from "./app-rights.js";
@@ -42,6 +48,7 @@ import { oysterKeyVocabulary } from "../keys.js";
 import {
   appOpenRequestSchema,
   workbenchGillRequestSchema,
+  workbenchGillMediaRequestSchema,
   type WorkbenchHostControls,
   type WorkbenchResolvedChild,
   type WorkbenchHostServices,
@@ -284,6 +291,33 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
             : [],
         nextOffset: null,
       };
+    },
+    readGillMedia: async (input, signal) => {
+      const request = S.decodeUnknownSync(workbenchGillMediaRequestSchema, {
+        onExcessProperty: "error",
+      })(input);
+      const app = (await knownDirectory()).apps.find(
+        (item) =>
+          item.surfaceId === request.surfaceId &&
+          item.availability === "available",
+      );
+      const installationId = app?.installationId;
+      if (installationId === undefined || installationId === null)
+        throw unavailable("that widget's App");
+      const query = gillThumbnailQuery(request.path);
+      // The App's own file route: the host checks its computer.readFile grant.
+      const response = await fetch(
+        computerTargetUrl(
+          `${computerSlots.readFile.base}${computerSlots.readFile.methods.open.path}?${query}`,
+          request.computerId,
+        ),
+        {
+          headers: { "X-Oyster-Installation": installationId },
+          credentials: "same-origin",
+          signal,
+        },
+      );
+      return readGillThumbnail(response, readAppFailure);
     },
     requestGill: async (input) => {
       const { request, gill, installationId } = await desktopGill(input);

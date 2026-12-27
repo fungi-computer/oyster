@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 
 const oyster = fileURLToPath(new URL("..", import.meta.url));
 const wrangler = join(oyster, "node_modules/wrangler/bin/wrangler.js");
-/** The config behind the live oyster.shiit.app deploy, whose bundle is the published Worker. */
+/** The config behind the live contest deploy, whose bundle is the published Worker. */
 const config = join(oyster, "deploy/wrangler.contest.jsonc");
 
 const run = (args) =>

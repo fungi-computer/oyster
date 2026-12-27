@@ -3,6 +3,7 @@ import {
   type CapabilitySource,
   type ExecutionImages,
 } from "@fungi.computer/mycelium";
+import { selectComputer } from "@fungi.computer/knapsack";
 import { z } from "zod";
 import type { AgentComputerSnapshot } from "./agent-computer-source.js";
 export const AGENT_IMAGE_VIEW_REJECTION_CODES = [
@@ -23,7 +24,7 @@ export type AgentImageViewResult =
     }>
   | Readonly<{ kind: "rejected"; code: AgentImageViewRejectionCode }>;
 
-/** Named Computer and absolute path accepted by images.view. */
+/** A Computer in any form the Agent is shown it, and an absolute path. */
 export type AgentImageViewInput = Readonly<{ computer: string; path: string }>;
 /** The sandbox receives a reference; only the execution collector holds bytes. */
 export type AgentImageToolResult =
@@ -34,7 +35,9 @@ export type AgentImageToolResult =
       bytes: number;
       shrunk?: string;
     }>
-  | Readonly<{ kind: "rejected"; code: AgentImageViewRejectionCode }>;
+  | Readonly<{ kind: "rejected"; code: AgentImageViewRejectionCode }>
+  /** No single attached Computer has that name; the reason lists them. */
+  | Readonly<{ kind: "rejected"; code: "unknown_computer"; reason: string }>;
 
 /** A name selects only a Computer already in this Agent's Team projection. */
 const computerFileSchema = z.strictObject({
@@ -53,7 +56,8 @@ const viewOutputSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("rejected"),
-    code: z.enum(AGENT_IMAGE_VIEW_REJECTION_CODES),
+    code: z.enum([...AGENT_IMAGE_VIEW_REJECTION_CODES, "unknown_computer"]),
+    reason: z.string().min(1).exactOptional(),
   }),
 ]);
 
@@ -75,12 +79,15 @@ export function createAgentImageTools(options: {
       // Outside `execute` no tool result would carry the image.
       if (images === undefined)
         return { kind: "rejected", code: "unavailable" };
-      const attachment = options.attachments.find(
-        (candidate) => candidate.name === parsed.computer,
-      );
-      if (attachment === undefined) return { kind: "rejected", code: "denied" };
+      const selection = selectComputer(options.attachments, parsed.computer);
+      if (selection.kind === "refused")
+        return {
+          kind: "rejected",
+          code: "unknown_computer",
+          reason: selection.reason,
+        };
       const viewed = await options.view({
-        computerId: attachment.computerId,
+        computerId: selection.computer.computerId,
         path: parsed.path,
       });
       if (viewed.kind === "rejected") return viewed;

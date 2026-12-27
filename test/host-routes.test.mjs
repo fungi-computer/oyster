@@ -570,7 +570,13 @@ test("owner desktop reads a declared Gill using only the host Computer", async (
               viewId: "context",
               title: "Context",
               state: "full",
-              rows: [{ id: "one", title: facts.subject.context.computerId }],
+              rows: [
+                {
+                  id: "one",
+                  title: facts.subject.context.computerId,
+                  media: { format: "fungi:image", path: "/a.png" },
+                },
+              ],
             },
           };
         },
@@ -586,8 +592,26 @@ test("owner desktop reads a declared Gill using only the host Computer", async (
     }),
   });
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).rows[0].title, "computer_fixture");
+  const [row] = (await response.json()).rows;
+  assert.equal(row.title, "computer_fixture");
+  assert.equal(row.media, undefined);
   assert.equal(calls.length, 1);
+  const drawn = await app.request("/apps/context-probe/gills", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "Fungi-Gill-Media": "1",
+    },
+    body: JSON.stringify({
+      viewId: "context",
+      params: { computer: "computer_fixture" },
+    }),
+  });
+  assert.deepEqual((await drawn.json()).rows[0].media, {
+    format: "fungi:image",
+    path: "/a.png",
+  });
+  calls.pop();
   assert.equal(calls[0].source, "context");
   assert.deepEqual(calls[0].facts.grants, [
     { binding: "COMPUTER", operations: ["processes"] },

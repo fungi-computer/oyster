@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-export PATH=/home/levi/Botanical-cto/lanes/bin:$PATH
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 cd "$root"
@@ -9,7 +8,6 @@ node_path=$(command -v node)
 # Same native runtime/private-network primitives as Hub's boot proof.
 # No running host service is used.
 exec sudo -n unshare --net bash -c '
-export PATH=/home/levi/Botanical-cto/lanes/bin:$PATH
 set -euo pipefail
 ip link set lo up
 cd packages/oyster

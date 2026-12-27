@@ -2015,11 +2015,8 @@ export function oysterWorkerGit<Env extends OysterGitWorkerEnv>(
               const backend = await backendFor(current);
               if (backend === null) return false;
               if (
-                repositoryScopeSupport(
-                  current.release.appId,
-                  backend.declaration,
-                  repositoryScope,
-                ) === "unsupported"
+                repositoryScopeSupport(backend.declaration, repositoryScope) ===
+                "unsupported"
               )
                 throw new GitGrantRefused("unsupported_release");
               if (repositories !== "all" && repositories.length === 0)

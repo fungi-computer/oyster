@@ -5,6 +5,14 @@ import {
 } from "@fungi.computer/nacre/workbench-directory";
 import * as z from "zod";
 import {
+  appForkRequestSchema,
+  forkableAppsSchema,
+} from "@fungi.computer/agar/apps/fork";
+import {
+  appSourceForkRefusals,
+  isAppSourceForkRefusal,
+} from "@fungi.computer/puffball/publisher";
+import {
   appPermissionPageSchema,
   permissionSaveSchema,
   updateDecisionRequestSchema,
@@ -33,6 +41,20 @@ const removedAppsSchema = z.object({
     }),
   ),
 });
+
+/** What this Oyster's fork route says: the copy, or why it made none. */
+const forkOutcomeSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("forked"),
+    appId: z.string(),
+    repository: z.string(),
+  }),
+  z.object({
+    kind: z.literal("refused"),
+    code: z.string().refine(isAppSourceForkRefusal),
+    message: z.string(),
+  }),
+]);
 
 type Saved = Exclude<PermissionSubmission, "cancelled">;
 
@@ -119,6 +141,38 @@ export const appsAnswers: readonly OysterAnswer[] = [
       })),
     };
   }),
+  answer(appPermissionActions.forkable, ({ oyster }) =>
+    oyster.request(oysterPath`/api/apps/forkable`, forkableAppsSchema),
+  ),
+  answer(
+    appPermissionActions.fork,
+    async ({ input: { appKey }, oyster, requestId }) => {
+      const app = (await directoryOf(oyster)).apps.find(
+        ({ address }) => addressKey(address) === appKey,
+      );
+      if (app === undefined)
+        throw new OysterRouteRefusal(404, "This App is no longer here.");
+      const copy = await oyster.request(
+        oysterPath`/api/apps/forks`,
+        forkOutcomeSchema,
+        {
+          method: "POST",
+          body: appForkRequestSchema.parse({
+            platformAppId: app.appId,
+            requestId,
+          }),
+          refusal: forkOutcomeSchema,
+        },
+      );
+      if (copy.kind === "refused")
+        throw new OysterRouteRefusal(
+          appSourceForkRefusals[copy.code].status,
+          copy.message,
+          copy.code,
+        );
+      return { appId: copy.appId, repository: copy.repository };
+    },
+  ),
   answer(
     appPermissionActions.save,
     async ({ input: { appKey, pins, changes }, ...context }) => {

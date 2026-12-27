@@ -551,7 +551,37 @@ export function createLocalCommitSourceCapture(
 const workspacePackageSchema = Schema.Struct({
   name: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
   path: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
+  private: Schema.optional(Schema.Boolean),
 });
+
+const publishedFilesSchema = Schema.Struct({
+  files: Schema.optional(Schema.Array(Schema.String)),
+});
+
+/** Whether a captured path is inside what its own package publishes. */
+async function publishedPaths(
+  snapshot: string,
+  packages: ReadonlySet<string>,
+): Promise<(path: string) => boolean> {
+  const published: string[] = [];
+  for (const directory of packages) {
+    const { files = [] } = Schema.decodeUnknownSync(
+      Schema.fromJsonString(publishedFilesSchema),
+    )(await readFile(join(snapshot, directory, "package.json"), "utf8"));
+    published.push(...files.map((entry) => join(directory, entry)));
+  }
+  return (path) =>
+    published.some((entry) => path === entry || path.startsWith(entry + sep));
+}
+
+/** A Worker deployment's own settings: its account, names and addresses. */
+function isDeploymentConfig(
+  entry: Readonly<{ name: string; isDirectory(): boolean }>,
+): boolean {
+  return entry.isDirectory()
+    ? entry.name === "deploy"
+    : /^wrangler(\.[\w-]+)*\.(json|jsonc|toml)$/u.test(entry.name);
+}
 
 /** Hydrate the App workspace and its runtime workspace dependency closure. */
 function productionWorkspaceSelectors(
@@ -779,6 +809,23 @@ export function createFirstPartyAppSourceDistribution(options: {
     )
       return yield* Effect.fail(new AppPublisherError("source"));
 
+    // A copy is handed out under the MIT licence, so it may only carry code
+    // that is already public. Every workspace package without `private` is
+    // published to npm by the release; a private one never is.
+    const privatePackages = workspaces
+      .filter(
+        (workspace) =>
+          workspace !== selectedAppWorkspace && workspace.private === true,
+      )
+      .map((workspace) => workspace.name)
+      .sort();
+    if (privatePackages.length > 0)
+      return yield* Effect.fail(
+        new Error(
+          `${appId} cannot be copied: ${selectedAppWorkspace.name} builds on private code that is not published to npm (${privatePackages.join(", ")})`,
+        ),
+      );
+
     const selectedPaths = new Set<string>();
     const packageNames = new Set<string>();
     for (const workspace of workspaces) {
@@ -804,6 +851,7 @@ export function createFirstPartyAppSourceDistribution(options: {
     const files = yield* Effect.tryPromise({
       try: async () => {
         const collected = new Map<string, Uint8Array>();
+        const published = await publishedPaths(snapshot, selectedPaths);
         const collect = async (relativePath: string): Promise<void> => {
           const sourcePath = join(snapshot, relativePath);
           const stats = await lstat(sourcePath);
@@ -820,6 +868,10 @@ export function createFirstPartyAppSourceDistribution(options: {
           const entries = await readdir(sourcePath, { withFileTypes: true });
           entries.sort((left, right) => left.name.localeCompare(right.name));
           for (const entry of entries) {
+            // Whoever wrote the package deploys it with their own account:
+            // that configuration travels only when the package publishes it.
+            const path = join(relativePath, entry.name);
+            if (isDeploymentConfig(entry) && !published(path)) continue;
             // Design workbenches are outside the editable production build.
             if (
               selectedPaths.has(relativePath) &&
@@ -844,7 +896,7 @@ export function createFirstPartyAppSourceDistribution(options: {
               entry.isDirectory()
             )
               continue;
-            await collect(join(relativePath, entry.name));
+            await collect(path);
           }
         };
         for (const relativePath of [...selectedPaths].sort())

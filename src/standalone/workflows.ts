@@ -62,6 +62,7 @@ import {
   type WorkflowGitCredential,
   type WorkflowGitPassGrant,
   workflowRunReport,
+  callerMayReachRun,
   wireRunRow,
   type WorkflowRunDelivery,
   type WorkflowRunEnding,
@@ -845,11 +846,12 @@ export abstract class StandaloneWorkflowRunsBase<
     const { runId } = S.decodeUnknownSync(runKey)(raw, {
       onExcessProperty: "error",
     });
-    const { libraryId: installationId } = await (
+    const { libraryId: installationId, context } = await (
       await this.owner
     ).admitInvocation(facts, "graphStatus");
     const run = owner.store.read(runId);
-    if (run?.teamId !== installationId) return { error: "not_found" };
+    if (run?.teamId !== installationId || !callerMayReachRun(context, run))
+      return { error: "not_found" };
     return this.runStatus(runId);
   }
   private async runStatus(runId: string) {
@@ -886,11 +888,11 @@ export abstract class StandaloneWorkflowRunsBase<
     const { runId } = S.decodeUnknownSync(runKey)(raw, {
       onExcessProperty: "error",
     });
-    const { libraryId: installationId } = await (
+    const { libraryId: installationId, context } = await (
       await this.owner
     ).admitInvocation(facts, "cancel");
     const run = owner.store.read(runId);
-    if (run?.teamId !== installationId)
+    if (run?.teamId !== installationId || !callerMayReachRun(context, run))
       return { kind: "refused", reason: "denied" };
     return this.cancelRun(runId);
   }

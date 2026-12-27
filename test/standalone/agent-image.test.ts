@@ -154,6 +154,26 @@ describe("the Mycelium-facing view adapter", () => {
     ]);
   });
 
+  it.each(["tidal-web", "tidal_web"])(
+    "finds a Computer by its name or its execute spelling: %s",
+    async (computer) => {
+      const view = vi.fn(() =>
+        Promise.resolve({
+          kind: "rejected" as const,
+          code: "invalid" as const,
+        }),
+      );
+      await createAgentImageTools({
+        attachments: [{ ...workbench, name: "tidal-web" }],
+        view,
+      }).view({ computer, path: "/a.png" }, collector().images);
+      expect(view).toHaveBeenCalledWith({
+        computerId: "computer_1",
+        path: "/a.png",
+      });
+    },
+  );
+
   it("pushes nothing on refusal, an unattached name or outside execute", async () => {
     const { pushed, images } = collector();
     const tool = tools();
@@ -162,7 +182,12 @@ describe("the Mycelium-facing view adapter", () => {
     ).resolves.toEqual({ kind: "rejected", code: "unavailable" });
     await expect(
       tool.view({ computer: "elsewhere", path: "/a.png" }, images),
-    ).resolves.toEqual({ kind: "rejected", code: "denied" });
+    ).resolves.toEqual({
+      kind: "rejected",
+      code: "unknown_computer",
+      reason:
+        'No attached Computer is named "elsewhere". Attached Computers: "workbench".',
+    });
     await expect(
       tool.view({ computer: "workbench", path: "/a.png" }, undefined),
     ).resolves.toEqual({ kind: "rejected", code: "unavailable" });

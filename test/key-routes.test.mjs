@@ -532,19 +532,27 @@ test("issued repository grants become host caller facts without granting App rea
   }
 });
 
-test("older Bonsai releases refuse scoped keys before invoking App code", async () => {
+/** What makes a Release able to reach repositories, whatever its App id. */
+const holdsRepositories = {
+  capabilities: ["git.repository"],
+  backend: { bindings: [{ name: "GIT", operations: ["read"] }] },
+};
+
+test("a Release holding repositories without scoped-key support refuses scoped keys before App code, whatever its id", async () => {
   const { oysterAppMethods, appSurfaceCache } = await import("../dist/mcp.js");
   const { invokeModuleOperation } =
     await import("@fungi.computer/mycelium/remote");
   const cause =
-    "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.";
-  for (const method of [
-    "context",
-    "changes.list",
-    "changes.get",
-    "checks.request",
-    "checks.report",
-  ]) {
+    "This App's release doesn't support scoped keys yet; update the App or use an unscoped key.";
+  for (const [appId, method] of ["app_bonsai", "app_myfork"].flatMap((appId) =>
+    [
+      "context",
+      "changes.list",
+      "changes.get",
+      "checks.request",
+      "checks.report",
+    ].map((method) => [appId, method]),
+  )) {
     for (const supported of [false, true]) {
       for (const actor of ["scoped-key", "unscoped-key", "owner", "member"]) {
         const isKey = actor.endsWith("key");
@@ -552,6 +560,7 @@ test("older Bonsai releases refuse scoped keys before invoking App code", async 
           ? { actor: { kind: "team-key", keyId: "composer" } }
           : { actor: { kind: "member", memberId: actor }, role: actor };
         const declaration = {
+          ...holdsRepositories,
           api: {
             methods: {
               [method]: {
@@ -569,7 +578,7 @@ test("older Bonsai releases refuse scoped keys before invoking App code", async 
         const installed = await source.installations.get("context-probe");
         const installation = {
           ...installed,
-          release: { ...installed.release, appId: "app_bonsai" },
+          release: { ...installed.release, appId },
         };
         const grants = [
           {
@@ -607,6 +616,19 @@ test("older Bonsai releases refuse scoped keys before invoking App code", async 
                 ...instance,
                 call: (...callArgs) => {
                   calls++;
+                  if (actor === "scoped-key") {
+                    // Over HTTP and MCP the App is handed the key's one
+                    // repository to enforce.
+                    const { context } = callArgs[0].subject;
+                    assert.deepEqual(context.repositoryScope, {
+                      kind: "selected",
+                      ids: ["context-probe/pond"],
+                    });
+                    assert.equal(
+                      context.repositoryInstallationId,
+                      "context-probe",
+                    );
+                  }
                   return instance.call(...callArgs);
                 },
               };
@@ -623,7 +645,7 @@ test("older Bonsai releases refuse scoped keys before invoking App code", async 
           },
         );
         if (!supported && actor === "scoped-key") {
-          assert.equal(response.status, 403);
+          assert.equal(response.status, 403, `${appId} refuses`);
           assert.deepEqual(await response.json(), {
             error: "repository_scope_unsupported",
             message: cause,
@@ -634,7 +656,11 @@ test("older Bonsai releases refuse scoped keys before invoking App code", async 
             "an older Release never receives the scoped caller",
           );
         } else {
-          assert.equal(response.status, 200, `${actor}, support=${supported}`);
+          assert.equal(
+            response.status,
+            200,
+            `${appId} ${actor}, support=${supported}`,
+          );
           assert.equal(calls, 1);
         }
         const access = isKey
@@ -707,6 +733,7 @@ test("older Bonsai releases refuse scoped keys before invoking App code", async 
 test("a newly narrowed key gets the named older-Release refusal during direct admission", async () => {
   const principal = { actor: { kind: "team-key", keyId: "composer" } };
   const source = await computerHost(principal, null, {
+    ...holdsRepositories,
     api: {
       methods: {
         context: {
@@ -773,6 +800,36 @@ test("a newly narrowed key gets the named older-Release refusal during direct ad
   assert.deepEqual(await response.json(), {
     error: "repository_scope_unsupported",
     message:
-      "This repository's Bonsai release doesn't support scoped keys yet; update Bonsai or use an unscoped key.",
+      "This App's release doesn't support scoped keys yet; update the App or use an unscoped key.",
   });
+});
+
+test("an App that holds no repository still takes a scoped key without the flag", async () => {
+  const principal = { actor: { kind: "team-key", keyId: "composer" } };
+  const source = await computerHost(principal, null);
+  const response = await createOyster({
+    ...source,
+    keys: {
+      live: async () => ({
+        keyId: "composer",
+        owner: "owner",
+        grantVersion: 1,
+        grants: [
+          {
+            capability: "apps.use",
+            targets: { kind: "selected", ids: ["context-probe"] },
+          },
+          {
+            capability: "repos.use",
+            targets: { kind: "selected", ids: ["bonsai/pond"] },
+          },
+        ],
+      }),
+    },
+  }).request("/apps/context-probe/methods/context", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(response.status, 200);
 });

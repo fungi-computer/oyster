@@ -76,6 +76,8 @@ import {
   gillRequestSchema,
   decodeGillReply,
   decodeDeclaredGillResponse,
+  gillMediaHeader,
+  gillReplyForCaller,
   type GillCall,
   type GillReply,
 } from "@fungi.computer/gills";
@@ -3109,7 +3111,8 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
           "Cache-Control": "no-store",
           // worker-src would otherwise fall back to script-src 'self': trusted
           // shell code must not outlive revocation in a Worker or Service Worker.
-          "Content-Security-Policy": `default-src 'none'; script-src 'self'; worker-src 'none'; style-src 'self' 'unsafe-inline'; font-src data:; frame-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+          // blob: is the shell's own object URLs, such as widget thumbnails.
+          "Content-Security-Policy": `default-src 'none'; script-src 'self'; worker-src 'none'; style-src 'self' 'unsafe-inline'; font-src data:; frame-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
         },
       },
     );
@@ -3329,7 +3332,12 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       try {
         const reply = decodeGillReply(result.value);
         return Response.json(
-          "viewId" in reply ? decodeDeclaredGillResponse(reply, gill) : reply,
+          "viewId" in reply
+            ? gillReplyForCaller(
+                decodeDeclaredGillResponse(reply, gill),
+                context.req.header(gillMediaHeader),
+              )
+            : reply,
         );
       } catch (error) {
         // The App's backend answered a view this host cannot read: its bug.

@@ -569,7 +569,6 @@ const callAdmittedAppMethod = async (
   const decision = admits(
     {
       repositoryScope: repositoryScopeSupport(
-        installation.release.appId,
         declaration,
         authority.kind === "key" && authority.key !== null
           ? keyRepositoryScope(authority.key)
@@ -790,12 +789,11 @@ export async function oysterAppSnapshot(
       requires: readonly AppCapabilityId[] | undefined,
     ): Promise<OysterJson> => {
       if (mode === "direct" || effect === "read") return direct();
-      // Approval cannot queue a scoped call into an older Bonsai Release.
+      // Approval cannot queue a scoped call into a Release that would not scope it.
       // Direct calls recheck the same live support fact at their App gate.
       const authority = await authorityOf(principal, hostAuthorityPorts(host));
       if (
         repositoryScopeSupport(
-          installation.release.appId,
           release.declaration,
           authority.kind === "key" && authority.key !== null
             ? keyRepositoryScope(authority.key)

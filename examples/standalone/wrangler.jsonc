@@ -59,6 +59,9 @@
     // Cloudflare creates the account's default AI Gateway on first use.
     // Set another ID here to route Prints through a Gateway you configured.
     "AI_GATEWAY_ID": "default",
+    // Flux 2 also needs your account id here and a token, added with
+    // `npx wrangler secret put AI_GATEWAY_AUTH_TOKEN`.
+    // "AI_GATEWAY_ACCOUNT_ID": "<your Cloudflare account id>",
   },
   "durable_objects": {
     "bindings": [

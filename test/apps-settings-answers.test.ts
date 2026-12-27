@@ -6,11 +6,14 @@ import { keysActions } from "@fungi.computer/agar/settings/keys";
 import { vaultActions } from "@fungi.computer/agar/settings/vault";
 import { expect, it } from "vitest";
 import * as z from "zod";
+import { addressKey } from "@fungi.computer/nacre/app-directory";
+import { appPermissionActions } from "@fungi.computer/nacre/app-permissions/settings-actions";
 import {
   OysterRouteRefusal,
   readRoute,
   type OysterCalls,
 } from "../src/settings-rail/answer.js";
+import { appsAnswers } from "../src/settings-rail/apps.js";
 import { channelsAnswers } from "../src/settings-rail/channels.js";
 import { computersAnswers } from "../src/settings-rail/computers.js";
 import { connectionsAnswers } from "../src/settings-rail/connections.js";
@@ -19,6 +22,7 @@ import { modelKeyReasons } from "../src/settings-rail/reasons.js";
 import { vaultAnswers } from "../src/settings-rail/vault.js";
 
 const answers = [
+  ...appsAnswers,
   ...computersAnswers,
   ...channelsAnswers,
   ...vaultAnswers,
@@ -496,4 +500,82 @@ it("switches one setting of one Computer", async () => {
       output: { enabled: false },
     });
   }
+});
+
+const installedGrove = {
+  ...directory,
+  apps: [
+    {
+      address: { kind: "installation", installationId: "grove" },
+      installationId: "grove",
+      surfaceId: "grove",
+      appId: "app_grove",
+      displayName: "Grove",
+      releaseId: "rel_grove",
+      authorityVersion: 1,
+      enforcement: null,
+      handlers: [],
+      roles: [],
+      declaredCapabilities: [],
+      commands: [],
+      gills: [],
+      availability: "available",
+      surface: null,
+      surfacePath: "/apps/grove",
+      override: null,
+      permission: null,
+    },
+  ],
+};
+const groveKey = addressKey({
+  kind: "installation",
+  installationId: "grove",
+});
+
+it("copies an App through this Oyster's own fork route", async () => {
+  expect(
+    await perform(
+      appPermissionActions.fork,
+      { appKey: groveKey },
+      {
+        "GET /api/workbench/directory": Response.json(installedGrove),
+        "POST /api/apps/forks": Response.json({
+          kind: "forked",
+          appId: "app_copy",
+          repository: "grove-copy",
+        }),
+      },
+    ),
+  ).toEqual({
+    sent: [
+      {
+        route: "POST /api/apps/forks",
+        body: { platformAppId: "app_grove", requestId: "request_1" },
+      },
+    ],
+    output: { appId: "app_copy", repository: "grove-copy" },
+  });
+});
+
+it("says why this Oyster made no copy", async () => {
+  await expect(
+    perform(
+      appPermissionActions.fork,
+      { appKey: groveKey },
+      {
+        "GET /api/workbench/directory": Response.json(installedGrove),
+        "POST /api/apps/forks": Response.json(
+          {
+            kind: "refused",
+            code: "source_private",
+            message: "Its maker keeps the source private.",
+          },
+          { status: 403 },
+        ),
+      },
+    ),
+  ).rejects.toMatchObject({
+    message: "Its maker keeps the source private.",
+    code: "source_private",
+  });
 });

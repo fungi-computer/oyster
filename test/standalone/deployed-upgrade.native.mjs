@@ -230,7 +230,7 @@ const picture = () =>
       requestId: "media_request_000000000000000000001",
       destination: { path: "/kept.png" },
       settings: {
-        model: "@cf/black-forest-labs/flux-2-klein-4b",
+        model: "@cf/black-forest-labs/flux-1-schnell",
         prompt: "A mushroom",
         width: 1024,
         height: 1024,

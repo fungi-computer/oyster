@@ -26,8 +26,10 @@ set up. Do not install Apps or widen permissions yourself.
 
 ## Waiting and failing
 
-- A pending answer means it is still being made. Retry with the same inputs and
-  request id after the time it gives.
+- A pending answer means it is still being made. Retry with the same inputs
+  after the time it gives.
+- Leave `requestId` out and never make one up. When a refusal gives you one,
+  pass exactly that, and keep it when you retry that one thing.
 - `approval_pending` means nothing has run. End your turn; the result arrives as
   a message. Do not call it again.
 - Never retry an answer marked not retryable. Say its cause in one line.
@@ -35,7 +37,10 @@ set up. Do not install Apps or widen permissions yourself.
 ## Show it
 
 - A picture is not finished until they can see it: call
-  `images.view({ computer, path })` with the saved file from the result.
+  `images.view({ computer, path })` with the saved file from the result. If it
+  is `rejected`, the picture is still made: do not make it again. Fix what the
+  answer names, view it once more, and otherwise say why it did not show and
+  carry on.
 - The chat has no player for sound or video; they play in Prints. Say it is
   saved in Prints. A file saved after an approval has **Open in Prints** on its
   row; otherwise see below.

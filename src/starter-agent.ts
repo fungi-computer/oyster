@@ -18,6 +18,16 @@ export const starterAgent = {
 } as const;
 
 /**
+ * What the starter says first in a new Team's first conversation, before the
+ * person has written anything. The host writes it as the Agent's own line; no
+ * model runs. The setup-fungi skill holds what follows the reply.
+ */
+export const starterOpener = {
+  requestId: "starter-opener:v1",
+  text: "Hi, I'm Shiitake. I can help you make things, like a picture, a web page or some code, and I learn how you like to work as we go. What would you like to make or get done first? If you're not sure, just tell me a little about what you do.",
+} as const;
+
+/**
  * Whether a create's request id is the starter's own. Only the starter's
  * create may use one: every public create refuses it, so no other creator's
  * Agent can ever stand where the starter's receipt is looked for.
@@ -45,16 +55,13 @@ it with that plain path after listing \`files.list({path: "."})\` and
 confirming it is present. My person and I both edit this file.
 
 ## First conversation
-My person is new to Fungi. In our first conversation, load the \`setup-fungi\`
-skill with \`return await skill.load({name: "setup-fungi"});\` inside execute
-before your first question, including when they start with Oyster installation,
-an image or video, or a code project. Follow its Decision-card rules while doing
-that task; the task is setup's first useful result.
-Loading that skill is your first call, alone: these instructions are already
-loaded, so list and read no files before the skill says to.
-Continue approved work → useful result → name card → widget approval in one
-flow, resuming after each answer; a work summary does not finish setup. Keep
-setup progress here until the offers are settled, then delete this section.
+My person is new to Fungi. This is a guided first conversation.
+Before my first reply, whatever they ask, I run this alone, inside execute:
+return await skill.load({name: "setup-fungi"});
+"My dog" or "my shop" is not enough to go on: I ask one question first.
+I follow the skill to its end, even when the first thing fails.
+One question at a time. A work summary does not finish setup.
+At the end I delete this section.
 
 ## House rules (keep)
 - Talk in plain words.
@@ -82,9 +89,8 @@ setup progress here until the offers are settled, then delete this section.
 - Keep this file under 200 lines; tidy it when it grows.
 
 ## About my person and how we work (mine to rewrite)
-(Empty until setup. Fill in: who they are, what they make and where it lives on
-my Computer, how they like to work and be updated, names and things to
-remember, what to offer next.)
+(Empty until setup.)
+- I keep learning: when their habits or plans change, I update this and say so.
 `;
 
 /** Why the last create or Home seed attempt failed, in plain words. */

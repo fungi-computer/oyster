@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { setupPromptText } from "@fungi.computer/agar/inbox";
 import {
   admitSkill,
   newSkillAdmission,
@@ -12,7 +11,7 @@ import { questionAskInput } from "@fungi.computer/shiitake-extensions/question/a
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
-import { seedStarterHome } from "../../src/starter-agent.js";
+import { seedStarterHome, starterOpener } from "../../src/starter-agent.js";
 import { platformSkillFiles } from "../../src/platform-skills.generated.js";
 import { standalonePlatformSkills } from "../../src/standalone/computer-skill-source.js";
 import { renderPlatformSkills } from "../../scripts/platform-skills.mjs";
@@ -57,15 +56,12 @@ describe("the built-in skill bundle", () => {
         env,
         ...names,
       });
-    // All four starter interviews and the name card; every mention of the
-    // call in a skill sits in a fence this test ran.
-    expect(asked.length).toBeGreaterThanOrEqual(5);
+    // The name offer is setup's only card; every mention of the call in a
+    // skill sits in a fence this test ran.
     expect(asked).toEqual(
-      expect.arrayContaining(
-        ["first_thing", "install_target", "media_style", "project_access"].map(
-          (id) => ({ questions: [expect.objectContaining({ id })] }),
-        ),
-      ),
+      expect.arrayContaining([
+        { questions: [expect.objectContaining({ id: "agent_name" })] },
+      ]),
     );
     const mentions = platformSkillFiles.reduce(
       (count, { content }) =>
@@ -115,141 +111,193 @@ describe("the built-in skill bundle", () => {
     ).toBe(false);
   });
 
-  it("opens the first starter with its line and card, before any read or plan", async () => {
-    const raw =
-      platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
-        ?.content ?? "";
-    const section = raw.slice(
-      raw.indexOf(`## The first starter: ${setupPromptText}`),
-      raw.indexOf("## Start and resume"),
+  const setupSkill =
+    platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
+      ?.content ?? "";
+  const setupText = setupSkill.replace(/\s+/gu, " ");
+
+  it("opens setup with one open question the person can answer in a few words", () => {
+    // The Agent has said this line before it loads the skill, so the skill
+    // never repeats it.
+    expect(starterOpener.text.match(/\?/gu)).toHaveLength(1);
+    expect(starterOpener.text.length).toBeLessThan(260);
+    expect(setupText).toContain("Do not greet them again");
+    expect(setupText).toContain(
+      "When there is no opening line, start your reply with one short hello",
     );
-    const card = [...section.matchAll(/```js\n([\s\S]*?)```/gu)].map(
-      ([, code]) => code ?? "",
+    expect(setupText).not.toContain(starterOpener.text);
+  });
+
+  it("asks one personal question before a thing it knows nothing about, and none for a clear task", () => {
+    const first = setupText.slice(
+      setupText.indexOf("## Your first reply"),
+      setupText.indexOf("## Making the first thing"),
     );
-    expect(card).toHaveLength(1);
-    let asked: { questions: unknown } | undefined;
-    const goalAfter = async (
-      status: string,
-      setup?: Readonly<{ complete: () => void }>,
-    ) => {
-      let goal: unknown;
-      await runInNewContext(`(async () => {\n${card[0] ?? ""}\n})()`, {
-        env: {
-          setup,
-          question: {
-            ask: (call: { questions: unknown }) => {
-              asked = call;
-              return { status };
-            },
-          },
-          goal: {
-            get_goal: () => null,
-            create_goal: (call: { objective: string; label: string }) => {
-              goal = call;
-            },
-          },
-        },
-      });
-      return goal;
-    };
-    // A declined or expired card arms nothing.
-    for (const status of ["declined", "expired"])
-      expect(await goalAfter(status)).toBeUndefined();
-    for (const status of ["answered", "parked"]) {
-      // With no receipt to ask for, the answer arms the goal in the same call.
-      expect(await goalAfter(status)).toMatchObject({ label: "Setup" });
-      // A host with a receipt arms it itself, so the card never does.
-      expect(
-        await goalAfter(status, { complete: () => undefined }),
-      ).toBeUndefined();
-    }
-    // The tool's own schema accepts it, and the words are the approved ones.
-    expect(questionAskInput.safeParse(asked).success).toBe(true);
-    expect(asked).toEqual({
-      questions: [
-        {
-          id: "first_thing",
-          header: "First thing",
-          question:
-            "You bring the dumb idea, I've got the hands. What are we making first?",
-          options: [
-            {
-              label: "Make a meme",
-              description:
-                "Tap and I'll pick something dumb, or type who it's about.",
-            },
-            {
-              label: "Make a theme song",
-              description: "30 seconds. For you, your dog, your group chat.",
-            },
-            {
-              label: "Make a weird little website",
-              description: "One page with its own link.",
-            },
-            {
-              label: "Surprise me",
-              description: "I'll make something. You judge it.",
-            },
-          ],
-        },
-      ],
-    });
-    const text = section.replace(/\s+/gu, " ");
-    // The skill must name the very prompt Grove sends.
-    expect(text).toContain(
-      `When their first message is \`${setupPromptText}\``,
+    expect(first).toContain(
+      "ask ONE short personal question and end your turn. Make nothing in this turn",
     );
-    expect(text).toContain(
-      "A tap, or a typed answer that names something to make, is the yes",
+    // A real model took "about my dog" for enough and guessed the joke.
+    expect(first).toContain("Naming it is not enough");
+    expect(first).toContain(
+      'Wrong: "make a meme about my dog" answered with a meme, whatever you say about it afterwards',
     );
-    expect(text).toContain(
-      'a typed answer that picks Oyster, code or a media style gets that starter\'s one card from step 1, whose answer is the yes in place of "Do it?", so setup still asks at most three cards',
+    expect(first).toContain("nothing in it is left to guess: do it now");
+    expect(setupText).toContain('saying "I guessed" is wrong');
+    // Each example answer asks at most one thing.
+    const examples = setupSkill
+      .split("\n")
+      .filter((line) => /^\| (?!They say|-)/u.test(line));
+    expect(examples.length).toBeGreaterThanOrEqual(8);
+    for (const line of examples)
+      expect((line.match(/\?/gu) ?? []).length, line).toBeLessThanOrEqual(1);
+    expect(setupText).toContain('"Surprise me", "just do it"');
+    expect(setupText).toContain("stop asking and make it now");
+  });
+
+  it("shows someone lost one small picture at once, instead of a choice", () => {
+    expect(setupText).toContain("they will not pick from a list, so show them");
+    expect(setupText).toContain(
+      "one plain sentence on what this is, then the call that reads the picture tools",
     );
-    expect(text).toContain("before listing files, showing a plan");
-    expect(text).toContain("write no reply text before or after it");
-    expect(text).toContain("Never a text file or a note");
+    // A real model made the picture first and explained itself afterwards.
+    expect(setupText).toContain(
+      "Never call `generateImage` before that sentence is in the chat",
+    );
+    expect(setupText).toContain(
+      'Wrong: "idk what is this" answered with a choice of things to make',
+    );
+    expect(setupText).toContain(
+      'the only sample is the small picture for someone who does not know what this is, made with the "cheap/fast sketches" model',
+    );
+    expect(setupText).toContain(
+      "A picture they ask for after that sample is their request",
+    );
+  });
+
+  it("asks in chat, one question at a time, under a ceiling, and keeps cards for approvals, the name and the widget", () => {
+    expect(setupText).toContain("One question per message");
+    expect(setupText).toContain(
+      "send the message with no tool call beside it. That ends your turn",
+    );
+    expect(setupText).toContain("never write words for them");
+    expect(setupText).toContain("Then wait: never answer it yourself");
+    expect(setupText).toContain("ask at most one question");
+    expect(setupText).toContain(
+      "Ask at most five chat questions in the whole setup",
+    );
+    expect(setupText).toContain("That is a ceiling, not a target");
+    expect(setupText).toContain(
+      "ask it only when the answer changes what you do next",
+    );
+    expect(setupText).toContain("Use a card only for three things");
+    expect(setupText).toContain('Do not ask "Do it?"');
+    expect(setupSkill.match(/env\.question\.ask\(/gu)).toHaveLength(1);
+  });
+
+  it("keeps the first thing's tools exact, so nothing is searched for or made twice", () => {
+    const making = setupText.slice(
+      setupText.indexOf("## Making the first thing"),
+      setupText.indexOf("## Start and resume"),
+    );
     // A Site publishes its own folder, never the Agent's instructions.
-    expect(text).toContain('source: { kind: "static"');
-    expect(text).toContain('path: "site" }');
-    // The first result buys no extra card.
-    expect(text).toContain("no favorite");
-    // The short list of calls names the receipt, so cleanup is not the end.
-    expect(text).toContain(
-      "then the cleanup, `await env.setup.complete({})` and finish",
-    );
-    expect(text).toContain("Leave `visibility` out unless they ask");
+    expect(making).toContain('source: { kind: "static"');
+    expect(making).toContain('path: "site" }');
+    expect(making).toContain("Leave `visibility` out unless they ask");
     // A failed publish is said, not checked by listing, and links nowhere.
-    expect(text).toContain("Do not call `sites.list` or `sites.get`");
+    expect(making).toContain("Do not call `sites.list` or `sites.get`");
     // A song is asked for once; its saved file arrives as a message.
-    expect(text).toContain("Never call it again");
-    expect(text).toContain('press "Open in Prints" on that row');
-    expect(text).toContain('No "Do it?" card and no second question');
-    expect(text).toContain("`settings.durationSeconds: 30`");
-    expect(text).toContain('the image model whose label says "strong text"');
-    expect(text).toContain("Typed text wins over the four choices");
-    expect(raw).not.toContain("Set me up");
+    expect(making).toContain("Never call it again");
+    expect(making).toContain('press "Open in Prints" on that row');
+    expect(making).toContain("`settings.durationSeconds: 30`");
+    expect(making).toContain('the image model whose label says "strong text"');
+    // The first result buys no extra card.
+    expect(making).toContain("no favorite");
   });
 
-  it("caps setup at three question cards and says which three, so the chip's promise holds", () => {
-    const setup = platformSkillFiles.find(
-      ({ path }) => path === "setup-fungi/SKILL.md",
+  it("carries on when a made picture does not show, without making it again", () => {
+    const shown = setupText.slice(
+      setupText.indexOf("A picture is finished only when"),
+      setupText.indexOf("## When the first thing fails"),
     );
-    const text = (setup?.content ?? "").replace(/\s+/gu, " ");
-    expect(text).toContain(
-      "Ask at most 3 ordinary `question.ask` cards in the whole setup",
-    );
-    expect(text).toContain("(1) one interview card");
-    expect(text).toContain('(2) the "Do it?" plan card');
-    expect(text).toContain("(3) the name offer");
-    expect(text).toContain("Never add a fourth");
-    expect(text).toContain(
-      "A widget has its own approval card, at most one per offered widget, and never a question as well",
-    );
-    // No step reopens the interview with a follow-up card.
-    expect(text).not.toContain("at most 1 follow-up card");
+    expect(shown).toContain("never make it again");
+    expect(shown).toContain("view it once more");
+    expect(shown).toContain("carry on in the same turn");
+    expect(shown).toContain("never stops setup");
   });
 
-  it("tells setup exactly what to do after the widget approval: one line, no retry, the finish call by its path", () => {
+  it("finishes setup when the first thing fails or the person is done", () => {
+    const failed = setupText.slice(
+      setupText.indexOf("## When the first thing fails"),
+      setupText.indexOf("## When they are done"),
+    );
+    expect(failed).toContain("Setup still finishes");
+    expect(failed).toContain("say what failed and its cause in one line");
+    expect(failed).toContain("offer the one next best thing");
+    expect(failed).toContain("do all of step 5 in that same turn");
+    // A call refused for its input ran nothing, so it may be fixed and sent.
+    expect(failed).toContain("it was not your attempt");
+    expect(setupText).toContain("an invalid input does not, because nothing");
+    const done = setupText.slice(
+      setupText.indexOf("## When they are done"),
+      setupText.indexOf("## Start and resume"),
+    );
+    expect(done).toContain("Saving a note is not the end");
+    expect(done).toContain("Do all of step 5 in that same turn");
+    expect(done).toContain("goes in step 5's one patch");
+    expect(setupText).toContain("write what failed instead of");
+  });
+
+  it("spends no turn on what the skill already says, and never makes up a request id", () => {
+    expect(setupText).toContain("Leave `requestId` out of every");
+    expect(setupText).toContain("Read both things you need in one `execute`");
+    expect(setupText).toContain('forage.describe({path: "PRINTS.');
+    expect(setupText).not.toContain('forage.describe({path: "env.');
+    expect(setupText).toContain("describe none of them");
+    expect(setupText).toContain("Read a file at most once");
+    const media = platformSkillFiles.find(
+      ({ path }) => path === "make-media/SKILL.md",
+    )?.content;
+    expect(media).toContain("Leave `requestId` out and never make one up");
+  });
+
+  it("reads a repo and runs its tests in a few calls, not one per file", () => {
+    const making = setupText.slice(
+      setupText.indexOf("## Making the first thing"),
+      setupText.indexOf("## Start and resume"),
+    );
+    expect(making).toContain("this one call clones it and shows you what you");
+    expect(making).toContain("git ls-files");
+    expect(setupText).toContain("Make at most two more calls");
+    expect(setupText).toContain("for a second picture, do not read them again");
+  });
+
+  it("does not repeat a question on a goal turn, because nobody has answered it", () => {
+    const resume = setupText.slice(
+      setupText.indexOf("## Start and resume"),
+      setupText.indexOf("## Rules"),
+    );
+    expect(resume).toContain("A goal turn is not a reply from the person");
+    expect(resume).toContain("Do not ask it again and ask nothing new");
+    expect(resume).toContain("do the next unfinished step now");
+    expect(resume).toContain("you have no receipt from `setup.complete`");
+    // A host with a receipt keeps the goal itself.
+    expect(resume).toContain("do not create, replace or complete it yourself");
+  });
+
+  it("saves plain first-person lines about the person, with a standing promise to keep learning", () => {
+    for (const line of [
+      "They use Fungi for:",
+      "How I work with them:",
+      "Approval cards still apply",
+      "Their taste:",
+      "I keep learning:",
+    ])
+      expect(setupText).toContain(line);
+    expect(setupText).toContain("Always write the last line");
+    expect(setupText).toContain("it never skips an approval card");
+  });
+
+  it("tells setup exactly what to do after the widget call: no words that end the turn, no retry, the finish call by its path", () => {
     const text = (
       platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
         ?.content ?? ""
@@ -257,7 +305,17 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain(
       "An `approval_pending` result waits for its ordinary approval update",
     );
-    expect(text).toContain("make no file edit except the cleanup below");
+    expect(text).toContain("make no file edit except that one");
+    // Words on their own end a turn, and a turn that ended there never finished.
+    expect(text).toContain(
+      "once they have picked a name write no such message until the finish call has returned",
+    );
+    expect(text).toContain(
+      "If that update comes and you have no receipt from `setup.complete`, make the finish call before you say anything about the widget",
+    );
+    expect(text).toContain(
+      "Closing words, only once the finish call has returned",
+    );
     expect(text).toContain("skip the patch when the section is already gone");
     expect(text).toContain("you never retry it");
     expect(text).toContain("by exactly `await env.setup.complete({})`");
@@ -342,15 +400,14 @@ describe("the built-in skill bundle", () => {
     for (const name of listed) expect(shipped).toContain(name);
   });
 
-  it("ships setup-fungi: at most 3 ordinary cards, propose then act, then hand off once", () => {
+  it("ships setup-fungi: a guided conversation, one result, then one hand-off", () => {
     const setup = platformSkillFiles.find(
       ({ path }) => path === "setup-fungi/SKILL.md",
     );
     const raw = setup?.content ?? "";
     const text = raw.replace(/\s+/gu, " ");
     expect(parseSkill(raw, "setup-fungi").metadata.name).toBe("setup-fungi");
-    expect(text).toContain("at most 3 ordinary `question.ask` cards");
-    expect(text).toContain('"Do it", "Change something", "Skip"');
+    expect(text).toContain("This is a guided setup");
     expect(text).toContain('Delete the "First conversation" section');
     // Setup ends by rewriting the Agent's own part of its instructions.
     const prose = text.replace(/\s+/gu, " ");
@@ -361,12 +418,12 @@ describe("the built-in skill bundle", () => {
       'Keep "House rules (keep)" and every line your person wrote exactly as they are',
     );
     expect(prose).toContain("save it without a card or a question");
-    expect(text).toContain("call `setup.complete()` once");
+    expect(text).toContain("call it once in your final `execute`");
     // GitHub connections are off, so setup offers no connection.
     expect(text).toContain("never offer it");
     expect(text).not.toContain("`gitTeam.clone`");
-    expect(text.indexOf("First result")).toBeLessThan(
-      text.indexOf("call `setup.complete()`"),
+    expect(text.indexOf("2. Make it, or do it.")).toBeLessThan(
+      text.indexOf("call it once in your final `execute`"),
     );
     expect(text).not.toMatch(/Shed|Trellis|Bonsai/u);
   });
@@ -393,7 +450,7 @@ describe("the built-in skill bundle", () => {
     // Once, and before the hand-off.
     expect(finish.split("Offer a name")).toHaveLength(2);
     expect(finish.indexOf("Offer a name")).toBeLessThan(
-      finish.indexOf("call `setup.complete()`"),
+      finish.indexOf("call it once in your final `execute`"),
     );
   });
 
@@ -427,13 +484,7 @@ describe("the built-in skill bundle", () => {
     expect(text).toMatch(
       /never ask it again, not even after an empty or interrupted turn/u,
     );
-    // Decisions are cards, a name is never settled silently, and several files are one approval.
-    expect(text).toContain(
-      'Every multiple-choice question uses the existing Decision card, `question.ask`, including task-specific choices and "Do it?".',
-    );
-    expect(text).toContain(
-      "Put the whole question and its options in the card, then wait for its answer.",
-    );
+    // A name is never settled silently, and several files are one approval.
     expect(text).toMatch(
       /Never settle it yourself by saying you keep your name/u,
     );
@@ -448,9 +499,6 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain(
       "A failed, denied or expired generation spends that attempt",
     );
-    expect(text).toContain(
-      "shows it is cheap and the approved plan includes it",
-    );
     expect(text).toMatch(/never shell heredocs inside `execute`/u);
     expect(text).toContain(
       "Put the entire name question and its options inside that card",
@@ -464,7 +512,7 @@ describe("the built-in skill bundle", () => {
     );
     expect(start).toContain("before file discovery or goal calls");
     expect(start.indexOf("rename/Keep handling")).toBeLessThan(
-      start.indexOf("First list"),
+      start.indexOf("list Home's working folder"),
     );
     expect(start).toContain('files.list({path: "."})');
     expect(start).toContain('using `path: "AGENTS.md"`');
@@ -493,15 +541,17 @@ describe("the built-in skill bundle", () => {
     );
     expect(finish).toContain('Offer "Add to your dashboard" (required)');
     // The layout's format number is not its revision.
-    expect(finish).toContain("`basedOn`, which is the `memberRevision`");
+    expect(finish).toContain("basedOn: layout.memberRevision");
     expect(finish).toContain("or a rename already succeeded");
     expect(finish).toContain(
       "wait on that same card instead of issuing a replacement",
     );
     expect(finish).toContain(
-      "save the settled name (including Keep) in setup progress",
+      "The settled name (including Keep) goes in the cleanup patch below",
     );
-    expect(text).toContain("immediately enter step 5 in this turn");
+    expect(text).toContain(
+      "go straight into step 5 in the same turn as their last answer",
+    );
     expect(finish).toContain(
       "Its absence never skips the name card or widget approval",
     );
@@ -527,10 +577,11 @@ describe("the built-in skill bundle", () => {
       expect(dashboard).toContain(widget);
     expect(dashboard).toContain("await env.TOURTOIS.widgets.available({})");
     expect(dashboard).toContain("await env.TOURTOIS.layout.get({})");
+    // One call reads, picks and places, so no turn goes on looking it up.
+    expect(dashboard).toContain("return await env.TOURTOIS.layout.place({");
     expect(dashboard).toContain(
-      "await env.TOURTOIS.layout.place(<that exact input>)",
+      "do not list, search or describe anything first, and make it only once",
     );
-    expect(dashboard).toMatch(/basedOn/u);
     // The write's own approval card is the only question.
     expect(dashboard).toMatch(/The call itself is the offer/u);
     expect(dashboard).toMatch(/Never ask first\s+with `question\.ask`/u);
@@ -540,32 +591,23 @@ describe("the built-in skill bundle", () => {
     expect(dashboard).toMatch(
       /A refused or failed\s+`widgets\.available`[^]*?also settles the offer: do\s+not retry it, do not wait for dashboard access, and carry on to the\s+cleanup and the finish step below, so `setup\.complete` is still called/u,
     );
-    expect(dashboard).toMatch(/at most 2 matching widgets/u);
-    expect(dashboard).toMatch(/Skip a widget only when a required parameter/u);
-    // Every required parameter is passed, so the person never approves a doomed call.
-    expect(dashboard).toMatch(
-      /pass every key the widget lists as required in `params`, for example `params: \{ computer: <id> \}`/u,
+    expect(dashboard).toContain("One widget is enough");
+    // Its Computer is passed when it needs one, so nobody approves a doomed call.
+    expect(dashboard).toContain(
+      "needsComputer ? { params: { computer: computerId } } : {}",
     );
-    expect(dashboard).toMatch(/Never call `layout\.place` without them/u);
     // No clear match is never a reason to skip: the most generally useful one is offered.
-    expect(dashboard).toMatch(
-      /If no widget clearly matches what you did, offer the most generally useful one: Inbox first, then Recent Files/u,
-    );
-    expect(dashboard).toMatch(
-      /Skip the offer only when `widgets.available` returns nothing but the launcher/u,
+    expect(dashboard).toContain(
+      "If no widget clearly matches what you did, it offers the most generally useful one: Inbox first, then Recent Files",
     );
     expect(dashboard).not.toMatch(/If none match, skip the offer/u);
     // A widget already on the dashboard is never offered again.
-    expect(dashboard).toMatch(/Skip a widget whose `placed` is true/u);
-    expect(dashboard).toMatch(/every matching widget is already placed/u);
-    // A Computer parameter is filled in, not a reason to skip, when the choice is clear.
-    expect(dashboard).toMatch(
-      /parameter is a Computer and the Team has exactly one, use the id/u,
-    );
+    expect(dashboard).toContain("!w.placed");
+    // A Computer parameter is filled in, not a reason to skip.
     expect(dashboard).toMatch(
       /Skip a widget whose required Computer you cannot fill because the Team has none, or more than one/u,
     );
-    expect(dashboard).toMatch(/the id from your\s+instructions/u);
+    expect(dashboard).toContain("Computer's id from your instructions");
     expect(dashboard).toMatch(/If `env.TOURTOIS` is missing/u);
     expect(finish.indexOf("Add to your dashboard")).toBeLessThan(
       finish.indexOf("Delete the"),
@@ -595,17 +637,13 @@ describe("the built-in skill bundle", () => {
     );
   });
 
-  it("counts cards, never asks the person's own name, and allows a type-it option", () => {
+  it("never asks the person's own name, and allows a type-it option", () => {
     const text = (
       platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
         ?.content ?? ""
     ).replace(/\s+/gu, " ");
-    expect(text).toMatch(
-      /Ask at most 3 ordinary `question.ask` cards in the whole setup.*\(2\) the "Do it\?" plan card and \(3\) the name offer/u,
-    );
     expect(text).toMatch(/Do not ask for the person's own name/u);
     expect(text).not.toMatch(/never add an option that only means/u);
-    expect(text).not.toMatch(/count against the 3 questions/u);
   });
 
   it("makes the upgrade optional and completes setup without ending credit", () => {
@@ -617,7 +655,7 @@ describe("the built-in skill bundle", () => {
     expect(text.replace(/\s+/gu, " ")).toContain(
       "where `env.setup` exists your next call is `setup.complete`",
     );
-    expect(text).toContain(
+    expect(text.replace(/\s+/gu, " ")).toContain(
       "You can explore Pro in Settings whenever you want.",
     );
     expect(text).toContain("It never ends invite credit");
@@ -644,4 +682,34 @@ it("gives setup the seeded house rules word for word, so it never invents any", 
   );
   expect(skill).toContain(collapse(rules));
   expect(skill).toContain("add no rule of your own");
+});
+
+it("gives setup patches that fit the seeded instructions line for line", async () => {
+  let seeded = "";
+  await seedStarterHome((content) => {
+    seeded = content;
+    return Promise.resolve();
+  });
+  const skill =
+    platformSkillFiles.find(({ path }) => path === "setup-fungi/SKILL.md")
+      ?.content ?? "";
+  const patches = [
+    ...skill.matchAll(/\*\*\* Begin Patch\n([\s\S]*?)\*\*\* End Patch/gu),
+  ].map(([, body = ""]) =>
+    body
+      .split("\n")
+      .map((line) => line.trimStart())
+      .filter((line) => line.startsWith("-"))
+      .map((line) => line.slice(1)),
+  );
+  expect(patches).toHaveLength(2);
+  for (const removed of patches) {
+    expect(removed.length).toBeGreaterThan(0);
+    expect(seeded).toContain(`\n${removed.join("\n")}\n`);
+  }
+  // The cleanup removes the whole section.
+  const section = seeded
+    .slice(seeded.indexOf("## First conversation"))
+    .split("\n\n")[0];
+  expect(patches[1]?.join("\n")).toBe(section);
 });

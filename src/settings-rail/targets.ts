@@ -3,7 +3,7 @@ import {
   workbenchDirectorySchema,
 } from "@fungi.computer/nacre/workbench-directory";
 import * as z from "zod";
-import { oysterPath, type OysterCalls } from "./answer.js";
+import { oysterPath, OysterRouteRefusal, type OysterCalls } from "./answer.js";
 
 /** Something a key or a secret can be limited to. */
 export type Named = Readonly<{ id: string; name: string }>;
@@ -55,28 +55,48 @@ const repositories = z.object({
   repos: z.array(z.object({ name: z.string().min(1) })),
 });
 
-/** The repositories of every installed Bonsai, read as the owner. */
-export async function repositoriesOf(oyster: OysterCalls): Promise<Named[]> {
+/**
+ * The repositories of every App that enforces a key's scope itself, read as
+ * the owner through its `repos.list`. An App that can't answer is reported by
+ * name; the others are still offered.
+ */
+export async function repositoriesOf(oyster: OysterCalls) {
   const found: Named[] = [];
+  const failed: Readonly<{ app: string; reason: string }>[] = [];
   for (const app of (await directoryOf(oyster)).apps) {
     if (
-      app.appId !== "app_bonsai" ||
+      app.repositoryScopedKeys !== true ||
       app.installationId === null ||
       app.availability !== "available"
     )
       continue;
     const { installationId } = app;
-    const { repos } = await oyster.request(
-      oysterPath`/apps/${installationId}/methods/repos.list`,
-      repositories,
-      { method: "POST", body: {} },
-    );
-    found.push(
-      ...repos.map(({ name }) => ({
-        id: `${installationId}/${name}`,
-        name: `${installationId} / ${name}`,
-      })),
-    );
+    try {
+      const { repos } = await oyster.request(
+        oysterPath`/apps/${installationId}/methods/repos.list`,
+        repositories,
+        { method: "POST", body: {} },
+      );
+      found.push(
+        ...repos.map(({ name }) => ({
+          id: `${installationId}/${name}`,
+          name: `${installationId} / ${name}`,
+        })),
+      );
+    } catch (cause) {
+      const refusal = cause instanceof OysterRouteRefusal ? cause : null;
+      // An App may scope keys and have no repository list to offer.
+      if (refusal?.code === "not_declared") continue;
+      console.error(
+        "App repositories could not be listed",
+        installationId,
+        cause,
+      );
+      failed.push({
+        app: app.displayName ?? app.appId,
+        reason: refusal?.message ?? "Its repository list couldn't be read.",
+      });
+    }
   }
-  return found;
+  return { repositories: found, failed };
 }

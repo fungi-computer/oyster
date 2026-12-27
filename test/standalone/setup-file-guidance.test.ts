@@ -15,7 +15,7 @@ describe("run 6 developer file-writing guidance", () => {
   it("uses the advertised direct patch tool instead of the nonexistent write method", () => {
     expect(text).toContain("direct `apply_patch` tool");
     expect(text.indexOf("direct `apply_patch` tool")).toBeLessThan(
-      text.indexOf("- Instructions."),
+      text.indexOf("3. Save what you learned."),
     );
     expect(text).not.toContain("`files.write`");
     expect(text).toContain("An absent `AGENTS.md` is not read");
@@ -87,12 +87,12 @@ describe("run 6 developer file-writing guidance", () => {
     expect(text).toContain("end with `*** End Patch` on its own last line");
   });
 
-  it("tells the Agent to describe only operations it found, so no guessed path errors before the first card", () => {
+  it("tells the Agent to describe only operations it found, so no guessed path errors in front of the person", () => {
     expect(text).toContain(
       "describe only operation paths that `forage.search` or `forage.list` returned",
     );
     expect(text.indexOf("describe only operation paths")).toBeLessThan(
-      text.indexOf("First list Home's working folder"),
+      text.indexOf("list Home's working folder"),
     );
   });
 });

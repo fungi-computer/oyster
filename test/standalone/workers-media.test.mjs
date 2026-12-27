@@ -56,16 +56,18 @@ const generation = {
   requestId: "media_request_000000000000000000001",
   destination: { path: "/image.png" },
   settings: {
-    model: "@cf/black-forest-labs/flux-2-klein-4b",
+    // A model the binding sends; Flux 2's REST route has its own proof below.
+    model: "@cf/black-forest-labs/flux-1-schnell",
     prompt: "A mushroom",
     width: 1024,
     height: 1024,
   },
 };
 
-async function mediaFixture() {
+async function mediaFixture(env = {}) {
   const adapters = workersMedia(
     {
+      ...env,
       OYSTER_ORIGIN,
       AI_GATEWAY_ID: "default",
       AI: {
@@ -104,6 +106,36 @@ test("only an admitted App's owner can describe workspace media; anonymous calle
   await fixture.removeDeclaration();
   assert.equal((await describe("owner")).status, 403);
 });
+
+for (const [name, env, offered] of [
+  ["neither", {}, false],
+  ["only the account", { AI_GATEWAY_ACCOUNT_ID: "account" }, false],
+  ["only the token", { AI_GATEWAY_AUTH_TOKEN: "token" }, false],
+  [
+    "both",
+    { AI_GATEWAY_ACCOUNT_ID: "account", AI_GATEWAY_AUTH_TOKEN: "token" },
+    true,
+  ],
+]) {
+  test(`offers Flux 2 only with its gateway settings: ${name}`, async () => {
+    const fixture = await mediaFixture(env);
+    const response = await fixture.app.request(
+      "https://oyster.test/media/describe",
+      {
+        headers: {
+          "X-Oyster-Installation": "capability-fixture",
+          "x-who": "owner",
+        },
+      },
+    );
+    const ids = (await response.json()).models.map((model) => model.id);
+    assert.equal(
+      ids.includes("@cf/black-forest-labs/flux-2-klein-4b"),
+      offered,
+    );
+    assert.ok(ids.includes("@cf/black-forest-labs/flux-1-schnell"));
+  });
+}
 
 test("an admitted owner is quoted the provider cost of an exact request without dispatching anything", async () => {
   const fixture = await mediaFixture();
@@ -279,7 +311,7 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
     const { bucket, operations, runAlarms } = mediaStorage(
       t,
       config.r2_buckets.map(({ binding }) => binding),
-      createWorkersAiMediaProvider(ai, { gateway: { id: "default" } }),
+      createWorkersAiMediaProvider(ai, { gateway: { id: "default" } }, {}),
     );
     const files = r2FileSource(bucket, "selected-computer/");
     const adapters = workersMedia(
@@ -353,8 +385,13 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
   });
 }
 
-for (const gateway of [undefined, " "]) {
-  test(`missing gateway names AI_GATEWAY_ID without calling a provider (${String(gateway)})`, async (t) => {
+for (const [gateway, model] of [
+  [undefined, generation.settings.model],
+  [" ", generation.settings.model],
+  // A named gateway without the account id and token Flux 2 needs.
+  ["default", "@cf/black-forest-labs/flux-2-klein-4b"],
+]) {
+  test(`an unconfigured gateway is named without calling a provider (${String(gateway)}, ${model})`, async (t) => {
     const { bucket, operations } = mediaStorage(t);
     const bindings = {
       OYSTER_ORIGIN,
@@ -382,44 +419,59 @@ for (const gateway of [undefined, " "]) {
         "X-Oyster-Installation": "capability-fixture",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(generation),
+      body: JSON.stringify({
+        ...generation,
+        settings: { ...generation.settings, model },
+      }),
     });
     assert.equal(response.status, 200);
     const outcome = await response.json();
     assert.equal(outcome.kind, "failed", JSON.stringify(outcome));
     assert.equal(
       outcome.failure.message,
-      "Images are not available right now. Set AI_GATEWAY_ID in your Oyster's configuration.",
+      "Images are not available right now. Set AI_GATEWAY_ID in your Oyster's configuration. Flux 2 pictures also need AI_GATEWAY_ACCOUNT_ID and AI_GATEWAY_AUTH_TOKEN.",
     );
     assert.equal(outcome.failure.provider.reason, "gateway_not_configured");
     assert.equal(outcome.failure.retryable, false);
   });
 }
 
-// Both JSON and buffered multipart retain the configured gateway.
+// The binding sends JSON models; a multipart one goes to the same gateway's
+// REST API.
 for (const model of [
   "@cf/black-forest-labs/flux-1-schnell",
   "@cf/black-forest-labs/flux-2-klein-4b",
 ]) {
-  test(`AI_GATEWAY_ID reaches the Workers AI binding for every input transport (${model})`, async (t) => {
+  test(`Oyster sends ${model} through the AI_GATEWAY_ID gateway`, async (t) => {
     const { bucket, operations } = mediaStorage(t, ["APP_ARTIFACTS"]);
     const files = r2FileSource(bucket, "selected-computer/");
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAYAAAChS3wfAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAlklEQVRogeXOMQEAIAzAsMqZJgSgBtGTkYMjf5rz7s/SAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gEtHdDSAS0d0NIBLR3Q0gFtAcdLcQBrp4b3AAAAAElFTkSuQmCC",
       "base64",
     );
-    let seenOptions;
+    let seenGateway;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+      const request = new globalThis.Request(input, init);
+      const form = await request.formData();
+      assert.equal(form.get("prompt"), generation.settings.prompt);
+      seenGateway = { id: request.headers.get("cf-aig-gateway-id") };
+      return globalThis.Response.json({
+        result: { image: Buffer.from(png).toString("base64") },
+      });
+    });
     const adapters = workersMedia(
       {
         OYSTER_ORIGIN,
         AI: {
           run: async (_model, _input, options) => {
-            seenOptions = options;
+            seenGateway = options?.gateway;
             return { image: Buffer.from(png).toString("base64") };
           },
         },
         MEDIA_OPERATION: operations,
         AI_GATEWAY_ID: "bonsai-preview",
+        AI_GATEWAY_ACCOUNT_ID: "fixture-account",
+        AI_GATEWAY_AUTH_TOKEN: "fixture-token",
       },
       { computerId: "computer-media", files },
       "media-proof-tenant",
@@ -449,7 +501,7 @@ for (const model of [
     assert.equal(response.status, 200);
     const outcome = await response.json();
     assert.equal(outcome.kind, "succeeded", JSON.stringify(outcome));
-    assert.deepEqual(seenOptions?.gateway, { id: "bonsai-preview" });
+    assert.deepEqual(seenGateway, { id: "bonsai-preview" });
   });
 }
 
@@ -609,24 +661,25 @@ test("Prints references use the captured Computer through native MEDIA and saved
     },
     OYSTER_ORIGIN,
     AI_GATEWAY_ID: "default",
-    AI: {
-      run: async (_model, input) => {
-        dispatches += 1;
-        const form = await new globalThis.Response(input.multipart.body, {
-          headers: { "Content-Type": input.multipart.contentType },
-        }).formData();
-        assert.equal(form.getAll("input_image_0").length, 1);
-        const image = z
-          .instanceof(globalThis.Blob)
-          .parse(form.get("input_image_0"));
-        assert.deepEqual(
-          new Uint8Array(await image.arrayBuffer()),
-          Uint8Array.from(png),
-        );
-        return { image: png.toString("base64") };
-      },
-    },
+    AI_GATEWAY_ACCOUNT_ID: "fixture-account",
+    AI_GATEWAY_AUTH_TOKEN: "fixture-token",
+    AI: { run: () => assert.fail("a Flux 2 reference goes over REST") },
   };
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    dispatches += 1;
+    const form = await new globalThis.Request(input, init).formData();
+    assert.equal(form.getAll("input_image_0").length, 1);
+    const image = z
+      .instanceof(globalThis.Blob)
+      .parse(form.get("input_image_0"));
+    assert.deepEqual(
+      new Uint8Array(await image.arrayBuffer()),
+      Uint8Array.from(png),
+    );
+    return globalThis.Response.json({
+      result: { image: png.toString("base64") },
+    });
+  });
   const browser = await capabilityFixture({
     capabilities: ["media.generation", "computer.list", "computer.readFile"],
     adapters: [

@@ -717,11 +717,16 @@ describe("starter Agent laws", () => {
     const seeded = homes.get("AGENTS.md") ?? "";
     expect(seeded).toContain("## First conversation");
     expect(seeded).toContain('skill.load({name: "setup-fungi"})');
-    expect(seeded).toContain("before your first question");
-    expect(seeded).toContain("Oyster installation");
-    expect(seeded).toContain("an image or video, or a code project");
-    expect(seeded).toContain("Follow its Decision-card rules");
+    expect(seeded).toContain("Before my first reply, whatever they ask");
+    expect(seeded).toMatch(/is not enough to go on: I ask one question first/u);
+    expect(seeded).toContain("even when the first thing fails");
+    expect(seeded).toContain("guided first conversation");
     expect(seeded).toContain("delete this section");
+    // Setup removes these lines by copying them, so they stay few and short.
+    const firstRun = seeded
+      .slice(seeded.indexOf("## First conversation"))
+      .split("\n\n")[0];
+    expect(firstRun?.split("\n").length).toBeLessThanOrEqual(10);
     expect(seeded).toContain("AGENTS.md and load");
     expect(seeded).not.toContain("computer://");
     // The Agent keeps its own instructions current, and never saves secrets.
@@ -739,6 +744,7 @@ describe("starter Agent laws", () => {
     expect(rules).toContain("Never save secrets");
     expect(rules).toMatch(/When setup is done, and again whenever/u);
     expect(about).toContain("Empty until setup");
+    expect(about).toContain("I keep learning:");
     homes.set("AGENTS.md", "mine");
     await seedStarterHome(writeIfMissing);
     expect(homes.get("AGENTS.md")).toBe("mine");
