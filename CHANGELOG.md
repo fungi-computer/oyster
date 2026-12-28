@@ -1,5 +1,32 @@
 # @fungi.computer/oyster
 
+## 0.101.4
+
+### Patch Changes
+
+- Changes since 0.101.3:
+
+  - Updated starter Apps for the Grove release.
+  - Updated starter Apps for the Terrarium release.
+  - Updated starter Apps for the Agar release.
+  - Updated starter Apps for the Darkroom release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.58.0
+  - @fungi.computer/darkroom@0.16.0
+  - @fungi.computer/braid@0.10.11
+  - @fungi.computer/computer@0.29.10
+  - @fungi.computer/knapsack@0.6.19
+  - @fungi.computer/nacre@0.22.4
+  - @fungi.computer/parakeet@0.33.3
+  - @fungi.computer/session-wire@0.2.5
+  - @fungi.computer/shiitake@0.33.5
+  - @fungi.computer/workflows-wire@0.8.11
+  - @fungi.computer/computer-contract@0.7.12
+  - @fungi.computer/shiitake-extensions@0.20.4
+  - @fungi.computer/zookeeper@0.2.13
+
 ## 0.101.3
 
 ### Patch Changes

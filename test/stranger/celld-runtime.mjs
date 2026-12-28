@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { copyFile, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { delimiter, join, resolve } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -14,14 +13,8 @@ import { stopProcessGroup } from "../../dist/build/process-group.js";
 
 const { AbortSignal, fetch, URLSearchParams } = globalThis;
 const startLimitMs = 90_000;
-
-async function freePort() {
-  const server = createServer();
-  await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  const { port } = server.address();
-  await new Promise((done) => server.close(done));
-  return port;
-}
+// Printed by the supervisor only once its own celld reports serving.
+const readyLine = /^\[wrangler:info\] Ready on (http:\/\/127\.0\.0\.1:\d+)$/mu;
 
 /** Start the package installed in `consumer` on celld and sign in once. */
 export async function proveCelldStart(consumer) {
@@ -52,16 +45,28 @@ export async function proveCelldStart(consumer) {
     mode: 0o600,
   });
 
-  const port = await freePort();
+  // The supervisor picks the port and picks again when another process took
+  // it before celld bound it, so sign-in only ever reaches this celld.
   const child = spawn(
-    celld,
+    process.execPath,
     [
-      "dev",
-      "./wrangler.jsonc",
-      "--trust-forwarded-headers",
-      "--no-watch",
-      "--port",
-      String(port),
+      fileURLToPath(
+        new URL(
+          "../../../../tooling/celld-platform/runtime/celld-dev-port.mjs",
+          import.meta.url,
+        ),
+      ),
+      JSON.stringify({
+        binary: celld,
+        args: [
+          "dev",
+          "./wrangler.jsonc",
+          "--trust-forwarded-headers",
+          "--no-watch",
+          "--port",
+          "0",
+        ],
+      }),
     ],
     {
       cwd: project,
@@ -74,16 +79,27 @@ export async function proveCelldStart(consumer) {
     },
   );
   let output = "";
+  let address;
   for (const stream of [child.stdout, child.stderr])
     stream.on("data", (chunk) => {
-      output = (output + chunk.toString()).slice(-16_384);
+      output += chunk.toString();
+      address ??= readyLine.exec(output)?.[1];
+      output = output.slice(-16_384);
     });
   let failure;
   child.once("error", (cause) => {
     failure = cause;
   });
-  const login = () =>
-    fetch(`http://127.0.0.1:${String(port)}/login`, {
+  try {
+    const deadline = Date.now() + startLimitMs;
+    while (address === undefined) {
+      if (failure !== undefined) throw failure;
+      if (child.exitCode !== null || Date.now() > deadline)
+        // celld's output below names why, a taken port included.
+        throw new Error("The packed Oyster did not start on celld");
+      await delay(200);
+    }
+    const response = await fetch(`${address}/login`, {
       method: "POST",
       redirect: "manual",
       headers: {
@@ -94,26 +110,6 @@ export async function proveCelldStart(consumer) {
       body: new URLSearchParams({ key }),
       signal: AbortSignal.timeout(startLimitMs),
     });
-  try {
-    const deadline = Date.now() + startLimitMs;
-    let response;
-    let refused;
-    while (response === undefined) {
-      if (failure !== undefined) throw failure;
-      if (child.exitCode !== null || Date.now() > deadline)
-        throw new Error("The packed Oyster did not start on celld", {
-          cause: refused,
-        });
-      try {
-        response = await login();
-      } catch (cause) {
-        // Nothing listens until the Worker has loaded; fetch reports that as a
-        // TypeError. Anything else is a real failure.
-        if (!(cause instanceof TypeError)) throw cause;
-        refused = cause;
-        await delay(200);
-      }
-    }
     assert.equal(response.status, 303, "The owner key must sign in");
     assert.match(response.headers.get("set-cookie") ?? "", /oyster_session=/u);
   } catch (cause) {
