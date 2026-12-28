@@ -22,7 +22,12 @@ export type AgentImageViewResult =
       mimeType: "image/jpeg" | "image/png" | "image/webp";
       shrunk?: string | undefined;
     }>
-  | Readonly<{ kind: "rejected"; code: AgentImageViewRejectionCode }>;
+  | Readonly<{
+      kind: "rejected";
+      code: AgentImageViewRejectionCode;
+      /** The cause in plain words, so the Agent can act on it. */
+      reason?: string | undefined;
+    }>;
 
 /** A Computer in any form the Agent is shown it, and an absolute path. */
 export type AgentImageViewInput = Readonly<{ computer: string; path: string }>;
@@ -35,7 +40,11 @@ export type AgentImageToolResult =
       bytes: number;
       shrunk?: string;
     }>
-  | Readonly<{ kind: "rejected"; code: AgentImageViewRejectionCode }>
+  | Readonly<{
+      kind: "rejected";
+      code: AgentImageViewRejectionCode;
+      reason?: string;
+    }>
   /** No single attached Computer has that name; the reason lists them. */
   | Readonly<{ kind: "rejected"; code: "unknown_computer"; reason: string }>;
 
@@ -90,7 +99,10 @@ export function createAgentImageTools(options: {
         computerId: selection.computer.computerId,
         path: parsed.path,
       });
-      if (viewed.kind === "rejected") return viewed;
+      if (viewed.kind === "rejected") {
+        const { reason, ...rejected } = viewed;
+        return reason === undefined ? rejected : { ...rejected, reason };
+      }
       const imageRef = images.push({
         data: viewed.data,
         mimeType: viewed.mimeType,

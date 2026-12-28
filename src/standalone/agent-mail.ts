@@ -13,7 +13,12 @@ export function agentMail(
   },
 ) {
   const routes = {
-    agentMail: agentMailRoute(options.namespace, options.replySettlement),
+    agentMail: agentMailRoute(
+      options.namespace,
+      options.replySettlement,
+      options.storage,
+      options.recipientInTeam,
+    ),
   };
   let post: ReturnType<typeof createPost<typeof routes>> | undefined;
   let tick: (() => Promise<WatchdogTickResult>) | undefined;

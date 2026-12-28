@@ -1955,6 +1955,11 @@ export abstract class StandaloneAgentBase<
       },
       workMeta: async (sessionId, commandId) =>
         (await this.shiitake()).readWorkMeta(sessionId, commandId),
+      recipientInTeam: (mail) =>
+        this.delegation().isTeammate(
+          mail.to.agentId,
+          AbortSignal.timeout(10_000),
+        ),
       replySettlement: async (mail) => {
         const pin = await this.policyDirectory();
         if (pin === null || mail.reply === undefined)

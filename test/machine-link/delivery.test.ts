@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Deferred from "effect/Deferred";
@@ -31,6 +33,9 @@ const homeAwareRoute = (
       accepted: machineAgentCodecs.accepted,
     }),
     () => Promise.resolve(undefined),
+    // Only a settled reply reads the sender's store; none is sent here.
+    fromNodeSqlite(new DatabaseSync(":memory:")),
+    () => Promise.resolve(true),
   );
 
 const mail: BirdDogMail = {

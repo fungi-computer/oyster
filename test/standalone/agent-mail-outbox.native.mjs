@@ -34,6 +34,7 @@ await test("the sender's standalone AgentMail outbox authors one local offline r
     const mail = agentMail({
       storage: owner,
       identity: () => ({ scopeId: "team", agentId: "parent" }),
+      recipientInTeam: async () => true,
       replySettlement: async () => undefined,
       wake: async () => undefined,
       namespace: {

@@ -1,5 +1,24 @@
 # @fungi.computer/oyster
 
+## 0.101.7
+
+### Patch Changes
+
+- Changes since 0.101.6:
+
+  - fix(shiitake): check the team before sending a deleted chat's reply
+  - fix(shiitake): answer for deleted delegated chats without holding others
+  - fix(hub): name why a picture could not be viewed
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/darkroom@0.16.1
+  - @fungi.computer/shiitake-extensions@0.20.6
+  - @fungi.computer/shiitake@0.33.7
+  - @fungi.computer/parakeet@0.33.6
+  - @fungi.computer/zookeeper@0.2.15
+
 ## 0.101.6
 
 ### Patch Changes

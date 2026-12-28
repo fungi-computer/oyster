@@ -39,7 +39,7 @@ export async function fitAgentImageForView(
     });
     return { ...fitted, shrunk };
   }
-  throw new MediaSettingsError("image is too large to view");
+  throw new MediaSettingsError("too_large", "image is too large to view");
 }
 
 /** Shrink a large image that a hosted Files read returns, the same way. */
