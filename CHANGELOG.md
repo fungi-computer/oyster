@@ -1,5 +1,39 @@
 # @fungi.computer/oyster
 
+## 0.101.3
+
+### Patch Changes
+
+- Changes since 0.101.2:
+
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Watchdog release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/parakeet@0.33.2
+  - @fungi.computer/watchdog@0.5.2
+  - @fungi.computer/agar@0.57.2
+  - @fungi.computer/approvals@0.8.1
+  - @fungi.computer/bird-dog@0.3.32
+  - @fungi.computer/braid@0.10.10
+  - @fungi.computer/carrier@0.5.6
+  - @fungi.computer/computer@0.29.9
+  - @fungi.computer/darkroom@0.15.16
+  - @fungi.computer/puffball@0.30.2
+  - @fungi.computer/shiitake@0.33.4
+  - @fungi.computer/shiitake-extensions@0.20.3
+  - @fungi.computer/veil@0.17.3
+  - @fungi.computer/workflows-wire@0.8.10
+  - @fungi.computer/seam@0.2.35
+  - @fungi.computer/forage@0.10.4
+  - @fungi.computer/mycelium@0.6.44
+  - @fungi.computer/nacre@0.22.3
+  - @fungi.computer/zookeeper@0.2.12
+  - @fungi.computer/knapsack@0.6.18
+  - @fungi.computer/session-wire@0.2.4
+  - @fungi.computer/computer-contract@0.7.11
+
 ## 0.101.2
 
 ### Patch Changes
