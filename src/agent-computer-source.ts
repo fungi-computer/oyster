@@ -12,6 +12,17 @@ import type {
   AgentComputerProjection,
 } from "./agent-computers.js";
 
+/**
+ * How a member's own file reaches an Agent. The chat composer takes pictures
+ * only, so every host tells the Agent the route that does work.
+ */
+export const memberFileGuidance = [
+  "The chat's attach button takes pictures only (PNG, JPEG, GIF, WebP). Never ask someone to attach or send any other file, such as a PDF, in the chat.",
+  "For a short document, ask them to paste the text or attach screenshots of the pages. Otherwise offer to open Inkcap for them (ui.open_app with role files).",
+  "There they pick your Computer, tap or click a folder, then its ⋯ button, and choose Upload…; on a phone the file list is behind the Files button at the top left, and on a computer they can also drag the file onto the file list.",
+  "Then ask for the file's name and find it on your Computer before saying you have it. You cannot read a PDF directly; once it is on your Computer, extract its text with a command.",
+].join(" ");
+
 /** The host's captured authority namespace, Agent and attachment projection. */
 export type AgentComputerSnapshot = Readonly<{
   scopeId: string;

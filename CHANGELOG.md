@@ -1,5 +1,24 @@
 # @fungi.computer/oyster
 
+## 0.101.6
+
+### Patch Changes
+
+- Changes since 0.101.5:
+
+  - fix(bonsai): never ask a person to approve an app step an agent cannot
+    finish
+  - fix(oyster): regenerate the built-in skill bundle after the setup skill
+    rewrap
+  - fix(agents): point people to upload in inkcap for files the chat cannot take
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/computer@0.29.11
+  - @fungi.computer/nacre@0.23.0
+  - @fungi.computer/parakeet@0.33.5
+
 ## 0.101.5
 
 ### Patch Changes

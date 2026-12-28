@@ -199,6 +199,7 @@ import {
 } from "../agent-computers.js";
 import {
   createAgentComputerSource,
+  memberFileGuidance,
   readAgentComputerConnections,
   type AgentComputerSnapshot,
   type AgentComputerConnection,
@@ -840,6 +841,7 @@ const instructions = [
 const ownerInstructions = [
   "Your own voice, instructions and skills are your owner's to change. When your owner dislikes how you work, offer to change it and load the fungible-computing skill.",
   "To show a result, you may open an App or a file on their screen with ui.open_app or ui.open_file: only in their own desktop conversation, once, and never to pull them away while they are typing.",
+  memberFileGuidance,
 ].join("\n");
 
 /** A row of this agent's own inbox, before the directory names the agent. */
@@ -2253,7 +2255,7 @@ export abstract class StandaloneAgentBase<
     const { appApprovalInstructions } = await import("../mcp.js");
     const first = await this.firstConversation();
     return {
-      revision: first === null ? "oyster-8" : "oyster-8+first-conversation",
+      revision: first === null ? "oyster-9" : "oyster-9+first-conversation",
       text:
         instructions +
         "\n" +

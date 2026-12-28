@@ -123,7 +123,7 @@ it("carries the kept setup prompt in its instructions while it has no Home", asy
   await agent.seedFirstConversation(prompt, actor);
   const text = await agent.promptText();
   expect(text).toBe(bare + "\n\n" + prompt);
-  expect(await agent.promptRevision()).toBe("oyster-8+first-conversation");
+  expect(await agent.promptRevision()).toBe("oyster-9+first-conversation");
 });
 
 it("keeps the first prompt it was given, and is seeded once", async () => {
@@ -139,7 +139,7 @@ it("moves the kept prompt into a Home that gains a Computer midway, as the owner
   // The owner attaches a Computer during the interview.
   agent.hasHome = true;
   expect(await agent.promptText()).not.toContain("First conversation");
-  expect(await agent.promptRevision()).toBe("oyster-8");
+  expect(await agent.promptRevision()).toBe("oyster-9");
   expect(agent.home.content).toBe(prompt);
   expect(agent.home.writers).toEqual([actor]);
   expect(store.has(key)).toBe(false);
@@ -176,11 +176,11 @@ it("keeps carrying the prompt while the Home cannot be written, then moves it", 
 
 it("leaves an Agent with no kept prompt exactly as it was", async () => {
   const noHome = starter({ home: false });
-  expect(await noHome.agent.promptRevision()).toBe("oyster-8");
+  expect(await noHome.agent.promptRevision()).toBe("oyster-9");
   expect(await noHome.agent.promptText()).not.toContain("First conversation");
   expect([...noHome.store.keys()]).toEqual(["app-policy-directory"]);
   const withHome = starter({ home: true });
-  expect(await withHome.agent.promptRevision()).toBe("oyster-8");
+  expect(await withHome.agent.promptRevision()).toBe("oyster-9");
   expect(withHome.agent.home.writers).toEqual([]);
   expect([...withHome.store.keys()]).toEqual(["app-policy-directory"]);
 });

@@ -87,6 +87,16 @@ describe("run 6 developer file-writing guidance", () => {
     expect(text).toContain("end with `*** End Patch` on its own last line");
   });
 
+  it("sends a person's files to Upload in Inkcap, never to the chat's picture button", () => {
+    expect(text).toContain('`ui.open_app({ role: "files" })`');
+    expect(text).toContain("its menu and choose Upload…");
+    expect(text).toContain(
+      "Never ask them to attach these in the chat, which takes pictures only.",
+    );
+    expect(text).not.toContain("files you'd send me");
+    expect(text).not.toContain("drop the files in Inkcap");
+  });
+
   it("tells the Agent to describe only operations it found, so no guessed path errors in front of the person", () => {
     expect(text).toContain(
       "describe only operation paths that `forage.search` or `forage.list` returned",

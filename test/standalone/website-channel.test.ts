@@ -543,7 +543,11 @@ describe("the Agent a website runs on", () => {
         })
       ).text;
     // What the owner may change, and their screen, are never a visitor's.
-    const ownerOnly = ["are your owner's to change", "ui.open_app"];
+    const ownerOnly = [
+      "are your owner's to change",
+      "ui.open_app",
+      "The chat's attach button takes pictures only",
+    ];
     const visitorText = await load("visitor-session");
     const ownerText = await load("owner-session");
     for (const words of ownerOnly) {
