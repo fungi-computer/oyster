@@ -216,7 +216,10 @@ describe("standalone Oyster Computer egress", () => {
       },
     );
     expect(response.status).toBe(status);
-    expect(await response.text()).toBe("Computer egress denied by policy");
+    expect(response.headers.get("x-fungi-egress-reason")).toBe(
+      error === undefined ? "vault-reference" : `vault-${error}`,
+    );
+    expect(await response.text()).toMatch(/^Computer egress denied: /u);
     expect(sent).toHaveLength(error === undefined ? 0 : 1);
   });
 
@@ -298,7 +301,8 @@ describe("standalone Oyster Computer egress", () => {
     if (method === "POST") init.body = "x";
     const { response, forwarded } = await egress(new Request(url, init));
     expect(response.status).toBe(403);
-    expect(await response.text()).toBe("Computer egress denied by policy");
+    expect(response.headers.get("x-fungi-egress-reason")).not.toBeNull();
+    expect(await response.text()).toMatch(/^Computer egress denied: /u);
     expect(forwarded).toHaveLength(0);
   });
 
@@ -443,7 +447,8 @@ describe("standalone Oyster Computer egress", () => {
         build: liveBuild([], exchanges),
       });
       expect(response.status).toBe(403);
-      expect(await response.text()).toBe("Computer egress denied by policy");
+      expect(response.headers.get("x-fungi-egress-reason")).not.toBeNull();
+      expect(await response.text()).toMatch(/^Computer egress denied: /u);
       expect(forwarded).toHaveLength(0);
       expect(exchanges).toHaveLength(0);
     },

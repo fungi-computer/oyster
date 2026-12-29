@@ -244,6 +244,7 @@ it("an approved Agent controls schedules as its grantor and retains its policy s
       { ...target, installationId: "library" },
       "protected-computer",
       installationAuthority,
+      false,
     );
   } finally {
     arm.mockRestore();
@@ -405,6 +406,7 @@ it("arms as the owner with the admitted frame's installation pin", async () => {
       { ...target, installationId: "library" },
       "protected-computer",
       installationAuthority,
+      false,
     );
   } finally {
     arm.mockRestore();

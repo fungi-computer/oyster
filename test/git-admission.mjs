@@ -166,10 +166,41 @@ function acceptedFixture(overrides = {}) {
   );
   assert.match(
     new TextDecoder().decode(result.body),
-    /ng refs\/heads\/main outside the Workflow branch grant/,
+    /ng refs\/heads\/main This step may push only to /,
   );
   assert.deepEqual(fixture.calls, ["grant"]);
 }
+// A standalone Oyster gives no Workflow push rules: its Workflows delete and
+// force-push their granted branch as they always have.
+for (const [before, after] of [
+  ["b".repeat(40), "0".repeat(40)],
+  ["b".repeat(40), "a".repeat(40)],
+]) {
+  const command = `${before} ${after} refs/heads/main\0report-status\n`;
+  const fixture = acceptedFixture();
+  await fixture.git.push(
+    {
+      ...writer,
+      workflow: {
+        workflowId: "workflow_a",
+        runId: "run_a",
+        nodeId: "node_a",
+        armedBy: { kind: "member", memberId: "member_a" },
+        branches: ["refs/heads/main"],
+      },
+    },
+    "notes",
+    {
+      ...request,
+      body: new TextEncoder().encode(
+        `${(command.length + 4).toString(16).padStart(4, "0")}${command}0000`,
+      ),
+    },
+  );
+  assert.ok(fixture.calls.includes("provider"));
+  assert.ok(fixture.calls.includes("journal"));
+}
+console.log("Git admission standalone Workflow force-push and delete: PASS");
 {
   const fixture = acceptedFixture();
   await fixture.git

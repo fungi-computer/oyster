@@ -2,6 +2,7 @@ import { defineIdFamily } from "@fungi.computer/cairn";
 import type { McpServersConnectionOptions } from "@fungi.computer/knapsack";
 import {
   ConnectionsError,
+  isSignInRefusal,
   createConnections,
   createSealedCustody,
   type ConnectionProjection,
@@ -20,6 +21,7 @@ import * as Effect from "effect/Effect";
 import {
   type ConnectionAccess,
   type ConnectionAdded,
+  type ConnectionAddRefusal,
   type ConnectionInput,
   type ConnectionRefusal,
   type OysterConnection,
@@ -77,6 +79,8 @@ export function createAgentMcpConnections(options: {
    * send, so an ended subject cannot keep using a grant it held.
    */
   subjectLive: (subject: ConnectionSubject) => Promise<boolean>;
+  /** A stored credential could not be deleted, and is tried again later. */
+  cleanupFailed?: Parameters<typeof createConnections>[0]["cleanupFailed"];
   /** Told after a change so the Agent drops captured tools. */
   notify: (agentId: string) => Promise<void>;
   ownerId: string;
@@ -91,6 +95,7 @@ export function createAgentMcpConnections(options: {
       send: options.send,
     }),
     authorize: (actor) => actor === owner,
+    cleanupFailed: options.cleanupFailed,
     // The host's last word before every send: the subject must still stand.
     check: (_grantor, grant) =>
       grant.subject === null
@@ -159,7 +164,7 @@ export function createAgentMcpConnections(options: {
   /** Connect one MCP server. No Agent has it until the owner grants it. */
   async function add(
     input: ConnectionInput,
-  ): Promise<ConnectionAdded | ConnectionRefusal> {
+  ): Promise<ConnectionAdded | ConnectionAddRefusal> {
     // Abandoned sign-ins age out before names are compared.
     await run(connections.sweep());
     const url = new URL(input.url).href;
@@ -204,6 +209,7 @@ export function createAgentMcpConnections(options: {
         if (cause.code === "conflict") return { error: "duplicate_name" };
         if (cause.code === "invalid_input" || cause.code === "denied")
           return { error: "invalid_endpoint" };
+        if (isSignInRefusal(cause.code)) return { error: cause.code };
       }
       throw cause;
     }
@@ -267,6 +273,39 @@ export function createAgentMcpConnections(options: {
       return listed;
     } catch (cause) {
       if (cause instanceof ConnectionsError) return { error: "not_found" };
+      throw cause;
+    }
+  }
+
+  const notifyConnection = async (connectionId: string) => {
+    await Promise.all(
+      (await holdersOf(connectionId)).map((agentId) => options.notify(agentId)),
+    );
+  };
+
+  /** Each tool, what its server says of it, and whether it counts as reading. */
+  async function reads(connectionId: string) {
+    try {
+      const review = await run(connections.toolReview(owner, connectionId));
+      await notifyConnection(connectionId);
+      return review;
+    } catch (cause) {
+      if (cause instanceof ConnectionsError)
+        return { error: "not_found" } as const;
+      throw cause;
+    }
+  }
+
+  async function confirmReads(connectionId: string, names: readonly string[]) {
+    try {
+      await run(connections.confirmReads(owner, connectionId, names));
+      await notifyConnection(connectionId);
+      return "saved" as const;
+    } catch (cause) {
+      if (cause instanceof ConnectionsError)
+        return cause.code === "invalid_input"
+          ? ("unlabelled" as const)
+          : ("unknown" as const);
       throw cause;
     }
   }
@@ -506,6 +545,11 @@ export function createAgentMcpConnections(options: {
       data: McpRequestData,
     ) => answerEgressRequest(connections.egress, subject, ref, data),
     add,
+    reads,
+    confirmReads,
+    /** When a failed credential deletion is next due, or null with none. */
+    nextCleanupAt: () => connections.nextCleanupAt(),
+    sweep: () => run(connections.sweep()),
     grant,
     ungrant,
     remove,

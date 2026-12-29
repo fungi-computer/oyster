@@ -28,6 +28,23 @@ export const connectionsAnswers: readonly OysterAnswer[] = [
       z.object({ tools: z.array(z.string().min(1)) }),
     ),
   ),
+  answer(connectionsActions.reads, ({ input, oyster }) =>
+    oyster.request(
+      oysterPath`/api/connections/${input.connectionId}/reads`,
+      connectionsActions.reads.output,
+    ),
+  ),
+  answer(
+    connectionsActions.confirmReads,
+    ({ input: { connectionId, names }, oyster }) =>
+      settled(
+        oyster.request(
+          oysterPath`/api/connections/${connectionId}/reads`,
+          z.unknown(),
+          { method: "PUT", body: { names }, reasons },
+        ),
+      ),
+  ),
   answer(
     connectionsActions.changeAccess,
     ({ input: { connectionId, agentId, access }, oyster }) =>

@@ -1,5 +1,45 @@
 # @fungi.computer/oyster
 
+## 0.105.0
+
+### Minor Changes
+
+- Changes since 0.104.0:
+
+  - fix: tell agents why a computer request was refused and how to read links
+  - fix(hub): bound a Workflow push by length, Team and provider time
+  - fix(oyster): name the allowed branches when local Oyster refuses another
+  - fix(trellis): edit a Git step's branches in the step panel
+  - fix(hub): close the gaps in Workflow pushes to Bonsai
+  - feat(hub): let your own workflows push to Bonsai repositories
+  - fix(connections): close the security review's gaps before Agents use them
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.60.0
+  - @fungi.computer/braid@0.11.0
+  - @fungi.computer/computer@0.29.19
+  - @fungi.computer/knapsack@0.6.26
+  - @fungi.computer/puffball@0.30.5
+  - @fungi.computer/veil@0.18.0
+  - @fungi.computer/darkroom@0.17.4
+  - @fungi.computer/nacre@0.25.8
+  - @fungi.computer/parakeet@0.35.5
+  - @fungi.computer/session-wire@0.2.12
+  - @fungi.computer/shiitake@0.33.15
+  - @fungi.computer/workflows-wire@0.8.18
+  - @fungi.computer/computer-contract@0.7.19
+  - @fungi.computer/shiitake-extensions@0.20.14
+  - @fungi.computer/forage@0.10.7
+  - @fungi.computer/mycelium@0.6.47
+  - @fungi.computer/zookeeper@0.2.23
+
 ## 0.104.0
 
 ### Minor Changes

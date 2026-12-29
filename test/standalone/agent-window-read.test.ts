@@ -140,6 +140,8 @@ function routedAgents(fetch: OysterAgents["fetch"]): OysterAgents {
     ungrantConnection: notInTest,
     removeConnection: notInTest,
     connectionTools: notInTest,
+    connectionReads: notInTest,
+    confirmConnectionReads: notInTest,
     completeMcpConnection: notInTest,
     mcpCallbackUrl: () => "https://oyster.test/api/connections/callback",
     inbox: notInTest,

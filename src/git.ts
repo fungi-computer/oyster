@@ -109,6 +109,7 @@ export { createGitDoor, gitDoorRoute, smartHttpExchange } from "./git-door.js";
 export type { GitDoor, GitDoorHost, GitDoorTarget } from "./git-door.js";
 export {
   createAdmittedGit,
+  type WorkflowPushRules,
   createInstallationGitAdmission,
 } from "./git-admission.js";
 export type {

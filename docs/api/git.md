@@ -102,6 +102,26 @@ Host-held read/write path; Apps receive only its installation-authored binding.
 
 ---
 
+### WorkflowPushRules
+
+```ts
+type WorkflowPushRules = Readonly<{
+  advertise: Uint8Array;
+  refusals: Promise<
+    readonly Readonly<{
+      ref: string;
+      message: string;
+    }>[]
+  >;
+  exchangeRefusal: string | null;
+  exchangeDeadline: AbortSignal;
+}>;
+```
+
+What a host additionally holds a Workflow writer's push to.
+
+---
+
 ### GitDoorTarget
 
 ```ts
@@ -258,9 +278,9 @@ durable journal.
 
 #### Parameters
 
-| Parameter | Type                                                                                                                                                                                                                                 |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ports`   | `Readonly`\<\{ `installationId`: `string`; `store`: [`GitStore`](#gitstore); `grants`: [`GitGrants`](#gitgrants); `policy`: [`GitPolicy`](#gitpolicy); `journal`: [`GitJournal`](#gitjournal); `beforeProvider?`: () => `void`; \}\> |
+| Parameter | Type                                                                                                                                                                                                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ports`   | `Readonly`\<\{ `installationId`: `string`; `store`: [`GitStore`](#gitstore); `workflowPush?`: [`WorkflowPushRules`](#workflowpushrules); `grants`: [`GitGrants`](#gitgrants); `policy`: [`GitPolicy`](#gitpolicy); `journal`: [`GitJournal`](#gitjournal); `beforeProvider?`: () => `void`; \}\> |
 
 #### Returns
 

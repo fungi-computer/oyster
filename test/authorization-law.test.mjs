@@ -871,6 +871,8 @@ test("every host /api route's owner reach is classified", async () => {
     "POST /api/connections direct",
     "GET /api/connections/callback direct",
     "GET /api/connections/:connectionId/tools direct",
+    "GET /api/connections/:connectionId/reads direct",
+    "PUT /api/connections/:connectionId/reads direct",
     "PUT /api/connections/:connectionId/agents/:agentId direct",
     "DELETE /api/connections/:connectionId/agents/:agentId direct",
     "DELETE /api/connections/:connectionId direct",

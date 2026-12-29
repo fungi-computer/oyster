@@ -101,11 +101,33 @@ export class GitGrantRefused extends Error {
   }
 }
 
+/** What a host additionally holds a Workflow writer's push to. */
+export type WorkflowPushRules = Readonly<{
+  /** The receive-pack advertisement a Workflow's client is answered with. */
+  advertise(body: Uint8Array): Uint8Array;
+  /** Refused refs with their reason; none admits the push to App policy. */
+  refusals(
+    store: GitStore,
+    repository: string,
+    push: Readonly<{
+      updates: readonly GitRefUpdate[];
+      pack: Uint8Array;
+      branches: readonly string[];
+    }>,
+  ): Promise<readonly Readonly<{ ref: string; message: string }>[]>;
+  /** The reason the provider's own failure gives, in words; null if none. */
+  exchangeRefusal(cause: unknown, packBytes: number): string | null;
+  /** Aborts the provider's part of one Workflow push that runs too long. */
+  exchangeDeadline(): AbortSignal;
+}>;
+
 /** Fixed order: host grant, Workflow ceiling, App policy, provider exchange, durable journal. */
 export function createAdmittedGit(
   ports: Readonly<{
     installationId: string;
     store: GitStore;
+    /** Absent: a Workflow is held to its branch list alone. */
+    workflowPush?: WorkflowPushRules;
     grants: GitGrants;
     policy: GitPolicy;
     journal: GitJournal;
@@ -151,19 +173,43 @@ export function createAdmittedGit(
       await admit(writer, repository, "read");
       return store.exchange(repository, request);
     }
+    const rules =
+      writer.kind === "actor" && writer.workflow !== undefined
+        ? ports.workflowPush
+        : undefined;
     if (request.phase === "advertise") {
       await admit(writer, repository, "write");
-      return store.exchange(repository, request);
+      const advertised = await store.exchange(repository, request);
+      return rules === undefined || advertised.status !== 200
+        ? advertised
+        : { ...advertised, body: rules.advertise(advertised.body) };
     }
     if (request.body === null || request.body.byteLength > MAX_BYTES)
       throw new Error("Invalid or oversized Git push");
     const parsed = parseReceivePack(request.body);
-    if (parsed.kind === "invalid")
+    if (parsed.kind === "invalid") {
+      if (
+        parsed.head !== undefined &&
+        rules !== undefined &&
+        writer.kind === "actor"
+      ) {
+        await admit(writer, repository, "write");
+        const refused = await rules.refusals(store, repository, {
+          updates: parsed.head.updates,
+          pack: new Uint8Array(),
+          branches: writer.workflow?.branches ?? [],
+        });
+        return refusal(parsed.head.updates, parsed.head.capabilities, {
+          allowed: false,
+          refused: [...refused],
+        });
+      }
       return {
         status: 400,
         headers: {},
         body: new TextEncoder().encode(`Invalid Git push: ${parsed.reason}`),
       };
+    }
     if (parsed.kind === "probe") {
       // Git's pre-flight for a chunked push asks only whether a write would
       // be admitted; the pack follows in the next request.
@@ -180,18 +226,33 @@ export function createAdmittedGit(
     const { updates, capabilities } = parsed;
     await admit(writer, repository, "write");
     if (writer.kind === "actor") {
+      if (rules !== undefined) {
+        const refused = await rules.refusals(store, repository, {
+          updates,
+          pack: parsed.pack,
+          branches: writer.workflow?.branches ?? [],
+        });
+        if (refused.length > 0)
+          return refusal(updates, capabilities, {
+            allowed: false,
+            refused: [...refused],
+          });
+      }
       const outside =
         writer.workflow === undefined
           ? []
           : updates.filter(
               ({ ref }) => !writer.workflow?.branches.includes(ref),
             );
+      const allowed = (writer.workflow?.branches ?? [])
+        .map((ref) => ref.replace(/^refs\/heads\//u, ""))
+        .join(", ");
       if (outside.length > 0)
         return refusal(updates, capabilities, {
           allowed: false,
           refused: outside.map(({ ref }) => ({
             ref,
-            message: "outside the Workflow branch grant",
+            message: `This step may push only to ${allowed}, not ${ref.replace(/^refs\/heads\//u, "")}. To change that, open the step in Trellis, add it under "Branches this step may push to" and publish the workflow again`,
           })),
         });
       const question = gitPushQuestionSchema.parse({
@@ -209,7 +270,22 @@ export function createAdmittedGit(
       journaled.set(ref, await journal.tip(repository, ref));
     // Reopen the grant after asynchronous App/journal work, immediately before I/O.
     await admit(writer, repository, "write");
-    const response = await store.exchange(repository, request);
+    let response;
+    try {
+      response = await store.exchange(
+        repository,
+        rules === undefined
+          ? request
+          : { ...request, signal: rules.exchangeDeadline() },
+      );
+    } catch (cause) {
+      const message = rules?.exchangeRefusal(cause, parsed.pack.byteLength);
+      if (message === undefined || message === null) throw cause;
+      return refusal(updates, capabilities, {
+        allowed: false,
+        refused: updates.map(({ ref }) => ({ ref, message })),
+      });
+    }
     if (response.status < 200 || response.status >= 300) return response;
     const accepted = readReceivePackReport(
       response.body,

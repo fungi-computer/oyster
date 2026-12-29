@@ -126,6 +126,8 @@ function fixture(send, bearer = true) {
     ungrantConnection: connections.ungrant,
     removeConnection: connections.remove,
     connectionTools: connections.tools,
+    connectionReads: connections.reads,
+    confirmConnectionReads: connections.confirmReads,
     completeMcpConnection: connections.complete,
     mcpCallbackUrl: () => callbackUrl,
   };
@@ -238,6 +240,9 @@ async function callTool(modules, operation, input) {
     await runtime.close();
   }
 }
+
+/** Every MCP result says the server wrote it. */
+const outside = (value) => ({ textSource: "third_party", value });
 
 test("the owner connects, lists, grants and removes a connection", async () => {
   const h = fixture();
@@ -406,7 +411,7 @@ test("a granted Agent calls through the owner, is narrowed, and loses access wit
     assert.equal(acquired.snapshot.modules.length, 1);
     assert.deepEqual(
       await callTool(acquired.snapshot.modules, "add", { a: 2, b: 3 }),
-      { sum: 5 },
+      outside({ sum: 5 }),
     );
     assert.ok(h.fake.seen.every((value) => value === `Bearer ${token}`));
 
@@ -435,7 +440,7 @@ test("a granted Agent calls through the owner, is narrowed, and loses access wit
     try {
       assert.deepEqual(
         await callTool(reacquired.snapshot.modules, "add", { a: 4, b: 4 }),
-        { sum: 8 },
+        outside({ sum: 8 }),
       );
       assert.equal(
         (await h.call(`/api/connections/${connectionId}`, { method: "DELETE" }))
@@ -583,10 +588,13 @@ test("an OAuth server signs in through the callback route, then serves the grant
   const acquired = await acquire(h, "agent_1");
   try {
     assert.equal(acquired.snapshot.modules.length, 1);
-    assert.deepEqual(await callTool(acquired.snapshot.modules, "ping", {}), {
-      isError: false,
-      content: [{ type: "text", text: "pong" }],
-    });
+    assert.deepEqual(
+      await callTool(acquired.snapshot.modules, "ping", {}),
+      outside({
+        isError: false,
+        content: [{ type: "text", text: "pong" }],
+      }),
+    );
   } finally {
     await acquired.release();
   }
@@ -604,7 +612,7 @@ test("a server that asks for no token works with no credential at all", async ()
     assert.equal(acquired.snapshot.modules.length, 1);
     assert.deepEqual(
       await callTool(acquired.snapshot.modules, "add", { a: 4, b: 5 }),
-      { sum: 9 },
+      outside({ sum: 9 }),
     );
     assert.ok(h.fake.seen.every((value) => value === null));
   } finally {
@@ -878,6 +886,23 @@ test("refreshing tools notifies existing Agents with their narrowed read snapsho
       200,
     );
     assert.deepEqual(h.notified.slice(before).sort(), ["agent_1", "agent_2"]);
+    // The server's label is only a suggestion until the owner confirms it.
+    assert.deepEqual(
+      (await h.connections.projection("agent_1")).connections[0].readTools,
+      [],
+    );
+    const reads = `/api/connections/${connectionId}/reads`;
+    assert.deepEqual((await (await h.call(reads)).json()).tools, [
+      { name: "read", suggested: "read", confirmed: false },
+    ]);
+    const confirm = (names) =>
+      h.call(reads, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ names }),
+      });
+    assert.equal((await confirm(["other"])).status, 400);
+    assert.equal((await confirm(["read"])).status, 204);
     assert.deepEqual(
       (await h.connections.projection("agent_1")).connections[0].readTools,
       ["read"],

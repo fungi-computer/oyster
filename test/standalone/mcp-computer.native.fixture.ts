@@ -103,6 +103,8 @@ const proofAgents = (): OysterAgents => ({
   ungrantConnection: notInProof,
   removeConnection: notInProof,
   connectionTools: notInProof,
+  connectionReads: notInProof,
+  confirmConnectionReads: notInProof,
   completeMcpConnection: notInProof,
   mcpCallbackUrl: () => "https://oyster.test/api/connections/callback",
   fetch: notInProof,

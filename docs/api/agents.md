@@ -208,6 +208,20 @@ Why a connection change was refused.
 
 ---
 
+### ConnectionAddRefusal
+
+```ts
+type ConnectionAddRefusal =
+  | ConnectionRefusal
+  | Readonly<{
+      error: SignInRefusal;
+    }>;
+```
+
+Why a service was not added: also that it would not let us sign up.
+
+---
+
 ### ConnectionInput
 
 ```ts
@@ -443,12 +457,10 @@ type OysterAgents = Readonly<{
   }>[]>;
   addConnection: Promise<
      | Readonly<{
-     error: "not_found" | "duplicate_name" | "invalid_endpoint";
-   }>
-     | Readonly<{
      connectionId: string;
      authorizeUrl: string | null;
-  }>>;
+   }>
+    | ConnectionAddRefusal>;
   grantConnection: Promise<
      | Readonly<{
      error: "not_found" | "duplicate_name" | "invalid_endpoint";
@@ -463,6 +475,16 @@ type OysterAgents = Readonly<{
      | Readonly<{
      error: "not_found" | "duplicate_name" | "invalid_endpoint";
   }>>;
+  connectionReads: Promise<
+     | Readonly<{
+     error: "not_found" | "duplicate_name" | "invalid_endpoint";
+   }>
+     | readonly Readonly<{
+     name: string;
+     suggested: "read" | "write";
+     confirmed: boolean;
+  }>[]>;
+  confirmConnectionReads: Promise<"unknown" | "saved" | "unlabelled">;
   completeMcpConnection: Promise<
      | Readonly<{
      ok: true;

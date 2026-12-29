@@ -29,6 +29,7 @@ import {
   recordComputerEgress,
   vaultRefusalStatus,
   vaultRequestData,
+  type ComputerEgressRefusal,
   type VaultRequestData,
 } from "@fungi.computer/computer/egress";
 import type { VaultReferenceAdmission } from "@fungi.computer/computer";
@@ -108,7 +109,7 @@ export async function serveOysterComputerEgress(
     forward(request: Request): Promise<Response>;
   }>,
 ): Promise<Response> {
-  const deny = (host: string, decision: string, status = 403) =>
+  const deny = (host: string, decision: ComputerEgressRefusal, status = 403) =>
     computerEgressDenied({
       computerId: options.computerId,
       teamId: null,

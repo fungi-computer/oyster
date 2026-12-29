@@ -3002,6 +3002,9 @@ const visitRow = Schema.Struct({
 const counterRow = Schema.Struct({ value: Schema.Number });
 
 /** Names this Oyster's agents and remembers which Sessions the member opened. */
+/** Set while a connection's secret still waits to be deleted. */
+const connectionCleanupKey = "connection-cleanup";
+
 /**
  * An admitted Agent Computer call as it crosses the directory's RPC boundary:
  * plain data, which the Agent turns into its fleet grant with the Vault
@@ -3242,8 +3245,36 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
       },
       notify: (agentId) =>
         this.env.AGENTS.getByName(agentId).invalidateMcpConnections(),
+      cleanupFailed: ({ connectionId, attempts }) => {
+        logRedactedFailure(
+          "connection_secret_delete_failed",
+          new Error(`${connectionId} attempt ${String(attempts)}`),
+        );
+        this.ctx.waitUntil(this.armConnectionCleanup());
+      },
       callbackUrl: mcpCallbackUrl(this.env.OYSTER_ORIGIN),
     }));
+  }
+
+  /** Remembered in storage, so an alarm after a restart still deletes it. */
+  private async armConnectionCleanup() {
+    await this.ctx.storage.put(connectionCleanupKey, true);
+    await this.armAlarm();
+  }
+
+  /** Delete what is due of the secrets a failed deletion left behind. */
+  private async retryConnectionCleanup() {
+    if ((await this.ctx.storage.get(connectionCleanupKey)) === undefined)
+      return;
+    await (await this.mcpConnections()).sweep();
+  }
+
+  private async connectionCleanupDue() {
+    if ((await this.ctx.storage.get(connectionCleanupKey)) === undefined)
+      return null;
+    const due = (await this.mcpConnections()).nextCleanupAt();
+    if (due === null) await this.ctx.storage.delete(connectionCleanupKey);
+    return due;
   }
 
   /** Host-only: every connection with the Agents that may use it, never a credential. */
@@ -3269,6 +3300,14 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
 
   async removeConnection(connectionId: string) {
     return (await this.mcpConnections()).remove(connectionId);
+  }
+
+  async connectionReads(connectionId: string) {
+    return (await this.mcpConnections()).reads(connectionId);
+  }
+
+  async confirmConnectionReads(connectionId: string, names: readonly string[]) {
+    return (await this.mcpConnections()).confirmReads(connectionId, names);
   }
 
   /** Host-only: save one Vault secret bound to exact destinations. */
@@ -3502,6 +3541,7 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
         : this.machineFences().family.nextDue(),
       starterWake(this.starterLedger),
       this.retentionNotices().nextAt(),
+      await this.connectionCleanupDue(),
     ].filter((due) => due !== null);
     if (dues.length === 0) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.min(...dues));
@@ -3530,6 +3570,7 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
         if (this.env.TENANTS !== undefined)
           await this.machineFences().family.deliver();
       } finally {
+        await this.retryConnectionCleanup();
         await runStarterAgent(this.starterHost());
         await this.retentionNotices().deliver();
       }
@@ -5414,6 +5455,10 @@ export function standaloneAgents(
       directory().removeConnection(connectionId),
     connectionTools: (connectionId) =>
       directory().connectionTools(connectionId),
+    connectionReads: (connectionId) =>
+      directory().connectionReads(connectionId),
+    confirmConnectionReads: (connectionId, names) =>
+      directory().confirmConnectionReads(connectionId, names),
     completeMcpConnection: (query) => directory().completeMcpConnection(query),
     mcpCallbackUrl: () => mcpCallbackUrl(env.OYSTER_ORIGIN),
     fetch: async (agentId, request) => {

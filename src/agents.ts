@@ -1,4 +1,9 @@
 import { boundedAgentRequest } from "@fungi.computer/agar/errors";
+import {
+  isSignInRefusal,
+  signInRefusals,
+  type SignInRefusal,
+} from "@fungi.computer/veil/connections";
 import { AppFailureCodec } from "@fungi.computer/agar/failure";
 import { doorFailureHandler } from "./door-errors.js";
 import type { AppSetup } from "@fungi.computer/agar";
@@ -174,6 +179,9 @@ export type ConnectionAdded = Readonly<{
 export type ConnectionRefusal = Readonly<{
   error: "not_found" | "duplicate_name" | "invalid_endpoint";
 }>;
+/** Why a service was not added: also that it would not let us sign up. */
+export type ConnectionAddRefusal =
+  ConnectionRefusal | Readonly<{ error: SignInRefusal }>;
 /** An owner's request to connect one remote MCP server. */
 export type ConnectionInput = typeof connectionInputSchema.Type;
 /** Owner input for one MCP connection: a guest identifier, an `https:` endpoint and an optional bearer. */
@@ -437,7 +445,7 @@ export type OysterAgents = Readonly<{
   /** Connect one remote MCP server; no Agent has it until the owner grants it. */
   addConnection(
     input: ConnectionInput,
-  ): Promise<ConnectionAdded | ConnectionRefusal>;
+  ): Promise<ConnectionAdded | ConnectionAddRefusal>;
   /** Give an Agent access to a connection, or change how much it has. */
   grantConnection(
     connectionId: string,
@@ -452,6 +460,20 @@ export type OysterAgents = Readonly<{
   connectionTools(
     connectionId: string,
   ): Promise<readonly string[] | ConnectionRefusal>;
+  /** Each tool of an MCP connection, and whether it counts as reading. */
+  connectionReads(connectionId: string): Promise<
+    | readonly Readonly<{
+        name: string;
+        suggested: "read" | "write";
+        confirmed: boolean;
+      }>[]
+    | ConnectionRefusal
+  >;
+  /** Replace the tools that count as reading; only labelled ones can. */
+  confirmConnectionReads(
+    connectionId: string,
+    names: readonly string[],
+  ): Promise<"saved" | "unlabelled" | "unknown">;
   /** Settle a sign-in: the authorization server's redirect, by state and code. */
   completeMcpConnection(
     query: Readonly<{ state: string; code: string; iss: string | undefined }>,
@@ -1589,7 +1611,16 @@ const connectionRefusalStatus = {
   not_found: 404,
   duplicate_name: 409,
   invalid_endpoint: 400,
+  // The outside service said no, which is nothing this host got wrong.
+  signup_refused: 422,
+  signup_unsupported: 422,
+  signin_unsupported: 422,
+  signup_limited: 422,
+  signup_failed: 422,
 };
+const readsSchema = Schema.Struct({
+  names: Schema.Array(Schema.String),
+});
 const accessSchema = Schema.Struct({
   access: Schema.Union([
     Schema.Literal("all"),
@@ -1636,7 +1667,12 @@ export function connectionRoutes(agents: OysterAgents): Routes<OysterEnv> {
             return refusal(400, "Choose a token or sign-in, not both");
           const added = await agents.addConnection(input.value);
           return "error" in added
-            ? refusal(connectionRefusalStatus[added.error], added.error)
+            ? refusal(
+                connectionRefusalStatus[added.error],
+                isSignInRefusal(added.error)
+                  ? signInRefusals[added.error]
+                  : added.error,
+              )
             : Response.json(added, { status: 201 });
         },
         bodyAtMost(16 * 1024),
@@ -1671,6 +1707,43 @@ export function connectionRoutes(agents: OysterAgents): Routes<OysterEnv> {
             ? refusal(connectionRefusalStatus[tools.error], tools.error)
             : Response.json({ tools });
         },
+      )
+      .get(
+        "/api/connections/:connectionId/reads",
+        owner("direct"),
+        async (context) => {
+          const connectionId = context.req.param("connectionId");
+          if (!connectionIdPattern.test(connectionId))
+            return refusal(404, "No such connection");
+          const tools = await agents.connectionReads(connectionId);
+          return "error" in tools
+            ? refusal(connectionRefusalStatus[tools.error], tools.error)
+            : Response.json({ tools });
+        },
+      )
+      .put(
+        "/api/connections/:connectionId/reads",
+        owner("direct"),
+        async (context) => {
+          const connectionId = context.req.param("connectionId");
+          if (!connectionIdPattern.test(connectionId))
+            return refusal(404, "No such connection");
+          const input = Schema.decodeUnknownOption(
+            Schema.fromJsonString(readsSchema),
+            { onExcessProperty: "error" },
+          )(await context.req.text());
+          if (input._tag === "None")
+            return refusal(400, "Name the tools that only read");
+          const saved = await agents.confirmConnectionReads(
+            connectionId,
+            input.value.names,
+          );
+          if (saved === "unknown") return refusal(404, "No such connection");
+          return saved === "saved"
+            ? new Response(null, { status: 204 })
+            : refusal(400, "Only a tool the service marks as reading can be");
+        },
+        bodyAtMost(64 * 1024),
       )
       .put(
         "/api/connections/:connectionId/agents/:agentId",
