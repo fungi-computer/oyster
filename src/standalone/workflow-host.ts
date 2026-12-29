@@ -1197,6 +1197,7 @@ export function createStandaloneWorkflowHost(
           case "binding_unavailable":
           case "git_unavailable":
           case "push_deferred":
+          case "preempted":
           case "reentrant":
           case "conflicting_owner_state":
           case "invalid_owner_state":

@@ -8,6 +8,7 @@ import type * as z from "zod";
 
 const conflicts: ReadonlySet<string> = new Set([
   "conflicting_owner_state",
+  "preempted",
   "stale_authority",
   "instance_release_mismatch",
   "release_no_longer_matches_instance",

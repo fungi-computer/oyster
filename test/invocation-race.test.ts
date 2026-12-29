@@ -9,6 +9,7 @@ import {
 } from "../src/index.js";
 import { instanceIds } from "@fungi.computer/nacre/app-permissions";
 import {
+  APP_INVOCATION_CEILING_MS,
   createInvocationGate,
   type InvocationFacts,
   invocationFactsSchema,
@@ -1011,7 +1012,7 @@ await test("a click preempts a held replay, closes its authority, then enters wi
           frame.signal.throwIfAborted();
           lateEffects += 1;
         },
-        { code: "revoked" },
+        { code: "preempted" },
       );
     } finally {
       late.resolve(undefined);
@@ -1020,7 +1021,7 @@ await test("a click preempts a held replay, closes its authority, then enters wi
   const refused = assert.rejects(
     syncing,
     (cause: Error) =>
-      cause instanceof AppInstanceError && cause.code === "revoked",
+      cause instanceof AppInstanceError && cause.code === "preempted",
   );
   await entered.promise;
   const next = gate.run(click, {}, async (frame) => {
@@ -1381,4 +1382,305 @@ await test("a revoke stops three pushes that run together before it answers", as
     assert.ok(reason instanceof AppInstanceError);
     assert.equal(reason.code, "disabled");
   }
+});
+
+/** Calls of one Instance, to line up saves, reads and replay steps by hand. */
+function replayLineup(now?: () => number) {
+  const instanceId = instanceIds.instance.generate();
+  const facts = (
+    name: string,
+    effect: "read" | "write",
+    lane?: string,
+    deadlineAt = Date.now() + 60_000,
+  ): InvocationFacts =>
+    Schema.decodeUnknownSync(invocationFactsSchema)({
+      instanceId,
+      selection: {
+        instanceId,
+        owner: { kind: "installation", id: "notes" },
+        appId: "app_notes",
+        releaseId: "rel_example",
+        authorityVersion: 1,
+      },
+      artifactDigest: `sha256:${"1".repeat(64)}`,
+      subject: {
+        kind: "call",
+        context: {
+          scope: { kind: "standalone", tenant: "default" } as const,
+          actor: { kind: "member", memberId: lane ?? "one" },
+          computerId: null,
+        },
+        method: { name, effect },
+        ...(lane !== undefined && {
+          replay: { lane: `member:${lane}`, epoch: 1, admitted: [] },
+        }),
+      },
+      grants:
+        lane === undefined
+          ? []
+          : [{ binding: "BACKGROUND", operations: ["admit"] }],
+      deadlineAt,
+      ancestry: [],
+    });
+  const gate = createInvocationGate({
+    abortGuest: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+    ...(now !== undefined && { now }),
+  });
+  const ran: string[] = [];
+  /** A call that stays in the guest until released. */
+  const held = (callFacts: InvocationFacts, label: string) => {
+    const entered = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    let jobDone = false;
+    const outcome = gate
+      .run(callFacts, {}, async (frame) => {
+        ran.push(label);
+        entered.resolve(undefined);
+        await release.promise;
+        if (jobDone) frame.endBackgroundJob();
+      })
+      .then(
+        () => "done",
+        (cause: unknown) => {
+          assert.ok(cause instanceof AppInstanceError);
+          return cause.code;
+        },
+      );
+    return {
+      entered: entered.promise,
+      release: () => {
+        release.resolve(undefined);
+      },
+      /** Finish as the step that leaves no background work. */
+      finishJob: () => {
+        jobDone = true;
+        release.resolve(undefined);
+      },
+      outcome,
+    };
+  };
+  const save = (label: string, deadlineAt?: number) =>
+    held(facts("save", "write", undefined, deadlineAt), label);
+  const read = (label: string) => held(facts("list", "read"), label);
+  const sync = (label: string, lane = "one", deadlineAt?: number) =>
+    held(facts("continueWrites", "write", lane, deadlineAt), label);
+  return { gate, ran, save, read, sync };
+}
+
+await test("a waiting replay runs although reads wait behind it", async () => {
+  const { ran, read, sync } = replayLineup();
+  const first = read("read 1");
+  await first.entered;
+  const replay = sync("sync");
+  const behind = read("read 2");
+  first.release();
+  await replay.entered;
+  behind.release();
+  replay.release();
+  assert.equal(await replay.outcome, "done");
+  assert.equal(await behind.outcome, "done");
+  assert.deepEqual(ran, ["read 1", "sync", "read 2"]);
+});
+
+await test("saves that keep cutting a running replay short let it finish on its fourth try", async () => {
+  const { ran, save, sync } = replayLineup();
+  for (let turn = 1; turn <= 3; turn++) {
+    const replay = sync(`sync ${String(turn)}`);
+    await replay.entered;
+    const write = save(`save ${String(turn)}`);
+    await write.entered;
+    assert.equal(await replay.outcome, "preempted");
+    write.release();
+    assert.equal(await write.outcome, "done");
+  }
+  const replay = sync("sync 4");
+  await replay.entered;
+  const first = save("save 4");
+  const second = save("save 5");
+  replay.finishJob();
+  assert.equal(await replay.outcome, "done");
+  await first.entered;
+  first.release();
+  await second.entered;
+  second.release();
+  assert.deepEqual(
+    [await first.outcome, await second.outcome],
+    ["done", "done"],
+  );
+  assert.deepEqual(ran.slice(-3), ["sync 4", "save 4", "save 5"]);
+  // The job over, the lane gives way to saves again.
+  const later = sync("sync 5");
+  await later.entered;
+  const write = save("save 6");
+  await write.entered;
+  assert.equal(await later.outcome, "preempted");
+  write.release();
+  await write.outcome;
+});
+
+await test("a replay that never gets in runs ahead of later saves after three tries", async () => {
+  const { ran, save, sync } = replayLineup();
+  let write = save("save 0");
+  await write.entered;
+  for (let turn = 1; turn <= 3; turn++) {
+    const replay = sync(`sync ${String(turn)}`);
+    const next = save(`save ${String(turn)}`);
+    write.release();
+    assert.equal(await replay.outcome, "preempted");
+    await next.entered;
+    write = next;
+  }
+  const replay = sync("sync 4");
+  const behind = save("save 4");
+  write.release();
+  await replay.entered;
+  // A save arriving now waits for it too.
+  const late = save("save 5");
+  replay.release();
+  assert.equal(await replay.outcome, "done");
+  await behind.entered;
+  behind.release();
+  await late.entered;
+  late.release();
+  assert.deepEqual(ran, [
+    "save 0",
+    "save 1",
+    "save 2",
+    "save 3",
+    "sync 4",
+    "save 4",
+    "save 5",
+  ]);
+});
+
+await test("a replay that runs ahead of later saves still follows an earlier queued one", async () => {
+  const { ran, save, sync } = replayLineup();
+  let write = save("save 0");
+  await write.entered;
+  for (let turn = 1; turn <= 3; turn++) {
+    const replay = sync(`sync ${String(turn)}`);
+    const next = save(`save ${String(turn)}`);
+    write.release();
+    assert.equal(await replay.outcome, "preempted");
+    await next.entered;
+    write = next;
+  }
+  // "earlier" is already waiting when the replay, now out of turns, arrives.
+  const earlier = save("earlier");
+  const replay = sync("sync 4");
+  write.release();
+  await earlier.entered;
+  assert.equal(ran.includes("sync 4"), false);
+  earlier.release();
+  await replay.entered;
+  replay.release();
+  assert.equal(await replay.outcome, "done");
+  assert.deepEqual(ran.slice(-3), ["save 3", "earlier", "sync 4"]);
+});
+
+/** Give up `turns` running replay steps to saves, one each. */
+async function cutShort(
+  { save, sync }: ReturnType<typeof replayLineup>,
+  turns: number,
+) {
+  for (let turn = 0; turn < turns; turn++) {
+    const replay = sync("cut");
+    await replay.entered;
+    const write = save("cutting save");
+    await write.entered;
+    assert.equal(await replay.outcome, "preempted");
+    write.release();
+    await write.outcome;
+  }
+}
+
+await test("a job of several steps gives way three times in all, not three times a step", async () => {
+  const lineup = replayLineup();
+  const { ran, save, sync } = lineup;
+  await cutShort(lineup, 3);
+  ran.length = 0;
+  // Saves keep arriving during every remaining step; none cuts one short.
+  for (let step = 1; step <= 6; step++) {
+    const replay = sync(`step ${String(step)}`);
+    await replay.entered;
+    const first = save(`save ${String(step)}a`);
+    const second = save(`save ${String(step)}b`);
+    if (step === 6) replay.finishJob();
+    else replay.release();
+    assert.equal(await replay.outcome, "done");
+    await first.entered;
+    first.release();
+    await second.entered;
+    second.release();
+    await second.outcome;
+  }
+  assert.deepEqual(
+    ran,
+    [1, 2, 3, 4, 5, 6].flatMap((step) => [
+      `step ${String(step)}`,
+      `save ${String(step)}a`,
+      `save ${String(step)}b`,
+    ]),
+  );
+});
+
+await test("turns given up in different steps of one job add up", async () => {
+  const lineup = replayLineup();
+  const { save, sync } = lineup;
+  for (let step = 1; step <= 3; step++) {
+    await cutShort(lineup, 1);
+    const replay = sync(`step ${String(step)}`);
+    await replay.entered;
+    replay.release();
+    assert.equal(await replay.outcome, "done");
+  }
+  const replay = sync("step 4");
+  await replay.entered;
+  const write = save("save");
+  replay.release();
+  assert.equal(await replay.outcome, "done");
+  await write.entered;
+  write.release();
+});
+
+await test("a job that never ends gives way to saves again once its turn lapses", async () => {
+  let time = Date.now();
+  const lineup = replayLineup(() => time);
+  const { save, sync } = lineup;
+  await cutShort(lineup, 3);
+  time += APP_INVOCATION_CEILING_MS - 1;
+  const held = sync("held", "one", time + 60_000);
+  await held.entered;
+  const waiting = save("waiting save", time + 60_000);
+  held.release();
+  assert.equal(await held.outcome, "done");
+  await waiting.entered;
+  waiting.release();
+  await waiting.outcome;
+  time += 1;
+  // The facts' own deadline is a minute from now; stay inside it.
+  const lapsed = sync("lapsed", "one", time + 60_000);
+  await lapsed.entered;
+  const write = save("save", time + 60_000);
+  await write.entered;
+  assert.equal(await lapsed.outcome, "preempted");
+  write.release();
+});
+
+await test("each member's replay counts its own tries, and a revocation stays a revocation", async () => {
+  const { gate, save, sync } = replayLineup();
+  for (const lane of ["one", "one", "one", "two"]) {
+    const replay = sync("sync", lane);
+    await replay.entered;
+    const write = save("save");
+    await write.entered;
+    assert.equal(await replay.outcome, "preempted");
+    write.release();
+    await write.outcome;
+  }
+  const replay = sync("sync");
+  await replay.entered;
+  await gate.revoke();
+  assert.equal(await replay.outcome, "revoked");
 });

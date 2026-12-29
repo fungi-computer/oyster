@@ -73,6 +73,7 @@ type InvocationFrame<Host> = Readonly<{
   facts: InvocationFacts;
   host: Host;
   signal: AbortSignal;
+  endBackgroundJob: () => void;
 }>;
 ```
 
@@ -833,12 +834,18 @@ One Instance shares up to eight verified foreground reads, and saves and pushes
 its Release lets run beside them; all other work runs alone in first-come order.
 Every finish fences its frame; the last live frame stops the native guest before
 closing authority and releasing admission. Binding checks alone cannot stop a
-timer mutating the facet's own SQLite. Revocation and a verified write
-preempting replay stop every live frame. A frame that fails or runs out of time
-ends alone: the calls beside it finish, nothing joins them, and the guest is
-replaced before the next frame. Arrivals wait for a stopping guest. Once the
-opening deadline passes, new reads queue exclusively so the current cohort
-cannot be prolonged forever.
+timer mutating the facet's own SQLite. Revocation stops every live frame. A
+replay gives way to verified writes, and never to reads: one already running is
+cut short, and one still waiting is turned away, both as `preempted`. After
+`backgroundPreemptionLimit` such turns in one background job, the member's
+replays are no longer cut or turned away until the job ends, so each remaining
+step waits only for the writes already ahead of it. The count is dropped when
+the job ends, or [APP\_INVOCATION\_CEILING\_MS](#app_invocation_ceiling_ms)
+after the last turn given up, so a job that never ends gives way to writes
+again. A frame that fails or runs out of time ends alone: the calls beside it
+finish, nothing joins them, and the guest is replaced before the next frame.
+Arrivals wait for a stopping guest. Once the opening deadline passes, new reads
+queue exclusively so the current cohort cannot be prolonged forever.
 
 #### Type Parameters
 

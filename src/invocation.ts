@@ -28,6 +28,7 @@ import {
   actorLane,
   mayDefer,
   backgroundContext,
+  backgroundPreemptionLimit,
   sealBackgroundOrigin,
   type BackgroundOrigin,
   backgroundRefusalCodeSchema,
@@ -217,6 +218,8 @@ export type InvocationFrame<Host = unknown> = Readonly<{
   facts: InvocationFacts;
   host: Host;
   signal: AbortSignal;
+  /** A replay that left its member no more background work says so here. */
+  endBackgroundJob: () => void;
 }>;
 /** One mutable origin latch on the host state of one invocation, never shared across frames. */
 export type BackgroundFrameState = {
@@ -445,7 +448,14 @@ export function gitPushSubject(
  * runs alone in first-come order. Every finish fences its frame; the last live
  * frame stops the native guest before closing authority and releasing admission.
  * Binding checks alone cannot stop a timer mutating the facet's own SQLite.
- * Revocation and a verified write preempting replay stop every live frame. A frame
+ * Revocation stops every live frame. A replay gives way to verified writes, and
+ * never to reads: one already running is cut short, and one still waiting is
+ * turned away, both as `preempted`. After `backgroundPreemptionLimit` such
+ * turns in one background job, the member's replays are no longer cut or turned
+ * away until the job ends, so each remaining step waits only for the writes
+ * already ahead of it. The count is dropped when the job ends, or
+ * {@link APP_INVOCATION_CEILING_MS} after the last turn given up, so a job that
+ * never ends gives way to writes again. A frame
  * that fails or runs out of time ends alone: the calls beside it finish, nothing
  * joins them, and the guest is replaced before the next frame.
  * Arrivals wait for a stopping guest. Once the opening deadline passes, new
@@ -506,7 +516,28 @@ export function createInvocationGate<Host>(
     stopping = stopped;
     return stopped;
   };
-  let foregroundWaiting = 0;
+  let writesWaiting = 0;
+  /** Turns each member lane's unfinished background job has given to writes. */
+  const preemptions = new Map<
+    string,
+    Readonly<{ turns: number; forgottenAt: number }>
+  >();
+  const replayLane = ({ subject }: InvocationFacts) =>
+    subject.kind === "call" ? subject.replay?.lane : undefined;
+  const turnsGiven = (lane: string) => {
+    const given = preemptions.get(lane);
+    if (given === undefined || given.forgottenAt <= now()) return 0;
+    return given.turns;
+  };
+  const givesWay = (lane: string) =>
+    turnsGiven(lane) < backgroundPreemptionLimit;
+  const preempt = (lane: string) => {
+    preemptions.set(lane, {
+      turns: turnsGiven(lane) + 1,
+      forgottenAt: now() + APP_INVOCATION_CEILING_MS,
+    });
+    return new AppInstanceError("preempted");
+  };
   const finish = (state: LiveFrame, reason: Error): Promise<void> => {
     if (state.closing) return state.closing;
     state.controller.abort(reason);
@@ -546,34 +577,30 @@ export function createInvocationGate<Host>(
     // This must happen before waiting: self-invocation already holds the permit.
     if (facts.ancestry.includes(facts.instanceId))
       throw new AppInstanceError("reentrant");
-    let queuedForeground =
-      facts.subject.kind === "call" && facts.subject.replay === undefined;
-    if (queuedForeground) foregroundWaiting += 1;
+    const lane = replayLane(facts);
+    let queuedWrite =
+      facts.subject.kind === "call" &&
+      lane === undefined &&
+      facts.subject.method?.effect === "write";
+    if (queuedWrite) writesWaiting += 1;
     try {
       if (facts.deadlineAt <= now()) throw new AppInstanceError("expired");
-      // Reads wait for the current replay step under the same permit. Only a
-      // verified write closes replay; Watchdog recovers its retained claim.
-      if (
-        queuedForeground &&
-        facts.subject.kind === "call" &&
-        facts.subject.method?.effect === "write" &&
-        [...live.values()].some(
-          ({ frame }) =>
-            frame.facts.subject.kind === "call" &&
-            frame.facts.subject.replay !== undefined,
-        )
-      )
-        await abortAll(new AppInstanceError("revoked"));
+      // Only a verified write closes replay; Watchdog recovers its retained
+      // claim. Reads wait for the current replay step under the same permit.
+      if (queuedWrite) {
+        // A replay runs alone, so it can only be the one live frame.
+        const running = [...live.values()]
+          .map(({ frame }) => replayLane(frame.facts))
+          .find((replaying) => replaying !== undefined);
+        if (running !== undefined && givesWay(running))
+          await abortAll(preempt(running));
+      }
       return await withPermits(sharesGuest(facts), async () => {
-        if (
-          facts.subject.kind === "call" &&
-          facts.subject.replay !== undefined &&
-          foregroundWaiting > 0
-        )
-          throw new AppInstanceError("revoked");
-        if (queuedForeground) {
-          foregroundWaiting -= 1;
-          queuedForeground = false;
+        if (lane !== undefined && writesWaiting > 0 && givesWay(lane))
+          throw preempt(lane);
+        if (queuedWrite) {
+          writesWaiting -= 1;
+          queuedWrite = false;
         }
         const { deadlineAt } = facts;
         if (deadlineAt <= now()) throw new AppInstanceError("expired");
@@ -584,6 +611,10 @@ export function createInvocationGate<Host>(
           facts,
           host,
           signal: controller.signal,
+          endBackgroundJob: () => {
+            if (lane !== undefined && !controller.signal.aborted)
+              preemptions.delete(lane);
+          },
         });
         const state: LiveFrame = { frame, controller };
         cohortDeadlineAt ??= deadlineAt;
@@ -628,7 +659,7 @@ export function createInvocationGate<Host>(
         }
       });
     } finally {
-      if (queuedForeground) foregroundWaiting -= 1;
+      if (queuedWrite) writesWaiting -= 1;
     }
   };
   return {

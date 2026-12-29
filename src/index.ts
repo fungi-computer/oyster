@@ -129,6 +129,7 @@ export const appInstanceErrorCodeSchema = Schema.Literals([
   "binding_unavailable",
   "git_unavailable",
   "push_deferred",
+  "preempted",
   "expired",
   "reentrant",
   "instance_identity_mismatch",
@@ -173,6 +174,7 @@ const APP_INSTANCE_ERROR_MESSAGES = {
   binding_unavailable: "Binding operation unavailable on this host",
   git_unavailable: "Git storage cannot be reached",
   push_deferred: "The App asks for this push again later",
+  preempted: "A save went first; this background step runs again shortly",
   expired: "Invocation deadline exceeded",
   reentrant: "Invocation would re-enter an active Instance",
   instance_identity_mismatch: "Instance identity mismatch",
@@ -200,6 +202,7 @@ const instanceFailureReasons = {
   binding_unavailable: "binding_unavailable",
   git_unavailable: "git_unavailable",
   push_deferred: "conflict",
+  preempted: "conflict",
   expired: "timed_out",
   reentrant: "conflict",
   instance_identity_mismatch: "permission_changed",
@@ -386,6 +389,9 @@ export type AppInstance<Host> = Readonly<{
   /** Read the current Instance record, resuming an interrupted purge. */
   inspect: () => Effect.Effect<Instance | null, Error>;
 }>;
+
+/** A sync method's reply once its member has no background work left. */
+const isJobDone = Schema.is(Schema.Struct({ more: Schema.Literal(false) }));
 
 /**
  * Create the resource-local lifecycle for one App Instance over host ports.
@@ -611,6 +617,16 @@ export function createAppInstance<Host>(
               return failure("invalid_invocation_facts");
             return connect(frame).pipe(
               Effect.flatMap((connection) => connection.call(name, input)),
+              Effect.tap((reply) =>
+                Effect.sync(() => {
+                  if (
+                    subject.replay !== undefined &&
+                    reply.kind === "ok" &&
+                    isJobDone(reply.value)
+                  )
+                    frame.endBackgroundJob();
+                }),
+              ),
             );
           }),
           Effect.mapError((cause) =>

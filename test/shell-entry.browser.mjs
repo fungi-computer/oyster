@@ -397,7 +397,13 @@ async function revoke(app, origin) {
 }
 
 /** Approved document -> page script paused -> optional revocation -> resume. */
-async function loadHome(page, { app, state, origin }, revoked) {
+async function loadHome(
+  page,
+  { app, state, origin },
+  revoked,
+  { mounts = false } = {},
+) {
+  let answered;
   state.pause = {
     paused: Promise.withResolvers(),
     resume: Promise.withResolvers(),
@@ -414,10 +420,20 @@ async function loadHome(page, { app, state, origin }, revoked) {
     await state.pause.paused.promise;
     assert.deepEqual(state.requests.slice(before), [], "nothing imported yet");
     if (revoked) await revoke(app, origin);
+    // The network can look idle before the page has asked for the shell, so
+    // wait for the answer to that import: the refused entry, or the module an
+    // admitted entry goes on to load.
+    answered = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+        (revoked ? entryPath : releaseModulePath),
+    );
   } finally {
     state.pause.resume.resolve();
   }
+  await answered;
   await page.waitForLoadState("networkidle");
+  if (mounts) await page.locator("#shell-probe-mounted").waitFor();
   state.pause = null;
   return {
     requests: state.requests.slice(before),
@@ -443,7 +459,10 @@ for (const revoked of [true, false]) {
       );
       try {
         const page = await browser.newPage();
-        assert.deepEqual(await loadHome(page, origin, revoked), {
+        const loaded = await loadHome(page, origin, revoked, {
+          mounts: !revoked,
+        });
+        assert.deepEqual(loaded, {
           requests: revoked
             ? [{ path: entryPath, status: 403, cacheControl: "no-store" }]
             : [

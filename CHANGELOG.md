@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.103.3
+
+### Patch Changes
+
+- Changes since 0.103.2:
+
+  - fix(oyster): let a background job finish once it has given way
+  - fix(oyster): let a background sync run while a team stays busy
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/parakeet@0.35.2
+  - @fungi.computer/puffball@0.30.3
+  - @fungi.computer/agar@0.59.3
+  - @fungi.computer/braid@0.10.15
+  - @fungi.computer/darkroom@0.17.1
+  - @fungi.computer/forage@0.10.5
+  - @fungi.computer/mycelium@0.6.45
+  - @fungi.computer/nacre@0.25.5
+  - @fungi.computer/workflows-wire@0.8.15
+  - @fungi.computer/computer@0.29.16
+  - @fungi.computer/knapsack@0.6.23
+  - @fungi.computer/session-wire@0.2.9
+  - @fungi.computer/shiitake@0.33.12
+  - @fungi.computer/veil@0.17.4
+  - @fungi.computer/shiitake-extensions@0.20.11
+  - @fungi.computer/computer-contract@0.7.16
+  - @fungi.computer/zookeeper@0.2.20
+
 ## 0.103.2
 
 ### Patch Changes
