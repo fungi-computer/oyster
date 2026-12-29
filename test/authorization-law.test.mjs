@@ -858,6 +858,7 @@ test("every host /api route's owner reach is classified", async () => {
     "GET /api/discord/:bindingId/conversations direct",
     "GET /api/discord/:bindingId/undelivered direct",
     "GET /api/discord/:bindingId/conversations/:sessionId direct",
+    "GET /api/workbench/agents direct",
     "GET /api/agent-models direct",
     "GET /api/agent-models/:agentId direct",
     "PUT /api/agent-models/:agentId direct",

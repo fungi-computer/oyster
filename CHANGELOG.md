@@ -1,5 +1,41 @@
 # @fungi.computer/oyster
 
+## 0.102.0
+
+### Minor Changes
+
+- Changes since 0.101.7:
+
+  - fix(approvals): say the price on the channel card and never below the charge
+  - fix(tourtois): follow Agent work only when seen, and keep the open chat
+  - fix(approvals): show the exact price on a paid card and hold approve to it
+  - fix(grove): keep the top bar on the chat the person opened, and show its
+    state
+  - feat(tourtois): wear the last opened chat's Agent in the top bar
+  - feat(tourtois): move the top bar avatar with the open chat
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.59.0
+  - @fungi.computer/approvals@0.8.2
+  - @fungi.computer/darkroom@0.16.2
+  - @fungi.computer/nacre@0.24.0
+  - @fungi.computer/parakeet@0.34.0
+  - @fungi.computer/braid@0.10.12
+  - @fungi.computer/computer@0.29.12
+  - @fungi.computer/knapsack@0.6.20
+  - @fungi.computer/session-wire@0.2.6
+  - @fungi.computer/shiitake@0.33.8
+  - @fungi.computer/workflows-wire@0.8.12
+  - @fungi.computer/computer-contract@0.7.13
+  - @fungi.computer/shiitake-extensions@0.20.7
+  - @fungi.computer/zookeeper@0.2.16
+
 ## 0.101.7
 
 ### Patch Changes

@@ -1,9 +1,10 @@
+import { readSessionWork } from "@fungi.computer/agar/inbox";
 import { createDesktopSettingsGate } from "@fungi.computer/nacre";
 import { WorkbenchHost } from "@fungi.computer/nacre/workbench-host";
 import { createAppForks } from "./app-forks.js";
 import { observeDesktopGill } from "./gill-observation.js";
 import { inboxChanges } from "./capabilities.js";
-import { rowAtWork, watchesInbox } from "./inbox-changes.js";
+import { rowAtWork, watchesInbox, watchShellWork } from "./inbox-changes.js";
 import { watchStorageKey } from "./storage-events.js";
 import {
   announceAppUpdates,
@@ -378,6 +379,20 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
       };
     },
     memberAvatar: () => Promise.resolve(null),
+    agents: async () =>
+      S.decodeUnknownSync(S.Json)(await json("/api/workbench/agents")),
+    watchAgentWork: (onChange) =>
+      watchShellWork(
+        inboxChanges,
+        () =>
+          readSessionWork({
+            baseUrl: "/member",
+            fetch: (input, init) => window.fetch(input, init),
+          }),
+        (sessions) => {
+          onChange(S.decodeUnknownSync(S.Json)(sessions));
+        },
+      ),
     suggestDesktopSettings: (surfaceId) => {
       platform.suggestDesktopSettings(surfaceId);
       return Promise.resolve();
@@ -472,6 +487,7 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
               onDisconnect: () => {
                 abort.abort();
                 frame.remove();
+                void options.events.onAgentActivity?.(null);
                 return Promise.resolve();
               },
               openNavigation: (input) =>
@@ -511,6 +527,8 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
                 options.events.onNavigationState?.(state) ?? Promise.resolve(),
               reportStatus: (items) =>
                 options.events.onStatusItems?.(items) ?? Promise.resolve(),
+              reportAgentActivity: (activity) =>
+                options.events.onAgentActivity?.(activity) ?? Promise.resolve(),
               reportAgentSessionSelection:
                 options.events.onAgentSessionSelection,
               notify: (notice) =>
@@ -553,6 +571,7 @@ async function mountShell(config: OysterAppConfig): Promise<() => void> {
             dispose: () => {
               stopSetup?.();
               abort.abort();
+              void options.events.onAgentActivity?.(null);
               host.dispose();
               frame.remove();
             },

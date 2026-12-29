@@ -183,10 +183,13 @@ function holdDirectStream(response: Response): Response {
  * the browser counts connections; an App's inbox stream is used when there is one.
  */
 export const inboxChanges = new InboxChanges((installation, signal) =>
-  sharedStreamsOnThisPage()
+  installation !== null && sharedStreamsOnThisPage()
     ? streamMux.open({ url: inboxEventsPath, installation }, signal)
     : fetch(inboxEventsPath, {
-        headers: { "X-Oyster-Installation": installation },
+        headers:
+          installation === null
+            ? {}
+            : { "X-Oyster-Installation": installation },
         credentials: "same-origin",
         cache: "no-store",
         signal,

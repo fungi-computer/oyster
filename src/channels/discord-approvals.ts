@@ -1,4 +1,7 @@
-import { approvalWithdrawalText } from "@fungi.computer/approvals";
+import {
+  approvalWithdrawalText,
+  approvalPriceWords,
+} from "@fungi.computer/approvals";
 import {
   admitDiscordApprovalClick,
   type DiscordApprovalLimiter,
@@ -373,7 +376,7 @@ function changedRequest(
   };
 }
 
-/** Public rooms receive only the Agent and operation label. Input and detailed fields stay in Fungi. */
+/** Public rooms receive only the Agent, operation label and price. Input and detailed fields stay in Fungi. */
 export function discordApprovalCard(
   record: ApprovalRecord,
   fingerprint: string,
@@ -387,12 +390,25 @@ export function discordApprovalCard(
     record.description.subject?.origin === "app"
       ? record.description.subject
       : undefined;
+  // The one detail a public card adds: what Approve would charge.
+  const price = approvalPriceWords(record.description);
   return {
-    content: `${agent} ${wantsWords(record, subject, (text) => publicText(text, 160))}\nOnly the owner can answer.`,
+    content: [
+      `${agent} ${wantsWords(record, subject, (text) => publicText(text, 160))}`,
+      ...(price === undefined ? [] : [price]),
+      "Only the owner can answer.",
+    ].join("\n"),
     components: approvalButtons(record.recordId, fingerprint, "show-all"),
     withReply: false,
     mentionUserId: null,
-    nonce: "a" + record.recordId.slice(0, 24),
+    // Discord drops a repeated nonce, and a card that came back is a new card.
+    nonce:
+      record.revision === 1
+        ? "a" + record.recordId.slice(0, 24)
+        : `a${record.recordId.slice(0, 19)}r${String(record.revision)}`.slice(
+            0,
+            25,
+          ),
   } as const;
 }
 const refusalText = {

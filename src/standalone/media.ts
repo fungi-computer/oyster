@@ -524,7 +524,10 @@ export async function dispatchMediaBinding(
       : undefined,
   );
   let response: Response;
-  if (input.operation === "models") {
+  if (input.operation === "models" && input.input.quote !== undefined) {
+    // Oyster's own provider accounts set the price; there is none to state.
+    response = Response.json({ error: "unavailable" }, { status: 503 });
+  } else if (input.operation === "models") {
     response = Response.json(
       (await offeredModels(env, service)).map((model) => ({
         ...model,

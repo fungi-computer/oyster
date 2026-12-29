@@ -3,6 +3,7 @@ import {
   InboxChanges,
   rowAtWork,
   watchesInbox,
+  watchShellWork,
 } from "../../src/page/inbox-changes.js";
 
 const encoder = new TextEncoder();
@@ -48,7 +49,7 @@ function desktop(answer?: () => Response) {
   const document = new Tab();
   const window = new EventTarget();
   const opened: ReturnType<typeof feed>[] = [];
-  const open = vi.fn((_installationId: string, signal: AbortSignal) => {
+  const open = vi.fn((_installationId: string | null, signal: AbortSignal) => {
     if (answer !== undefined) return Promise.resolve(answer());
     const stream = feed(signal);
     opened.push(stream);
@@ -211,4 +212,86 @@ it("knows the inbox and a chat at work from what an App declares and shows", () 
   expect(
     rowAtWork({ ...row, status: { label: "Needs you", tone: "warning" } }),
   ).toBe(false);
+});
+
+const chat = (state: "running" | "done") => [
+  { agentId: "agent", sessionId: "chat", state },
+];
+
+/** The top bar's follower on its own, with what the host would answer. */
+function shellDesktop() {
+  const page = desktop();
+  page.watch.close();
+  const answer = { sessions: chat("done"), fails: false };
+  const read = vi.fn(() =>
+    answer.fails
+      ? Promise.reject(new Error("unavailable"))
+      : Promise.resolve(answer.sessions),
+  );
+  const told = vi.fn();
+  const stop = watchShellWork(page.changes, read, told);
+  return { ...page, answer, read, told, stop };
+}
+
+it("reads for the top bar once and holds no stream while no chat runs", async () => {
+  const page = shellDesktop();
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(page.read).toHaveBeenCalledOnce();
+  expect(page.told).toHaveBeenCalledOnce();
+  expect(page.open).not.toHaveBeenCalled();
+  page.stop();
+});
+
+it("holds one stream for a running chat, and none while the tab is hidden", async () => {
+  const page = shellDesktop();
+  page.answer.sessions = chat("running");
+  page.focus();
+  await settle();
+  expect(page.held()).toBe(1);
+  // The person's own stream: no App is named.
+  expect(page.open.mock.calls[0]?.[0]).toBeNull();
+  page.show("hidden");
+  await settle();
+  expect(page.held()).toBe(0);
+  page.show("visible");
+  await settle();
+  expect(page.held()).toBe(1);
+  page.answer.sessions = chat("done");
+  page.opened.at(-1)?.send(reset);
+  await settle();
+  expect(page.held()).toBe(0);
+  page.stop();
+});
+
+it("hears an open Grove's stream for the top bar instead of holding a second", async () => {
+  const page = shellDesktop();
+  page.answer.sessions = chat("running");
+  const grove = feed();
+  const lent = page.changes.lend(grove.response);
+  const reader = lent.body?.getReader();
+  page.focus();
+  await settle();
+  expect(page.held()).toBe(0);
+  page.answer.sessions = chat("done");
+  grove.send(reset);
+  await reader?.read();
+  await settle();
+  expect(page.told).toHaveBeenLastCalledWith(chat("done"));
+  expect(page.open).not.toHaveBeenCalled();
+  page.stop();
+});
+
+it("reads a failed first answer again for the top bar", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const page = desktop();
+  page.watch.close();
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValue(chat("done"));
+  const told = vi.fn();
+  const stop = watchShellWork(page.changes, read, told);
+  await vi.advanceTimersByTimeAsync(1_500);
+  expect(told).toHaveBeenCalledWith(chat("done"));
+  stop();
 });

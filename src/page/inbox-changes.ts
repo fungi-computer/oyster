@@ -1,5 +1,6 @@
 import { EventSource } from "eventsource";
 import { createParser } from "eventsource-parser";
+import type { SessionWork } from "@fungi.computer/agar/inbox";
 import type { AppDeclaredRowGill, RowV1 } from "@fungi.computer/gills";
 
 /** Where this host announces that the inbox changed. It re-reads every Agent. */
@@ -14,8 +15,11 @@ export const watchesInbox = (gill: Pick<AppDeclaredRowGill, "watch">) =>
   "binding" in gill.watch &&
   gill.watch.binding === "INBOX";
 
-/** One desktop inbox: an installed App's view. */
-export type InboxView = Readonly<{ installationId: string; viewId: string }>;
+/** One desktop inbox: an installed App's view, or (null) the shell's own. */
+export type InboxView = Readonly<{
+  installationId: string | null;
+  viewId: string;
+}>;
 const keyOf = ({ installationId, viewId }: InboxView) =>
   JSON.stringify([installationId, viewId]);
 
@@ -37,11 +41,11 @@ export type InboxPage = Readonly<{
 
 type InboxWatch = {
   readonly target: EventTarget;
-  readonly installationId: string;
+  readonly installationId: string | null;
   working: boolean;
 };
 export type OpenInbox = (
-  installationId: string,
+  installationId: string | null,
   signal: AbortSignal,
 ) => Promise<Response>;
 
@@ -221,4 +225,55 @@ export class InboxChanges {
         this.#own = null;
     });
   }
+}
+
+/**
+ * The run state of the person's conversations for the top bar, on the signal
+ * the desktop inbox already has: it reads at once, when the tab returns and
+ * when an inbox stream says so, and it holds a stream only while a chat runs
+ * on a visible page.
+ */
+export function watchShellWork(
+  changes: InboxChanges,
+  read: () => Promise<readonly SessionWork[]>,
+  onChange: (sessions: readonly SessionWork[]) => void,
+): () => void {
+  const view = { installationId: null, viewId: "shell:agent-work" };
+  const watch = changes.watch(view);
+  let stopped = false;
+  let asked = 0;
+  let told: string | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let retryMs = 1_000;
+  const again = () => {
+    clearTimeout(retry);
+    const mine = ++asked;
+    void read().then(
+      (sessions) => {
+        if (stopped || mine !== asked) return;
+        retryMs = 1_000;
+        changes.shown(
+          view,
+          sessions.some(({ state }) => state === "running"),
+        );
+        const next = JSON.stringify(sessions);
+        if (next === told) return;
+        told = next;
+        onChange(sessions);
+      },
+      (cause: unknown) => {
+        if (stopped || mine !== asked) return;
+        console.warn("Agent work could not be read", cause);
+        retry = setTimeout(again, retryMs);
+        retryMs = Math.min(retryMs * 2, 60_000);
+      },
+    );
+  };
+  watch.addEventListener("changed", again);
+  again();
+  return () => {
+    stopped = true;
+    clearTimeout(retry);
+    watch.close();
+  };
 }

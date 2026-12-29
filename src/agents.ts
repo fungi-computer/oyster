@@ -1186,6 +1186,16 @@ export function agentApprovalRoutes(agents: OysterAgents): Routes<OysterEnv> {
   return (
     routes<OysterEnv>()
       .onError(doorFailureHandler)
+      // The desktop's top bar: the Agents it may show and name, first one first.
+      .get("/api/workbench/agents", owner("direct"), async () =>
+        Response.json({
+          agents: (await agents.list()).map(({ agentId, name, avatar }) => ({
+            agentId,
+            name,
+            avatar,
+          })),
+        }),
+      )
       // One owner read for the settings panel: every Agent with its model choice.
       .get("/api/agent-models", owner("direct"), async () => {
         const rows = await Promise.all(
