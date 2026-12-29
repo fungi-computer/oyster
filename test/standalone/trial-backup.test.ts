@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmod,
@@ -8,6 +9,7 @@ import {
   readdir,
   readlink,
   realpath,
+  rename,
   rm,
   stat,
   symlink,
@@ -18,10 +20,13 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PassThrough } from "node:stream";
 import { fileURLToPath, URL } from "node:url";
+import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { Cli } from "@fungi.computer/lantern";
+import cmdShim from "cmd-shim";
 import { create, extract, Header } from "tar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 import {
   createTrialProjectFiles,
   refreshTrialRuntime,
@@ -30,6 +35,7 @@ import {
   backupLocalOyster,
   restoreLocalOyster,
 } from "../../src/standalone/trial-backup-cli.js";
+import { repairRestoredLaunchers } from "../../src/standalone/trial-dependencies.js";
 import type { TrialKeychain } from "../../src/standalone/trial-keychain.js";
 import { prepareTryModelKeyCustody } from "../../src/standalone/try-cli.js";
 import {
@@ -117,6 +123,31 @@ const chats = (directory: string) => {
   );
   return store.prepare("SELECT text FROM chats").all();
 };
+const exec = promisify(execFile);
+/** Run a launcher of the folder, as `npm start` or a person would. */
+const launch = async (directory: string, name: string, ...args: string[]) =>
+  (await exec("sh", [join(directory, "node_modules/.bin", name), ...args]))
+    .stdout;
+const shimFiles = ["", ".cmd", ".ps1"] as const;
+/** As the old restore did: written one folder deeper, then moved up. */
+async function writeAsOldRestore(
+  target: string,
+  name: "@fungi.computer/oyster" | "pnpm",
+  command: "oyster" | "pnpm",
+) {
+  const location = await realpath(join(target, "node_modules", name));
+  const { bin: scripts } = z
+    .object({ bin: z.record(z.string(), z.string()) })
+    .parse(JSON.parse(await text(join(location, "package.json"))));
+  const deeper = join(target, "node_modules/.stage/bin");
+  await mkdir(deeper, { recursive: true });
+  await cmdShim(join(location, scripts[command] ?? ""), join(deeper, command));
+  for (const extension of shimFiles)
+    await rename(
+      join(deeper, command + extension),
+      join(target, "node_modules/.bin", command + extension),
+    );
+}
 const privateStores = () => readdir(join(home, ".config/fungi/oyster-trials"));
 
 beforeEach(async () => {
@@ -136,7 +167,151 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+/** What the Oyster's own storage keeps, in the tables it keeps them in. */
+function installApps(directory: string) {
+  const objects = join(trialStateDirectory(directory), "v3/do");
+  using releases = new DatabaseSync(join(objects, "releases.sqlite"));
+  releases.exec(
+    "CREATE TABLE oyster_owner (id INTEGER); CREATE TABLE oyster_releases (release_id TEXT, release TEXT); INSERT INTO oyster_releases VALUES ('rel_trellis', '{}'), ('rel_older', '{}')",
+  );
+  using apps = new DatabaseSync(join(objects, "apps.sqlite"));
+  apps.exec(
+    "CREATE TABLE installation_store (id INTEGER); CREATE TABLE installations (installation_id TEXT, record TEXT)",
+  );
+  const insert = apps.prepare("INSERT INTO installations VALUES (?, ?)");
+  for (const [id, status] of [
+    ["trellis", "enabled"],
+    ["hello", "enabled"],
+    ["gone", "deleted"],
+  ] as const)
+    insert.run(
+      id,
+      JSON.stringify({
+        status,
+        release: { releaseId: `rel_${id}` },
+        authority: {
+          approvedGrants: [
+            { capability: "computer.readFile", resources: [id] },
+          ],
+        },
+      }),
+    );
+}
+
 describe("backup and restore", () => {
+  it("restores a project whose own launchers start", async () => {
+    await backup();
+    const target = join(root, "restored");
+    await restore(target);
+    expect(await launch(target, "oyster", "restore", "--help")).toContain(
+      "Usage",
+    );
+    expect(await launch(target, "pnpm", "--version")).toMatch(/^\d+\./u);
+    expect((await readdir(root)).sort()).toEqual([
+      "home",
+      "my-oyster",
+      "restored",
+      "saved.tar.gz",
+    ]);
+  });
+
+  it("repairs the launchers an earlier restore wrote, and no other file", async () => {
+    await backup();
+    const target = join(root, "restored");
+    await restore(target);
+    expect(await repairRestoredLaunchers(target)).toBe(false);
+    const bin = join(target, "node_modules/.bin");
+    await writeAsOldRestore(target, "@fungi.computer/oyster", "oyster");
+    await writeAsOldRestore(target, "pnpm", "pnpm");
+    await writeFile(join(bin, "wrangler"), "#!/bin/sh\necho mine\n");
+    await expect(launch(target, "pnpm", "--version")).rejects.toThrow(
+      /MODULE_NOT_FOUND|Cannot find module/u,
+    );
+    expect(await repairRestoredLaunchers(target)).toBe(true);
+    expect(await launch(target, "pnpm", "--version")).toMatch(/^\d+\./u);
+    expect(await launch(target, "oyster", "restore", "--help")).toContain(
+      "Usage",
+    );
+    expect(await text(join(bin, "wrangler"))).toContain("echo mine");
+    expect(await repairRestoredLaunchers(target)).toBe(false);
+  });
+
+  it.each(shimFiles)(
+    "leaves an edited pnpm%s alone and repairs the other two",
+    async (edited) => {
+      await backup();
+      const target = join(root, "restored");
+      await restore(target);
+      const launcher = (extension: string) =>
+        join(target, "node_modules/.bin", `pnpm${extension}`);
+      const read = () =>
+        Promise.all(shimFiles.map((extension) => text(launcher(extension))));
+      const good = await read();
+      await writeAsOldRestore(target, "pnpm", "pnpm");
+      const mine = `${await text(launcher(edited))}\n# mine\n`;
+      await writeFile(launcher(edited), mine);
+      expect(await repairRestoredLaunchers(target)).toBe(true);
+      expect(await read()).toEqual(
+        shimFiles.map((extension, index) =>
+          extension === edited ? mine : good[index],
+        ),
+      );
+    },
+  );
+
+  it("restores app permissions and file permissions equal to the source's", async () => {
+    installApps(source);
+    const modes = { "private.txt": 0o600, "run.sh": 0o755 };
+    for (const [name, mode] of Object.entries(modes)) {
+      await writeFile(join(source, "computer", name), "x");
+      await chmod(join(source, "computer", name), mode);
+    }
+    await backup();
+    const target = join(root, "restored");
+    await restore(target);
+    const grants = (directory: string) => {
+      using apps = new DatabaseSync(
+        join(trialStateDirectory(directory), "v3/do/apps.sqlite"),
+        { readOnly: true },
+      );
+      return apps
+        .prepare("SELECT * FROM installations ORDER BY installation_id")
+        .all();
+    };
+    expect(grants(target)).toEqual(grants(source));
+    const permissions = (directory: string) =>
+      Promise.all(
+        [
+          ...Object.keys(modes).map((name) => join("computer", name)),
+          "computer/site/node_modules/tool/cli.js",
+          ".oyster-owner",
+        ].map(async (name) => [
+          name,
+          (await stat(join(directory, name))).mode & 0o777,
+        ]),
+      );
+    expect(await permissions(target)).toEqual(await permissions(source));
+  });
+
+  it("says what came back and what that means", async () => {
+    installApps(source);
+    const saved = plain();
+    await backupLocalOyster([source, "--output", file], saved.ui, headless);
+    expect(saved.text()).toContain("An Oyster you deployed keeps its own data");
+    const restored = plain();
+    await restoreLocalOyster([file, join(root, "restored")], restored.ui);
+    expect(restored.text()).toContain(
+      "Came back: 3 App releases, 1 Computer file, 2 App permissions.",
+    );
+    expect(restored.text()).toContain(
+      "including any permissions, sign-ins or keys you revoked since",
+    );
+    expect(restored.text()).toContain(
+      "A local backup does not restore an Oyster you deployed.",
+    );
+    expect(restored.text()).not.toContain("computer.readFile");
+  });
+
   it("brings back data, keys, settings and Computer files as an Oyster of its own", async () => {
     const keychain = memoryKeychain();
     const keys = await startedKeys(source, keychain);

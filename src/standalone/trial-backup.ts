@@ -28,6 +28,7 @@ import {
   trialKeyringFile,
   type TrialKeychain,
 } from "./trial-keychain.js";
+import { countRestored, type RestoredCounts } from "./trial-restore-counts.js";
 import { quote, requireStoppedTrial, trialDataPort } from "./trial-project.js";
 import {
   createTrialOwner,
@@ -388,7 +389,11 @@ async function adoptPrivateFiles(
 /** Make a new local Oyster from a backup. An existing one is never touched. */
 export async function restoreTrial(
   input: Readonly<{ file: string; directory: string; signal: AbortSignal }>,
-): Promise<{ port: number | undefined; linksLeftOut: readonly string[] }> {
+): Promise<{
+  port: number | undefined;
+  linksLeftOut: readonly string[];
+  counts: RestoredCounts | undefined;
+}> {
   const { file, directory, signal } = input;
   if ((await exists(directory)) && (await readdir(directory)).length > 0)
     throw new TryError(
@@ -407,6 +412,9 @@ export async function restoreTrial(
   await mkdir(dirname(directory), { recursive: true });
   const stage = await mkdtemp(join(dirname(directory), ".oyster-restore-"));
   const project = join(stage, "project");
+  // Beside the final folder: launchers hold paths relative to where they are
+  // written, so they are written as deep as they will stay.
+  const ready = `${stage}-project`;
   let store: string | undefined;
   try {
     await mkdir(project, { mode: 0o700 });
@@ -428,17 +436,20 @@ export async function restoreTrial(
       throw notABackup(file);
     store = await adoptOwner(stage, project);
     await adoptPrivateFiles(stage, project, store);
-    await prepareTrialRuntime(project, signal);
+    await rename(project, ready);
+    await prepareTrialRuntime(ready, signal);
     signal.throwIfAborted();
     if (await exists(directory)) await rmdir(directory);
-    await rename(project, directory);
+    await rename(ready, directory);
     store = undefined;
   } finally {
     await discard(stage);
+    await discard(ready);
     if (store !== undefined) await discard(store);
   }
   return {
     port: (await trialDataPort(directory)) ?? undefined,
     linksLeftOut: [...archive.linksOutside].map(below),
+    counts: await countRestored(directory),
   };
 }

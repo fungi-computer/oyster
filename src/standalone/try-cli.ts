@@ -36,6 +36,7 @@ import {
   refreshTrialRuntime,
   trialDataPort,
 } from "./trial-project.js";
+import { repairRestoredLaunchers } from "./trial-dependencies.js";
 import { parseTrialArguments, trialRetryPackage } from "./trial-package.js";
 import { startTrialComputer } from "./trial-computer.js";
 import {
@@ -314,6 +315,22 @@ async function scaffold(
       (cause: unknown) => {
         throw new CleanupError("Project staging cleanup failed", { cause });
       },
+    );
+  }
+}
+
+/** The local Oyster starts without these commands, so a failure only warns. */
+async function repairLaunchers(directory: string, ui: Cli): Promise<void> {
+  try {
+    if (await repairRestoredLaunchers(directory))
+      ui.info(
+        "Repaired the commands in node_modules/.bin that an earlier `oyster restore` wrote with wrong paths.",
+      );
+  } catch (cause) {
+    reportCatchFailure("trial.launchers.repair", cause);
+    ui.warn(
+      `The commands in node_modules/.bin could not be repaired (${innermostError(cause).message}).`,
+      "Oyster starts without them. Fix that, then run this again.",
     );
   }
 }
@@ -983,6 +1000,7 @@ export async function tryOyster(
       await prepareTrialPrivateState(directory);
       key = (await readFile(keyPath, "utf8")).trim();
       ui.info(`Restarting the Oyster in ${directory}`);
+      await repairLaunchers(directory, ui);
     }
     await task("Preparing the local runtime", () =>
       refreshTrialRuntime(directory, signal),

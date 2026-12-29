@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import type { Cli } from "@fungi.computer/lantern";
 import { backupTrial, restoreTrial, startCommand } from "./trial-backup.js";
 import { osKeychain, type TrialKeychain } from "./trial-keychain.js";
+import type { RestoredCounts } from "./trial-restore-counts.js";
 import { trialOwnerFile, trialPathExists as exists } from "./try-custody.js";
 import { failureReason, TryError } from "./try-error.js";
 
@@ -68,6 +69,15 @@ const megabytes = new Intl.NumberFormat("en", {
   maximumFractionDigits: 1,
 });
 
+const counted = (count: number, one: string) =>
+  `${String(count)} ${one}${count === 1 ? "" : "s"}`;
+
+function cameBack(counts: RestoredCounts | undefined): string {
+  if (counts === undefined)
+    return "What came back could not be counted. Check your Apps and their permissions after you start it.";
+  return `Came back: ${counted(counts.releases, "App release")}, ${counted(counts.files, "Computer file")}, ${counted(counts.permissions, "App permission")}.`;
+}
+
 /** `oyster backup`: one file with everything a stopped local Oyster holds. */
 export async function backupLocalOyster(
   args: readonly string[],
@@ -105,6 +115,9 @@ export async function backupLocalOyster(
   ui.info(
     `Saved and checked ${megabytes.format(bytes / 1e6)} in ${output}. Whoever has this file has your Oyster: its owner key, saved model keys, chats and files.`,
   );
+  ui.info(
+    "This saves the Oyster on this computer only. An Oyster you deployed keeps its own data and is not in this file.",
+  );
   ui.info("Start your Oyster again with:");
   ui.literal(startCommand(directory));
 }
@@ -140,11 +153,16 @@ export async function restoreLocalOyster(
       "Name the file that `oyster backup` made.",
     );
   ui.info(`Restoring ${file}`);
-  const { port, linksLeftOut } = await interruptible(
+  const { port, linksLeftOut, counts } = await interruptible(
     "Nothing was restored.",
     (signal) => restoreTrial({ file, directory, signal }),
   );
   ui.info(`Restored your Oyster to ${directory}.`);
+  ui.info(cameBack(counts));
+  ui.info(
+    "Access is back as it was when the backup was made, including any permissions, sign-ins or keys you revoked since. Review them after you start it.",
+  );
+  ui.info("A local backup does not restore an Oyster you deployed.");
   if (linksLeftOut.length > 0)
     ui.info(
       `Links that point outside it were left out (${String(linksLeftOut.length)}): ${linksLeftOut.slice(0, 5).join(", ")}${linksLeftOut.length > 5 ? " and more" : ""}.`,

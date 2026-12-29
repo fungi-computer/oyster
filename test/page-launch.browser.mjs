@@ -305,7 +305,7 @@ test("an App opened on its own page shows the path and commands it publishes, on
       canGoForward: false,
       crumbs: [{ id: "home", label: "Bonsai" }, { id: "change", label: "#2" }],
       primary: [
-        { id: "approve", label: "Approve", variant: "outline" },
+        { id: "approve", label: "Approve" },
         { id: "merge", label: "Merge into main", variant: "primary" },
       ],
       menu: [{ id: "new", label: "New repository" }],
@@ -576,7 +576,7 @@ const steppedApp = (steps) => `
   await app.window.navigation.publish({
     canGoBack: false,
     canGoForward: false,
-    primary: Object.keys(steps).slice(0, 2).map((id) => ({ id, label: id, variant: "outline" })),
+    primary: Object.keys(steps).slice(0, 2).map((id) => ({ id, label: id })),
     menu: Object.keys(steps).slice(2).map((id) => ({ id, label: id })),
   });
   output.textContent = "ready";

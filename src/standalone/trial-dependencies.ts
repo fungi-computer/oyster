@@ -137,6 +137,84 @@ export async function resolveTrialPackageDirectories(
   );
 }
 
+/** The command name and script of every launcher these packages bring. */
+async function runtimeLaunchers(
+  packages: Readonly<Record<string, string>>,
+): Promise<readonly (readonly [string, string])[]> {
+  const launchers = await Promise.all(
+    Object.entries(packages).map(async ([name, location]) => {
+      const { bin } = await readPackageMetadata(
+        location,
+        z.object({
+          name: z.literal(name),
+          version: z.string(),
+          bin: z.record(z.string(), z.string()),
+        }),
+      );
+      return Object.entries(bin).map(
+        ([command, entry]) => [command, join(location, entry)] as const,
+      );
+    }),
+  );
+  return launchers.flat();
+}
+
+const textIfPresent = (path: string) =>
+  readFile(path, "utf8").catch((cause: unknown) => {
+    if (systemFailureCode(cause) === "ENOENT") return undefined;
+    throw cause;
+  });
+
+/** The files cmd-shim writes for one command. */
+const launcherExtensions = ["", ".cmd", ".ps1"] as const;
+
+/**
+ * `oyster restore` once wrote the launchers one folder too deep and then moved
+ * the project up, so their relative paths lead nowhere. Each file is rewritten
+ * only when it is byte for byte what that restore wrote; any other file is left
+ * as it is. Returns whether one was rewritten.
+ */
+export async function repairRestoredLaunchers(
+  directory: string,
+): Promise<boolean> {
+  const modules = join(directory, "node_modules");
+  const linked: Record<string, string> = {};
+  for (const name of runtimePackages) {
+    // Restore linked these. A package the person installed is a folder.
+    const link = join(modules, name);
+    const location = await lstat(link)
+      .then((found) => (found.isSymbolicLink() ? realpath(link) : undefined))
+      .catch((cause: unknown) => {
+        if (systemFailureCode(cause) === "ENOENT") return undefined;
+        throw cause;
+      });
+    if (location !== undefined) linked[name] = location;
+  }
+  if (Object.keys(linked).length === 0) return false;
+  const stage = await mkdtemp(join(modules, ".oyster-launchers-"));
+  try {
+    let repaired = false;
+    for (const [command, target] of await runtimeLaunchers(linked)) {
+      // As deep as `.bin`, and one folder deeper as the old restore was.
+      const right = join(stage, command);
+      const deeper = join(stage, "old", command);
+      // cmd-shim reads the script's shebang from the target itself.
+      await cmdShim(target, right);
+      await cmdShim(target, deeper);
+      for (const extension of launcherExtensions) {
+        const launcher = join(modules, ".bin", command + extension);
+        const current = await textIfPresent(launcher);
+        if (current !== (await readFile(deeper + extension, "utf8"))) continue;
+        await rename(right + extension, launcher);
+        repaired = true;
+      }
+    }
+    return repaired;
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
 /** Link the verified fetched packages, preserving their own resolution context.
  * No registry access, archive extraction, install scripts, or package manager.
  * npm's maintained cmd-shim owns Windows launchers and shebang handling. */
@@ -184,25 +262,11 @@ export async function prepareTrialRuntime(
         );
       }
     }
-    const identities = await Promise.all(
-      Object.entries(packages).map(async ([name, location]) => ({
-        location,
-        manifest: await readPackageMetadata(
-          location,
-          z.object({
-            name: z.literal(name),
-            version: z.string(),
-            bin: z.record(z.string(), z.string()),
-          }),
-        ),
-      })),
-    );
+    const launchers = await runtimeLaunchers(packages);
     signal.throwIfAborted();
     await Promise.all(
-      identities.flatMap(({ location, manifest }) =>
-        Object.entries(manifest.bin).map(([name, entry]) =>
-          cmdShim(join(location, entry), join(modules, ".bin", name)),
-        ),
+      launchers.map(([name, target]) =>
+        cmdShim(target, join(modules, ".bin", name)),
       ),
     );
     signal.throwIfAborted();

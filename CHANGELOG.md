@@ -1,5 +1,40 @@
 # @fungi.computer/oyster
 
+## 0.103.1
+
+### Patch Changes
+
+- Changes since 0.103.0:
+
+  - fix(oyster): repair each restored launcher file on its own, and keep
+    starting
+  - fix(oyster): start restored launchers and say what a restore brought back
+  - fix(caps): keep title bar text and targets full size, and mark the main
+    command
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.59.1
+  - @fungi.computer/caps@0.30.1
+  - @fungi.computer/carrier@0.5.8
+  - @fungi.computer/parakeet@0.35.0
+  - @fungi.computer/sprite-zdog@0.4.0
+  - @fungi.computer/braid@0.10.13
+  - @fungi.computer/computer@0.29.14
+  - @fungi.computer/darkroom@0.16.3
+  - @fungi.computer/knapsack@0.6.21
+  - @fungi.computer/nacre@0.25.3
+  - @fungi.computer/session-wire@0.2.7
+  - @fungi.computer/shiitake@0.33.10
+  - @fungi.computer/workflows-wire@0.8.13
+  - @fungi.computer/seam@0.2.37
+  - @fungi.computer/computer-contract@0.7.14
+  - @fungi.computer/shiitake-extensions@0.20.9
+  - @fungi.computer/zookeeper@0.2.18
+
 ## 0.103.0
 
 ### Minor Changes

@@ -8,6 +8,7 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  chmodSync,
 } from "node:fs";
 import {
   readFile,
@@ -28,6 +29,7 @@ import { tmpdir } from "node:os";
 import type { Buffer } from "node:buffer";
 import { encode as encodeBase64Url } from "effect/encoding/Base64Url";
 import * as native from "wrangler";
+import cmdShim from "cmd-shim";
 import { parse as parseJsonc } from "jsonc-parser";
 import { createCredentialSealer } from "@fungi.computer/veil/credential-store";
 import { PassThrough } from "node:stream";
@@ -627,6 +629,48 @@ describe("oyster try", () => {
     expect(await readFile(join(directory, ".gitignore"), "utf8")).toBe(ignored);
     expect(await readFile(join(directory, ".oyster-owner"), "utf8")).toBe(key);
     expect((await readdir(directory)).sort()).toEqual(entries);
+  });
+
+  it("repairs the commands an earlier restore wrote, and says so once", async () => {
+    const directory = join(root, "broken");
+    await runTry([directory, "--no-open"], effects().fake, plain().ui);
+    const packages = await resolveTrialPackageDirectories();
+    const launcher = join(directory, "node_modules/.bin/oyster");
+    const good = await readFile(launcher, "utf8");
+    // As the old restore did: written one folder deeper, then moved up.
+    const deeper = join(directory, "node_modules/.stage/bin/oyster");
+    await cmdShim(
+      join(
+        packages["@fungi.computer/oyster"] ?? "",
+        "dist/standalone/install-apps-bin.js",
+      ),
+      deeper,
+    );
+    writeFileSync(launcher, await readFile(deeper, "utf8"));
+    const output = plain();
+    await runTry([directory, "--no-open"], effects().fake, output.ui);
+    expect(output.text()).toContain("Repaired the commands");
+    expect(await readFile(launcher, "utf8")).toBe(good);
+    const after = plain();
+    await runTry([directory, "--no-open"], effects().fake, after.ui);
+    expect(after.text()).not.toContain("Repaired the commands");
+  });
+
+  it("names why the commands could not be repaired, and still starts", async () => {
+    const directory = join(root, "unwritable");
+    await runTry([directory, "--no-open"], effects().fake, plain().ui);
+    const modules = join(directory, "node_modules");
+    chmodSync(modules, 0o500);
+    try {
+      const output = plain();
+      const next = effects();
+      await runTry([directory, "--no-open"], next.fake, output.ui);
+      expect(output.text()).toContain("could not be repaired");
+      expect(output.text()).toContain("EACCES");
+      expect(next.fake.startServer).toHaveBeenCalledOnce();
+    } finally {
+      chmodSync(modules, 0o700);
+    }
   });
 
   it("refuses an older Oyster than the one that last saved data here", async () => {
