@@ -1,5 +1,36 @@
 # @fungi.computer/oyster
 
+## 0.103.4
+
+### Patch Changes
+
+- Changes since 0.103.3:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Grove release.
+  - Updated starter Apps for the Agar release.
+  - Updated starter Apps for the Parakeet release.
+  - Updated starter Apps for the Nacre release.
+  - Updated starter Apps for the Session-wire release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.59.4
+  - @fungi.computer/nacre@0.25.6
+  - @fungi.computer/parakeet@0.35.3
+  - @fungi.computer/session-wire@0.2.10
+  - @fungi.computer/braid@0.10.16
+  - @fungi.computer/computer@0.29.17
+  - @fungi.computer/darkroom@0.17.2
+  - @fungi.computer/knapsack@0.6.24
+  - @fungi.computer/shiitake@0.33.13
+  - @fungi.computer/workflows-wire@0.8.16
+  - @fungi.computer/shiitake-extensions@0.20.12
+  - @fungi.computer/zookeeper@0.2.21
+  - @fungi.computer/computer-contract@0.7.17
+
 ## 0.103.3
 
 ### Patch Changes
