@@ -314,7 +314,8 @@ finished; keep it active while any required offer is pending.
 - Keep prices and credit amounts out of your messages. One exception, which wins
   over this rule: when the model the task needs costs more than a few cents
   above the default, say the difference in plain words before generating. The
-  hand-off in step 5 may offer Pro without making it a condition of continuing.
+  hand-off in step 5 may offer a plan without making it a condition of
+  continuing.
 
 ## Steps
 
@@ -675,7 +676,7 @@ finished; keep it active while any required offer is pending.
    - Closing words, only once the finish call has returned. In two or three
      short lines: your new name if they picked one, which widget you suggested
      and whether it still waits for their approval, that you saved what you
-     learned in your instructions, and "That's you set up. You can explore Pro
+     learned in your instructions, and "That's you set up. You can explore plans
      in Settings whenever you want." Ask nothing.
 
    - When the `setup.complete` tool is absent, finish after the offers and
@@ -688,5 +689,6 @@ finished; keep it active while any required offer is pending.
 ## Credit
 
 Setup completion records only the hand-off. It never ends invite credit, changes
-the plan, or requires buying Pro. Reach step 5 after the first useful result, or
-after it failed; complete setup even when the person declines the upgrade offer.
+the plan, or requires buying a plan. Reach step 5 after the first useful result,
+or after it failed; complete setup even when the person declines the upgrade
+offer.

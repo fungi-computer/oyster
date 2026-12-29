@@ -57,8 +57,8 @@ before building, and offer what works: a static page, or a plain link out.
 Publishing the same name again adds a new version: visitors see it at once, at
 the same address, with the same people able to open it.
 
-A Worker Site answers visitors only while the Team has Pro or credit. It cannot
-redirect them: return the page itself or link to it.
+A Worker Site answers visitors only while the Team has a plan or credit. It
+cannot redirect them: return the page itself or link to it.
 
 ## Who can open it
 

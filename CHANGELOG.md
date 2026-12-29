@@ -1,5 +1,29 @@
 # @fungi.computer/oyster
 
+## 0.103.0
+
+### Minor Changes
+
+- Changes since 0.102.2:
+
+  - fix(oyster): regenerate the built-in skills for the Microdose rename
+  - feat(billing): call the Pro plan Microdose
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.30.0
+  - @fungi.computer/carrier@0.5.7
+  - @fungi.computer/parakeet@0.34.3
+  - @fungi.computer/nacre@0.25.2
+  - @fungi.computer/seam@0.2.36
+  - @fungi.computer/shiitake@0.33.9
+  - @fungi.computer/computer@0.29.13
+  - @fungi.computer/shiitake-extensions@0.20.8
+  - @fungi.computer/zookeeper@0.2.17
+
 ## 0.102.2
 
 ### Patch Changes

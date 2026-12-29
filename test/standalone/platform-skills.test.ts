@@ -656,11 +656,13 @@ describe("the built-in skill bundle", () => {
       "where `env.setup` exists your next call is `setup.complete`",
     );
     expect(text.replace(/\s+/gu, " ")).toContain(
-      "You can explore Pro in Settings whenever you want.",
+      "You can explore plans in Settings whenever you want.",
     );
     expect(text).toContain("It never ends invite credit");
-    expect(text).toContain("even when the person declines the upgrade offer");
-    expect(text).not.toContain("To keep going with me, start Pro");
+    expect(text.replace(/\s+/gu, " ")).toContain(
+      "even when the person declines the upgrade offer",
+    );
+    expect(text).not.toContain("To keep going with me, start");
   });
 });
 
