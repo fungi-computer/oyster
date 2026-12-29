@@ -1,5 +1,21 @@
 # @fungi.computer/oyster
 
+## 0.102.2
+
+### Patch Changes
+
+- Changes since 0.102.1:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Caps release.
+  - Updated starter Apps for the Parakeet release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.29.1
+  - @fungi.computer/parakeet@0.34.2
+  - @fungi.computer/nacre@0.25.1
+
 ## 0.102.1
 
 ### Patch Changes
