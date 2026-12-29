@@ -1404,7 +1404,7 @@ command for the caller's tenant scope.
 
 | Parameter | Type                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`   | \| \{ `action`: `"recovery"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `action`: `"admit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `input`: \| \{ `requestId`: `string`; `installationId`: `string`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"install-or-select"` \| `"install-or-remint"` \| `"create-only"`; `firstRunUiCheck?`: `boolean`; `defaultApp?`: `boolean`; `addBack?`: `true`; `origin`: `"workflow"` \| `"owner-direct"`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"rollback"`; `origin`: `"owner-direct"`; \} \| \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; `declaredOperationsDigest`: `Sha256Digest`; `asksDigest`: `Sha256Digest`; `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"accept-update"`; `origin`: `"owner-direct"`; \}; \} \| \{ `action`: `"read"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; \} \| \{ `action`: `"await"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; `waitMs`: `number`; \} \| \{ `action`: `"progress"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `phase`: \| `"done"` \| `"queued"` \| `"downloading"` \| `"checking"` \| `"preparing"` \| `"activating"`; \} \| \{ `action`: `"load"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"held-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `action`: `"has-declined"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `action`: `"decline-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `answered`: \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; \}; \} \| \{ `action`: `"hold"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"plan"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installation`: \{ `installationId`: `string`; `instanceId`: `InstanceId` \| `null`; `appId`: `AppId`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `authority`: \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<`z.ZodString`, `z.ZodString`\>\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; `byHand?`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`; `withheld`: readonly `string`[]; \}\>[]; \}; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \}; `hasBackend`: `boolean`; \} \| \{ `action`: `"commit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `uiCheck`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"failed"`; `code`: `"ui_check_failed"`; `cause`: `string`; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"` \| `"boot_deferred"`; \} \| `null`; \} \| \{ `action`: `"claim-ui-check"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `releaseId`: `string`; \} \| \{ `action`: `"settle-ui-check"`; `token`: `string`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `releaseId`: `string`; `outcome`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"failed"`; `code`: `"ui_check_failed"`; `cause`: `string`; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"` \| `"boot_deferred"`; \} \| `null`; \} |
+| `input`   | \| \{ `action`: `"recovery"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `action`: `"admit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `input`: \| \{ `requestId`: `string`; `installationId`: `string`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"install-or-select"` \| `"install-or-remint"` \| `"create-only"`; `firstRunUiCheck?`: `boolean`; `defaultApp?`: `boolean`; `addBack?`: `true`; `origin`: `"workflow"` \| `"owner-direct"`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"rollback"`; `origin`: `"owner-direct"`; \} \| \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; `declaredOperationsDigest`: `Sha256Digest`; `asksDigest`: `Sha256Digest`; `authorityVersion`: `number`; `storeGeneration`: `string`; `requestId`: `string`; `installationId`: `string`; `actor`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `intent`: `"accept-update"`; `origin`: `"owner-direct"`; \}; \} \| \{ `action`: `"read"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; \} \| \{ `action`: `"await"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installationId`: `string`; `waitMs`: `number`; \} \| \{ `action`: `"progress"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `phase`: \| `"done"` \| `"queued"` \| `"downloading"` \| `"checking"` \| `"preparing"` \| `"activating"`; \} \| \{ `action`: `"load"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"held-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `action`: `"has-declined"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; \} \| \{ `authorityVersion`: `number`; `storeGeneration`: `string`; `action`: `"decline-update"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `answered`: \{ `releaseId`: `string`; `state`: `"declined"` \| `"waiting"`; \}; \} \| \{ `action`: `"hold"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; \} \| \{ `action`: `"plan"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `installation`: \{ `installationId`: `string`; `instanceId`: `InstanceId` \| `null`; `appId`: `AppId`; `release`: \{ `releaseId`: `ReleaseId`; `appId`: `AppId`; `artifact`: \{ `artifactRef`: `ArtifactRef`; `artifactDigest`: `Sha256Digest`; `provenance`: \{ `sourceRevision`: `SourceRevision`; `sourceTreeDigest`: `Sha256Digest`; `buildRecipeDigest`: `Sha256Digest`; \}; \}; \}; `releasePin`: `"pinned"` \| `"floating"`; `authority`: \{ `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"team.settings"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`; `capabilityApproved`: `true`; `operations`: readonly `string`[]; `fingerprints`: `z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<`z.ZodString`, `z.ZodString`\>\>\>; `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`: ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`; `byHand?`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \| `"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \| `"team.settings"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \| `"pages.manage"`; `withheld`: readonly `string`[]; \}\>[]; \}; `status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \}; `hasBackend`: `boolean`; \} \| \{ `action`: `"commit"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `requestId`: `string`; `uiCheck`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"failed"`; `code`: `"ui_check_failed"`; `cause`: `string`; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"` \| `"boot_deferred"`; \} \| `null`; \} \| \{ `action`: `"claim-ui-check"`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `releaseId`: `string`; \} \| \{ `action`: `"settle-ui-check"`; `token`: `string`; `scope`: \{ `tenantId`: `string` & `Brand`\<`"OysterTenantId"`\>; `origin`: `string`; \}; `installationId`: `string`; `releaseId`: `string`; `outcome`: \| \{ `kind`: `"passed"`; \} \| \{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{ `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \| `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`: \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \| `"AbortError"` \| `"TimeoutError"` \| `"Other"`; `finalUrlPath`: `string`; `consoleErrors`: `string`[]; `pageErrors`: `string`[]; `failedRequests`: `object`[]; `droppedCount`: `number`; \}; \} \| \{ `kind`: `"failed"`; `code`: `"ui_check_failed"`; `cause`: `string`; \} \| \{ `kind`: `"not_checked"`; `code`: \| `"boot_runner_unavailable"` \| `"boot_browser_binding_missing"` \| `"boot_clone_unavailable"` \| `"boot_timeout"` \| `"boot_cleanup_failed"` \| `"boot_browser_account_full"` \| `"boot_browser_capacity_full"` \| `"ui_check_not_run_on_host"` \| `"boot_deferred"`; \} \| `null`; \} |
 
 ###### Returns
 
@@ -1855,8 +1855,6 @@ list(): Readonly<{
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
-           | "team.shell"
-           | "team.settings"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -1881,6 +1879,8 @@ list(): Readonly<{
            | "apps.call"
            | "app.storage"
            | "app.events.emit"
+           | "team.shell"
+           | "team.settings"
            | "marketplace.browse"
            | "marketplace.purchase"
            | "workflow.run"
@@ -1923,8 +1923,6 @@ list(): Readonly<{
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
-           | "team.shell"
-           | "team.settings"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -1949,6 +1947,8 @@ list(): Readonly<{
            | "apps.call"
            | "app.storage"
            | "app.events.emit"
+           | "team.shell"
+           | "team.settings"
            | "marketplace.browse"
            | "marketplace.purchase"
            | "workflow.run"
@@ -1979,19 +1979,19 @@ Every installation record.
 `"pinned"` \| `"floating"`; `authority`: \{ `authorityVersion`: `number`;
 `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly
 `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \|
-`"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \|
-`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
-`"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \|
-`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
-`"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
-`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
-`"pages.manage"`; `capabilityApproved`: `true`; `operations`: readonly
-`string`[]; `fingerprints`:
+`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"team.settings"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
+`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
+`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \|
+`"pages.read"` \| `"pages.manage"`; `capabilityApproved`: `true`; `operations`:
+readonly `string`[]; `fingerprints`:
 `z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<`z.ZodString`, `z.ZodString`\>\>\>;
 `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`:
 ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`:
@@ -1999,19 +1999,19 @@ Every installation record.
 `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`;
 `authorityVersion`: `number`; \}\> \| `null`; `byHand?`: readonly `Readonly`\<\{
 `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \|
-`"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \|
-`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
-`"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \|
-`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
-`"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
-`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
-`"pages.manage"`; `withheld`: readonly `string`[]; \}\>[]; \}; `status`:
-`"disabled"` \| `"enabled"` \| `"deleted"`; \}\>[]
+`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"team.settings"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
+`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
+`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \|
+`"pages.read"` \| `"pages.manage"`; `withheld`: readonly `string`[]; \}\>[]; \};
+`status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \}\>[]
 
 ##### get()
 
@@ -2043,8 +2043,6 @@ get(installationId):
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
-           | "team.shell"
-           | "team.settings"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -2069,6 +2067,8 @@ get(installationId):
            | "apps.call"
            | "app.storage"
            | "app.events.emit"
+           | "team.shell"
+           | "team.settings"
            | "marketplace.browse"
            | "marketplace.purchase"
            | "workflow.run"
@@ -2111,8 +2111,6 @@ get(installationId):
            | "computer.readFile"
            | "computer.writeFile"
            | "computer.execute"
-           | "team.shell"
-           | "team.settings"
            | "approvals"
            | "team.issue-index.read"
            | "agent.list"
@@ -2137,6 +2135,8 @@ get(installationId):
            | "apps.call"
            | "app.storage"
            | "app.events.emit"
+           | "team.shell"
+           | "team.settings"
            | "marketplace.browse"
            | "marketplace.purchase"
            | "workflow.run"
@@ -2175,19 +2175,18 @@ One installation record, or `null`.
 `authorityVersion`: `number`; `declaredOperationsDigest`: `Sha256Digest`;
 `approvedGrants`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \|
 `"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
-`"team.shell"` \| `"team.settings"` \| `"approvals"` \|
-`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
-`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
+\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
 `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
 \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
 `"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
 `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
-`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
-`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
-`"pages.manage"`; `capabilityApproved`: `true`; `operations`: readonly
-`string`[]; `fingerprints`:
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"team.settings"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
+`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
+`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \|
+`"pages.read"` \| `"pages.manage"`; `capabilityApproved`: `true`; `operations`:
+readonly `string`[]; `fingerprints`:
 `z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<`z.ZodString`, `z.ZodString`\>\>\>;
 `resources`: \| `"tenant-scope"` \| readonly `Readonly`\<\{ `kind`: ...; `id`:
 ...; \}\>[]; \}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`:
@@ -2195,19 +2194,19 @@ One installation record, or `null`.
 `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`;
 `authorityVersion`: `number`; \}\> \| `null`; `byHand?`: readonly `Readonly`\<\{
 `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \|
-`"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \|
-`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
-`"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \|
-`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
-`"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
-`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
-`"pages.manage"`; `withheld`: readonly `string`[]; \}\>[]; \}; `status`:
-`"disabled"` \| `"enabled"` \| `"deleted"`; \}\> \| `null`
+`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
+`"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
+`"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"team.settings"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
+`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
+`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \|
+`"pages.read"` \| `"pages.manage"`; `withheld`: readonly `string`[]; \}\>[]; \};
+`status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \}\> \| `null`
 
 ##### generation()
 
@@ -3576,8 +3575,6 @@ run(): Promise<
               | "computer.readFile"
               | "computer.writeFile"
               | "computer.execute"
-              | "team.shell"
-              | "team.settings"
               | "approvals"
               | "team.issue-index.read"
               | "agent.list"
@@ -3602,6 +3599,8 @@ run(): Promise<
               | "apps.call"
               | "app.storage"
               | "app.events.emit"
+              | "team.shell"
+              | "team.settings"
               | "marketplace.browse"
               | "marketplace.purchase"
               | "workflow.run"
@@ -3640,8 +3639,6 @@ run(): Promise<
               | "computer.readFile"
               | "computer.writeFile"
               | "computer.execute"
-              | "team.shell"
-              | "team.settings"
               | "approvals"
               | "team.issue-index.read"
               | "agent.list"
@@ -3666,6 +3663,8 @@ run(): Promise<
               | "apps.call"
               | "app.storage"
               | "app.events.emit"
+              | "team.shell"
+              | "team.settings"
               | "marketplace.browse"
               | "marketplace.purchase"
               | "workflow.run"
@@ -3752,40 +3751,40 @@ Execute the retained command these props name, in its tenant scope.
 `"floating"`; `authority`: \{ `authorityVersion`: `number`;
 `declaredOperationsDigest`: `Sha256Digest`; `approvedGrants`: readonly
 `Readonly`\<\{ `capability`: \| `"computer.list"` \| `"computer.readFile"` \|
-`"computer.writeFile"` \| `"computer.execute"` \| `"team.shell"` \|
-`"team.settings"` \| `"approvals"` \| `"team.issue-index.read"` \|
-`"agent.list"` \| `"agent.manage"` \| `"agent.rename"` \| `"agent.avatar"` \|
-`"agent.instructions"` \| `"agent.toolPolicy"` \| `"agent.extensions"` \|
-`"agent.stop"` \| `"agent.read"` \| `"agent.send"` \| `"computer.create"` \|
-`"computer.manage"` \| `"llm.generation"` \| `"media.generation"` \|
-`"media.share"` \| `"games:servers"` \| `"git.repository"` \| `"apps.open"` \|
-`"apps.fork"` \| `"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
-`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
-`"pages.manage"`; `capabilityApproved`: `true`; `operations`: readonly
-`string`[]; `fingerprints`: `z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<...,
-...\>\>\>; `resources`: `"tenant-scope"` \| readonly `Readonly`\<...\>[];
-\}\>[]; `approval`: \| `Readonly`\<\{ `by`: \| \{ `kind`: `"member"`;
-`memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{
-`kind`: `"team-key"`; `keyId`: `string`; \}; `at`: `number`; `authorityVersion`:
-`number`; \}\> \| `null`; `byHand?`: readonly `Readonly`\<\{ `capability`: \|
-`"computer.list"` \| `"computer.readFile"` \| `"computer.writeFile"` \|
-`"computer.execute"` \| `"team.shell"` \| `"team.settings"` \| `"approvals"` \|
+`"computer.writeFile"` \| `"computer.execute"` \| `"approvals"` \|
 `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"` \|
 `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
 `"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
 \| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
 `"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
 `"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
-`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \|
-`"marketplace.browse"` \| `"marketplace.purchase"` \| `"workflow.run"` \|
-`"workflow.publish"` \| `"workflow.arm"` \| `"world"` \| `"channels.read"` \|
-`"channels.personal.manage"` \| `"billing.read"` \| `"pages.read"` \|
-`"pages.manage"`; `withheld`: readonly `string`[]; \}\>[]; \}; `status`:
-`"disabled"` \| `"enabled"` \| `"deleted"`; \}; `creation`: `"fresh"` \|
-`"replacement"` \| `"reminted"`; `uiCheck`: \| \{ `kind`: `"passed"`; \} \| \{
-`kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"team.settings"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
+`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
+`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \|
+`"pages.read"` \| `"pages.manage"`; `capabilityApproved`: `true`; `operations`:
+readonly `string`[]; `fingerprints`:
+`z.ZodLazy`\<`z.ZodReadonly`\<`z.ZodRecord`\<..., ...\>\>\>; `resources`:
+`"tenant-scope"` \| readonly `Readonly`\<...\>[]; \}\>[]; `approval`: \|
+`Readonly`\<\{ `by`: \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{
+`kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`:
+`string`; \}; `at`: `number`; `authorityVersion`: `number`; \}\> \| `null`;
+`byHand?`: readonly `Readonly`\<\{ `capability`: \| `"computer.list"` \|
+`"computer.readFile"` \| `"computer.writeFile"` \| `"computer.execute"` \|
+`"approvals"` \| `"team.issue-index.read"` \| `"agent.list"` \| `"agent.manage"`
+\| `"agent.rename"` \| `"agent.avatar"` \| `"agent.instructions"` \|
+`"agent.toolPolicy"` \| `"agent.extensions"` \| `"agent.stop"` \| `"agent.read"`
+\| `"agent.send"` \| `"computer.create"` \| `"computer.manage"` \|
+`"llm.generation"` \| `"media.generation"` \| `"media.share"` \|
+`"games:servers"` \| `"git.repository"` \| `"apps.open"` \| `"apps.fork"` \|
+`"apps.call"` \| `"app.storage"` \| `"app.events.emit"` \| `"team.shell"` \|
+`"team.settings"` \| `"marketplace.browse"` \| `"marketplace.purchase"` \|
+`"workflow.run"` \| `"workflow.publish"` \| `"workflow.arm"` \| `"world"` \|
+`"channels.read"` \| `"channels.personal.manage"` \| `"billing.read"` \|
+`"pages.read"` \| `"pages.manage"`; `withheld`: readonly `string`[]; \}\>[]; \};
+`status`: `"disabled"` \| `"enabled"` \| `"deleted"`; \}; `creation`: `"fresh"`
+\| `"replacement"` \| `"reminted"`; `uiCheck`: \| \{ `kind`: `"passed"`; \} \|
+\{ `kind`: `"failed"`; `code`: `"ui_mount_failed"`; `diagnostics?`: \{
 `failedPredicate`: \| `"unexpected_candidate_request"` \| `"response_status"` \|
 `"request_failed"` \| `"page_error"` \| `"candidate_not_mounted"`; `errorName?`:
 \| `"Error"` \| `"TypeError"` \| `"RangeError"` \| `"SyntaxError"` \|

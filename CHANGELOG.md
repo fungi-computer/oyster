@@ -1,5 +1,54 @@
 # @fungi.computer/oyster
 
+## 0.104.0
+
+### Minor Changes
+
+- Changes since 0.103.4:
+
+  - feat(channels): accept a stored outside-access field and keep it
+  - fix(oyster): say which Git permission local Oyster refused, and where to
+    look
+  - fix: limit every App call by its route and fit the header to the host
+  - fix: decide the App call input limit at dispatch and keep the header in
+    bounds
+  - fix(hub): hold workflow and preview calls to 64 KiB and end a size refusal
+  - fix(hub): bound an Agent message while it arrives and name what is too big
+  - fix(hub): keep the large body limit for a signed-in member's own call
+  - fix(agar): send messages with pictures from an App up to the message limit
+  - fix(agar): carry app calls up to 240 KiB and name the size when refused
+  - fix(hub): let workflow jobs use git repositories inside installed apps
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.59.5
+  - @fungi.computer/braid@0.10.17
+  - @fungi.computer/caps@0.30.2
+  - @fungi.computer/computer-contract@0.7.18
+  - @fungi.computer/computer@0.29.18
+  - @fungi.computer/parakeet@0.35.4
+  - @fungi.computer/puffball@0.30.4
+  - @fungi.computer/session-wire@0.2.11
+  - @fungi.computer/workflows-wire@0.8.17
+  - @fungi.computer/darkroom@0.17.3
+  - @fungi.computer/knapsack@0.6.25
+  - @fungi.computer/nacre@0.25.7
+  - @fungi.computer/shiitake@0.33.14
+  - @fungi.computer/forage@0.10.6
+  - @fungi.computer/mycelium@0.6.46
+  - @fungi.computer/shiitake-extensions@0.20.13
+  - @fungi.computer/zookeeper@0.2.22
+  - @fungi.computer/veil@0.17.5
+
 ## 0.103.4
 
 ### Patch Changes

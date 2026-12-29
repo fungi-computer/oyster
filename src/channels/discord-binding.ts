@@ -3,6 +3,7 @@ import { z } from "zod";
 import { discordSnowflakeSchema } from "./binding.js";
 import { channelRetentionDaysSchema } from "./retention-days.js";
 import { channelIds } from "./ids.js";
+import { outsideAccessSchema } from "./outside-access.js";
 import type { VisitorSql } from "./visitors.js";
 
 /**
@@ -54,6 +55,8 @@ const discordBindingSchema = z.strictObject({
   persona: z.string().max(4_000),
   /** Days its conversations are kept; absent keeps them. */
   retentionDays: channelRetentionDaysSchema.optional(),
+  /** Accepted and kept, not yet applied. */
+  outsideAccess: outsideAccessSchema.optional(),
 });
 /** One Discord binding. */
 export type DiscordBinding = z.infer<typeof discordBindingSchema>;

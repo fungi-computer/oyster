@@ -1,3 +1,5 @@
+import { callInputMaxBytes, type CallOrigin } from "./apps/gate.js";
+import { callInputRefusal, readCallBody } from "./apps/method-input.js";
 import type { TerminalRefusal } from "./terminal-access.js";
 import { appBackendCallMaxBytes } from "@fungi.computer/agar/apps";
 import { addressKey } from "@fungi.computer/nacre/app-directory";
@@ -336,6 +338,8 @@ export type InstanceFailure =
       reason: InstanceFailureReason;
       /** Names the one host log line for this failure; shown with causes that are our bug. */
       ref: string;
+      /** For `request_too_large`: what was sent and the caller's limit. */
+      size?: Readonly<{ bytes: number; limit: number }>;
       /** For `approval_required`: the App and capability the owner must approve. */
       approval?: AppApprovalRequired;
       /** The connection involved in a host-reported refusal. */
@@ -409,7 +413,12 @@ export type InstanceHandle = Readonly<{
     question: GitPushQuestion,
   ) => Promise<GitPushVerdict>;
   /** Forward an admitted HTTP request to the backend. */
-  fetch: (facts: InvocationFacts, request: Request) => Promise<Response>;
+  fetch: (
+    facts: InvocationFacts,
+    request: Request,
+    /** Named only for a signed-in member's own page; see `CallOrigin`. */
+    origin?: CallOrigin,
+  ) => Promise<Response>;
   /** Hand an admitted Region connect to the Instance; answers its socket upgrade. */
   regionConnect: (
     facts: InvocationFacts,
@@ -428,6 +437,8 @@ export type InstanceHandle = Readonly<{
     api: AppApi,
     name: string,
     input: OysterJson,
+    /** Named only for a signed-in member's own page; see `CallOrigin`. */
+    origin?: CallOrigin,
   ) => Promise<InstanceResult<AppMethodReply>>;
 }>;
 
@@ -717,9 +728,7 @@ async function failedUiCheck(cause: unknown): Promise<UiBootCheckOutcome> {
 }
 
 /** An App page reads a refused method call's closed reason, never a bare code. */
-function methodRefusal(
-  reason: "invalid_argument" | "not_offered" | "request_too_large",
-): Response {
+function methodRefusal(reason: "invalid_argument" | "not_offered"): Response {
   return AppFailureCodec.toResponse({ reason, retryable: false });
 }
 
@@ -742,6 +751,19 @@ function statedInstanceRefusal(failure: InstanceFailure): Response {
     reason,
     retryable: reason === "unavailable" || reason === "capacity",
   });
+}
+
+/** A backend request's body, or the refusal of one over the caller's limit. */
+async function readBackendBody(
+  request: Request,
+  origin?: CallOrigin,
+): Promise<Uint8Array<ArrayBuffer> | Response> {
+  try {
+    return await readCallBody(request, callInputMaxBytes(origin));
+  } catch (error) {
+    if (error instanceof AppMethodInputTooLarge) return callInputRefusal(error);
+    throw error;
+  }
 }
 
 /** A refusal no cache may keep: its answer depends on current authority. */
@@ -2372,10 +2394,12 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         context.req.param("copyId"),
       );
       if (!copyId.success) return noStoreRefusal(400, "Invalid copy id");
+      const body = await readBackendBody(context.req.raw);
+      if (body instanceof Response) return body;
       const request = new Request("https://app.internal/", {
         method: "PUT",
         headers: { "Content-Type": "text/plain" },
-        body: await context.req.text(),
+        body,
       });
       return copyOwned.copies.fetch(copyOwned.authority, copyId.data, request);
     },
@@ -2406,7 +2430,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         input = await readAppMethodInput(context.req.raw);
       } catch (error) {
         return error instanceof AppMethodInputTooLarge
-          ? noStoreRefusal(413, "Request too large")
+          ? callInputRefusal(error)
           : noStoreRefusal(400, "Method input must be JSON");
       }
       const name = context.req.param("name");
@@ -3134,9 +3158,9 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         },
       );
       if (decision.kind === "refused") return refusal(403, decision.code);
-      const body = await context.req.text();
-      if (new TextEncoder().encode(body).byteLength > appBackendCallMaxBytes)
-        return refusal(413, "Request too large");
+      const origin = memberPageOrigin(principal, context.req.raw);
+      const body = await readBackendBody(context.req.raw, origin);
+      if (body instanceof Response) return body;
       const request = new Request("https://app.internal/", {
         method: "PUT",
         headers: { "Content-Type": "text/plain" },
@@ -3156,6 +3180,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
             decision.grants,
           ),
           request,
+          origin,
         );
       return appFacetResponse(response);
     },
@@ -3350,6 +3375,15 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     },
   );
 
+  // A key or a grant arrives in `Authorization`; the App's page sends neither.
+  const memberPageOrigin = (
+    principal: TenantPrincipal,
+    request: Request,
+  ): CallOrigin | undefined =>
+    principal.actor.kind === "member" && !request.headers.has("Authorization")
+      ? "member-page"
+      : undefined;
+
   const executeMethod = async (
     installation: Installation,
     release: VerifiedRelease,
@@ -3357,6 +3391,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     name: string,
     request: Request,
     recheck?: () => Promise<TenantPrincipal | Response>,
+    origin?: CallOrigin,
   ): Promise<Response> => {
     if (recheck !== undefined) {
       const fresh = await recheck();
@@ -3366,10 +3401,10 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     if (release.api === null) return methodRefusal("not_offered");
     let input: OysterJson;
     try {
-      input = await readAppMethodInput(request);
+      input = await readAppMethodInput(request, callInputMaxBytes(origin));
     } catch (error) {
       if (error instanceof AppMethodInputTooLarge)
-        return methodRefusal("request_too_large");
+        return callInputRefusal(error);
       return methodRefusal("invalid_argument");
     }
     if (recheck !== undefined) {
@@ -3382,11 +3417,14 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
       name: name,
       input,
       via: "ui",
+      origin,
     });
     if (decision.kind === "refused")
       return decision.code === "invalid_input"
         ? methodRefusal("invalid_argument")
-        : refusal(403, decision.code);
+        : decision.bytes !== undefined && decision.limit !== undefined
+          ? callInputRefusal({ bytes: decision.bytes, limit: decision.limit })
+          : refusal(403, decision.code);
     const method = decision.method;
     if (method === undefined) return refusal(403, "not_declared");
     let facts: Awaited<ReturnType<typeof admittedMethodCallerFacts>>;
@@ -3415,7 +3453,7 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     }
     const result = await host.instances
       .get(selectionOf(installation).instanceId, limits)
-      .call(facts, release.api, name, input);
+      .call(facts, release.api, name, input, origin);
     if (!result.ok) return statedInstanceRefusal(result);
     return methodResponse(result.value);
   };
@@ -3433,6 +3471,8 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
         principal,
         context.req.param("name"),
         context.req.raw,
+        undefined,
+        memberPageOrigin(principal, context.req.raw),
       );
       endTime(context, "method");
       return response;

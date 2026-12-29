@@ -17,6 +17,8 @@ import {
 import { pendingCapabilities } from "@fungi.computer/nacre/app-permissions";
 import {
   admits,
+  automatedCallInputMaxBytes,
+  oversizedCallInput,
   admitMethodMetadata,
   appInvocationCeiling,
   scopedBindings,
@@ -621,7 +623,12 @@ it("retains the Hub's 64 KiB method-input bound", async () => {
       input: { path: "x".repeat(65536) },
       via: "agent",
     }),
-  ).toEqual({ kind: "refused", code: "invalid_input" });
+  ).toEqual({
+    kind: "refused",
+    code: "request_too_large",
+    limit: 65536,
+    bytes: 65547,
+  });
 });
 
 it("refuses EVENTS.emit when the App declares its binding without the required capability", async () => {
@@ -1990,4 +1997,60 @@ it("a change-grants drops untouched approved operations the declaration no longe
   );
   expect(read?.operations).not.toContain(removed);
   expect(read?.operations.length).toBeGreaterThan(0);
+});
+
+it("gives only a signed-in member's own call the large input", async () => {
+  const current = await approvedFacts();
+  const past = { path: "x".repeat(automatedCallInputMaxBytes) };
+  const member = {
+    ...current,
+    principal: {
+      actor: { kind: "member" as const, memberId: "owner" },
+      role: null,
+    },
+  };
+  const call = (
+    facts: GateFacts,
+    via: "ui" | "agent" | "mcp" | "workflow",
+    origin?: "member-page",
+  ) =>
+    admits(facts, {
+      kind: "method",
+      name: "notes.read",
+      input: past,
+      via,
+      origin,
+    });
+  const refused = {
+    kind: "refused",
+    code: "request_too_large",
+    limit: automatedCallInputMaxBytes,
+    bytes: automatedCallInputMaxBytes + 11,
+  };
+  expect(call(member, "ui", "member-page").kind).not.toEqual("refused");
+  // A member who does not name their page is any other caller, even in `ui`.
+  for (const via of ["ui", "agent", "mcp", "workflow"] as const)
+    expect(call(member, via)).toEqual(refused);
+  const key: GateFacts = {
+    ...current,
+    access: {
+      level: "write",
+      bindingName: "NOTES",
+      revision: "1",
+      grantedBy: "fixture-owner",
+    },
+    principal: {
+      actor: { kind: "team-key" as const, keyId: "key_one" },
+      role: null,
+    },
+  };
+  expect(call(key, "ui")).toEqual(refused);
+
+  // The hosts' dispatch reads the same rule: the large limit needs naming.
+  const bytes = new TextEncoder().encode(JSON.stringify(past)).byteLength;
+  expect(oversizedCallInput(bytes)).toEqual({
+    bytes,
+    limit: automatedCallInputMaxBytes,
+  });
+  expect(oversizedCallInput(bytes, "member-page")).toBeUndefined();
 });

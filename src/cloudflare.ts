@@ -1,3 +1,4 @@
+import { appCallInputMaxBytes } from "@fungi.computer/agar/apps";
 import { appMethodReplySchema } from "@fungi.computer/agar/backend";
 import { defineIdFamily } from "@fungi.computer/cairn/id";
 import { nativeGitFrameMethods } from "@fungi.computer/agar/git-rpc";
@@ -288,9 +289,14 @@ export async function captureFrameBindingReply<Value>(
 export const MAX_APP_REPLY_BYTES = 240 * 1024;
 
 type HttpBodyCeiling = Readonly<{ bytes: number; message: string }>;
+// An anonymous Site visitor's body; the Hub's Site bridge takes little more.
+const siteRequestBodyCeiling: HttpBodyCeiling = {
+  bytes: 64 * 1024,
+  message: "App request too large",
+};
 // Match the retained signed shard request and reply body ceilings.
 const requestBodyCeiling: HttpBodyCeiling = {
-  bytes: 64 * 1024,
+  bytes: appCallInputMaxBytes,
   message: "App request too large",
 };
 const replyBodyCeiling: HttpBodyCeiling = {
@@ -1237,7 +1243,7 @@ export async function captureSiteHttpRequest(
   request: Request,
 ): Promise<SiteHttpRequest> {
   const clean = appFacetRequest(request);
-  const body = await readHttpBody(clean.body, requestBodyCeiling);
+  const body = await readHttpBody(clean.body, siteRequestBodyCeiling);
   return Schema.decodeUnknownSync(siteHttpRequestSchema)({
     url: clean.url,
     method: clean.method,
@@ -1300,8 +1306,8 @@ export function siteHttpRequest(raw: unknown): Request {
   const bytes = Schema.decodeUnknownSync(Schema.Uint8ArrayFromBase64)(
     input.bodyBase64,
   );
-  if (bytes.byteLength > requestBodyCeiling.bytes)
-    throw new Error(requestBodyCeiling.message);
+  if (bytes.byteLength > siteRequestBodyCeiling.bytes)
+    throw new Error(siteRequestBodyCeiling.message);
   const init: RequestInit = {
     method: input.method,
     redirect: "manual",

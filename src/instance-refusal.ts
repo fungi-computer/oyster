@@ -1,3 +1,4 @@
+import { callInputRefusal } from "./apps/method-input.js";
 import { installationTimeoutMessage } from "@fungi.computer/nacre/app-permissions";
 import * as Schema from "effect/Schema";
 import { BootGateError, bootFailureSchema } from "./boot-gate.js";
@@ -83,7 +84,8 @@ export function instanceRefusalBody(code: string, requestId?: string) {
  */
 export function instanceRefusal(failure: InstanceFailure): Response {
   if (failure.code === "failed") {
-    const { reason, ref, approval, where } = failure;
+    const { reason, ref, approval, where, size } = failure;
+    if (size !== undefined) return callInputRefusal(size);
     // An access decision, not a host outage: 403 names what is missing.
     const status =
       reason === "not_offered"

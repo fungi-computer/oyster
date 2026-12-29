@@ -28,6 +28,7 @@ export default defineConfig({
       "test/template-seed-commit.test.ts",
       "test/turnstile.test.ts",
       "test/app-builds.test.ts",
+      "test/instance-input-limit.test.ts",
       "test/release-cache.test.ts",
       "test/edge-verified-cache.test.ts",
       "test/invocation-timing.test.ts",

@@ -28,6 +28,12 @@ export {
   type InvocationGrants,
 } from "./gate.js";
 export {
+  automatedCallInputMaxBytes,
+  callInputMaxBytes,
+  oversizedCallInput,
+  type CallOrigin,
+} from "./gate.js";
+export {
   deriveDeclaredOperations,
   appCallOperation,
   appForkOperation,
@@ -52,4 +58,8 @@ export {
   type MemberAppCallSelection,
 } from "./member-call.js";
 
-export { readAppMethodInput, AppMethodInputTooLarge } from "./method-input.js";
+export {
+  readAppMethodInput,
+  AppMethodInputTooLarge,
+  callInputRefusal,
+} from "./method-input.js";

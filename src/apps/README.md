@@ -80,8 +80,9 @@ such an update (`createHeldUpdates`: one table and its transitions, used by both
 hosts' stores) and runs the selection with `accepts` only for the person's
 answer, or for a default App the host updates itself (`defaultAppUpdate`). The
 host supplies `accepts`; no App, manifest or command field can. `external` App
-methods always return `approval_required`. Method inputs retain the Hub's 64 KiB
-bound. Oyster admits no anonymous caller.
+methods always return `approval_required`. A member's method input has the Hub's
+188 KiB bound; Agents, keys and Workflows have 64 KiB. Oyster admits no
+anonymous caller.
 
 S2 invocation grants retain the existing `{binding, operations}` shape,
 validated with Puffball's registry. The host passes admitted grants into its

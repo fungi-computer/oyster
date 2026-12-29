@@ -1,6 +1,10 @@
 import { approvedBindingGrants } from "../dist/apps/index.js";
 import { AppMethodsHost } from "@fungi.computer/agar/app-host";
-import { describeAppError } from "@fungi.computer/agar/errors";
+import { appCallInputMaxBytes } from "@fungi.computer/agar/apps";
+import {
+  appBodySizeMessage,
+  describeAppError,
+} from "@fungi.computer/agar/errors";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -318,13 +322,13 @@ test("removed, demoted or different member during body read cannot dispatch", as
   }
 });
 
-test("both method routes refuse streamed bodies above 64 KiB without target details", async () => {
+test("both method routes refuse streamed bodies above the limit without target details", async () => {
   for (const path of [
     "/apps/inkcap/calls/app_contextprobe/context",
     "/apps/bonsai-0/methods/context",
   ]) {
     const { host, calls } = await fixture();
-    const input = JSON.stringify({ text: "x".repeat(64 * 1024) });
+    const input = JSON.stringify({ text: "x".repeat(appCallInputMaxBytes) });
     const response = await host.request(path, { method: "POST", body: input });
     assert.equal(response.status, 413);
     assert.equal(calls.length, 0);
@@ -388,4 +392,123 @@ test("refreshes the member's sole-member attestation during a method body read",
   );
   assert.equal((await f.request("context", body)).status, 200);
   assert.equal(f.calls[0].facts.subject.context.soleMember, undefined);
+});
+
+test("a method body up to the App call limit runs and one byte more states it", async () => {
+  const open = { type: "object" };
+  const { host, calls } = await fixture({
+    targetApi: {
+      methods: {
+        context: {
+          description: "Save",
+          input: open,
+          output: open,
+          effect: "read",
+          requires: [],
+        },
+      },
+    },
+  });
+  const send = (bytes) =>
+    host.request("/apps/bonsai-0/methods/context", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "x".repeat(bytes - 11) }),
+    });
+  assert.notEqual((await send(120_986)).status, 413);
+  assert.equal(calls.length, 1);
+  const refused = await send(appCallInputMaxBytes + 1);
+  assert.equal(refused.status, 413);
+  assert.equal(refused.headers.get("Fungi-Body-Limit"), "192512");
+  assert.equal(calls.length, 1);
+});
+
+const saveApi = {
+  methods: {
+    context: {
+      description: "Save",
+      input: { type: "object" },
+      output: { type: "object" },
+      effect: "read",
+      requires: [],
+    },
+  },
+};
+
+test("a bearer and an App-to-App call over 64 KiB get a 413 naming their own sizes", async () => {
+  const bearer = { Authorization: "Bearer owner" };
+  for (const [path, headers] of [
+    ["/apps/bonsai-0/methods/context", bearer],
+    ["/apps/inkcap/calls/app_contextprobe/context", {}],
+  ]) {
+    for (const bytes of [65 * 1024, 150 * 1024, 200 * 1024]) {
+      const { host, calls } = await fixture({ targetApi: saveApi });
+      const response = await host.request(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ text: "x".repeat(bytes - 11) }),
+      });
+      assert.equal(response.status, 413, `${path} ${bytes}`);
+      assert.equal(response.headers.get("Fungi-Body-Limit"), "65536");
+      assert.deepEqual(await response.json(), {
+        reason: "request_too_large",
+        retryable: false,
+        error: appBodySizeMessage("This App call", { bytes, limit: 65_536 }),
+      });
+      assert.equal(calls.length, 0);
+    }
+  }
+});
+
+test("the App's page saves 150 KiB and is told its own limit past 188 KiB", async () => {
+  const { host, calls } = await fixture({ targetApi: saveApi });
+  const send = (bytes) =>
+    host.request("/apps/bonsai-0/methods/context", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "x".repeat(bytes - 11) }),
+    });
+  assert.equal((await send(150 * 1024)).status, 200);
+  assert.equal(calls.length, 1);
+  const refused = await send(200 * 1024);
+  assert.equal(refused.status, 413);
+  assert.equal(
+    (await refused.json()).error,
+    appBodySizeMessage("This App call", {
+      bytes: 200 * 1024,
+      limit: appCallInputMaxBytes,
+    }),
+  );
+  assert.equal(calls.length, 1);
+});
+
+test("the App's backend route reads no more than the caller's limit", async () => {
+  for (const [headers, bytes, limit] of [
+    [{ Authorization: "Bearer owner" }, 65 * 1024, 65_536],
+    [{}, 200 * 1024, appCallInputMaxBytes],
+  ]) {
+    const { host } = await fixture({ targetApi: saveApi });
+    let pulled = 0;
+    const body = new globalThis.ReadableStream({
+      pull(controller) {
+        if (pulled >= bytes) return controller.close();
+        pulled += 1024;
+        controller.enqueue(new Uint8Array(1024).fill(97));
+      },
+    });
+    const response = await host.request(
+      new globalThis.Request("http://localhost/apps/bonsai-0/backend", {
+        method: "PUT",
+        headers,
+        body,
+        duplex: "half",
+      }),
+    );
+    assert.equal(response.status, 413);
+    assert.equal(response.headers.get("Fungi-Body-Limit"), String(limit));
+    assert.equal(
+      (await response.json()).error,
+      appBodySizeMessage("This App call", { bytes, limit }),
+    );
+  }
 });

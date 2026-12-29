@@ -177,6 +177,7 @@ export async function deliverBackground(
           case "not_declared":
           case "approval_required":
           case "invalid_input":
+          case "request_too_large":
             return { kind: "refused", code: "denied" };
         }
       }

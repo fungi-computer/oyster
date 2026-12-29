@@ -39,7 +39,7 @@ export function createStandaloneWorkflowInstallationGitCapture(
       installation.instanceId === null ||
       installation.installationId !== repository.installationId
     )
-      return false;
+      return "app_unavailable";
     const currentInstallation = async () => {
       const current = await host.installations.get(repository.installationId);
       if (
@@ -60,20 +60,27 @@ export function createStandaloneWorkflowInstallationGitCapture(
         return null;
       return current;
     };
+    let refused: "release_cannot" | "permission_off" = "permission_off";
     const admits = createInstallationGitAdmission({
       currentInstallation,
       declaration: async (current) => {
         const backend = await resolveBackend(host.artifacts, current.release);
         const declaration = backend?.declaration;
         if (
-          declaration == null ||
-          !approvedBindingGrants(current, declaration).some(
+          !declaration?.backend?.bindings.some(
             (binding) =>
-              binding.binding === "GIT" && binding.operations.includes(scope),
+              binding.name === "GIT" && binding.operations.includes(scope),
           )
-        )
+        ) {
+          refused = "release_cannot";
           return null;
-        return declaration;
+        }
+        return approvedBindingGrants(current, declaration).some(
+          (binding) =>
+            binding.binding === "GIT" && binding.operations.includes(scope),
+        )
+          ? declaration
+          : null;
       },
     });
     if (
@@ -83,7 +90,7 @@ export function createStandaloneWorkflowInstallationGitCapture(
         scope,
       ))
     )
-      return false;
+      return refused;
     const after = await readers.member(actor.memberId);
     return (
       after?.membershipVersion === member.membershipVersion &&

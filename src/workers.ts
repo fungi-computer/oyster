@@ -4,6 +4,7 @@ export type {
   DiscordApprovalResult,
 } from "./channels/discord-approvals.js";
 export type { DiscordButtonRow } from "./channels/discord-interactions.js";
+import { withCallInputLimit } from "./instance-input-limit.js";
 import type {
   DiscordApprovalHomePort,
   DiscordApprovalInput,
@@ -1229,7 +1230,7 @@ function instanceHandle(
   budget: GuestLimits | undefined,
 ): InstanceHandle {
   const { tenantId, origin } = scope;
-  return {
+  return withCallInputLimit({
     testCopies: {
       open: (authority, requestId) =>
         target.openTestCopy(authority, requestId, tenantId),
@@ -1293,7 +1294,7 @@ function instanceHandle(
       target.syncRefused(facts, refusal, budget, tenantId),
     regionConnect: (facts, request) =>
       target.fetch(regionAdmissionRequest(request, facts, guestLimits(budget))),
-  };
+  });
 }
 
 /** One Region event's frame lifetime; a wake or message is short work. */

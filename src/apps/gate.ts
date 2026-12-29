@@ -1,3 +1,4 @@
+import { appCallInputMaxBytes } from "@fungi.computer/agar/apps";
 import { AppInstanceError } from "../index.js";
 import { appMethodSchemas } from "@fungi.computer/forage";
 import {
@@ -37,6 +38,35 @@ const bindingNameSchema = ownerCodec(
     Object.values(appBackendBindingKinds).map((kind) => kind.name),
   ),
 );
+/** The largest input of a call, unless its host names a larger caller. */
+export const automatedCallInputMaxBytes = 64 * 1024;
+
+/**
+ * The one caller with the large limit: a signed-in member's own direct call
+ * from the App's page. A host names it where it has identified it; every other
+ * caller says nothing.
+ */
+export type CallOrigin = "member-page";
+
+/** The largest input the caller may send. */
+export function callInputMaxBytes(origin?: CallOrigin): number {
+  return origin === "member-page"
+    ? appCallInputMaxBytes
+    : automatedCallInputMaxBytes;
+}
+
+/**
+ * The size and limit of a call too large for its caller. Each host asks where
+ * it dispatches to the App's backend, so no route there goes unasked.
+ */
+export function oversizedCallInput(
+  bytes: number,
+  origin?: CallOrigin,
+): Readonly<{ bytes: number; limit: number }> | undefined {
+  const limit = callInputMaxBytes(origin);
+  return bytes > limit ? { bytes, limit } : undefined;
+}
+
 /** Requests select existing SDK methods, opaque backend calls and derived operation identities. */
 export const gateRequestSchema = z.lazy(() =>
   z.discriminatedUnion("kind", [
@@ -44,6 +74,8 @@ export const gateRequestSchema = z.lazy(() =>
       kind: z.literal("method"),
       name: z.string(),
       input: z.unknown(),
+      /** Named only for a signed-in member's own page; see `CallOrigin`. */
+      origin: z.literal("member-page").optional(),
       via: z.enum(["ui", "agent", "mcp", "workflow"]),
       resource: resourceRefSchema.optional(),
     }),
@@ -126,7 +158,11 @@ export const gateRefusalSchema = z.lazy(() =>
       "approval_required",
       "requires_not_granted",
       "invalid_input",
+      "request_too_large",
     ]),
+    /** The caller's byte limit and input size, on `request_too_large`. */
+    limit: z.number().int().positive().optional(),
+    bytes: z.number().int().positive().optional(),
   }),
 );
 /** Either an admitted scoped ceiling or one closed refusal code. */
@@ -417,11 +453,17 @@ export function admits(
         ]?.input;
         if (!input?.safeParse(call.input).success)
           return refusal("invalid_input");
-        if (
-          new TextEncoder().encode(JSON.stringify(call.input)).byteLength >
-          64 * 1024
-        )
-          return refusal("invalid_input");
+        // Refused here before an approval is asked; dispatch decides again.
+        const oversized = oversizedCallInput(
+          new TextEncoder().encode(JSON.stringify(call.input)).byteLength,
+          request.kind === "method" ? request.origin : undefined,
+        );
+        if (oversized !== undefined)
+          return {
+            kind: "refused",
+            code: "request_too_large",
+            ...oversized,
+          };
       } catch {
         return refusal("invalid_input");
       }

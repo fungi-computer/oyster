@@ -1,3 +1,4 @@
+import { appCallInputMaxBytes } from "@fungi.computer/agar/apps";
 import { readAppFailure, failureCause } from "@fungi.computer/agar/errors";
 import assert from "node:assert/strict";
 
@@ -44,8 +45,12 @@ export const memberAppCallLaws = [
     async run(f) {
       assert.equal((await f.request("context", "not JSON")).status, 400);
       assert.equal(
-        (await f.request("context", JSON.stringify("x".repeat(64 * 1024))))
-          .status,
+        (
+          await f.request(
+            "context",
+            JSON.stringify("x".repeat(appCallInputMaxBytes)),
+          )
+        ).status,
         413,
       );
       assert.equal(f.calls.length, 0);

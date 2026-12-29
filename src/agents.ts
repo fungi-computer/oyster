@@ -1,3 +1,4 @@
+import { boundedAgentRequest } from "@fungi.computer/agar/errors";
 import { AppFailureCodec } from "@fungi.computer/agar/failure";
 import { doorFailureHandler } from "./door-errors.js";
 import type { AppSetup } from "@fungi.computer/agar";
@@ -497,8 +498,6 @@ async function knownAgent(agents: OysterAgents, agentId: string) {
 }
 /** How often an open inbox stream re-reads the revision. */
 const inboxPollMs = 2_000;
-// Above the largest message (`maximumPromptBytes`), so the message rule decides.
-const maxAgentRequestBytes = 2 * 1024 * 1024;
 
 function refusal(status: number, error: string): Response {
   return Response.json({ error }, { status });
@@ -1014,21 +1013,19 @@ function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
         async (context, { agentId, principal }) => {
           if (!agentIdPattern.test(agentId))
             return refusal(404, "No such agent");
-          const incoming = context.req.raw;
-          const url = new URL(incoming.url);
+          const url = new URL(context.req.url);
           const path = url.pathname.slice(`/agents/${agentId}`.length);
           if (!(
             ((path === "/models" || path === "/capabilities") &&
-              incoming.method === "GET") ||
+              context.req.method === "GET") ||
             path === "/acp" ||
             path === "/sessions" ||
             path.startsWith("/sessions/") ||
             path.startsWith("/browser/")
           ))
             return refusal(404, "Not found");
-          const length = Number(incoming.headers.get("content-length") ?? "0");
-          if (length > maxAgentRequestBytes)
-            return refusal(413, "Request too large");
+          const incoming = await boundedAgentRequest(context.req.raw);
+          if (incoming instanceof Response) return incoming;
           const target = new URL(`https://agent.internal${path}${url.search}`);
           // A desk window's Computer routing hint is the host's to admit; the
           // Agent's Session routes decode a closed query that refuses it.

@@ -128,7 +128,12 @@ export function createStandaloneWorkflowGitAccess(
     const member = await readers.member(memberId);
     return (
       member !== null &&
-      (await capture({ kind: "member", memberId }, member, repository, scope))
+      (await capture(
+        { kind: "member", memberId },
+        member,
+        repository,
+        scope,
+      )) === true
     );
   };
 }

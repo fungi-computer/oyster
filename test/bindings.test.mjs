@@ -56,6 +56,7 @@ const {
   frameBindingPropsSchema,
   backgroundFrameMethods,
   createFrameRefusalSlot,
+  captureSiteHttpRequest,
 } = await import("../dist/cloudflare.js");
 const guestWire = createFrameBindingWire(appInstanceErrorCodeSchema.literals);
 hooks.deregister();
@@ -2070,7 +2071,7 @@ function countedBody(chunkBytes, chunkCount) {
 
 test("the HTTP host stops an oversized request before invoking the guest", async (t) => {
   const run = await instanceFixture(t);
-  const input = countedBody(64 * 1024, 4);
+  const input = countedBody(96 * 1024, 4);
   let invocations = 0;
   const response = await run([], undefined, {
     rawBackend: true,
@@ -2111,7 +2112,7 @@ test("the HTTP host bounds and cancels a guest reply stream", async (t) => {
 
 test("the HTTP host admits bodies exactly at its retained byte ceilings", async (t) => {
   const run = await instanceFixture(t);
-  const input = countedBody(64 * 1024, 1);
+  const input = countedBody(188 * 1024, 1);
   const output = countedBody(240 * 1024, 1);
   let sentBytes = 0;
   const response = await run([], undefined, {
@@ -2128,7 +2129,7 @@ test("the HTTP host admits bodies exactly at its retained byte ceilings", async 
     },
   });
   assert.equal(response.status, 200);
-  assert.equal(sentBytes, 64 * 1024);
+  assert.equal(sentBytes, 188 * 1024);
   assert.equal((await response.arrayBuffer()).byteLength, 240 * 1024);
   assert.deepEqual(
     [input.counts, output.counts],
@@ -2524,4 +2525,16 @@ test("revocation during the background key lookup refuses the packet without pro
   );
   await pending;
   assert.equal(effects, 0);
+});
+
+test("an anonymous Site visitor's request body stays at 64 KiB", async () => {
+  const capture = (bytes) =>
+    captureSiteHttpRequest(
+      new globalThis.Request("https://site.test/", {
+        method: "PUT",
+        body: "x".repeat(bytes),
+      }),
+    );
+  await capture(64 * 1024);
+  await assert.rejects(capture(64 * 1024 + 1), /App request too large/);
 });

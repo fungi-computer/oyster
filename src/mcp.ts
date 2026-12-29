@@ -1,3 +1,4 @@
+import { appBodySizeMessage } from "@fungi.computer/agar/errors";
 import { z } from "zod";
 import { computerSizeSchema } from "@fungi.computer/computer/backing";
 import {
@@ -599,7 +600,16 @@ const callAdmittedAppMethod = async (
     },
     { kind: "method", name, input: json, via: "mcp" },
   );
-  if (decision.kind === "refused") throw new AppMethodRefused(decision.code);
+  if (decision.kind === "refused")
+    throw new AppMethodRefused(
+      decision.code,
+      decision.bytes === undefined || decision.limit === undefined
+        ? undefined
+        : appBodySizeMessage("This App call", {
+            bytes: decision.bytes,
+            limit: decision.limit,
+          }),
+    );
   const result = await host.instances.get(instanceId, limits).call(
     await admittedMethodCallerFacts(
       host,

@@ -414,7 +414,10 @@ test("a port preview opens only from the owner's click on a styled confirm page"
     body,
     /method="post" action="\/computers\/workspace\/ports\/5173"/,
   );
-  assert.match(body, /type="submit"[^>]*disabled[^>]*>Open preview</);
+  assert.match(
+    body,
+    /type="submit"[^>]*disabled[^>]*><span class="contents">Open preview</,
+  );
   for (const invalid of [
     "/computers/workspace/ports/0",
     "/computers/workspace/ports/05173",

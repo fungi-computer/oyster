@@ -409,12 +409,24 @@ it("captures installation Git scope from the live human and current verified app
     true,
   );
   await expect(capture(f.actor, f.member, repository, "write")).resolves.toBe(
-    false,
+    "permission_off",
   );
   await f.setGrants();
   await expect(capture(f.actor, f.member, repository, "read")).resolves.toBe(
-    false,
+    "permission_off",
   );
+});
+
+it("names an App that is not installed and here to use", async () => {
+  const f = await fixture();
+  await expect(
+    createStandaloneWorkflowInstallationGitCapture(f)(
+      f.actor,
+      f.member,
+      { kind: "installation", installationId: "gone", repository: "notes" },
+      "read",
+    ),
+  ).resolves.toBe("app_unavailable");
 });
 
 it("refuses Git scope for another installation, unknown Team-source policy, stale membership, or another human", async () => {
@@ -432,7 +444,7 @@ it("refuses Git scope for another installation, unknown Team-source policy, stal
       { ...repository, installationId: "other-app" },
       "write",
     ),
-  ).resolves.toBe(false);
+  ).resolves.toBe("app_unavailable");
   await expect(
     capture(
       f.actor,

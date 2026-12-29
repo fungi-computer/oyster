@@ -124,6 +124,28 @@ test("an App selected for agent_a reads only agent_a's Sessions and inbox rows",
   );
 });
 
+test("a streamed Agent body past the limit is refused with the limit", async () => {
+  const { call, reached } = await narrowedApp("agent.send", onlyA);
+  const chunk = new Uint8Array(512 * 1024);
+  let sent = 0;
+  const response = await call("/agents/agent_a/sessions/s/command", {
+    method: "POST",
+    duplex: "half",
+    body: new globalThis.ReadableStream({
+      pull(controller) {
+        if ((sent += 1) > 8) return controller.close();
+        controller.enqueue(chunk);
+      },
+    }),
+  });
+  assert.equal(response.status, 413);
+  assert.equal(
+    (await response.json()).message,
+    "This message is over 2,048 KB, the most that can be sent in one go.",
+  );
+  assert.deepEqual(reached, []);
+});
+
 test("an App selected for agent_a sends to and visits only agent_a", async () => {
   const { call, reached } = await narrowedApp("agent.send", onlyA);
   assert.equal(

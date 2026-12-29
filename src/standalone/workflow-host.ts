@@ -58,6 +58,7 @@ import {
   type WorkflowCatalogEntry,
   type WorkflowRunAuthority,
   planNodeCall,
+  workflowGitRefusalIssue,
   workflowRunContextSchema,
   type WorkflowGitPassNode,
   type WorkflowRunPreparation,
@@ -916,6 +917,12 @@ export function createStandaloneWorkflowHost(
                 plan: compiled.plan,
               };
       const captured = await options.authority(libraryId).resolve(preparation);
+      // A refused repository keeps its named reason, as on the Hub.
+      if (captured.kind === "refused" && captured.git !== undefined)
+        return {
+          kind: "invalid" as const,
+          issues: [workflowGitRefusalIssue(captured.git, entries)],
+        };
       if (captured.kind !== "admitted" || captured.actor.memberId !== actorId)
         return { error: "not_granted" as const };
       // A declared delivery wins; an Agent's own run reports to its Session.

@@ -78,6 +78,8 @@
     "package/dist/channels/visitor-stream-slots.js",
     "package/dist/channels/visitors.d.ts",
     "package/dist/channels/visitors.js",
+    "package/dist/channels/outside-access.d.ts",
+    "package/dist/channels/outside-access.js",
     "package/dist/channels/web-binding.d.ts",
     "package/dist/channels/web-binding.js",
     "package/dist/cloudflare-computer/Dockerfile",

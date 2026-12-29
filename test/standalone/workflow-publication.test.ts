@@ -1447,7 +1447,7 @@ it("refuses publisher consent revoked between preparation and acceptance", async
   }
 });
 
-it("refuses a published Team-source Git step: standalone admits only installation repositories", async () => {
+it("refuses a published Team-source Git step by name: standalone admits only installation repositories", async () => {
   const f = await fixture();
   try {
     const definition: WorkflowDefinition = {
@@ -1476,19 +1476,24 @@ it("refuses a published Team-source Git step: standalone admits only installatio
     if (published.kind !== "published") throw new Error("Draft not published");
     const row = f.library.publishedRow("example", { commit: published.commit });
     if (row === null) throw new Error("Published row missing");
-    await expect(
-      f.owner.prepare(f.facts, {
-        requestId: "published-git-step",
-        definition: row.definition,
-        bindings: { probe: "probe", source: { kind: "team-source" } },
-        input: {},
-        published: {
-          workflowId: "example",
-          commit: row.commit,
-          digest: row.digest,
-        },
-      }),
-    ).resolves.toEqual({ error: "not_granted" });
+    const refused = await f.owner.prepare(f.factsOn("storyboard-computer"), {
+      requestId: "published-git-step",
+      definition: row.definition,
+      bindings: { probe: "probe", source: { kind: "team-source" } },
+      input: {},
+      published: {
+        workflowId: "example",
+        commit: row.commit,
+        digest: row.digest,
+      },
+    });
+    expect(refused).toMatchObject({
+      kind: "invalid",
+      issues: [{ code: "binding" }],
+    });
+    expect(JSON.stringify(refused)).toContain(
+      "can't read project: you don't have Git read access to it. Ask",
+    );
   } finally {
     f.close();
   }
