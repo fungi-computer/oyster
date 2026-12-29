@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.103.2
+
+### Patch Changes
+
+- Changes since 0.103.1:
+
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Grove release.
+  - Updated starter Apps for the Agar release.
+  - Updated starter Apps for the Knapsack release.
+  - Updated starter Apps for the Darkroom release.
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.59.2
+  - @fungi.computer/darkroom@0.17.0
+  - @fungi.computer/knapsack@0.6.22
+  - @fungi.computer/braid@0.10.14
+  - @fungi.computer/computer@0.29.15
+  - @fungi.computer/nacre@0.25.4
+  - @fungi.computer/parakeet@0.35.1
+  - @fungi.computer/session-wire@0.2.8
+  - @fungi.computer/shiitake@0.33.11
+  - @fungi.computer/workflows-wire@0.8.14
+  - @fungi.computer/computer-contract@0.7.15
+  - @fungi.computer/shiitake-extensions@0.20.10
+  - @fungi.computer/zookeeper@0.2.19
+
 ## 0.103.1
 
 ### Patch Changes
