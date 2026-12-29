@@ -1,5 +1,19 @@
 # @fungi.computer/oyster
 
+## 0.102.1
+
+### Patch Changes
+
+- Changes since 0.102.0:
+
+  - fix(hub): retry account limits and finish Discord installs on celld
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/caps@0.29.0
+  - @fungi.computer/nacre@0.25.0
+  - @fungi.computer/parakeet@0.34.1
+
 ## 0.102.0
 
 ### Minor Changes

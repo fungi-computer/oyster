@@ -269,11 +269,14 @@ export function createDiscordInstall(
           transport,
         );
         // Discord's maintained OAuth decoder owns tokens; Zod reads the additional guild fact.
-        const extra: unknown = await response.clone().json();
+        // Read once and handed on as text, which the decoder may copy. Never
+        // `clone()` what was fetched: celld throws on it.
+        const answered = await response.text();
+        const extra: unknown = JSON.parse(answered);
         const token = await oauth.processAuthorizationCodeResponse(
           server,
           client,
-          response,
+          new Response(answered, response),
         );
         let guilds: z.infer<typeof guildSchema>[];
         let discordUserId: string;
