@@ -1,4 +1,5 @@
 import type { ModelFailure } from "@fungi.computer/mule/effect";
+import { fungiConnectionSentence } from "@fungi.computer/mule/model-failure";
 import type { SessionMessage } from "@fungi.computer/session-wire";
 import { Base64Url, Hex } from "effect/encoding";
 import * as Result from "effect/Result";
@@ -714,6 +715,10 @@ export function discordFailureText(
         value.errorMessage !== undefined,
     )?.value;
   if (failed?.role === "assistant") {
+    // Only this exact host-authored sentence overrides presentation. The
+    // existing closed cause still owns retry, compaction and stored decoding.
+    if (failed.errorMessage === fungiConnectionSentence)
+      return fungiConnectionSentence;
     if (failed.modelFailure !== undefined)
       return failureSentences[
         modelFailureCauses[failed.modelFailure.cause.code]

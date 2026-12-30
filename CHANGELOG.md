@@ -1,5 +1,31 @@
 # @fungi.computer/oyster
 
+## 0.105.2
+
+### Patch Changes
+
+- Changes since 0.105.1:
+
+  - fix(hub): keep paid supplier error text inside Fungi
+  - fix(readmes): name the starter Apps instead of counting seven
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/parakeet@0.36.1
+  - @fungi.computer/shiitake@0.34.1
+  - @fungi.computer/knapsack@0.6.28
+  - @fungi.computer/mycelium@0.6.49
+  - @fungi.computer/nacre@0.25.10
+  - @fungi.computer/session-wire@0.3.1
+  - @fungi.computer/shiitake-extensions@0.20.16
+  - @fungi.computer/zookeeper@0.2.25
+  - @fungi.computer/computer@0.30.1
+  - @fungi.computer/computer-contract@0.7.21
+  - @fungi.computer/braid@0.11.2
+  - @fungi.computer/veil@0.18.2
+  - @fungi.computer/workflows-wire@0.8.20
+  - @fungi.computer/darkroom@0.17.6
+
 ## 0.105.1
 
 ### Patch Changes
