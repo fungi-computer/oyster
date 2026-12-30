@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.105.3
+
+### Patch Changes
+
+- Changes since 0.105.2:
+
+  - Updated starter Apps for the Computer release.
+
+- Updated dependencies
+  - @fungi.computer/computer@0.30.2
+
 ## 0.105.2
 
 ### Patch Changes
