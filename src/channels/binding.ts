@@ -1,3 +1,4 @@
+import type { OutsideAccess } from "./outside-access.js";
 import { z } from "zod";
 import { channelIds } from "./ids.js";
 
@@ -20,9 +21,13 @@ export type ConversationBinding = Readonly<{
         /** Visitors must pass Turnstile before a mint. */
         turnstile?: boolean | undefined;
       }>
-    | Readonly<{ provider: "discord" | "email" | "game" }>;
+    | Readonly<{
+        provider: "discord" | "email" | "game";
+      }>;
   /** Zod's optional binding projection may carry an explicit undefined. */
   limits?: BindingLimits | undefined;
+  /** What people outside the Team can get the Agent to do. */
+  outsideAccess?: OutsideAccess | undefined;
 }>;
 
 /** Does one allowlisted origin admit this exact browser origin? */

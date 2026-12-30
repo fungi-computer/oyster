@@ -1,6 +1,11 @@
+import { OUTSIDE_INSTRUCTIONS_NOTICE } from "@fungi.computer/agar/settings";
 import { failureMessage } from "@fungi.computer/agar/errors";
 import type { SettingsAnswer } from "@fungi.computer/agar/settings";
-import { settingsDiscordApplicationSchema } from "@fungi.computer/agar/settings/channels";
+import {
+  channelsActions,
+  settingsChannelSchema,
+  settingsDiscordApplicationSchema,
+} from "@fungi.computer/agar/settings/channels";
 import { LoadingState } from "@fungi.computer/caps/blocks/loading-state";
 import { Alert } from "@fungi.computer/caps/components/alert";
 import { Button } from "@fungi.computer/caps/components/button";
@@ -17,6 +22,7 @@ import {
   AddDiscord,
   AddModelKey,
   AddSecret,
+  ChannelOutsideAccessForm,
   ConnectionNameTaken,
   NewKeyForm,
   ReplaceValue,
@@ -148,6 +154,68 @@ function FormWindow<Value>({
   );
 }
 const nothing = () => Promise.resolve(null);
+
+/** Only this host window, not the App that opened it, supplies the choice. */
+export function OutsideAccessWindow({
+  input,
+  ...props
+}: FormWindowProps & {
+  input: z.output<typeof channelsActions.outsideAccess.input>;
+}) {
+  const schema = z.object({
+    binding: z.union([
+      settingsChannelSchema.shape.binding,
+      settingsDiscordApplicationSchema,
+    ]),
+  });
+  const path =
+    input.provider === "web"
+      ? oysterPath`/api/websites/${input.bindingId}`
+      : oysterPath`/api/discord/${input.bindingId}`;
+  const [read] = useState(() => async (oyster: OysterCalls) => {
+    if (input.provider === "event")
+      throw new Error("Incoming events are not available on this Oyster.");
+    const saved = await oyster.request(path, schema);
+    if (saved.binding.selector.provider !== input.provider)
+      throw new Error("That channel is no longer available.");
+    return saved.binding;
+  });
+  return (
+    <FormWindow
+      {...props}
+      title="Outside access"
+      description="Choose what people outside your Team can get this Agent to do."
+      more={(binding) => {
+        const selector = binding.selector;
+        const place =
+          selector.provider === "web" ? selector.origins.join(", ") : "Discord";
+        return `${place} · Agent ${binding.agentId}`;
+      }}
+      read={read}
+    >
+      {(binding) => (
+        <ChannelOutsideAccessForm
+          connectionsAvailable
+          current={binding.outsideAccess}
+          onSave={(outsideAccess) =>
+            make(
+              {
+                path,
+                schema,
+                method: "PUT",
+                body: {
+                  expectedVersion: binding.authorityVersion,
+                  outsideAccess,
+                },
+              },
+              props.onDone,
+            )
+          }
+        />
+      )}
+    </FormWindow>
+  );
+}
 
 /**
  * Make one change. A refusal goes back to the form in Oyster's words; without
@@ -623,7 +691,7 @@ export function DiscordWindow(props: FormWindowProps) {
     <FormWindow
       {...props}
       title="Add a Discord application"
-      description="Its bot token is sealed by this Oyster and never shown again."
+      description={`Its bot token is sealed by this Oyster and never shown again. ${OUTSIDE_INSTRUCTIONS_NOTICE}`}
       read={discordAgents}
     >
       {(agents) => (

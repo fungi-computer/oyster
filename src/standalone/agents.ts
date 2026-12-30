@@ -1,4 +1,13 @@
-import { createMemberUiConnection } from "../member-ui.js";
+import type { StoredRunDelivery } from "@fungi.computer/braid/runtime";
+import {
+  outsideCeiling,
+  sharedSourceRead,
+  withheldTools,
+  withheldRepeat,
+  type SourceChoice,
+} from "../channels/outside-ceiling.js";
+import { createHash } from "node:crypto";
+import { createMemberUiConnection, memberUiModuleId } from "../member-ui.js";
 import { aiGatewayHeaders } from "@fungi.computer/veil/ai-gateway-privacy";
 import { AppFailureCodec } from "@fungi.computer/agar/failure";
 import { chooseAgentComputer } from "../agent-computers.js";
@@ -75,6 +84,7 @@ import { agentMail } from "./agent-mail.js";
 import {
   createChannelConversations,
   createChannelRetention,
+  channelPartyKey,
   type ChannelPrecheckDenial,
   type ChannelConversation,
   type ChannelConversations,
@@ -92,7 +102,14 @@ import {
   type UpdateWebsiteInput,
   type WebsiteBinding,
 } from "../channels/web-binding.js";
-import { decideChannelRunSafely } from "../channels/run-decision.js";
+import {
+  decideChannelRunSafely,
+  type ChannelRunDecision,
+} from "../channels/run-decision.js";
+import {
+  outsideAccessChange,
+  outsideCapabilities,
+} from "../channels/outside-access.js";
 import {
   createWebsiteChannelOwner,
   websiteOutcome,
@@ -279,6 +296,7 @@ import {
 } from "./browser.js";
 import { standaloneWebSource } from "./web.js";
 import type {
+  HoldRepeat,
   CloudflareHostWork,
   CloudflareShiitakeOptions,
 } from "@fungi.computer/shiitake/cloudflare";
@@ -340,6 +358,8 @@ import {
 import {
   readAgentSchedulePage,
   controlAgentSchedule,
+  readAutomationCauses,
+  type AutomationCauses,
 } from "@fungi.computer/shiitake-extensions/schedules/client";
 import { agentScheduleTargetSchema } from "@fungi.computer/shiitake-extensions/schedules";
 import {
@@ -844,6 +864,15 @@ const ownerInstructions = [
   memberFileGuidance,
 ].join("\n");
 
+/** The product text a visitor with no tools keeps: none of it names a tool. */
+const talkOnlyInstructions = {
+  revision: "oyster-talk-only-1",
+  text: [
+    "You are an agent on a personal Oyster: a small, self-hosted home for Apps.",
+    "Be direct and brief. Say plainly when you cannot do something.",
+  ].join("\n"),
+};
+
 /** A row of this agent's own inbox, before the directory names the agent. */
 export type AgentInboxRows = Readonly<{
   rows: readonly OysterSessionRow[];
@@ -1004,11 +1033,20 @@ export abstract class StandaloneAgentBase<
       },
     };
   }
-  /** The owner changed how long one binding keeps conversations. */
-  async channelRetentionChanged(bindingId: string): Promise<void> {
-    return doorOperation("agents.agent.channelRetentionChanged", async () => {
-      if ((await this.loadChannelBinding(bindingId)) !== null)
-        await this.wakeRuntime();
+  /**
+   * The owner changed how long one binding keeps conversations, or what its
+   * visitors may do. A run in progress loses the tools at its next call.
+   */
+  async channelBindingChanged(bindingId: string): Promise<void> {
+    return doorOperation("agents.agent.channelBindingChanged", async () => {
+      if ((await this.loadChannelBinding(bindingId)) === null) return;
+      const conversations = this.channelConversations();
+      for (const sessionId of conversations.sessionIds())
+        if (
+          conversations.sessionConversation(sessionId)?.bindingId === bindingId
+        )
+          this.deliverToolGrants(sessionId);
+      await this.wakeRuntime();
     });
   }
   /** A web host shares its edge's private assertion key with its Agent. */
@@ -1018,7 +1056,8 @@ export abstract class StandaloneAgentBase<
   /**
    * The one per-Session decision, with the binding read afresh: an owner
    * Session is private, a visitor's runs only while its binding is active.
-   * Tools and permissions stay the Agent's own either way.
+   * An active binding's outside-access choice says whether the visitor may use
+   * the Agent's tools.
    */
   private async channelRun(sessionId: string | undefined) {
     const conversation =
@@ -1051,12 +1090,123 @@ export abstract class StandaloneAgentBase<
       },
     );
   }
+  /** The owner always may; a visitor only where the owner chose it. */
+  private mayUseTools(
+    run: ChannelRunDecision<WebsiteBinding | DiscordBinding>,
+  ): boolean {
+    return (
+      run.kind === "private" ||
+      (run.kind === "channel" &&
+        outsideCapabilities(run.binding.outsideAccess, "oyster").tools)
+    );
+  }
+  /** The command whose tool call each Session made last. */
+  private readonly workingCommands = new Map<string, string>();
+  /** A report asked for by that call carries this command's limits. */
+  workingCommand(sessionId: string): Promise<string | null> {
+    return Promise.resolve(this.workingCommands.get(sessionId) ?? null);
+  }
+
+  private sourceChoicesOwner: ReturnType<typeof sharedSourceRead> | undefined;
+  /**
+   * The channels work began on, read from the directory as they are now,
+   * whichever Agent serves them.
+   */
+  private readSourceChoices(bindingIds: readonly string[]) {
+    return (this.sourceChoicesOwner ??= sharedSourceRead(
+      async (ids) =>
+        new Map(
+          await Promise.all(
+            ids.map(async (bindingId) => {
+              const binding = await this.readChannelBinding(bindingId);
+              const choice: SourceChoice =
+                binding?.lifecycle !== "active"
+                  ? null
+                  : { step: binding.outsideAccess };
+              return [bindingId, choice] as const;
+            }),
+          ),
+        ),
+    ))(bindingIds);
+  }
+  /** Why the work behind a call gets no tools, read at every call. */
+  private async heldForWork(
+    meta: Parameters<HoldRepeat>[0],
+  ): Promise<string | undefined> {
+    return withheldTools(
+      await outsideCeiling(meta, "oyster", (bindingIds) =>
+        this.readSourceChoices(bindingIds),
+      ),
+    );
+  }
+  /** Every grant key Shiitake-built tools use; each needs a delivered grant. */
+  private toolGrantKeys: readonly string[] = [];
+  /**
+   * Store this Session's grants for the tools Shiitake builds. The very next
+   * call reads them, and a Session with none delivered is refused every key.
+   */
+  private deliverToolGrants(sessionId: string): void {
+    const run = this.cachedChannelRun(sessionId);
+    const binding =
+      run.kind === "private"
+        ? null
+        : run.kind === "channel"
+          ? run.binding
+          : this.websiteBindings.get(run.bindingId);
+    // An unknown binding starts no turn and offers no tool source.
+    if (binding === undefined) return;
+    const grant = this.mayUseTools(run) ? "write" : "none";
+    this.agentEngine().deliverGrants(sessionId, {
+      version: binding?.authorityVersion ?? 0,
+      grants: Object.fromEntries(this.toolGrantKeys.map((key) => [key, grant])),
+    });
+  }
+  /** One capability source, refused to visitors the owner gave no tools. */
+  private channelSource(source: CapabilitySource): CapabilitySource {
+    return {
+      ...source,
+      acquire: async (context) => {
+        const sessionId = context.session?.sessionId;
+        const run = await this.channelRun(sessionId);
+        if (!this.mayUseTools(run))
+          return {
+            snapshot: { version: "channel-denied", modules: [] },
+            release: () => Promise.resolve(),
+          };
+        const acquired = await source.acquire(context);
+        if (run.kind === "private") return acquired;
+        const { Mycelium } = await import("@fungi.computer/mycelium");
+        // The choice is read again at every call, so lowering it stops a run.
+        const gate = async () =>
+          this.mayUseTools(await this.channelRun(sessionId))
+            ? ({ kind: "allow" } as const)
+            : ({
+                kind: "refuse",
+                value: {
+                  refused: true,
+                  tool: source.id,
+                  reason: "outside-choice",
+                },
+              } as const);
+        return {
+          snapshot: {
+            version: acquired.snapshot.version,
+            modules: acquired.snapshot.modules.map((module) =>
+              Mycelium.gate(module, gate),
+            ),
+          },
+          release: () => acquired.release(),
+        };
+      },
+    };
+  }
   /** Shiitake calls instructions.load at the start of the actual model turn.
    * Capture that command before any asynchronous guidance can change the
    * handoff version; participant projection otherwise hides its reply. The
    * owner's Sessions add what is theirs to change and how to show it. A
    * visitor's Session adds the fixed channel rules and the owner's persona to
-   * the Agent's own instructions, never replacing them. */
+   * the Agent's own instructions; one with no tools gets no tool guidance.
+   * Every turn, resumed ones included, delivers its grants here first. */
   protected channelInstructions(
     source: CloudflareShiitakeOptions["instructions"],
   ): CloudflareShiitakeOptions["instructions"] {
@@ -1066,6 +1216,7 @@ export abstract class StandaloneAgentBase<
           input.sessionId,
         );
         if (conversation === null) {
+          this.deliverToolGrants(input.sessionId);
           const own = await source.load(input);
           return {
             revision: own.revision,
@@ -1079,7 +1230,10 @@ export abstract class StandaloneAgentBase<
         const decision = await this.channelRun(input.sessionId);
         if (decision.kind !== "channel")
           throw new Error("Website channel binding is unavailable");
-        const base = await source.load(input);
+        this.deliverToolGrants(input.sessionId);
+        const base = this.mayUseTools(decision)
+          ? await this.withoutSetup(await source.load(input))
+          : talkOnlyInstructions;
         return {
           revision: `${base.revision}+${decision.binding.selector.provider}-${String(decision.binding.authorityVersion)}`,
           text: `${base.text}\n\n${personChannelInstructions(decision.binding.persona)}`,
@@ -1107,7 +1261,12 @@ export abstract class StandaloneAgentBase<
         this.channelConversations().precheck(
           bindingId,
           `${ask.guildId}:${ask.channelId}:${ask.userId}`,
+          channelPartyKey(
+            { kind: "discord-user", guildId: ask.guildId, userId: ask.userId },
+            "",
+          ),
           pending,
+          ask.interactionId,
         ),
     );
     if (denied !== null) return denied;
@@ -1378,7 +1537,7 @@ export abstract class StandaloneAgentBase<
     return (this.channelDoor ??= channelSessionDoor(
       () => this.shiitake(),
       () => {
-        // A visitor's Session runs on this Agent's own tools; nothing to deliver.
+        // Grants are delivered when the turn starts, in channelInstructions.
       },
       () => this.channelConversations(),
     ));
@@ -1908,13 +2067,28 @@ export abstract class StandaloneAgentBase<
       stageAcceptedNotice: (mail, scopeId) => {
         mailRoom.stageAcceptedNotice(mail, scopeId);
       },
-      accept: async (mail, reply, stageAcceptedNotice) =>
-        (await this.shiitake()).acceptMail(
+      accept: async (mail, reply, stageAcceptedNotice) => {
+        const host = await this.shiitake();
+        const accepted = await host.acceptMail(
           mail,
           mail.meta,
           reply,
           stageAcceptedNotice,
-        ),
+        );
+        if (mail.to.sessionId === undefined && reply === undefined) {
+          if (accepted.sessionId === undefined)
+            throw new Error("Sessionless mail acceptance returned no Session");
+          const { adoptDelegatedGoal } =
+            await import("@fungi.computer/shiitake-extensions/roster/conversation-agents");
+          const { delegation } = FungiMessageMetaSchema.parse(mail.meta);
+          await adoptDelegatedGoal(host.session(accepted.sessionId), {
+            text: mail.content,
+            goal: delegation?.goal,
+            commandId: accepted.commandId,
+          });
+        }
+        return accepted;
+      },
     }));
   }
 
@@ -1974,8 +2148,8 @@ export abstract class StandaloneAgentBase<
           mail.to.agentId,
         );
       },
-      onUndeliverable: (original) =>
-        this.delegation().localUndeliverable(original),
+      onUndeliverable: (original, reply) =>
+        this.delegation().localUndeliverable(original, reply),
       wake: () => this.wakeRuntime(),
     }));
   }
@@ -2253,6 +2427,14 @@ export abstract class StandaloneAgentBase<
   }
 
   /** The instructions every run of this Agent starts from. */
+  /** A pending first conversation is with the owner, never with an outsider. */
+  private async withoutSetup(base: { revision: string; text: string }) {
+    const stored = await this.ctx.storage.get(firstConversationKey);
+    if (stored === undefined) return base;
+    const { content } = firstConversationSchema.parse(stored);
+    return { ...base, text: base.text.replace(`\n\n${content}`, "") };
+  }
+
   protected async agentInstructions(): Promise<{
     revision: string;
     text: string;
@@ -2536,6 +2718,14 @@ export abstract class StandaloneAgentBase<
     return readAgentSchedulePage(agentId, owner, page);
   }
 
+  /** Counts only, for the owner: no id, name or prompt leaves the Agent. */
+  async automationCauses(
+    directory: typeof policyDirectorySchema.Type,
+  ): Promise<AutomationCauses> {
+    const owner = await this.scheduleOwner(directory, this.agentName());
+    return readAutomationCauses(owner);
+  }
+
   /** Manage authority returns native identity/state only, never schedule content. */
   async controlSchedule(
     directory: typeof policyDirectorySchema.Type,
@@ -2572,7 +2762,7 @@ export abstract class StandaloneAgentBase<
     >({
       guestBudgetMs: hostedExtensionBudgetMs,
       attachments: async (sessionId) => {
-        if ((await this.channelRun(sessionId)).kind === "denied") return null;
+        if (!this.mayUseTools(await this.channelRun(sessionId))) return null;
         const pin = await this.policyDirectory();
         const host = await this.appHost();
         if (pin === null || host === null) return null;
@@ -2695,7 +2885,10 @@ export abstract class StandaloneAgentBase<
               return false;
             }
           },
-          computers: async () => {
+          builtIns: async (sessionId) =>
+            this.mayUseTools(await this.channelRun(sessionId)),
+          computers: async (sessionId) => {
+            if (!this.mayUseTools(await this.channelRun(sessionId))) return [];
             await this.preparedComputerSnapshot();
             return readAgentComputerConnections(this.computerConnections()).map(
               ({ id, name, files }) => ({ id, name, port: files.port }),
@@ -2711,17 +2904,16 @@ export abstract class StandaloneAgentBase<
     const principal = {
       actor: { kind: "agent", agentId: this.ctx.id.name ?? "agent" },
     } as const;
-    const channelSource = (source: CapabilitySource): CapabilitySource => ({
-      ...source,
-      acquire: async (context) =>
-        (await this.channelRun(context.session?.sessionId)).kind !== "denied"
-          ? source.acquire(context)
-          : {
-              snapshot: { version: "channel-denied", modules: [] },
-              release: () => Promise.resolve(),
-            },
-    });
     const observationScope = await this.policyDirectory();
+    const grants = [
+      ...extensions.grants,
+      homeGrant,
+      hostedAgentExtensionsGrant,
+    ];
+    this.toolGrantKeys = [
+      ...grants.map((grant) => grant.grantKey ?? grant.id),
+      "files",
+    ];
     return {
       observeTurn: (event) => {
         console.info(
@@ -2734,7 +2926,12 @@ export abstract class StandaloneAgentBase<
         );
       },
       model: this.modelSource(),
-      meta: { schema: FungiMessageMetaSchema, mergeWork: mergeWorkMetadata },
+      meta: {
+        schema: FungiMessageMetaSchema,
+        mergeWork: mergeWorkMetadata,
+        canResumeWork: (sessionId) =>
+          this.cachedChannelRun(sessionId).kind === "private",
+      },
       ...this.mail().host,
       instructions: this.channelInstructions({
         load: () => this.agentInstructions(),
@@ -2858,10 +3055,35 @@ export abstract class StandaloneAgentBase<
               this.ctx.waitUntil(task);
             },
           ),
-        ].map(channelSource),
+        ].map((source) => this.channelSource(source)),
         sandbox: createCodemodeSandbox(this.env.LOADER, "oyster-workerd"),
+        access: { required: this.toolGrantKeys },
+        // A talk-only channel Session is refused by its own gate, which names
+        // the owner's choice; the work's limit covers every other Session.
+        hold: async (session, call) => {
+          if (session.commandId !== undefined)
+            this.workingCommands.set(session.sessionId, session.commandId);
+          const own = await this.channelRun(session.sessionId);
+          return call.module === memberUiModuleId ||
+            (own.kind === "channel" && !this.mayUseTools(own))
+            ? undefined
+            : this.heldForWork(session.meta);
+        },
       },
+      holdRepeat: async (meta, sessionId) =>
+        withheldRepeat(
+          await outsideCeiling(meta, "oyster", (bindingIds) =>
+            this.readSourceChoices(bindingIds),
+          ),
+          meta,
+          this.cachedChannelRun(sessionId).kind === "private"
+            ? "conversation"
+            : "none",
+        ),
       extensions: {
+        promptForRun: (id, { sessionId }) =>
+          id === homeGrant.id ||
+          this.mayUseTools(this.cachedChannelRun(sessionId)),
         roster: [
           ...extensions.roster,
           homeExtension({
@@ -2869,6 +3091,10 @@ export abstract class StandaloneAgentBase<
               prepare: async () => {
                 await this.preparedComputerSnapshot();
               },
+              offersFiles: ({ sessionId }) =>
+                this.mayUseTools(this.cachedChannelRun(sessionId)),
+              outsider: ({ sessionId }) =>
+                this.cachedChannelRun(sessionId).kind !== "private",
               read: ({ sessionId }) =>
                 (this.cachedChannelRun(sessionId).kind !== "denied"
                   ? readAgentComputerConnections(this.computerConnections())
@@ -2882,7 +3108,7 @@ export abstract class StandaloneAgentBase<
           }),
           await this.hostedExtensions(principal),
         ],
-        grants: [...extensions.grants, homeGrant, hostedAgentExtensionsGrant],
+        grants,
       },
       ...keeping,
       admission: {
@@ -2930,18 +3156,29 @@ export abstract class StandaloneAgentBase<
     };
   }
 
-  /** Send an installation-admitted message through fleet Session operations. */
+  /**
+   * Send an installation-admitted message through fleet Session operations.
+   * `originWorks` names the work this message reports back on, so the run it
+   * starts keeps that work's limits.
+   */
   async sendFromApp(
     installationId: string,
     sessionId: string,
     message: FleetMessage,
+    originWorks?: StoredRunDelivery["originWorks"],
   ) {
     const id = this.ctx.id.name;
     if (id === undefined) throw new Error("Agent address is unnamed");
-    const sessions = createFleetSessions(async () => ({
-      agent: await this.shiitake(),
-      release: () => Promise.resolve(),
-    }));
+    const sessions = createFleetSessions(async () => {
+      const agent = await this.shiitake();
+      return {
+        agent:
+          originWorks === undefined
+            ? agent
+            : agent.withMeta(undefined, "app", originWorks),
+        release: () => Promise.resolve(),
+      };
+    });
     const grant: AgentGrant = {
       agents: [id],
       actions: ["send"],
@@ -3016,6 +3253,27 @@ export type AdmittedAgentComputer = Readonly<{
   expiresAt: number;
   provenance: ComputerGrant["provenance"];
 }>;
+
+/** One log line when the owner changes what outside people can do. */
+function logOutsideAccess(
+  memberId: string,
+  before: Parameters<typeof outsideAccessChange>[1],
+  after: Parameters<typeof outsideAccessChange>[2],
+) {
+  const fields = outsideAccessChange(
+    createHash("sha256").update(memberId).digest("hex"),
+    before,
+    after,
+  );
+  if (fields !== null)
+    console.info(
+      JSON.stringify({
+        event: "channel_outside_access_changed",
+        level: "info",
+        ...fields,
+      }),
+    );
+}
 
 export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   private archiveProjectionOwner:
@@ -3928,9 +4186,15 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     requestId: string,
   ): WebsiteBinding | WebsiteRefusal {
     if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-    return websiteOutcome(() =>
-      this.websites().bindings.create(input, requestId),
-    );
+    return websiteOutcome(() => {
+      const { bindings } = this.websites();
+      const existing = bindings.list();
+      const created = bindings.create(input, requestId);
+      // A replayed request returns an existing binding and changes nothing.
+      if (!existing.some(({ bindingId }) => bindingId === created.bindingId))
+        logOutsideAccess(principal.actor.memberId, null, created);
+      return created;
+    });
   }
 
   /** Owner-only edit, fenced by the version the owner last read. */
@@ -3940,11 +4204,18 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     input: UpdateWebsiteInput,
   ): Promise<WebsiteBinding | WebsiteRefusal> {
     if (!oysterPrincipalIsOwner(principal)) return { error: "not_granted" };
-    const updated = websiteOutcome(() =>
-      this.websites().bindings.update(bindingId, input),
-    );
-    if (!("error" in updated) && input.retentionDays !== undefined)
-      await this.tellRetentionChanged(updated.agentId, bindingId);
+    const updated = websiteOutcome(() => {
+      const { bindings } = this.websites();
+      const before = bindings.read(bindingId);
+      const after = bindings.update(bindingId, input);
+      logOutsideAccess(principal.actor.memberId, before, after);
+      return after;
+    });
+    if (
+      !("error" in updated) &&
+      (input.retentionDays !== undefined || input.outsideAccess !== undefined)
+    )
+      await this.tellBindingChanged(updated.agentId, bindingId);
     return updated;
   }
 
@@ -3956,13 +4227,13 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
       now: () => Date.now(),
       tell: (agentId, bindingId) =>
         withDoorFailures(() =>
-          this.env.AGENTS.getByName(agentId).channelRetentionChanged(bindingId),
+          this.env.AGENTS.getByName(agentId).channelBindingChanged(bindingId),
         ),
       report: logRedactedFailure,
     }));
   }
   /** Owed before it is tried, so a failure here is retried from the alarm. */
-  private async tellRetentionChanged(agentId: string, bindingId: string) {
+  private async tellBindingChanged(agentId: string, bindingId: string) {
     await this.retentionNotices().announce(agentId, bindingId, () =>
       this.armAlarm(),
     );
@@ -4018,9 +4289,13 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
     }
     const sealed = await sealDiscordToken(this.discordVault(), botToken);
     if ("error" in sealed) return sealed;
-    const outcome = discordOutcome(() =>
-      bindings.create(facts, sealed.credentialId, requestId),
-    );
+    const outcome = discordOutcome(() => {
+      const existing = bindings.list();
+      const created = bindings.create(facts, sealed.credentialId, requestId);
+      if (!existing.some(({ bindingId }) => bindingId === created.bindingId))
+        logOutsideAccess(principal.actor.memberId, null, created);
+      return created;
+    });
     if ("error" in outcome)
       await this.discordVault().remove(sealed.credentialId);
     return outcome;
@@ -4069,9 +4344,12 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
       if ("error" in sealed) return sealed;
       replacement = sealed.credentialId;
     }
-    const outcome = discordOutcome(() =>
-      bindings.update(bindingId, edit, replacement),
-    );
+    const outcome = discordOutcome(() => {
+      const before = bindings.read(bindingId);
+      const after = bindings.update(bindingId, edit, replacement);
+      logOutsideAccess(principal.actor.memberId, before, after);
+      return after;
+    });
     try {
       // Exactly one of the old and the new credential survives the edit.
       if (replacement !== null)
@@ -4080,8 +4358,11 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
         );
     } finally {
       // The period is saved by now, so the Agent is told even if that failed.
-      if (!("error" in outcome) && edit.retentionDays !== undefined)
-        await this.tellRetentionChanged(outcome.agentId, bindingId);
+      if (
+        !("error" in outcome) &&
+        (edit.retentionDays !== undefined || edit.outsideAccess !== undefined)
+      )
+        await this.tellBindingChanged(outcome.agentId, bindingId);
     }
     return outcome;
   }

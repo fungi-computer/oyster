@@ -4,6 +4,7 @@ import { discordSnowflakeSchema } from "./binding.js";
 import { channelRetentionDaysSchema } from "./retention-days.js";
 import { channelIds } from "./ids.js";
 import { outsideAccessSchema } from "./outside-access.js";
+import { storedBindingFields } from "./stored-binding-fields.js";
 import type { VisitorSql } from "./visitors.js";
 
 /**
@@ -48,15 +49,7 @@ const discordBindingSchema = z.strictObject({
     ),
   agentId: z.string().min(1).max(256),
   selector: discordSelectorSchema,
-  lifecycle: z.enum(["active", "suspended"]),
-  /** Increments on every owner edit of this binding. */
-  authorityVersion: z.number().int().positive(),
-  /** Owner persona text, placed after the fixed channel preamble. */
-  persona: z.string().max(4_000),
-  /** Days its conversations are kept; absent keeps them. */
-  retentionDays: channelRetentionDaysSchema.optional(),
-  /** Accepted and kept, not yet applied. */
-  outsideAccess: outsideAccessSchema.optional(),
+  ...storedBindingFields,
 });
 /** One Discord binding. */
 export type DiscordBinding = z.infer<typeof discordBindingSchema>;
@@ -70,6 +63,7 @@ export const createDiscordInputSchema = z.strictObject({
   channelIds: channelIdsSchema.default([]),
   persona: z.string().max(4_000).default(""),
   retentionDays: channelRetentionDaysSchema.optional(),
+  outsideAccess: outsideAccessSchema.optional(),
   botToken: discordBotTokenSchema,
 });
 /** Owner input for a new Discord binding. */
@@ -89,6 +83,7 @@ export const updateDiscordInputSchema = z.strictObject({
   lifecycle: z.enum(["active", "suspended"]).optional(),
   /** `null` keeps conversations again. */
   retentionDays: channelRetentionDaysSchema.nullable().optional(),
+  outsideAccess: outsideAccessSchema.optional(),
   /** Replace the sealed bot token. */
   botToken: discordBotTokenSchema.optional(),
 });
@@ -274,6 +269,7 @@ export function createDiscordBindings(
           authorityVersion: 1,
           persona: input.persona,
           retentionDays: input.retentionDays,
+          outsideAccess: input.outsideAccess ?? "chat",
         });
         sql.exec(
           "INSERT INTO oyster_discord_bindings (binding_id,agent_id,application_id,token_credential_id,request_id,input_json,payload) VALUES (?,?,?,?,?,?,?)",
@@ -316,6 +312,7 @@ export function createDiscordBindings(
             edit.retentionDays === undefined
               ? current.retentionDays
               : (edit.retentionDays ?? undefined),
+          outsideAccess: edit.outsideAccess ?? current.outsideAccess,
           authorityVersion: current.authorityVersion + 1,
         });
         if (replacementCredentialId === null)

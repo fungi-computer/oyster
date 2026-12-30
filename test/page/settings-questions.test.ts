@@ -35,6 +35,79 @@ it("draws every question this Oyster tells the App it can ask", () => {
   ).toEqual([]);
 });
 
+it.each(["web", "discord"] as const)(
+  "widens a %s channel only from the owner's host window",
+  async (provider) => {
+    const binding = {
+      bindingId: "binding-front",
+      agentId: "agent-front",
+      selector:
+        provider === "web"
+          ? {
+              provider,
+              siteKey: "site-front",
+              origins: ["https://ferns.example"],
+            }
+          : {
+              provider,
+              applicationId: "123456789012345678",
+              publicKey: "a".repeat(64),
+              guildIds: ["223456789012345678"],
+              channelIds: ["323456789012345678"],
+            },
+      lifecycle: "active",
+      authorityVersion: 8,
+      persona: "",
+      outsideAccess: "chat",
+    };
+    const path = `/api/${provider === "web" ? "websites" : "discord"}/${binding.bindingId}`;
+    const { sent, answer } = await ask(
+      channelsActions.outsideAccess.name,
+      { bindingId: binding.bindingId, provider },
+      {
+        [`GET ${path}`]: () => Response.json({ binding }),
+        [`PUT ${path}`]: () => Response.json({ binding }),
+      },
+    );
+    await shown("What people outside your Team can do");
+    expect(document.body.textContent).toContain(
+      "Visitors may learn what is written in this Agent's instructions. Keep secrets out of them.",
+    );
+    expect(sent).toEqual([]);
+    const select = document.querySelector<HTMLSelectElement>(
+      'select[name="outsideAccess"]',
+    );
+    expect(select?.value).toBe("chat");
+    act(() => {
+      if (!select) throw new Error("Missing access choice");
+      select.value = "everything";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await press("Save access");
+    await expect(answer).resolves.toEqual({ outcome: "done" });
+    expect(sent).toMatchObject([
+      {
+        route: `PUT ${path}`,
+        body: { expectedVersion: 8, outsideAccess: "everything" },
+      },
+    ]);
+  },
+);
+
+it("does not accept an access choice supplied by the App", async () => {
+  const { sent, answer } = await ask(
+    channelsActions.outsideAccess.name,
+    {
+      bindingId: "binding-front",
+      provider: "web",
+      outsideAccess: "everything",
+    },
+    {},
+  );
+  await expect(answer).resolves.toMatchObject({ outcome: "refused" });
+  expect(sent).toEqual([]);
+});
+
 /** Ask over routes that answer like this; anything else is a mistake. */
 async function ask(
   question: SettingsAsk["question"],

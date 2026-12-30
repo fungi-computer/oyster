@@ -62,6 +62,7 @@ import {
   workflowRunContextSchema,
   type WorkflowGitPassNode,
   type WorkflowRunPreparation,
+  type StoredRunDelivery,
   type WorkflowRunDelivery,
 } from "@fungi.computer/braid/runtime";
 import {
@@ -226,6 +227,11 @@ export function createStandaloneWorkflowHost(
       membershipVersion: number;
     }> | null>;
     /** Whether this member may have run endings reported to the Agent Session. */
+    /** The work an Agent's Session is on, for the report it asks for. */
+    askingWorks(
+      agentId: string,
+      sessionId: string,
+    ): Promise<NonNullable<StoredRunDelivery["originWorks"]>>;
     admitDelivery(
       memberId: string,
       delivery: WorkflowRunDelivery,
@@ -926,11 +932,23 @@ export function createStandaloneWorkflowHost(
       if (captured.kind !== "admitted" || captured.actor.memberId !== actorId)
         return { error: "not_granted" as const };
       // A declared delivery wins; an Agent's own run reports to its Session.
-      const delivery =
+      const declared =
         request.delivery ??
         (agent === null
           ? undefined
           : { agentId: agent.agentId, sessionId: agent.sessionId });
+      // An Agent's report keeps the limits of the work that asked for it.
+      const delivery: StoredRunDelivery | undefined =
+        declared === undefined || agent === null
+          ? declared
+          : {
+              agentId: declared.agentId,
+              sessionId: declared.sessionId,
+              originWorks: await options.askingWorks(
+                agent.agentId,
+                agent.sessionId,
+              ),
+            };
       const started = {
         teamId: libraryId,
         runId,

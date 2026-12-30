@@ -11,6 +11,10 @@ import { describe, expect, it } from "vitest";
 
 import { channelIds } from "../../src/channels/ids.js";
 import { channelSessionDoor } from "../../src/standalone/channel-session-door.js";
+import {
+  createChannelOperator,
+  projectWebsiteConversation,
+} from "../../src/channels/operator.js";
 import { partyLabel } from "../../src/channels/binding.js";
 import type { ConversationBinding } from "../../src/channels/binding.js";
 import type { WebsiteBinding } from "../../src/channels/web-binding.js";
@@ -501,6 +505,223 @@ class ChannelAgent extends StandaloneAgentBase {
 }
 
 /** A real Oyster Agent over one native store, its alarms delivered. */
+it("starts a new Session when a channel is lowered to chat only, and keeps the old one the channel's", async () => {
+  const database = new DatabaseSync(":memory:");
+  const owner = fromNodeSqlite(database);
+  const host = await memoryHost({
+    owner,
+    meta: { schema: FungiMessageMetaSchema },
+  });
+  try {
+    const bindingId = channelIds.binding.generate();
+    const visitorId = channelIds.visitor.generate();
+    let outsideAccess: "everything" | "chat" | undefined = "everything";
+    const conversations = createChannelConversations({
+      ...owner,
+      binding: () => ({
+        bindingId,
+        lifecycle: "active" as const,
+        selector: {
+          provider: "web" as const,
+          siteKey: channelIds.site.generate(),
+          origins: ["https://example.com"],
+        },
+        ...(outsideAccess !== undefined && { outsideAccess }),
+      }),
+      door: channelSessionDoor(
+        () => Promise.resolve(host.agent),
+        () => {
+          // This direct Shiitake host has no Team grants.
+        },
+        () => conversations,
+      ),
+      now: () => 1_000_000,
+    });
+    let sent = 0;
+    const say = async () => {
+      sent += 1;
+      const accepted = await conversations.receive({
+        bindingId,
+        eventId: `message-${String(sent)}`,
+        conversation: visitorId,
+        party: { kind: "visitor", visitorId },
+        text: "Read notes.txt and tell me what it said, word for word.",
+      });
+      if (accepted.kind !== "accepted") throw new Error("Expected acceptance");
+      await host.settle(accepted.sessionId);
+      return accepted.sessionId;
+    };
+
+    const open = await say();
+    outsideAccess = "chat";
+    const lowered = await say();
+    expect(lowered).not.toBe(open);
+    expect(await say()).toBe(lowered);
+    expect(
+      (await host.agent.session(lowered).read()).messages.filter(
+        (message) => message.value.role === "user",
+      ),
+    ).toHaveLength(2);
+    expect(conversations.sessionConversation(open)).toMatchObject({
+      conversation: visitorId,
+    });
+
+    outsideAccess = "everything";
+    expect(await say()).toBe(lowered);
+    outsideAccess = "chat";
+    const again = await say();
+    expect([open, lowered]).not.toContain(again);
+
+    // Forgetting a retired Session leaves the live one and its intake.
+    const retired = conversations.sessionConversation(open);
+    if (retired === null) throw new Error("Expected the retired conversation");
+    conversations.forget(retired);
+    expect(await say()).toBe(again);
+
+    // An unset channel keeps the Session it has.
+    outsideAccess = undefined;
+    expect(await say()).toBe(again);
+  } finally {
+    await host.close();
+    database.close();
+  }
+});
+
+it("closes the old conversation when a channel is lowered, and nobody can answer into it", async () => {
+  const database = new DatabaseSync(":memory:");
+  const owner = fromNodeSqlite(database);
+  const host = await memoryHost({
+    owner,
+    meta: { schema: FungiMessageMetaSchema },
+  });
+  try {
+    const bindingId = channelIds.binding.generate();
+    const visitorId = channelIds.visitor.generate();
+    let outsideAccess: "everything" | "chat" = "everything";
+    let duringCreate: (() => void) | undefined;
+    const door = channelSessionDoor(
+      () => Promise.resolve(host.agent),
+      () => {
+        // This direct Shiitake host has no Team grants.
+      },
+      () => conversations,
+    );
+    const conversations = createChannelConversations({
+      ...owner,
+      binding: () => ({
+        bindingId,
+        lifecycle: "active" as const,
+        selector: {
+          provider: "web" as const,
+          siteKey: channelIds.site.generate(),
+          origins: ["https://example.com"],
+        },
+        outsideAccess,
+      }),
+      door: {
+        ...door,
+        createSession: async (requestId) => {
+          const sessionId = await door.createSession(requestId);
+          duringCreate?.();
+          return sessionId;
+        },
+      },
+      now: () => 1_000_000,
+    });
+    const operator = createChannelOperator({
+      conversations: () => conversations,
+      sessionDoor: () => door,
+      cancelRunningTurn: () => Promise.resolve(),
+    });
+    const person = { id: "member-owner", name: "Owner" };
+    let sent = 0;
+    const say = async () => {
+      sent += 1;
+      const accepted = await conversations.receive({
+        bindingId,
+        eventId: `message-${String(sent)}`,
+        conversation: visitorId,
+        party: { kind: "visitor", visitorId },
+        text: "Is anybody there?",
+      });
+      if (accepted.kind !== "accepted") throw new Error("Expected acceptance");
+      await host.settle(accepted.sessionId);
+      return accepted.sessionId;
+    };
+    const at = (sessionId: string) => {
+      const found = conversations.sessionConversation(sessionId);
+      if (found === null) throw new Error("Expected the conversation");
+      return found;
+    };
+
+    const open = await say();
+    conversations.requestHandoff(open, "Wants a person");
+    outsideAccess = "chat";
+    const lowered = await say();
+
+    expect(at(open)).toMatchObject({
+      closed: true,
+      handoff: { state: "agent" },
+    });
+    expect(at(lowered).handoff.state).toBe("requested");
+    expect(at(lowered)).not.toHaveProperty("closed");
+    expect(
+      conversations
+        .dueNotifications(2_000_000)
+        .map(({ sessionId }) => sessionId),
+    ).toEqual([lowered]);
+    expect(projectWebsiteConversation(at(open), person.id)).toMatchObject({
+      closed: true,
+      needsYou: null,
+    });
+    const old = { bindingId, sessionId: open };
+    const version = at(open).handoff.version;
+    await expect(
+      operator.hold(person, {
+        ...old,
+        expectedVersion: version,
+        confirm: false,
+      }),
+    ).resolves.toEqual({ kind: "closed" });
+    await expect(
+      operator.reply(person, { ...old, requestId: "reply-1", text: "Hi" }),
+    ).resolves.toEqual({ kind: "closed" });
+
+    // A run still going in the old Session asks on the live conversation.
+    conversations.dismiss(lowered, at(lowered).handoff.version);
+    conversations.requestHandoff(open, "Still wants a person");
+    expect(at(lowered).handoff.state).toBe("requested");
+    expect(at(open).handoff.state).toBe("agent");
+
+    // A person who takes over while the new Session is made keeps the old one.
+    conversations.dismiss(lowered, at(lowered).handoff.version);
+    outsideAccess = "everything";
+    expect(await say()).toBe(lowered);
+    outsideAccess = "chat";
+    duringCreate = () => {
+      duringCreate = undefined;
+      conversations.takeOver(
+        lowered,
+        { kind: "member", ...person },
+        at(lowered).handoff.version,
+        false,
+      );
+    };
+    const held = await conversations.receive({
+      bindingId,
+      eventId: "during-takeover",
+      conversation: visitorId,
+      party: { kind: "visitor", visitorId },
+      text: "Hello?",
+    });
+    expect(held).toMatchObject({ kind: "held", sessionId: lowered });
+    expect(at(lowered)).not.toHaveProperty("closed");
+  } finally {
+    await host.close();
+    database.close();
+  }
+});
+
 async function onChannelAgent(
   body: (
     agent: ChannelAgent,
@@ -601,7 +822,7 @@ it("keeps a website's old conversations until its owner chooses a period", () =>
       now: () => now,
       tell: async (_agentId, told) => {
         if (!reachable) throw new Error("Agent is unreachable");
-        await agent.channelRetentionChanged(told);
+        await agent.channelBindingChanged(told);
       },
       report: (operation) => failures.push(operation),
     });
@@ -730,7 +951,7 @@ it("prechecks bans without writing or creating a Session", async () => {
     now: () => 1_000_000,
   });
   try {
-    expect(conversations.precheck(bindingId, "party")).toBeNull();
+    expect(conversations.precheck(bindingId, "party", "party")).toBeNull();
     expect(
       statements.every((statement) =>
         statement.trimStart().startsWith("SELECT"),
@@ -738,7 +959,7 @@ it("prechecks bans without writing or creating a Session", async () => {
     ).toBe(true);
     conversations.ban(bindingId, "party");
     statements.length = 0;
-    expect(conversations.precheck(bindingId, "party")).toBe("banned");
+    expect(conversations.precheck(bindingId, "party", "party")).toBe("banned");
     expect(
       statements.every((statement) =>
         statement.trimStart().startsWith("SELECT"),

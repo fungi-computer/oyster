@@ -2128,6 +2128,12 @@ async function openWebsiteVisitorSession(directory, owner, agent, env) {
     "request-site",
   );
   assert.ok(!("error" in binding), "the website channel is created");
+  // A new channel is chat only; delegating needs the Agent's tools.
+  const widened = await directory.websiteUpdate(owner, binding.bindingId, {
+    expectedVersion: binding.authorityVersion,
+    outsideAccess: "everything",
+  });
+  assert.ok(!("error" in widened), "the owner opens the Agent's tools");
   const site = `${env.OYSTER_ORIGIN}/api/embed/v1/sites/${binding.selector.siteKey}`;
   const post = (path, headers = {}) =>
     standaloneWebsiteApp().request(
@@ -2750,9 +2756,9 @@ for (const scenario of [
           // This is a NEW intent. Reusing run-child must return its already
           // recorded receipt without touching this receiptless transport.
           requestId = "receiptless-child";
-          let receiptlessAttempts = 0;
-          childHost.deliver = async () => {
-            receiptlessAttempts += 1;
+          const receiptlessLetters = [];
+          childHost.deliver = async (envelope) => {
+            receiptlessLetters.push(envelope);
             return "accepted";
           };
           try {
@@ -2762,12 +2768,47 @@ for (const scenario of [
                 id: "receiptless",
               }),
             );
-            await assert.rejects(
-              Effect.runPromise(Stream.runCollect(receiptless.execute())),
-              { phase: "tool" },
+            const heldParts = await Effect.runPromise(
+              Stream.runCollect(receiptless.execute()),
             );
-            assert.equal(receiptlessAttempts, 1);
+            assert.equal(heldParts[0].result.isError, false);
+            assert.deepEqual(JSON.parse(heldParts[0].result.content[0].text), {
+              status: "held",
+              reason: "recipient_offline",
+              message: "waiting: recipient offline",
+            });
+            // Transport acceptance is not a command receipt. Post still owns
+            // this letter, so report held custody rather than invite a new one.
+            const letter = receiptlessLetters[0];
+            assert.ok(letter);
+            const pending = Schema.decodeUnknownSync(PostRowSchema)(
+              states
+                .get(parent.agentId)
+                .storage.sql.exec(
+                  "SELECT value FROM carrier_post_rows WHERE key = ?",
+                  `post:${letter.key}`,
+                )
+                .one().value,
+            );
+            assert.equal(pending.state, "pending");
+            const retry = await Effect.runPromise(
+              replayLease.executeTool.prepare({
+                ...invocation,
+                id: "receiptless-retry",
+              }),
+            );
+            assert.deepEqual(
+              await Effect.runPromise(Stream.runCollect(retry.execute())),
+              heldParts,
+            );
+            assert.equal(receiptlessLetters.length, 1);
             assert.equal(childModel.state.callCount, 1);
+            assert.equal(parentModel.state.callCount, 1);
+            assert.deepEqual(
+              (await (await reopened.client()).session(sessionId).read())
+                .messages,
+              snapshot.messages,
+            );
           } finally {
             childHost.deliver = deliver;
           }

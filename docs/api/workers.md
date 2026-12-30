@@ -412,6 +412,12 @@ approvalGet(
   inputJson: string | null;
   canAnswer: boolean;
   canSetAutoApprove: boolean;
+  outside?: {
+     place: string;
+     author: string;
+     words: string | null;
+     link: string;
+  };
 }
 | null>;
 ```
@@ -451,8 +457,9 @@ readonly `string`[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly `string`[];
 `"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
 `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
 `revision`: `number`; \}; `fingerprint?`: `string` \| `null`; `inputJson`:
-`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \}
-\| `null`\>
+`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`;
+`outside?`: \{ `place`: `string`; `author`: `string`; `words`: `string` \|
+`null`; `link`: `string`; \}; \} \| `null`\>
 
 ##### approvalAnswer()
 
@@ -573,6 +580,12 @@ approvalAnswer(
      inputJson: string | null;
      canAnswer: boolean;
      canSetAutoApprove: boolean;
+     outside?: {
+        place: string;
+        author: string;
+        words: string | null;
+        link: string;
+     };
   };
 }>>;
 ```
@@ -625,7 +638,9 @@ Persist an eligible answer and attempt its native decision work once.
 `"channel_approval_limit"`; `denialNote?`: `string`; `requestedAt`: `number`;
 `expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
 `fingerprint?`: `string` \| `null`; `inputJson`: `string` \| `null`;
-`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \}; \}\>\>
+`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; `outside?`: \{ `place`:
+`string`; `author`: `string`; `words`: `string` \| `null`; `link`: `string`; \};
+\}; \}\>\>
 
 ##### approvalSetAutoApprove()
 

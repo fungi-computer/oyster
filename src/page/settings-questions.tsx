@@ -40,6 +40,7 @@ import {
   DiscordWindow,
   KeyWindow,
   ModelKeyWindow,
+  OutsideAccessWindow,
   ReplaceWindow,
   SecretWindow,
   ServiceWindow,
@@ -504,6 +505,9 @@ const drawn: ReadonlyMap<string, Drawn> = new Map([
   )),
   draw(channelsActions.addDiscordApplication, (_, container, onDone) => (
     <DiscordWindow container={container} onDone={onDone} />
+  )),
+  draw(channelsActions.outsideAccess, (input, container, onDone) => (
+    <OutsideAccessWindow input={input} container={container} onDone={onDone} />
   )),
   draw(connectionsActions.addService, (_, container, onDone) => (
     <ServiceWindow container={container} onDone={onDone} />

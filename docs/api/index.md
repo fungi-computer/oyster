@@ -634,21 +634,22 @@ A UI check recorded on an installation operation, never installation authority.
 ### createDiscordInputSchema
 
 ```ts
-const createDiscordInputSchema: ZodObject<
-  {
-    agentId: ZodString;
-    applicationId: ZodString;
-    publicKey: ZodPipe<ZodString, ZodTransform<string, string>>;
-    guildIds: ZodArray<ZodString>;
-    channelIds: ZodDefault<ZodArray<ZodString>>;
-    persona: ZodDefault<ZodString>;
-    retentionDays: ZodOptional<
-      ZodUnion<readonly [ZodLiteral<7>, ZodLiteral<30>, ZodLiteral<90>]>
-    >;
-    botToken: ZodString;
-  },
-  $strict
->;
+const createDiscordInputSchema: ZodObject<{
+  agentId: ZodString;
+  applicationId: ZodString;
+  publicKey: ZodPipe<ZodString, ZodTransform<string, string>>;
+  guildIds: ZodArray<ZodString>;
+  channelIds: ZodDefault<ZodArray<ZodString>>;
+  persona: ZodDefault<ZodString>;
+  retentionDays: ZodOptional<ZodUnion<readonly [ZodLiteral<7>, ZodLiteral<30>, ZodLiteral<90>]>>;
+  outsideAccess: ZodOptional<ZodEnum<{
+     chat: "chat";
+     read-notes: "read-notes";
+     write-notes: "write-notes";
+     everything: "everything";
+  }>>;
+  botToken: ZodString;
+}, $strict>;
 ```
 
 Owner input for a new Discord binding, the bot token included.

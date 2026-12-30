@@ -41,6 +41,7 @@ const refusalStatus = {
   not_found: 404,
   not_holder: 403,
   not_held: 409,
+  closed: 409,
 } as const;
 
 /** The website conversation permissions, served to an App the owner approved. */

@@ -26,6 +26,8 @@ const { StandaloneTenants, standaloneTenancy } =
   await import("../../src/standalone/tenancy.ts");
 const { standaloneComputerFleetRoutes } =
   await import("../../src/standalone/computer-fleet.ts");
+const { standaloneAutomationCauseRoutes } =
+  await import("../../src/standalone/automation-causes.ts");
 const {
   StandaloneAgent,
   OysterRegistry: RootRegistry,
@@ -2462,4 +2464,36 @@ test("App build reads retry a failed tenancy initialization without restarting t
   assert.equal(await registry.readBuild("missing-build"), null);
   assert.equal(await registry.readBuild("another-missing-build"), null);
   assert.equal(attempts, 2);
+});
+
+test("the automation cause counts answer the owner directly, never an App, and name an unknown Agent", async () => {
+  const counts = { unrecorded: 1, unknown: 2, outside: 3, member: 4 };
+  const reads = [];
+  const routes = serveHost(
+    standaloneAutomationCauseRoutes(async (agentId) => {
+      reads.push(agentId);
+      return agentId === "agent_known" ? counts : null;
+    }),
+    () =>
+      Promise.resolve({
+        kind: "admitted",
+        principal: {
+          actor: { kind: "member", memberId: "owner" },
+          role: "owner",
+          membershipVersion: 1,
+        },
+      }),
+    { liveKey: async () => null, appToolPolicy: () => null },
+  );
+  const path = (agentId) => "/api/agents/" + agentId + "/automation-causes";
+  const answered = await routes.request(path("agent_known"));
+  assert.equal(answered.status, 200);
+  assert.equal(answered.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await answered.json(), counts);
+  assert.equal((await routes.request(path("agent_gone"))).status, 404);
+  const app = await routes.request(path("agent_known"), {
+    headers: { "X-Oyster-Installation": "notes" },
+  });
+  assert.notEqual(app.status, 200);
+  assert.deepEqual(reads, ["agent_known", "agent_gone"]);
 });

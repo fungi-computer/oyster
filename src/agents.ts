@@ -1055,9 +1055,31 @@ function createAgentRoutes(agents: OysterAgents): Routes<CapabilityEnv> {
           const forwarded = new Request(target, incoming);
           // Only this authenticated member door can attest person-typed input.
           // App RPC sends, channel messages and Agent mail use the host default.
-          forwarded.headers.delete("x-fungi-agent-input-source");
-          if (principal.actor.kind === "member")
+          for (const name of incoming.headers.keys())
+            if (name.startsWith("x-fungi-agent-"))
+              forwarded.headers.delete(name);
+          if (principal.actor.kind === "member" && "role" in principal) {
             forwarded.headers.set("x-fungi-agent-input-source", "person");
+            const author = {
+              kind: "member",
+              id: principal.actor.memberId,
+              name: "Member",
+            };
+            const extensionCommand =
+              incoming.method === "POST" &&
+              /\/extensions\/[^/]+\/commands\/[^/]+$/u.test(path);
+            forwarded.headers.set(
+              "x-fungi-agent-member-meta",
+              JSON.stringify({
+                author: extensionCommand
+                  ? {
+                      ...author,
+                      authority: { kind: "team", role: principal.role },
+                    }
+                  : author,
+              }),
+            );
+          }
           const response = await agents.fetch(agentId, forwarded);
           return response ?? refusal(404, "No such agent");
         },

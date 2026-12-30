@@ -187,6 +187,12 @@ get(input): Promise<
   inputJson: string | null;
   canAnswer: boolean;
   canSetAutoApprove: boolean;
+  outside?: {
+     place: string;
+     author: string;
+     words: string | null;
+     link: string;
+  };
 }
 | null>;
 ```
@@ -226,8 +232,9 @@ readonly `string`[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly `string`[];
 `"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
 `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
 `revision`: `number`; \}; `fingerprint?`: `string` \| `null`; `inputJson`:
-`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \}
-\| `null`\>
+`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`;
+`outside?`: \{ `place`: `string`; `author`: `string`; `words`: `string` \|
+`null`; `link`: `string`; \}; \} \| `null`\>
 
 ###### Implementation of
 
@@ -350,6 +357,12 @@ answer(input): Promise<
      inputJson: string | null;
      canAnswer: boolean;
      canSetAutoApprove: boolean;
+     outside?: {
+        place: string;
+        author: string;
+        words: string | null;
+        link: string;
+     };
   };
 }>>;
 ```
@@ -400,7 +413,9 @@ Record one revision-pinned decision; native policy refusals remain data.
 `"channel_approval_limit"`; `denialNote?`: `string`; `requestedAt`: `number`;
 `expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
 `fingerprint?`: `string` \| `null`; `inputJson`: `string` \| `null`;
-`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; \}; \}\>\>
+`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; `outside?`: \{ `place`:
+`string`; `author`: `string`; `words`: `string` \| `null`; `link`: `string`; \};
+\}; \}\>\>
 
 ###### Implementation of
 

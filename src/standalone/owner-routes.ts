@@ -12,6 +12,7 @@ import { defaultTenant, type TenantScope } from "../tenant.js";
 import { agentDirectoryForScope } from "./agent-directory.js";
 import type { StandaloneAgentsEnv } from "./agents.js";
 import { standaloneAgentComputerRoutes } from "./agent-computers.js";
+import { standaloneAutomationCauseRoutes } from "./automation-causes.js";
 import {
   appSourceOwnerRoutes,
   type AppSourceBindingEnv,
@@ -54,6 +55,16 @@ export function standaloneOwnerRoutes(
       standaloneComputerApiRoutes(registry, (id) => env.COMPUTER.getByName(id)),
     )
     .include(standaloneComputerFleetRoutes(registry, scope.origin))
+    .include(
+      standaloneAutomationCauseRoutes(async (agentId) => {
+        if (!(await withDoorFailures(() => directory().has(agentId))))
+          return null;
+        return await env.AGENTS.getByName(agentId).automationCauses({
+          directoryName: scope.durableName("agents"),
+          tenantId: scope.tenantId,
+        });
+      }),
+    )
     .include(
       standaloneAgentComputerRoutes({
         attach: (principal, command) =>

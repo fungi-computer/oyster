@@ -6,6 +6,7 @@ import * as Result from "effect/Result";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { z } from "zod";
+import { reportCatchFailure } from "@fungi.computer/agar/host-contract";
 
 import { discordSnowflakeSchema } from "./binding.js";
 import { createDiscordInputSchema } from "./discord-binding.js";
@@ -626,6 +627,294 @@ export async function postChannelMessage(
   // 401, 403 and 404: the bot is not allowed in that channel, or it is gone.
   if (response.ok) return "delivered";
   return [401, 403, 404].includes(response.status) ? "gone" : "retry";
+}
+
+/**
+ * Make sure the thread a reply goes to is there and hangs under the followed
+ * channel. A message with no thread yet gets one, which shares its id.
+ */
+export async function openReplyThread(
+  send: typeof fetch,
+  input: Readonly<{
+    parentChannelId: string;
+    sourceMessageId: string;
+    threadId: string;
+    botToken: string;
+  }>,
+): Promise<"ready" | "gone" | "retry"> {
+  const headers = {
+    authorization: `Bot ${input.botToken}`,
+    "content-type": "application/json",
+  };
+  const found = await send(`${DISCORD_API}/channels/${input.threadId}`, {
+    headers,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (found.ok) {
+    const channel = z
+      .object({ parent_id: z.string().nullish() })
+      .safeParse(await found.json());
+    return channel.success && channel.data.parent_id === input.parentChannelId
+      ? "ready"
+      : "gone";
+  }
+  await found.body?.cancel();
+  if (found.status !== 404 || input.threadId !== input.sourceMessageId)
+    return [401, 403, 404].includes(found.status) ? "gone" : "retry";
+  const opened = await send(
+    `${DISCORD_API}/channels/${input.parentChannelId}/messages/${input.sourceMessageId}/threads`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Reply" }),
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
+  await opened.body?.cancel();
+  if (opened.ok) return "ready";
+  return [401, 403, 404].includes(opened.status) ? "gone" : "retry";
+}
+
+/** The reply's Discord id, once the post answered with one. */
+type CreatedReply = { messageId: string | null };
+
+/**
+ * One followed reply into its thread, and what is certain afterwards. Only a
+ * post Discord may still have taken is "unclear".
+ */
+export async function postFollowedReply(
+  send: typeof fetch,
+  input: Readonly<{
+    parentChannelId: string;
+    sourceMessageId: string;
+    threadId: string;
+    content: string;
+    nonce: string;
+    botToken: string;
+    /** Fresh host authority, checked after provider reads and before posting. */
+    maySend: () => boolean;
+  }>,
+): Promise<
+  | Readonly<{ messageId: string | null }>
+  | "unclear"
+  | "gone"
+  | "not_permitted"
+  | "rate_limited"
+  | "unreachable"
+  | "rejected"
+> {
+  let status = 0;
+  const created: CreatedReply = { messageId: null };
+  const watched: typeof fetch = async (url, init) => {
+    if (init?.method === "POST" && !input.maySend())
+      return new Response(null, { status: 404 });
+    const response = await send(url, init);
+    status = response.status;
+    if (init?.method !== "POST" || !response.ok) return response;
+    // Read whole: the caller cancels the body without looking for the id.
+    const body = await response.text();
+    created.messageId = createdMessageId(body);
+    return new Response(body === "" ? null : body, response);
+  };
+  const refusal = () => {
+    if (status === 401 || status === 403) return "not_permitted";
+    return status === 429 ? "rate_limited" : null;
+  };
+  try {
+    if (!input.maySend()) return "gone";
+    const thread = await openReplyThread(watched, input);
+    if (thread !== "ready")
+      return refusal() ?? (thread === "gone" ? "gone" : "unreachable");
+  } catch (cause) {
+    reportCatchFailure("discord-follow.open-thread", cause);
+    return "unreachable";
+  }
+  // A post that throws may have arrived: the caller treats it as unclear.
+  status = 0;
+  created.messageId = null;
+  if (!input.maySend()) return "gone";
+  try {
+    const sent = await postChannelMessage(watched, {
+      channelId: input.threadId,
+      botToken: input.botToken,
+      content: input.content,
+      nonce: input.nonce,
+      withReply: false,
+      mentionUserId: null,
+    });
+    if (sent === "delivered") return { messageId: created.messageId };
+  } catch (cause) {
+    reportCatchFailure("discord-follow.post", cause);
+    return "unclear";
+  }
+  if (status === 404) return "gone";
+  return refusal() ?? (status >= 400 && status < 500 ? "rejected" : "unclear");
+}
+
+const createdSchema = Schema.fromJsonString(
+  Schema.Struct({ id: Schema.String }),
+);
+
+/** The id Discord gave a new message; its absence never undoes the delivery. */
+function createdMessageId(body: string): string | null {
+  const created = Schema.decodeUnknownOption(createdSchema)(body);
+  return created._tag === "None" ? null : created.value.id;
+}
+
+const threadPageSchema = z.array(
+  z.object({
+    id: z.string(),
+    content: z.string(),
+    author: z.object({ id: z.string() }),
+  }),
+);
+const threadPageSize = 100;
+
+/**
+ * Whether the thread already holds this bot's reply. It only reads. "absent"
+ * is said only when the bot is shown to read history there: without that
+ * permission Discord answers with an empty list, not a refusal.
+ */
+export async function findPostedReply(
+  send: typeof fetch,
+  input: Readonly<{
+    parentChannelId: string;
+    sourceMessageId: string;
+    threadId: string;
+    botUserId: string;
+    content: string;
+    botToken: string;
+    /** Replies already counted for other cases. */
+    ignore: readonly string[];
+  }>,
+): Promise<
+  | Readonly<{ messageId: string }>
+  | "absent"
+  | "gone"
+  | "read_not_permitted"
+  | "unreadable"
+> {
+  const read = (path: string) =>
+    send(`${DISCORD_API}/channels/${path}`, {
+      headers: { authorization: `Bot ${input.botToken}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+  const failed = (status: number) =>
+    status === 403 ? "read_not_permitted" : "unreadable";
+  try {
+    // Reading one message is refused outright without history permission.
+    const home =
+      input.threadId === input.sourceMessageId
+        ? input.parentChannelId
+        : input.threadId;
+    const source = await read(`${home}/messages/${input.sourceMessageId}`);
+    await source.body?.cancel();
+    if (source.status === 404) return "gone";
+    if (!source.ok) return failed(source.status);
+    // A reply can only follow the message it answers.
+    const after = (limit: number, id: string) =>
+      read(`${input.threadId}/messages?limit=${String(limit)}&after=${id}`);
+    const page = await after(threadPageSize, input.sourceMessageId);
+    if (!page.ok) {
+      await page.body?.cancel();
+      // No thread means nothing was ever posted in it.
+      return page.status === 404 ? "absent" : failed(page.status);
+    }
+    const messages = threadPageSchema.parse(await page.json());
+    const { content } = followUpBody(input.content, false);
+    const own = messages.find(
+      (message) =>
+        message.author.id === input.botUserId &&
+        message.content === content &&
+        !input.ignore.includes(message.id),
+    );
+    if (own !== undefined) return { messageId: own.id };
+    if (messages.length < threadPageSize) return "absent";
+    // A full page: only a message beyond it leaves the answer unknown.
+    const newest = messages
+      .map((message) => BigInt(message.id))
+      .reduce((high, id) => (id > high ? id : high));
+    const further = await after(1, String(newest));
+    if (!further.ok) {
+      await further.body?.cancel();
+      return failed(further.status);
+    }
+    return threadPageSchema.parse(await further.json()).length === 0
+      ? "absent"
+      : "unreadable";
+  } catch (cause) {
+    reportCatchFailure("discord-follow.find-reply", cause);
+    return "unreadable";
+  }
+}
+
+const namedSchema = z.object({ name: z.string() });
+const writtenSchema = z.object({
+  content: z.string(),
+  author: z.object({
+    username: z.string(),
+    global_name: z.string().nullable().optional(),
+  }),
+});
+
+/**
+ * The names of the server and channel a followed message is in, and the
+ * message itself when asked. It only reads; what cannot be read is left out.
+ */
+export async function readFollowedPlace(
+  send: typeof fetch,
+  input: Readonly<{
+    guildId: string;
+    parentChannelId: string;
+    sourceMessageId: string;
+    threadId: string;
+    botToken: string;
+    withMessage: boolean;
+  }>,
+): Promise<
+  Readonly<{
+    guild?: string;
+    channel?: string;
+    message?: Readonly<{ name: string; words: string }>;
+  }>
+> {
+  const read = async <T>(path: string, schema: z.ZodType<T>) => {
+    try {
+      const response = await send(`${DISCORD_API}/${path}`, {
+        headers: { authorization: `Bot ${input.botToken}` },
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (response.ok) return schema.parse(await response.json());
+      await response.body?.cancel();
+    } catch (cause) {
+      reportCatchFailure("discord-follow.read-place", cause);
+    }
+    return undefined;
+  };
+  const home =
+    input.threadId === input.sourceMessageId
+      ? input.parentChannelId
+      : input.threadId;
+  const [guild, channel, written] = await Promise.all([
+    read(`guilds/${input.guildId}`, namedSchema),
+    read(`channels/${input.parentChannelId}`, namedSchema),
+    input.withMessage
+      ? read(
+          `channels/${home}/messages/${input.sourceMessageId}`,
+          writtenSchema,
+        )
+      : undefined,
+  ]);
+  return {
+    ...(guild !== undefined && { guild: guild.name }),
+    ...(channel !== undefined && { channel: channel.name }),
+    ...(written !== undefined && {
+      message: {
+        name: written.author.global_name ?? written.author.username,
+        words: written.content,
+      },
+    }),
+  };
 }
 
 /**

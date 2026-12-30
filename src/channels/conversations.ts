@@ -1,3 +1,4 @@
+import { outsideCapabilities } from "./outside-access.js";
 import { z } from "zod";
 import {
   authorMeta,
@@ -139,6 +140,16 @@ const inboundEventSchema = z.strictObject({
 /** One verified inbound event. */
 export type InboundEvent = z.infer<typeof inboundEventSchema>;
 
+/** A Discord author keeps one allowance across threads; other edges own their party key. */
+export function channelPartyKey(
+  party: ChannelParty,
+  conversation: string,
+): string {
+  return party.kind === "discord-user"
+    ? JSON.stringify(["discord-user", party.guildId, party.userId])
+    : conversation;
+}
+
 /** Channel events and composer requests do not share the Session owner's key space. */
 export function channelRequestId(bindingId: string, eventId: string): string {
   return `ch:${bindingId}:${eventId}`;
@@ -184,11 +195,14 @@ export type ChannelConversation = Readonly<{
   createdAt: number;
   lastEventAt: number;
   handoff: Handoff;
+  /** A newer Session replaced this one: history only, nobody answers here. */
+  closed?: true;
 }>;
 
 export type ChannelHandoffResult =
   | Readonly<{ kind: "ok"; conversation: ChannelConversation }>
-  | Exclude<HandoffTransition, { kind: "ok" }>;
+  | Exclude<HandoffTransition, { kind: "ok" }>
+  | Readonly<{ kind: "closed" }>;
 type ChannelTakeoverReceipt = Readonly<{
   version: number;
   memberId: string;
@@ -210,6 +224,7 @@ const takeoverRow = z.strictObject({
 export type PendingChannelIntake = Readonly<{
   eventId: string;
   conversation: string;
+  partyKey: string;
   receivedAt: number;
 }>;
 export type ChannelPrecheckDenial =
@@ -352,6 +367,9 @@ const MINUTE_MS = 60_000;
 /** The one conversation every event of a `named` events binding joins. */
 const NAMED_EVENT_CONVERSATION = "events";
 
+// A retired Session keeps its row, so it stays this channel's, under this key.
+const RETIRED = "#closed:";
+
 const conversationRow = z.strictObject({
   binding_id: z.string(),
   conversation: z.string(),
@@ -364,6 +382,7 @@ const conversationRow = z.strictObject({
 });
 const intakeRow = z.strictObject({
   conversation: z.string(),
+  party_key: z.string(),
   session_id: z.string(),
   text: z.string(),
   state: z.enum(["pending", "accepted", "held"]),
@@ -409,7 +428,16 @@ export function createChannelConversations(
   }>,
 ) {
   const { sql } = options;
+  let ready = false;
+  // Before thread intake, every stored Discord conversation had a single author.
+  // SQLite's maintained JSON decoder translates that exact stored representation.
+  const storedPartyKey = `CASE WHEN json_extract(party_json,'$.kind')='discord-user'
+    THEN json_array('discord-user',json_extract(party_json,'$.guildId'),json_extract(party_json,'$.userId'))
+    WHEN instr(conversation,'${RETIRED}')>0
+    THEN substr(conversation,1,instr(conversation,'${RETIRED}')-1)
+    ELSE conversation END`;
   const ensure = () => {
+    if (ready) return;
     sql.exec(`CREATE TABLE IF NOT EXISTS hub_channel_conversations (
       binding_id TEXT NOT NULL,
       conversation TEXT NOT NULL,
@@ -421,10 +449,21 @@ export function createChannelConversations(
       notify_due_at INTEGER,
       PRIMARY KEY (binding_id, conversation)
     ) STRICT`);
+    // Sessions that never ran with the Agent's tools or files.
+    sql.exec(`CREATE TABLE IF NOT EXISTS hub_channel_chat_only_sessions (
+      session_id TEXT PRIMARY KEY
+    ) STRICT`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS hub_channel_conversation_aliases (
+      binding_id TEXT NOT NULL,
+      alias TEXT NOT NULL,
+      conversation TEXT NOT NULL,
+      PRIMARY KEY (binding_id,alias)
+    ) STRICT`);
     sql.exec(`CREATE TABLE IF NOT EXISTS hub_channel_intake (
       binding_id TEXT NOT NULL,
       event_id TEXT NOT NULL,
       conversation TEXT NOT NULL,
+      party_key TEXT NOT NULL,
       session_id TEXT NOT NULL,
       text TEXT NOT NULL,
       state TEXT NOT NULL CHECK (state IN ('pending','accepted','held')),
@@ -433,6 +472,35 @@ export function createChannelConversations(
       body_digest TEXT,
       PRIMARY KEY (binding_id, event_id)
     ) STRICT`);
+    if (
+      !sql
+        .exec("PRAGMA table_info(hub_channel_intake)")
+        .toArray()
+        .some(
+          (raw) =>
+            z.object({ name: z.string() }).parse(raw).name === "party_key",
+        )
+    ) {
+      options.transactionSync(() => {
+        sql.exec(
+          "ALTER TABLE hub_channel_intake ADD COLUMN party_key TEXT NOT NULL DEFAULT ''",
+        );
+        // A row whose conversation is gone keeps its own place, never NULL.
+        sql.exec(`UPDATE hub_channel_intake SET party_key=COALESCE((
+          SELECT ${storedPartyKey} FROM hub_channel_conversations c
+          WHERE c.binding_id=hub_channel_intake.binding_id AND c.conversation=hub_channel_intake.conversation
+        ), conversation)`);
+      });
+    }
+    sql.exec(`CREATE TABLE IF NOT EXISTS hub_channel_parties (
+      binding_id TEXT NOT NULL,
+      party_key TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (binding_id,party_key)
+    ) STRICT`);
+    sql.exec(`INSERT OR IGNORE INTO hub_channel_parties(binding_id,party_key,created_at)
+      SELECT binding_id,${storedPartyKey},MIN(created_at)
+      FROM hub_channel_conversations GROUP BY binding_id,${storedPartyKey}`);
     sql.exec(
       "CREATE UNIQUE INDEX IF NOT EXISTS hub_channel_intake_body_digest ON hub_channel_intake(binding_id, body_digest) WHERE body_digest IS NOT NULL",
     );
@@ -440,7 +508,10 @@ export function createChannelConversations(
       "CREATE INDEX IF NOT EXISTS hub_channel_intake_binding ON hub_channel_intake(binding_id, received_at)",
     );
     sql.exec(
-      "CREATE INDEX IF NOT EXISTS hub_channel_intake_party ON hub_channel_intake(binding_id, conversation, received_at)",
+      "CREATE INDEX IF NOT EXISTS hub_channel_intake_author ON hub_channel_intake(binding_id, party_key, received_at)",
+    );
+    sql.exec(
+      "CREATE INDEX IF NOT EXISTS hub_channel_parties_created ON hub_channel_parties(binding_id,created_at)",
     );
     sql.exec(`CREATE TABLE IF NOT EXISTS hub_channel_bans (
       binding_id TEXT NOT NULL,
@@ -471,6 +542,7 @@ export function createChannelConversations(
       delivered INTEGER NOT NULL CHECK(delivered IN (0,1)),
       PRIMARY KEY (session_id, command_id, kind, reply_id)
     ) STRICT`);
+    ready = true;
   };
 
   const decodeConversation = (
@@ -479,13 +551,14 @@ export function createChannelConversations(
     const party = channelPartySchema.parse(JSON.parse(row.party_json));
     return {
       bindingId: row.binding_id,
-      conversation: row.conversation,
+      conversation: row.conversation.split(RETIRED)[0] ?? row.conversation,
       sessionId: row.session_id,
       party,
       label: partyLabel(party),
       createdAt: row.created_at,
       lastEventAt: row.last_event_at,
       handoff: handoffSchema.parse(JSON.parse(row.handoff_json)),
+      ...(row.conversation.includes(RETIRED) && { closed: true }),
     };
   };
 
@@ -493,8 +566,11 @@ export function createChannelConversations(
     ensure();
     const raw = sql
       .exec(
-        "SELECT * FROM hub_channel_conversations WHERE binding_id=? AND conversation=?",
+        `SELECT * FROM hub_channel_conversations WHERE binding_id=? AND conversation=COALESCE(
+          (SELECT conversation FROM hub_channel_conversation_aliases WHERE binding_id=? AND alias=?),?)`,
         bindingId,
+        bindingId,
+        conversation,
         conversation,
       )
       .toArray()[0];
@@ -540,6 +616,8 @@ export function createChannelConversations(
       existing.party.kind !== "discord-user" ||
       party.kind !== "discord-user" ||
       party.displayName === undefined ||
+      party.userId !== existing.party.userId ||
+      party.guildId !== existing.party.guildId ||
       party.displayName === existing.party.displayName
     )
       return existing;
@@ -550,6 +628,34 @@ export function createChannelConversations(
       existing.sessionId,
     );
     return { ...existing, party: renamed, label: partyLabel(renamed) };
+  };
+
+  const chatOnly = (sessionId: string): boolean =>
+    count(
+      "SELECT COUNT(*) AS count FROM hub_channel_chat_only_sessions WHERE session_id=?",
+      sessionId,
+    ) > 0;
+  const forgetChatOnly = (sessionId: string): void => {
+    sql.exec(
+      "DELETE FROM hub_channel_chat_only_sessions WHERE session_id=?",
+      sessionId,
+    );
+  };
+  /** A conversation's Session id must not be asked for twice. */
+  const lastRetired = (
+    binding: ConversationBinding,
+    conversation: string,
+  ): string | null => {
+    const prefix = `${conversation}${RETIRED}`;
+    const raw = sql
+      .exec(
+        "SELECT session_id FROM hub_channel_conversations WHERE binding_id=? AND substr(conversation,1,?)=? ORDER BY created_at DESC,rowid DESC LIMIT 1",
+        binding.bindingId,
+        prefix.length,
+        prefix,
+      )
+      .toArray()[0];
+    return raw === undefined ? null : sessionIdRow.parse(raw).session_id;
   };
 
   /** Open (or find) the conversation Session without submitting work. */
@@ -564,25 +670,38 @@ export function createChannelConversations(
     if (isBanned(binding.bindingId, conversation))
       return { kind: "denied", reason: "banned" };
     const existing = findConversation(binding.bindingId, conversation);
-    if (existing !== null)
+    const { tools } = outsideCapabilities(binding.outsideAccess, "hub");
+    // Lowering the choice must not leave what an earlier run read in reach:
+    // a Session that had tools is retired. A person holding it keeps it.
+    const stale =
+      existing !== null &&
+      !tools &&
+      existing.handoff.state !== "person" &&
+      !chatOnly(existing.sessionId);
+    if (existing !== null && !stale) {
+      if (tools) forgetChatOnly(existing.sessionId);
       return {
         kind: "open",
         conversation: refreshName(existing, party),
       };
+    }
     const limits = limitsOf(binding);
     const now = options.now();
+    const partyKey = channelPartyKey(party, conversation);
     if (
-      count(
-        "SELECT COUNT(*) AS count FROM hub_channel_conversations WHERE binding_id=? AND created_at>?",
+      newPartyLimited(
         binding.bindingId,
-        now - HOUR_MS,
-      ) >= limits.newPartiesPerHour
+        partyKey,
+        now,
+        limits.newPartiesPerHour,
+      )
     )
       return { kind: "denied", reason: "new_party_limit" };
     // Session creation is idempotent per request id, so a crash between the
     // door and this row leaves nothing to reconcile: the retry finds the same
     // Session.
-    const requestId = `ch:${binding.bindingId}:${conversation}`;
+    const previous = existing?.sessionId ?? lastRetired(binding, conversation);
+    const requestId = `ch:${binding.bindingId}:${conversation}${previous === null ? "" : `:after:${previous}`}`;
     let sessionId: string;
     try {
       sessionId = await options.door.createSession(requestId);
@@ -594,22 +713,72 @@ export function createChannelConversations(
         return { kind: "denied", reason: "unmapped" };
       throw error;
     }
-    options.transactionSync(() => {
+    const stored = options.transactionSync(() => {
+      // A person may have taken over while the new Session was made; they keep
+      // the old one.
+      if (
+        existing !== null &&
+        sessionConversation(existing.sessionId)?.handoff.state === "person"
+      )
+        return true;
+      if (
+        newPartyLimited(
+          binding.bindingId,
+          partyKey,
+          now,
+          limits.newPartiesPerHour,
+        )
+      )
+        return false;
       sql.exec(
-        "INSERT OR IGNORE INTO hub_channel_conversations (binding_id,conversation,session_id,party_json,created_at,last_event_at) VALUES (?,?,?,?,?,?)",
+        "INSERT OR IGNORE INTO hub_channel_parties(binding_id,party_key,created_at) VALUES (?,?,?)",
         binding.bindingId,
-        conversation,
-        sessionId,
-        JSON.stringify(party),
-        now,
+        partyKey,
         now,
       );
+      if (existing !== null)
+        sql.exec(
+          "UPDATE hub_channel_conversations SET conversation=? WHERE session_id=?",
+          `${conversation}${RETIRED}${existing.sessionId}`,
+          existing.sessionId,
+        );
+      if (!tools)
+        sql.exec(
+          "INSERT OR IGNORE INTO hub_channel_chat_only_sessions VALUES (?)",
+          sessionId,
+        );
+      const added = sql
+        .exec(
+          "INSERT OR IGNORE INTO hub_channel_conversations (binding_id,conversation,session_id,party_json,created_at,last_event_at) VALUES (?,?,?,?,?,?) RETURNING session_id",
+          binding.bindingId,
+          conversation,
+          sessionId,
+          JSON.stringify(party),
+          now,
+          now,
+        )
+        .toArray();
+      // A second message may already have moved the request, so it moves once.
+      if (existing === null || added.length === 0) return true;
+      // An open request for a person moves to the new Session: the old one is
+      // history, so nothing there is still owed an answer or a notice.
+      sql.exec(
+        "UPDATE hub_channel_conversations SET (handoff_json,notify_due_at)=(SELECT handoff_json,notify_due_at FROM hub_channel_conversations WHERE session_id=?) WHERE session_id=?",
+        existing.sessionId,
+        sessionId,
+      );
+      sql.exec(
+        "UPDATE hub_channel_conversations SET handoff_json=json_object('state','agent','version',json_extract(handoff_json,'$.version')), notify_due_at=NULL WHERE session_id=?",
+        existing.sessionId,
+      );
+      return true;
     });
+    if (!stored) return { kind: "denied", reason: "new_party_limit" };
     const opened = findConversation(binding.bindingId, conversation);
     if (opened === null) throw new Error("Channel conversation was not stored");
     // The row now names the binding, so run admission is known: deliver tools
     // before any run of this Session can call a tool.
-    options.door.deliverGrants(sessionId);
+    options.door.deliverGrants(opened.sessionId);
     return { kind: "open", conversation: opened };
   };
 
@@ -637,7 +806,32 @@ export function createChannelConversations(
   ): string =>
     binding.selector.provider === "event" && binding.selector.target === "named"
       ? NAMED_EVENT_CONVERSATION
-      : event.conversation;
+      : (findConversation(binding.bindingId, event.conversation)
+          ?.conversation ?? event.conversation);
+
+  /** One host-verified reply thread joins its root Session, never an unrelated report. */
+  const aliasConversation = (
+    bindingId: string,
+    conversation: string,
+    alias: string,
+  ): boolean => {
+    boundedKey.parse(conversation);
+    boundedKey.parse(alias);
+    ensure();
+    return options.transactionSync(() => {
+      const source = findConversation(bindingId, conversation);
+      if (source === null) return false;
+      const existing = findConversation(bindingId, alias);
+      if (existing !== null) return existing.sessionId === source.sessionId;
+      sql.exec(
+        "INSERT INTO hub_channel_conversation_aliases(binding_id,alias,conversation) VALUES (?,?,?)",
+        bindingId,
+        alias,
+        source.conversation,
+      );
+      return true;
+    });
+  };
 
   /**
    * The digest an event is deduped on: only GitHub's, whose delivery id the
@@ -687,20 +881,41 @@ export function createChannelConversations(
       now - MINUTE_MS,
     ) >= binding.selector.eventsPerMinute;
 
+  const newPartyLimited = (
+    bindingId: string,
+    partyKey: string,
+    now: number,
+    limit: number,
+  ): boolean =>
+    sql
+      .exec(
+        "SELECT 1 FROM hub_channel_parties WHERE binding_id=? AND party_key=?",
+        bindingId,
+        partyKey,
+      )
+      .toArray().length === 0 &&
+    count(
+      "SELECT COUNT(*) AS count FROM hub_channel_parties WHERE binding_id=? AND created_at>?",
+      bindingId,
+      now - HOUR_MS,
+    ) >= limit;
+
   /** Read-only admission hint; receive still decides atomically when work arrives. */
   const precheck = (
     bindingId: string,
     conversation: string,
+    partyKey: string,
     pending: readonly PendingChannelIntake[] = [],
+    eventId?: string,
   ): ChannelPrecheckDenial | null => {
     const binding = options.binding(bindingId);
     if (binding === null) return null;
     const hasTables =
       sql
         .exec(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hub_channel_bans','hub_channel_intake','hub_channel_conversations')",
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('hub_channel_bans','hub_channel_intake','hub_channel_conversations','hub_channel_parties')",
         )
-        .toArray().length === 3;
+        .toArray().length === 4;
     const exists = (statement: string, ...args: (string | number)[]) =>
       hasTables && sql.exec(statement, ...args).toArray().length > 0;
     const recordedCount = (statement: string, ...args: (string | number)[]) =>
@@ -713,6 +928,16 @@ export function createChannelConversations(
       )
     )
       return "banned";
+    if (
+      eventId !== undefined &&
+      exists(
+        "SELECT 1 FROM hub_channel_intake WHERE binding_id=? AND event_id=? AND party_key=?",
+        bindingId,
+        eventId,
+        partyKey,
+      )
+    )
+      return null;
     // A delivery may have reached intake before its reply row was attached.
     // Count that event once, including while its Session door is yielding.
     const waiting = pending.filter(
@@ -728,22 +953,21 @@ export function createChannelConversations(
     const limits = limitsOf(binding);
     if (
       recordedCount(
-        "SELECT COUNT(*) AS count FROM hub_channel_intake WHERE binding_id=? AND conversation=? AND received_at>?",
+        "SELECT COUNT(*) AS count FROM hub_channel_intake WHERE binding_id=? AND party_key=? AND received_at>?",
         bindingId,
-        conversation,
+        partyKey,
         now - DAY_MS,
       ) +
         waiting.filter(
           (item) =>
-            item.conversation === conversation &&
-            item.receivedAt > now - DAY_MS,
+            item.partyKey === partyKey && item.receivedAt > now - DAY_MS,
         ).length >=
       limits.messagesPerPartyPerDay
     )
       return "party_daily_limit";
     const partyExists = (party: string) =>
       exists(
-        "SELECT 1 FROM hub_channel_conversations WHERE binding_id=? AND conversation=?",
+        "SELECT 1 FROM hub_channel_parties WHERE binding_id=? AND party_key=?",
         bindingId,
         party,
       );
@@ -751,15 +975,15 @@ export function createChannelConversations(
       waiting
         .filter(
           (item) =>
-            item.receivedAt > now - HOUR_MS && !partyExists(item.conversation),
+            item.receivedAt > now - HOUR_MS && !partyExists(item.partyKey),
         )
-        .map((item) => item.conversation),
+        .map((item) => item.partyKey),
     );
     if (
-      !partyExists(conversation) &&
-      !pendingParties.has(conversation) &&
+      !partyExists(partyKey) &&
+      !pendingParties.has(partyKey) &&
       recordedCount(
-        "SELECT COUNT(*) AS count FROM hub_channel_conversations WHERE binding_id=? AND created_at>?",
+        "SELECT COUNT(*) AS count FROM hub_channel_parties WHERE binding_id=? AND created_at>?",
         bindingId,
         now - HOUR_MS,
       ) +
@@ -803,18 +1027,21 @@ export function createChannelConversations(
 
     const prior = sql
       .exec(
-        "SELECT conversation,session_id,text,state,command_id FROM hub_channel_intake WHERE binding_id=? AND event_id=?",
+        "SELECT conversation,party_key,session_id,text,state,command_id FROM hub_channel_intake WHERE binding_id=? AND event_id=?",
         binding.bindingId,
         event.eventId,
       )
       .toArray()[0];
     const priorIntake = prior === undefined ? null : intakeRow.parse(prior);
+    const partyKey = channelPartyKey(event.party, event.conversation);
     // Visitor bearers own separate conversations. A verified provider-body
     // replay, in contrast, intentionally resolves to its original conversation.
     if (
       priorIntake !== null &&
-      ((event.party.kind === "visitor" &&
-        priorIntake.conversation !== event.conversation) ||
+      ((event.party.kind === "discord-user" &&
+        priorIntake.party_key !== partyKey) ||
+        (event.party.kind === "visitor" &&
+          priorIntake.conversation !== event.conversation) ||
         priorIntake.text !== event.text)
     )
       return { kind: "denied", reason: "event_conflict" };
@@ -837,6 +1064,12 @@ export function createChannelConversations(
       // Refuse a flood before it opens a Session per rejected event.
       if (rateLimited(binding, options.now()))
         return { kind: "denied", reason: "rate_limited" };
+      const denial = precheck(binding.bindingId, event.conversation, partyKey);
+      if (denial !== null)
+        return {
+          kind: "denied",
+          reason: denial === "rate_limited" ? "new_party_limit" : denial,
+        };
       const opened = await open(binding, event.conversation, event.party);
       if (opened.kind === "denied") return opened;
       if (opened.conversation.party.kind !== event.party.kind)
@@ -844,7 +1077,12 @@ export function createChannelConversations(
       sessionId = opened.conversation.sessionId;
       const now = options.now();
       const admitted = options.transactionSync(
-        (): "inserted" | "replay" | "party_daily_limit" | "rate_limited" => {
+        ():
+          | "inserted"
+          | "replay"
+          | "party_daily_limit"
+          | "new_party_limit"
+          | "rate_limited" => {
           // Digests past the window stop blocking, so the same body may be
           // admitted again later.
           sql.exec(
@@ -872,19 +1110,35 @@ export function createChannelConversations(
             return "replay";
           if (
             count(
-              "SELECT COUNT(*) AS count FROM hub_channel_intake WHERE binding_id=? AND conversation=? AND received_at>?",
+              "SELECT COUNT(*) AS count FROM hub_channel_intake WHERE binding_id=? AND party_key=? AND received_at>?",
               binding.bindingId,
-              event.conversation,
+              partyKey,
               now - DAY_MS,
             ) >= limits.messagesPerPartyPerDay
           )
             return "party_daily_limit";
           if (rateLimited(binding, now)) return "rate_limited";
+          if (
+            newPartyLimited(
+              binding.bindingId,
+              partyKey,
+              now,
+              limits.newPartiesPerHour,
+            )
+          )
+            return "new_party_limit";
           sql.exec(
-            "INSERT OR IGNORE INTO hub_channel_intake (binding_id,event_id,conversation,session_id,text,state,command_id,received_at,body_digest) VALUES (?,?,?,?,?,'pending',NULL,?,?)",
+            "INSERT OR IGNORE INTO hub_channel_parties(binding_id,party_key,created_at) VALUES (?,?,?)",
+            binding.bindingId,
+            partyKey,
+            now,
+          );
+          sql.exec(
+            "INSERT OR IGNORE INTO hub_channel_intake (binding_id,event_id,conversation,party_key,session_id,text,state,command_id,received_at,body_digest) VALUES (?,?,?,?,?,?,'pending',NULL,?,?)",
             binding.bindingId,
             event.eventId,
             event.conversation,
+            partyKey,
             sessionId,
             event.text,
             now,
@@ -1023,6 +1277,7 @@ export function createChannelConversations(
     options.transactionSync(() => {
       const current = sessionConversation(sessionId);
       if (current === null) return { kind: "not_found" };
+      if (current.closed) return { kind: "closed" };
       const result = transitionHandoff(current.handoff, event);
       if (result.kind !== "ok") return result;
       const next = handoffSchema.parse(result.handoff);
@@ -1149,14 +1404,19 @@ export function createChannelConversations(
    * new request owes the owner one notification, due now.
    */
   const requestHandoff = (sessionId: string, reason: string) => {
-    const current = sessionConversation(sessionId);
+    const asked = sessionConversation(sessionId);
+    // A run still going in a closed Session asks on the one that replaced it.
+    const current = asked?.closed
+      ? findConversation(asked.bindingId, asked.conversation)
+      : asked;
     if (current === null) return { kind: "not_found" } as const;
-    return changeHandoff(sessionId, {
+    const result = changeHandoff(current.sessionId, {
       kind: "request",
       expectedVersion: current.handoff.version,
       reason,
       at: options.now(),
     });
+    return result.kind === "closed" ? ({ kind: "not_found" } as const) : result;
   };
 
   /** Handoffs whose owner notification is due, oldest first. */
@@ -1265,13 +1525,26 @@ export function createChannelConversations(
     ensure();
     options.transactionSync(() => {
       sql.exec(
-        "DELETE FROM hub_channel_intake WHERE binding_id=? AND conversation=?",
+        "DELETE FROM hub_channel_intake WHERE binding_id=? AND session_id=?",
         conversation.bindingId,
-        conversation.conversation,
+        conversation.sessionId,
       );
       sql.exec(
         "DELETE FROM hub_channel_conversations WHERE session_id=?",
         conversation.sessionId,
+      );
+      sql.exec(
+        "DELETE FROM hub_channel_chat_only_sessions WHERE session_id=?",
+        conversation.sessionId,
+      );
+      // A thread alias outlives a retired Session while its conversation goes on.
+      sql.exec(
+        `DELETE FROM hub_channel_conversation_aliases WHERE binding_id=? AND conversation=?
+        AND NOT EXISTS (SELECT 1 FROM hub_channel_conversations WHERE binding_id=? AND conversation=?)`,
+        conversation.bindingId,
+        conversation.conversation,
+        conversation.bindingId,
+        conversation.conversation,
       );
       sql.exec(
         "DELETE FROM hub_channel_turns WHERE session_id=?",
@@ -1284,6 +1557,14 @@ export function createChannelConversations(
       sql.exec(
         "DELETE FROM hub_channel_takeovers WHERE session_id=?",
         conversation.sessionId,
+      );
+      sql.exec(
+        `DELETE FROM hub_channel_parties WHERE binding_id=?
+        AND party_key NOT IN (SELECT party_key FROM hub_channel_intake WHERE binding_id=?)
+        AND party_key NOT IN (SELECT ${storedPartyKey} FROM hub_channel_conversations WHERE binding_id=?)`,
+        conversation.bindingId,
+        conversation.bindingId,
+        conversation.bindingId,
       );
     });
   };
@@ -1393,6 +1674,7 @@ export function createChannelConversations(
     ensure,
     open,
     receive,
+    aliasConversation,
     precheck,
     /** A visitor bearer may never resolve another conversation's intake key. */
     visitorEventConflict: (

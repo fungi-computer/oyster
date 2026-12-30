@@ -101,6 +101,7 @@ const pendingRow = z.strictObject({
 const pendingIntakeRow = z.strictObject({
   eventId: z.string(),
   conversation: z.string(),
+  partyKey: z.string(),
   receivedAt: z.number().int(),
 });
 const closedRow = z.strictObject({
@@ -336,7 +337,7 @@ export function createDiscordReplies(
       const denied = precheck(
         sql
           .exec(
-            "SELECT interaction_id AS eventId, guild_id || ':' || channel_id || ':' || user_id AS conversation, created_at AS receivedAt FROM oyster_discord_replies WHERE binding_id=? AND state='waiting' AND session_id IS NULL",
+            "SELECT interaction_id AS eventId, guild_id || ':' || channel_id || ':' || user_id AS conversation, json_array('discord-user',guild_id,user_id) AS partyKey, created_at AS receivedAt FROM oyster_discord_replies WHERE binding_id=? AND state='waiting' AND session_id IS NULL",
             bindingId,
           )
           .toArray()

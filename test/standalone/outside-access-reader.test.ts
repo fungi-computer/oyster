@@ -2,17 +2,9 @@ import { DatabaseSync } from "node:sqlite";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { describe, expect, it } from "vitest";
 
-import {
-  createDiscordBindings,
-  updateDiscordInputSchema,
-  createDiscordInputSchema,
-} from "../../src/channels/discord-binding.js";
+import { createDiscordBindings } from "../../src/channels/discord-binding.js";
 import { channelIds } from "../../src/channels/ids.js";
-import {
-  createWebsiteBindings,
-  createWebsiteInputSchema,
-  updateWebsiteInputSchema,
-} from "../../src/channels/web-binding.js";
+import { createWebsiteBindings } from "../../src/channels/web-binding.js";
 
 const choices = [
   undefined,
@@ -107,20 +99,33 @@ describe("a stored outside-access field, as a later release writes it", () => {
     expect(bindings.read(binding.bindingId)?.outsideAccess).toBe(choice);
   });
 
-  it("takes no choice from any create or edit input", () => {
-    for (const schema of [
-      createWebsiteInputSchema,
-      updateWebsiteInputSchema,
-      createDiscordInputSchema,
-      updateDiscordInputSchema,
-    ])
-      expect(
-        schema.safeParse({ outsideAccess: "everything" }).error?.issues,
-      ).toContainEqual(
-        expect.objectContaining({
-          code: "unrecognized_keys",
-          keys: ["outsideAccess"],
-        }),
-      );
+  // A rollback to the reader release has to load exactly what create() writes.
+  it("loads what create() writes", () => {
+    const website = owner(createWebsiteBindings).bindings;
+    const site = website.create(
+      {
+        agentId: "agent_1",
+        selector: { provider: "web", origins: ["https://shop.example"] },
+      },
+      "written",
+    );
+    expect(website.list()).toEqual([
+      expect.objectContaining({
+        bindingId: site.bindingId,
+        outsideAccess: "chat",
+      }),
+    ]);
+    const discord = owner(createDiscordBindings).bindings;
+    discord.create(
+      {
+        agentId: "agent_1",
+        applicationId: "123456789012345678",
+        publicKey: "ab".repeat(32),
+        guildIds: ["223456789012345678"],
+      },
+      "credential",
+      "written",
+    );
+    expect(discord.list()).toMatchObject([{ outsideAccess: "chat" }]);
   });
 });

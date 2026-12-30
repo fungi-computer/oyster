@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import {
+  discoverDiscordBot,
+  verifyDiscordBotChannel,
+} from "../../src/channels/discord-bot.js";
+
+const app = "1234567890123456789";
+const bot = "2234567890123456789";
+const guild = "3234567890123456789";
+const channel = "4234567890123456789";
+const token = "fixture-only-never-a-real-token";
+
+function discord() {
+  let permissions = "309237713920"; // The five ordinary-message/thread permissions.
+  let flags = 1 << 19; // Gateway Message Content Limited.
+  let guilds = [{ id: guild, name: "Garden" }];
+  let actual = { id: channel, guild_id: guild, type: 0 };
+  const calls: string[] = [];
+  const send: typeof fetch = (input, init) =>
+    Promise.resolve().then(() => {
+      const url = new URL(new Request(input).url);
+      calls.push(url.href);
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        `Bot ${token}`,
+      );
+      expect(url.href).not.toContain(token);
+      if (url.pathname.endsWith("/applications/@me"))
+        return Response.json({ id: app, verify_key: "ab".repeat(32), flags });
+      if (url.pathname.endsWith("/users/@me"))
+        return Response.json({ id: bot, username: "Shiitake", bot: true });
+      if (url.pathname.endsWith("/users/@me/guilds"))
+        return Response.json(guilds);
+      if (url.pathname.endsWith(`/members/${bot}`))
+        return Response.json({ user: { id: bot }, roles: [] });
+      if (url.pathname.endsWith("/roles"))
+        return Response.json([{ id: guild, permissions }]);
+      if (url.pathname.endsWith("/channels"))
+        return Response.json([
+          {
+            id: channel,
+            guild_id: guild,
+            name: "help",
+            type: 0,
+            permission_overwrites: [],
+          },
+          {
+            id: "5234567890123456789",
+            guild_id: guild,
+            name: "voice",
+            type: 2,
+            permission_overwrites: [],
+          },
+        ]);
+      if (url.pathname.endsWith(`/channels/${channel}`))
+        return Response.json(actual);
+      throw new Error("Unexpected stand-in Discord endpoint");
+    });
+  return {
+    send,
+    calls,
+    permissions: (value: string) => {
+      permissions = value;
+    },
+    intentOff: () => {
+      flags = 0;
+    },
+    noServers: () => {
+      guilds = [];
+    },
+    channel: (guildId: string, type = 0) => {
+      actual = { id: channel, guild_id: guildId, type };
+    },
+  };
+}
+
+describe("token-only Discord discovery", () => {
+  it("reads bot identity and named servers/text channels without OAuth or storing the token", async () => {
+    const f = discord();
+    const found = await discoverDiscordBot(f.send, { botToken: token });
+    expect(found).toMatchObject({
+      applicationId: app,
+      botUserId: bot,
+      publicKey: "ab".repeat(32),
+      name: "Shiitake",
+      messageContent: true,
+      guildId: guild,
+      guilds: [{ id: guild, name: "Garden" }],
+      channels: [{ id: channel, name: "help" }],
+    });
+    expect(found.channels).toHaveLength(1);
+    expect(JSON.stringify(found)).not.toContain(token);
+    expect(f.calls.some((url) => url.includes("oauth2/token"))).toBe(false);
+  });
+  it("re-reads the exact channel and refuses a different server or non-text channel", async () => {
+    const f = discord();
+    await expect(
+      verifyDiscordBotChannel(f.send, {
+        botToken: token,
+        guildId: guild,
+        channelId: channel,
+      }),
+    ).resolves.toMatchObject({ botUserId: bot });
+    expect(f.calls.some((url) => url.endsWith(`/channels/${channel}`))).toBe(
+      true,
+    );
+    f.channel("9234567890123456789");
+    await expect(
+      verifyDiscordBotChannel(f.send, {
+        botToken: token,
+        guildId: guild,
+        channelId: channel,
+      }),
+    ).rejects.toMatchObject({ code: "wrong_channel" });
+    f.channel(guild, 2);
+    await expect(
+      verifyDiscordBotChannel(f.send, {
+        botToken: token,
+        guildId: guild,
+        channelId: channel,
+      }),
+    ).rejects.toMatchObject({ code: "wrong_channel" });
+  });
+  it("refuses saving when Message Content Intent is off", async () => {
+    const f = discord();
+    f.intentOff();
+    await expect(
+      verifyDiscordBotChannel(f.send, {
+        botToken: token,
+        guildId: guild,
+        channelId: channel,
+      }),
+    ).rejects.toMatchObject({ code: "message_content_disabled" });
+  });
+  it.each([
+    ["0", "view_channel"],
+    ["1024", "send_messages"],
+    ["3072", "read_message_history"],
+    ["68608", "create_public_threads"],
+    ["34359806976", "send_messages_in_threads"],
+  ])("names the missing permission for %s", async (permissions, code) => {
+    const f = discord();
+    f.permissions(permissions);
+    await expect(
+      verifyDiscordBotChannel(f.send, {
+        botToken: token,
+        guildId: guild,
+        channelId: channel,
+      }),
+    ).rejects.toMatchObject({ code });
+  });
+  it("offers a ready bot-only invitation when the bot is in no server", async () => {
+    const f = discord();
+    f.noServers();
+    const found = await discoverDiscordBot(f.send, { botToken: token });
+    expect(found.guilds).toEqual([]);
+    expect(found.channels).toEqual([]);
+    const invitation = new URL(found.invitationUrl);
+    expect(invitation.searchParams.get("client_id")).toBe(app);
+    expect(invitation.searchParams.get("scope")).toBe("bot");
+    expect(invitation.searchParams.get("permissions")).toBe("309237713920");
+    expect(JSON.stringify(found)).not.toContain(token);
+  });
+  it("does not leak transport errors or Discord error bodies", async () => {
+    await expect(
+      discoverDiscordBot(
+        () => Promise.reject(new Error(`Authorization: Bot ${token}`)),
+        { botToken: token },
+      ),
+    ).rejects.toMatchObject({ message: "provider_unavailable" });
+    await expect(
+      discoverDiscordBot(
+        () =>
+          Promise.resolve(
+            Response.json(
+              {
+                message: token,
+              },
+              { status: 401 },
+            ),
+          ),
+        { botToken: token },
+      ),
+    ).rejects.toMatchObject({ message: "invalid_token" });
+  });
+});

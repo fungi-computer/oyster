@@ -1,5 +1,80 @@
 # @fungi.computer/oyster
 
+## 0.107.0
+
+### Minor Changes
+
+- Changes since 0.106.0:
+
+  - fix(hub): attest schedule Resume only from the member door
+  - fix(hub): preserve existing Discord connections in token setup
+  - fix(agents): settle queued mail after a later refusal
+  - fix(agents): restrict unknown-work takeover to private person controls
+  - fix(discord): keep explicit Approve outside automatic credit recovery
+  - fix(discord): reconcile prior sends with the authenticated bot user
+  - fix(agents): retain queued custody and recipient-owned goals
+  - fix(agents): attest person Resume controls across hosts
+  - fix(discord): bound credit recovery to five old questions per channel
+  - fix(discord): explain drafts dropped by an edit during writing
+  - feat(hub): connect and resume own bots through sealed token custody
+  - fix(discord): refund daily places for refused channel intake
+  - fix(discord): fence suspension and withdrawn automatic approval at the post
+  - feat(hub): discover own Discord bots and enforce application custody
+  - fix(discord): recheck following after thread reads before sending
+  - fix(discord): reserve a daily channel ceiling before paid starts and sends
+  - fix(discord): identify AI and fit long drafts before approval
+  - feat(discord): let the owner have a followed channel answer by itself
+  - feat(discord): make an approval show the question and always work or say why
+  - feat(discord): tell the owner of a draft or a failed reply and list cases
+  - fix(oyster): leave the App window to its own refusal
+  - feat(discord): let the Team owner approve a followed reply and post it
+  - fix(oyster): carry the asking work with a workflow report an Agent asked for
+  - fix(oyster): read the asking work on a workflow report
+  - fix(oyster): hold outside work to its channel's choice at every call
+  - fix(channels): upgrade a store that holds a message without its conversation
+  - fix(discord): drop an approval condition that can no longer be false
+  - fix(discord): take "Answer automatically" out of the first version
+  - fix(discord): export the follow modules and use a closed instruction failure
+  - feat(channels): count Discord limits per person and admit followed messages
+  - feat(channels): bind follow output to source events and native approvals
+  - feat(channels): define Discord follow delivery wire
+  - fix(channels): keep the instructions notice out of the first Team page load
+  - feat(oyster): count an Agent's automations by the cause of their work
+  - fix(channels): let a host pass the closed mark through its own parser
+  - fix(channels): close the conversation a lowered channel replaces
+  - fix(channels): treat every outside writer as a stranger to the owner
+  - fix(channels): start afresh when a channel is lowered to chat only
+  - feat(channels): choose outside access without private prompt context
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.62.0
+  - @fungi.computer/approvals@0.9.0
+  - @fungi.computer/braid@0.11.5
+  - @fungi.computer/darkroom@0.17.9
+  - @fungi.computer/mycelium@0.6.52
+  - @fungi.computer/nacre@0.26.0
+  - @fungi.computer/parakeet@0.38.0
+  - @fungi.computer/session-wire@0.3.4
+  - @fungi.computer/shiitake-extensions@0.21.0
+  - @fungi.computer/shiitake@0.36.0
+  - @fungi.computer/computer@0.30.5
+  - @fungi.computer/knapsack@0.6.31
+  - @fungi.computer/workflows-wire@0.8.23
+  - @fungi.computer/veil@0.18.5
+  - @fungi.computer/zookeeper@0.2.28
+  - @fungi.computer/computer-contract@0.7.24
+
 ## 0.106.0
 
 ### Minor Changes

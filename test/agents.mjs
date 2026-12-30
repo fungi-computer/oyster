@@ -20,6 +20,7 @@ const agents = [];
 const createdByRequest = new Map();
 const archived = new Set();
 const forwarded = [];
+const forwardedMemberHeaders = [];
 let approvalWrites = 0;
 let renameWrites = 0;
 let instructionWrites = 0;
@@ -189,6 +190,7 @@ const adapter = {
   fetch: async (agentId, request) => {
     if (!agents.some((agent) => agent.agentId === agentId)) return null;
     forwarded.push(new URL(request.url).pathname);
+    forwardedMemberHeaders.push(Object.fromEntries(request.headers));
     // A Durable Object stub answers like fetch: its headers are immutable.
     return fetch('data:application/json,{"ok":true}');
   },
@@ -303,6 +305,48 @@ for (const path of [
 }
 assert.equal((await call("/agents/agent_1/sessions?limit=5")).status, 200);
 assert.deepEqual(forwarded, ["/sessions"]);
+assert.equal(
+  forwardedMemberHeaders.at(-1)["x-fungi-agent-input-source"],
+  "person",
+);
+assert.deepEqual(
+  JSON.parse(forwardedMemberHeaders.at(-1)["x-fungi-agent-member-meta"]).author,
+  { kind: "member", id: "owner", name: "Member" },
+);
+assert.equal(
+  (
+    await call("/agents/agent_1/sessions/s/extensions/loop/commands/resume", {
+      method: "POST",
+    })
+  ).status,
+  200,
+);
+assert.deepEqual(
+  JSON.parse(forwardedMemberHeaders.at(-1)["x-fungi-agent-member-meta"]).author
+    .authority,
+  { kind: "team", role: "owner" },
+);
+assert.equal(
+  (
+    await call("/agents/agent_1/sessions", {
+      headers: {
+        "x-fungi-agent-input-source": "agent",
+        "x-fungi-agent-member-meta": JSON.stringify({
+          author: { kind: "member", id: "forged", name: "Forged" },
+        }),
+        "x-fungi-agent-extra-authority": "forged",
+      },
+    })
+  ).status,
+  200,
+);
+const sanitized = forwardedMemberHeaders.at(-1);
+assert.equal(sanitized["x-fungi-agent-input-source"], "person");
+assert.equal(sanitized["x-fungi-agent-extra-authority"], undefined);
+assert.notEqual(
+  JSON.parse(sanitized["x-fungi-agent-member-meta"]).author.id,
+  "forged",
+);
 // Starting a conversation forwards to the Agent's own immutable response;
 // the timing middleware still names the request's waits on a copy of it.
 const started = await call("/agents/agent_1/sessions", { method: "POST" });

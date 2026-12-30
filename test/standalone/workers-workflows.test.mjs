@@ -849,10 +849,17 @@ test("an Agent-started run acts as its grantor and reports its ending to the sta
     },
     AGENTS: {
       getByName: (agentId) => ({
-        sendFromApp: async (installationId, sessionId, message) => {
-          sent.push({ agentId, installationId, sessionId, message });
+        sendFromApp: async (
+          installationId,
+          sessionId,
+          message,
+          originWorks,
+        ) => {
+          const report = { agentId, installationId, sessionId, message };
+          sent.push({ ...report, originWorks });
           return { status: "accepted", commandId: "command_one" };
         },
+        workingCommand: async (sessionId) => `asking-in-${sessionId}`,
       }),
     },
   });
@@ -905,6 +912,10 @@ test("an Agent-started run acts as its grantor and reports its ending to the sta
   assert.equal(sent[0].agentId, "agent_one");
   assert.equal(sent[0].installationId, "trellis");
   assert.equal(sent[0].sessionId, "session_one");
+  // The report carries the work that asked, so it gets that work's limits.
+  assert.deepEqual(sent[0].originWorks, [
+    { sessionId: "session_one", commandId: "asking-in-session_one" },
+  ]);
   assert.equal(sent[0].message.delivery, "followUp");
   assert.equal(
     sent[0].message.requestId,
@@ -933,6 +944,8 @@ test("an Agent-started run acts as its grantor and reports its ending to the sta
   assert.equal(sent.length, 2);
   assert.equal(sent[1].agentId, "agent_one");
   assert.equal(sent[1].sessionId, "session_reports");
+  // A member's own report names no asking work and keeps their tools.
+  assert.equal(sent[1].originWorks, undefined);
   assert.match(sent[1].message.text, /failed: boom/);
   // A chat on an Agent this Oyster does not have is refused at start.
   assert.deepEqual(

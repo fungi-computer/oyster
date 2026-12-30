@@ -255,6 +255,81 @@ return {before, read, found, ran};`;
         );
       },
     );
+    await t.test(
+      "without a caller Home, standalone recipients adopt default and named delegated goals, but not goal: false",
+      async () => {
+        const helper = await owner("/agents", {
+          name: "Goal recipient",
+          requestId: "standalone-goal-recipient",
+        });
+        const recipient = createSessionClient({
+          baseUrl: `${host.origin}/agents/${helper.agentId}`,
+          fetch: (input, init) => {
+            const request = new Request(input, init);
+            for (const [name, value] of Object.entries(headers))
+              request.headers.set(name, value);
+            return fetch(request);
+          },
+        });
+        try {
+          for (const [label, goal] of [
+            ["default", undefined],
+            ["named", "Keep the delegated objective"],
+            ["disabled", false],
+          ]) {
+            const before = new Set(
+              (await recipient.listSessions()).sessions.map(
+                ({ sessionId }) => sessionId,
+              ),
+            );
+            const text = `Standalone delegated work: ${label}`;
+            const input = {
+              agentId: helper.agentId,
+              requestId: `standalone-goal-${label}`,
+              delivery: "followUp",
+              text,
+              goal,
+            };
+            const receipt = await value(
+              `return await agents.send(${JSON.stringify(input)});`,
+            );
+            assert.equal(receipt.status, "accepted", JSON.stringify(receipt));
+            const sessions = (await recipient.listSessions()).sessions.filter(
+              ({ sessionId }) => !before.has(sessionId),
+            );
+            assert.equal(sessions.length, 1, JSON.stringify(sessions));
+            const target = recipient.session(sessions[0].sessionId);
+            const snapshot = await target.read();
+            const adopted = snapshot.extensions.goal?.value?.goal;
+            if (goal === false) assert.ok(adopted == null);
+            else {
+              assert.equal(adopted?.objective, goal ?? text);
+              await target.extension("goal").call("pause", {});
+            }
+            assert.deepEqual(
+              await value(
+                `return await agents.send(${JSON.stringify(input)});`,
+              ),
+              receipt,
+            );
+            assert.equal(
+              (await recipient.listSessions()).sessions.length,
+              before.size + 1,
+              "retry creates no second recipient conversation",
+            );
+            assert.equal(
+              (await target.read()).messages.filter(
+                ({ value }) => value.role === "user" && value.content === text,
+              ).length,
+              1,
+              "the adopted goal does not enqueue the letter twice",
+            );
+          }
+        } finally {
+          await recipient.close();
+        }
+      },
+    );
   } finally {
     try {
       await client?.close();

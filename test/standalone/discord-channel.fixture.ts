@@ -107,6 +107,7 @@ export function discordDirectoryFixture(
   return {
     directory,
     agent,
+    db,
     kv,
     env,
     /** Every byte the directory persisted, for secret-leak checks. */
@@ -134,6 +135,9 @@ export const heldRun = "HOLD";
 export const heldLongRun = "HOLD_LONG";
 /** A scripted reply that makes the run fail the way the host words it. */
 export const failedRun = (code: string) => `FAIL:${code}`;
+
+/** An Agent the fixture can drive and dispose of. */
+export type FixtureAgent = StandaloneAgentBase & { close(): Promise<void> };
 
 /** The production Agent over a real store; only the model is a fixture. */
 export class DiscordFixtureAgent extends StandaloneAgentBase {
@@ -266,7 +270,13 @@ export type DiscordCall = Readonly<{
  * Only Discord itself is stubbed: the global `fetch` records every call.
  */
 export async function discordWorld(
-  options: Readonly<{ replies?: readonly string[] }> = {},
+  options: Readonly<{
+    replies?: readonly string[];
+    agent?: new (
+      state: DurableObjectState,
+      env: ReturnType<typeof agentEnv>,
+    ) => FixtureAgent;
+  }> = {},
 ) {
   discordReplies = options.replies ?? defaultReplies;
   held = new Promise((resolve) => {
@@ -277,7 +287,7 @@ export async function discordWorld(
     credentialKey,
     publicKey: key.publicKey,
   });
-  const agents = new Map<string, DiscordFixtureAgent>();
+  const agents = new Map<string, FixtureAgent>();
   const stopAlarms = new Map<string, () => void>();
   const stores = new Map<
     string,
@@ -286,6 +296,8 @@ export async function discordWorld(
   const databases: DatabaseSync[] = [];
   const tasks: Promise<unknown>[] = [];
   const env = agentEnv();
+  // The directory reaches the same Agents the edge does.
+  Object.defineProperty(base.env, "AGENTS", { get: () => env.AGENTS });
   for (const [property, value] of Object.entries({
     OYSTER_ORIGIN: origin,
     OYSTER_OWNER_NAME: "owner",
@@ -301,10 +313,16 @@ export async function discordWorld(
           const db = new DatabaseSync(":memory:");
           databases.push(db);
           const state = agentDurableObjectState(() => 0);
+          const values = new Map<string, Schema.Json>();
           Object.defineProperty(state, "storage", {
             value: {
               ...state.storage,
               ...cloudflareStorageFixture(fromNodeSqlite(db)),
+              get: (key: string) => Promise.resolve(values.get(key)),
+              put: (key: string, value: Schema.Json) => {
+                values.set(key, value);
+                return Promise.resolve();
+              },
             },
           });
           Object.defineProperty(state, "id", {
@@ -318,7 +336,10 @@ export async function discordWorld(
           store = { db, state };
           stores.set(name, store);
         }
-        const agent = new DiscordFixtureAgent(store.state, env);
+        const agent = new (options.agent ?? DiscordFixtureAgent)(
+          store.state,
+          env,
+        );
         stopAlarms.set(
           name,
           deliverCloudflareAlarms(store.state, () => agent.alarm()),
@@ -468,7 +489,7 @@ export async function discordWorld(
           .all(),
       ),
     /** The Agent is evicted: a fresh instance wakes over the same store. */
-    restartAgent: async (): Promise<DiscordFixtureAgent> => {
+    restartAgent: async (): Promise<FixtureAgent> => {
       const name = created.agentId;
       stopAlarms.get(name)?.();
       stopAlarms.delete(name);
@@ -479,11 +500,17 @@ export async function discordWorld(
       if (reopened === undefined) throw new Error("The Agent never reopened");
       return reopened;
     },
-    agentFor: (): DiscordFixtureAgent => {
+    agentFor: (): FixtureAgent => {
       env.AGENTS.getByName(created.agentId);
       const agent = agents.get(created.agentId);
       if (agent === undefined) throw new Error("The Agent never opened");
       return agent;
+    },
+    /** The already-open Agent's real store; never creates a second owner. */
+    agentDb: () => {
+      const store = stores.get(created.agentId);
+      if (store === undefined) throw new Error("The Agent never opened");
+      return store.db;
     },
     /** The directory as the owner's controls reach it: every call is a promise. */
     door: (): DiscordDirectoryDoor => ({

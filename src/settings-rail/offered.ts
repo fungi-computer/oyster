@@ -33,6 +33,7 @@ export const questions: readonly string[] = [
   appPermissionActions.remove.name,
   appPermissionActions.addBack.name,
   channelsActions.addDiscordApplication.name,
+  channelsActions.outsideAccess.name,
   connectionsActions.addService.name,
   vaultActions.addModelKey.name,
   vaultActions.addSecret.name,

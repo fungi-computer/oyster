@@ -2,9 +2,9 @@ import type { ConversationBinding } from "./binding.js";
 
 /**
  * Whether one Session of an Agent may run, and under which channel binding.
- * A channel never narrows or widens the Agent's own tools and permissions; it
- * only admits or refuses the run. A missing, suspended or unreadable binding
- * denies the run.
+ * This decision only admits or refuses: a missing, suspended or unreadable
+ * binding denies the run. What the people on a channel may do with the Agent
+ * is the binding's `outsideAccess`, which each host applies to its tools.
  */
 export type ChannelRunDecision<B extends ConversationBinding> =
   | Readonly<{ kind: "private" }>

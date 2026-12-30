@@ -375,6 +375,7 @@ async function fixture(
       : { ...hostWithoutKeys, keys: { live: keyOptions.live } };
   const authorityOptions = {
     lifecycleMember,
+    askingWorks: () => Promise.resolve([null]),
     admitDelivery: (_memberId: string, delivery: { agentId: string }) =>
       Promise.resolve(delivery.agentId === "agent_reports"),
     authority: () =>

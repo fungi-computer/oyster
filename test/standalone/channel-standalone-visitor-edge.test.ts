@@ -384,8 +384,8 @@ it("gives a visitor's Session the Agent's own Computer while its website is acti
     const options = await agent.options();
     if (options.tools === undefined || !("sources" in options.tools))
       throw new Error("The real Agent has no capability sources");
-    // The channel decides admission only; the Agent's own grants are untouched.
-    expect(options.tools.access).toBeUndefined();
+    // Every built-in tool needs a grant delivered to the Session.
+    expect(options.tools.access?.required).toContain("botanical-session-goal");
     const computer = options.tools.sources?.find(
       (source) => source.id === "agent-computers",
     );

@@ -346,6 +346,8 @@ export function createComputerSkillSource(
      * skill of the same name wins and discovery records the collision.
      */
     platform: readonly PlatformSkillName[];
+    /** Whether this Session is offered the built-in skills; absent means yes. */
+    builtIns?: ((sessionId: string) => boolean | Promise<boolean>) | undefined;
     /** Resolve this accepted work's current host-owned guidance audience. */
     memberGuidance: (sessionId: string, commandId: string) => Promise<boolean>;
   }>,
@@ -430,10 +432,11 @@ export function createComputerSkillSource(
           location: path,
         });
     }
+    const builtIns = (await options.builtIns?.(sessionId)) ?? true;
+    const platform = builtIns ? options.platform : [];
     const setup =
-      !options.platform.includes("setup-fungi") ||
-      (await setupAllowed(request));
-    for (const name of options.platform) {
+      !platform.includes("setup-fungi") || (await setupAllowed(request));
+    for (const name of platform) {
       if (name === "setup-fungi" && !setup) continue;
       const path = `${name}/SKILL.md`;
       const skillPath = `${builtInDirectory(name)}/SKILL.md`;

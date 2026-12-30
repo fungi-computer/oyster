@@ -168,6 +168,8 @@ export abstract class StandaloneWorkflowRunsBase<
             });
           },
           admitDelivery,
+          askingWorks: (agentId, sessionId) =>
+            this.askingWorks(agentId, sessionId),
         });
       const triggersFor = (libraryId: string) => {
         const authority = createStandaloneWorkflowRootAuthority({
@@ -601,10 +603,37 @@ export abstract class StandaloneWorkflowRunsBase<
       }),
     );
   }
+  /** The command the Agent's Session is on; unnamed, nobody can place it. */
+  private async askingWorks(agentId: string, sessionId: string) {
+    const commandId =
+      await this.env.AGENTS.getByName(agentId).workingCommand(sessionId);
+    return [commandId === null ? null : { sessionId, commandId }];
+  }
+
+  /** An Agent's trigger reports with the limits of the work that armed it. */
+  private async armedTarget(
+    facts: InvocationFacts,
+    input: TriggerArmTarget,
+  ): Promise<TriggerArmTarget> {
+    if (input.delivery === undefined || facts.subject.kind !== "call")
+      return input;
+    const delivery = {
+      agentId: input.delivery.agentId,
+      sessionId: input.delivery.sessionId,
+    };
+    const { actor } = facts.subject.context;
+    if (actor.kind !== "agent") return { ...input, delivery };
+    const originWorks =
+      facts.subject.sessionId === undefined
+        ? [null]
+        : await this.askingWorks(actor.agentId, facts.subject.sessionId);
+    return { ...input, delivery: { ...delivery, originWorks } };
+  }
+
   async armSchedule(facts: InvocationFacts, input: TriggerArmTarget) {
     return (await this.library(facts, "armSchedule")).schedules.arm(
       facts,
-      input,
+      await this.armedTarget(facts, input),
     );
   }
   async disarmSchedule(facts: InvocationFacts, input: ScheduleDisarmInput) {
@@ -634,7 +663,7 @@ export abstract class StandaloneWorkflowRunsBase<
   async armEventTrigger(facts: InvocationFacts, input: TriggerArmTarget) {
     return (await this.library(facts, "armEventTrigger")).events.arm(
       facts,
-      input,
+      await this.armedTarget(facts, input),
     );
   }
   async disarmEventTrigger(facts: InvocationFacts, input: EventDisarmInput) {
@@ -836,6 +865,7 @@ export abstract class StandaloneWorkflowRunsBase<
           text: workflowRunReport(run.plan.definition.title, runId, ending),
           delivery: "followUp",
         },
+        delivery.originWorks,
       );
     } catch (cause) {
       console.error("Workflow run report was not delivered", runId, cause);

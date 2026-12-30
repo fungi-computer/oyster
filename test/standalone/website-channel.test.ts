@@ -149,6 +149,8 @@ function fixture(
           value: {
             ...state.storage,
             ...cloudflareStorageFixture(fromNodeSqlite(db)),
+            // No first conversation is kept for this Agent.
+            get: () => Promise.resolve(undefined),
           },
         });
         Object.defineProperty(state, "id", {
@@ -476,7 +478,16 @@ describe("a website visitor's conversation", () => {
       { role: "visitor", text: "Do you sell ferns?" },
       { role: "agent", text: "The fern is fine" },
     ]);
-    // The visitor's Session adds the owner's persona to the Agent's own brief.
+    // Chat only, a new channel's default, carries the persona without the
+    // Agent's own brief; a visitor with the Agent's tools gets both.
+    const chat = await agent.instructionsFor(mine.sessionId);
+    expect(chat.text).not.toContain("OWNER SECRET BRIEF");
+    expect(chat.text).toContain("Sell ferns kindly.");
+    const opened = await f.directory.websiteUpdate(owner, f.binding.bindingId, {
+      expectedVersion: f.binding.authorityVersion,
+      outsideAccess: "everything",
+    });
+    if ("error" in opened) throw new Error(opened.error);
     const instructions = await agent.instructionsFor(mine.sessionId);
     expect(instructions.text).toContain("OWNER SECRET BRIEF");
     expect(instructions.text).toContain("Sell ferns kindly.");
@@ -503,8 +514,8 @@ describe("the Agent a website runs on", () => {
     const options = await agent.options();
     if (options.tools === undefined || !("sources" in options.tools))
       throw new Error("The Agent has no capability sources");
-    // The channel admits or refuses a run; it never changes the Agent's grants.
-    expect(options.tools.access).toBeUndefined();
+    // Every built-in tool needs a grant delivered to the Session.
+    expect(options.tools.access?.required).toContain("botanical-session-goal");
     agent.ensureConversations();
     const visitorId = channelIds.visitor.generate();
     sql.sql.exec(
@@ -531,6 +542,13 @@ describe("the Agent a website runs on", () => {
       }
       return verdicts;
     };
+    // A new channel is chat only until the owner opens the Agent's tools.
+    expect(await denied("visitor-session")).not.toContain(false);
+    const opened = await f.directory.websiteUpdate(owner, f.binding.bindingId, {
+      expectedVersion: f.binding.authorityVersion,
+      outsideAccess: "everything",
+    });
+    if ("error" in opened) throw new Error(opened.error);
     expect(await denied("visitor-session")).not.toContain(true);
     expect(await denied("owner-session")).not.toContain(true);
     const source = options.instructions;
@@ -556,7 +574,7 @@ describe("the Agent a website runs on", () => {
     }
     expect(visitorText).toContain("personal Oyster");
     const paused = await f.directory.websiteUpdate(owner, f.binding.bindingId, {
-      expectedVersion: f.binding.authorityVersion,
+      expectedVersion: opened.authorityVersion,
       lifecycle: "suspended",
     });
     if ("error" in paused) throw new Error(paused.error);

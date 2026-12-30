@@ -1,0 +1,518 @@
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, expect, it } from "vitest";
+import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
+import { ApprovalLedger } from "@fungi.computer/approvals";
+import {
+  DiscordFollowOutput,
+  followBlockedWords,
+  followSendWords,
+  type FollowOutputBinding,
+  type FollowOutputPorts,
+  type FollowReply,
+} from "../../src/channels/discord-follow-output.js";
+
+const databases: DatabaseSync[] = [];
+afterEach(() => {
+  for (const database of databases.splice(0)) database.close();
+});
+const event = {
+  bindingId: "binding-one",
+  sessionId: "session-one",
+  sourceMessageId: "100000000000000001",
+  authorId: "100000000000000007",
+  applicationId: "100000000000000002",
+  guildId: "100000000000000003",
+  parentChannelId: "100000000000000004",
+  threadId: "100000000000000001",
+  authorityVersion: 1,
+  receivedAt: Date.parse("2026-12-30T06:00:00Z"),
+};
+const owner = {
+  kind: "human" as const,
+  memberId: "owner-one",
+  role: "owner" as const,
+  actingForAgent: false,
+  mayUseOperation: true,
+};
+const draftText = "Please retry the download. We have not verified a fix yet.";
+const output = {
+  bindingId: event.bindingId,
+  sessionId: event.sessionId,
+  sourceMessageId: event.sourceMessageId,
+  threadId: event.threadId,
+  draftText,
+};
+
+function world(
+  send?: FollowOutputPorts["sendReply"],
+  find?: FollowOutputPorts["findReply"],
+) {
+  const database = new DatabaseSync(":memory:");
+  databases.push(database);
+  const storage = fromNodeSqlite(database);
+  let now = event.receivedAt + 1000;
+  const ledger = new ApprovalLedger({
+    owner: storage,
+    home: { kind: "team", id: "ordinary-team" },
+    now: () => now,
+  });
+  let binding: FollowOutputBinding = {
+    agentId: "ordinary-agent",
+    applicationId: event.applicationId,
+    guildId: event.guildId,
+    parentChannelId: event.parentChannelId,
+    authorityVersion: 1,
+    lifecycle: "active",
+    enabled: true,
+    approval: "required",
+    retentionDays: 7 as const,
+  };
+  const replies: FollowReply[] = [];
+  const build = () =>
+    new DiscordFollowOutput({
+      storage,
+      ledger,
+      now: () => now,
+      current: () => Promise.resolve(binding),
+      redact: (text: string) => Promise.resolve(text),
+      sendReply:
+        send ??
+        ((_bindingId, reply) => {
+          replies.push(reply);
+          return Promise.resolve({ messageId: "200000000000000001" });
+        }),
+      findReply: find ?? (() => Promise.resolve("unreadable" as const)),
+      halted: () => Promise.resolve(null),
+    });
+  return {
+    database,
+    ledger,
+    replies,
+    build,
+    edit: (change: Partial<FollowOutputBinding>) => {
+      binding = { ...binding, authorityVersion: 2, ...change };
+    },
+    pause: () => {
+      binding = { ...binding, lifecycle: "suspended" };
+    },
+    later: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+async function filed(w: ReturnType<typeof world>) {
+  const follow = w.build();
+  const { approvalId } = await follow
+    .portsFor(event)
+    .recordFollowOutput(output);
+  if (approvalId === undefined) throw new Error("Missing request");
+  return { follow, approvalId };
+}
+
+async function answer(
+  w: ReturnType<typeof world>,
+  recordId: string,
+  decision: "approve" | "deny",
+) {
+  const review = await w.ledger.review(recordId, owner);
+  if (review.kind !== "review") return review;
+  return w.ledger.answer(
+    {
+      recordId,
+      decision,
+      expectedRevision: review.record.revision,
+      fingerprint: review.fingerprint,
+    },
+    owner,
+  );
+}
+
+it("shows exactly the text an approval posts, and posts it once", async () => {
+  const w = world();
+  const { follow, approvalId } = await filed(w);
+  const review = await w.ledger.review(approvalId, owner);
+  if (review.kind !== "review") throw new Error("Missing review");
+  expect(review.inputJson).not.toContain(draftText);
+  expect(await follow.shown(approvalId, review.inputJson)).toEqual({
+    text: draftText,
+    event,
+  });
+  expect(w.replies).toEqual([]);
+  await answer(w, approvalId, "approve");
+  // Recreate the owner over durable state, not an in-memory decision.
+  const restarted = w.build();
+  expect(await w.ledger.apply(approvalId, restarted.applyHost)).toMatchObject({
+    kind: "applied",
+  });
+  await w.ledger.apply(approvalId, restarted.applyHost);
+  await answer(w, approvalId, "approve");
+  expect(w.replies).toEqual([
+    {
+      approvedBy: "person",
+      applicationId: event.applicationId,
+      parentChannelId: event.parentChannelId,
+      sourceMessageId: event.sourceMessageId,
+      threadId: event.threadId,
+      content: draftText,
+      nonce: w.replies[0]?.nonce,
+    },
+  ]);
+  expect(w.replies[0]?.nonce).toMatch(/^f/u);
+});
+
+it("posts nothing when the owner denies", async () => {
+  const w = world();
+  const { follow, approvalId } = await filed(w);
+  await answer(w, approvalId, "deny");
+  await w.ledger.apply(approvalId, follow.applyHost);
+  expect(w.ledger.get(approvalId)?.state).toBe("denied");
+  expect(w.replies).toEqual([]);
+});
+
+it("refuses a draft that is no longer the one shown", async () => {
+  const w = world();
+  const { follow, approvalId } = await filed(w);
+  const review = await w.ledger.review(approvalId, owner);
+  if (review.kind !== "review") throw new Error("Missing review");
+  await answer(w, approvalId, "approve");
+  w.database.exec(
+    "UPDATE discord_follow_output_events SET payload_json=json_set(payload_json,'$.output.draftText','Changed after it was shown')",
+  );
+  expect(await follow.shown(approvalId, review.inputJson)).toBeNull();
+  expect(await w.ledger.apply(approvalId, follow.applyHost)).toMatchObject({
+    kind: "refused",
+  });
+  expect(w.replies).toEqual([]);
+});
+
+it("posts nothing once the draft expired", async () => {
+  const w = world();
+  const { follow, approvalId } = await filed(w);
+  w.later(25 * 60 * 60_000);
+  w.ledger.expirePending();
+  expect(await answer(w, approvalId, "approve")).toMatchObject({
+    kind: "refused",
+    reason: "expired",
+  });
+  await w.ledger.apply(approvalId, follow.applyHost);
+  expect(w.replies).toEqual([]);
+});
+
+it("removes the text when retention ends and refuses a repeat", async () => {
+  const w = world();
+  const { follow, approvalId } = await filed(w);
+  expect(follow.nextSweepAt()).toBe(event.receivedAt + 7 * 86_400_000);
+  w.later(8 * 86_400_000);
+  expect(follow.sweep()).toBe(1);
+  expect(follow.nextSweepAt()).toBeNull();
+  expect(await follow.shown(approvalId, "{}")).toBeNull();
+  await expect(
+    follow.portsFor(event).recordFollowOutput(output),
+  ).rejects.toThrow("retention");
+});
+
+it("makes one case and one request for the same event twice", async () => {
+  const w = world();
+  const follow = w.build();
+  const results = await Promise.all([
+    follow.portsFor(event).recordFollowOutput(output),
+    follow.portsFor(event).recordFollowOutput(output),
+  ]);
+  expect(results[0]).toEqual(results[1]);
+});
+
+it("rechecks a pause between owner approval and dispatch", async () => {
+  const w = world();
+  const { follow, approvalId } = await filed(w);
+  await answer(w, approvalId, "approve");
+  w.pause();
+  expect(await w.ledger.apply(approvalId, follow.applyHost)).toMatchObject({
+    kind: "refused",
+  });
+  expect(w.replies).toEqual([]);
+});
+
+it("never posts a second time after an unclear answer from Discord", async () => {
+  let posts = 0;
+  const w = world(() => {
+    posts++;
+    return Promise.resolve("unclear" as const);
+  });
+  const { follow, approvalId } = await filed(w);
+  await answer(w, approvalId, "approve");
+  await w.ledger.apply(approvalId, follow.applyHost);
+  await w.ledger.apply(approvalId, follow.applyHost);
+  expect(posts).toBe(1);
+  expect(w.ledger.get(approvalId)?.state).toBe("outcome_unknown");
+});
+
+const delivered = { messageId: "200000000000000001" };
+type Send = Awaited<ReturnType<FollowOutputPorts["sendReply"]>>;
+type Find = Awaited<ReturnType<FollowOutputPorts["findReply"]>>;
+
+/** A Discord that answers each send and thread read in the order given. */
+function scripted(sends: readonly Send[], finds: readonly Find[] = []) {
+  const posted: FollowReply[] = [];
+  const reads: FollowReply[] = [];
+  let send = 0;
+  let find = 0;
+  const w = world(
+    (_bindingId, reply) => {
+      posted.push(reply);
+      return Promise.resolve(sends[send++] ?? delivered);
+    },
+    (_bindingId, reply) => {
+      reads.push(reply);
+      return Promise.resolve(finds[find++] ?? "unreadable");
+    },
+  );
+  return { w, posted, reads };
+}
+
+/** Approve the standing card, apply it, and raise what the failure owes. */
+async function approveAndSend(
+  w: ReturnType<typeof world>,
+  follow: DiscordFollowOutput,
+  recordId: string,
+) {
+  await answer(w, recordId, "approve");
+  await w.ledger.apply(recordId, follow.applyHost);
+  return follow.raiseAgain();
+}
+
+async function card(
+  w: ReturnType<typeof world>,
+  follow: DiscordFollowOutput,
+  recordId: string,
+) {
+  const review = await w.ledger.review(recordId, owner);
+  if (review.kind !== "review") throw new Error("Missing review");
+  return follow.shown(recordId, review.inputJson);
+}
+
+it("raises a second card with the same text after a definite refusal, and posts once", async () => {
+  const { w, posted, reads } = scripted(["not_permitted", delivered]);
+  const { follow, approvalId } = await filed(w);
+  const [next] = await approveAndSend(w, follow, approvalId);
+  if (next === undefined) throw new Error("No second card");
+  expect(w.ledger.get(approvalId)).toMatchObject({
+    state: "denied",
+    refusalDetail: followSendWords.not_permitted,
+  });
+  expect(next.description.summary).toBe(
+    `Try 2 for the same message and the same text. ${followSendWords.not_permitted}`,
+  );
+  expect(await card(w, follow, next.recordId)).toMatchObject({
+    text: draftText,
+  });
+  // The first approval is spent: approving or applying it again posts nothing.
+  await answer(w, approvalId, "approve");
+  await w.ledger.apply(approvalId, follow.applyHost);
+  expect(await approveAndSend(w, follow, next.recordId)).toEqual([]);
+  expect(posted.map((reply) => reply.content)).toEqual([draftText, draftText]);
+  expect(reads).toEqual([]);
+  expect(w.ledger.get(next.recordId)).toMatchObject({ state: "applied" });
+});
+
+it("records an unclear send as delivered when the thread already holds it", async () => {
+  const { w, posted, reads } = scripted(["unclear"], [delivered]);
+  const { follow, approvalId } = await filed(w);
+  const [next] = await approveAndSend(w, follow, approvalId);
+  if (next === undefined) throw new Error("No second card");
+  expect(w.ledger.get(approvalId)).toMatchObject({ state: "outcome_unknown" });
+  expect(next.description.summary).toContain(followSendWords.unclear);
+  expect(await card(w, follow, next.recordId)).toMatchObject({
+    text: draftText,
+  });
+  await approveAndSend(w, follow, next.recordId);
+  expect(reads).toHaveLength(1);
+  expect(posted).toHaveLength(1);
+  expect(w.ledger.get(next.recordId)).toMatchObject({ state: "applied" });
+});
+
+it("posts once after an unclear send only when the thread read finds nothing", async () => {
+  const { w, posted, reads } = scripted(["unclear", delivered], ["absent"]);
+  const { follow, approvalId } = await filed(w);
+  const [next] = await approveAndSend(w, follow, approvalId);
+  if (next === undefined) throw new Error("No second card");
+  expect(await approveAndSend(w, follow, next.recordId)).toEqual([]);
+  expect(reads).toHaveLength(1);
+  expect(posted).toHaveLength(2);
+  expect(w.ledger.get(next.recordId)).toMatchObject({ state: "applied" });
+});
+
+it.each(["unreadable", "read_not_permitted"] as const)(
+  "posts nothing when the thread cannot be checked: %s",
+  async (failure) => {
+    const { w, posted } = scripted(["unclear"], [failure, "absent"]);
+    const { follow, approvalId } = await filed(w);
+    const [second] = await approveAndSend(w, follow, approvalId);
+    if (second === undefined) throw new Error("No second card");
+    const [third] = await approveAndSend(w, follow, second.recordId);
+    if (third === undefined) throw new Error("No third card");
+    expect(posted).toHaveLength(1);
+    expect(w.ledger.get(second.recordId)).toMatchObject({
+      state: "denied",
+      refusalDetail: followSendWords[failure],
+    });
+    // Still unclear: the next try checks again before it may post.
+    await approveAndSend(w, follow, third.recordId);
+    expect(posted).toHaveLength(2);
+  },
+);
+
+it("checks the thread again after a restart interrupted a send", async () => {
+  let sent = 0;
+  const interrupted = world(
+    () => {
+      sent++;
+      return new Promise<Send>(() => undefined);
+    },
+    () => Promise.resolve(delivered),
+  );
+  const { follow, approvalId } = await filed(interrupted);
+  await answer(interrupted, approvalId, "approve");
+  void interrupted.ledger.apply(approvalId, follow.applyHost);
+  await expect.poll(() => sent).toBe(1);
+  interrupted.ledger.recoverClaims();
+  const restarted = interrupted.build();
+  const [next] = await restarted.raiseAgain();
+  if (next === undefined) throw new Error("No second card");
+  await approveAndSend(interrupted, restarted, next.recordId);
+  expect(sent).toBe(1);
+  expect(interrupted.ledger.get(next.recordId)).toMatchObject({
+    state: "applied",
+  });
+});
+
+it("raises no card when nothing could ever post, and none for a denial", async () => {
+  const gone = scripted(["gone"]);
+  const first = await filed(gone.w);
+  expect(await approveAndSend(gone.w, first.follow, first.approvalId)).toEqual(
+    [],
+  );
+  const denied = scripted([]);
+  const second = await filed(denied.w);
+  await answer(denied.w, second.approvalId, "deny");
+  expect(await second.follow.raiseAgain()).toEqual([]);
+});
+
+it("lists this channel's cases with what was drafted and what became of it", async () => {
+  const w = world();
+  const { follow, approvalId } = await filed(w);
+  expect(follow.cases(event.bindingId)).toEqual([
+    { at: event.receivedAt, reply: draftText, attempt: 1, state: "waiting" },
+  ]);
+  await approveAndSend(w, follow, approvalId);
+  expect(follow.cases(event.bindingId)[0]?.state).toBe("posted");
+  expect(follow.cases("binding-other")).toEqual([]);
+  w.later(8 * 86_400_000);
+  follow.sweep();
+  expect(follow.cases(event.bindingId)).toEqual([]);
+});
+
+it("says in the list why a reply was not posted", async () => {
+  const { w } = scripted(["gone"]);
+  const { follow, approvalId } = await filed(w);
+  await approveAndSend(w, follow, approvalId);
+  expect(follow.cases(event.bindingId)[0]).toMatchObject({
+    state: "not_posted",
+    problem: followSendWords.gone,
+  });
+});
+
+it("stores, shows and posts the draft without its outer whitespace", async () => {
+  const w = world();
+  const follow = w.build();
+  const { approvalId = "" } = await follow
+    .portsFor(event)
+    .recordFollowOutput({ ...output, draftText: `\n  ${draftText} \n` });
+  const review = await w.ledger.review(approvalId, owner);
+  if (review.kind !== "review") throw new Error("Missing review");
+  expect(await follow.shown(approvalId, review.inputJson)).toMatchObject({
+    text: draftText,
+  });
+  await answer(w, approvalId, "approve");
+  await w.ledger.apply(approvalId, follow.applyHost);
+  expect(w.replies.map((reply) => reply.content)).toEqual([draftText]);
+});
+
+it("does not count a reply already recorded for another message", async () => {
+  const looked: (readonly string[])[] = [];
+  let posts = 0;
+  const w = world(
+    () => {
+      posts += 1;
+      return Promise.resolve(
+        posts === 1 ? { messageId: "200000000000000009" } : "unclear",
+      );
+    },
+    (_bindingId, _reply, ignore) => {
+      looked.push(ignore);
+      return Promise.resolve("unreadable" as const);
+    },
+  );
+  const follow = w.build();
+  const send = async (from: typeof event) => {
+    const { approvalId = "" } = await follow.portsFor(from).recordFollowOutput({
+      ...output,
+      sourceMessageId: from.sourceMessageId,
+    });
+    await answer(w, approvalId, "approve");
+    await w.ledger.apply(approvalId, follow.applyHost);
+  };
+  await send(event);
+  await send({ ...event, sourceMessageId: "100000000000000005" });
+  const [again] = await follow.raiseAgain();
+  await answer(w, again?.recordId ?? "", "approve");
+  await w.ledger.apply(again?.recordId ?? "", follow.applyHost);
+  expect(looked).toEqual([["200000000000000009"]]);
+});
+
+it("keeps a card through an edit that leaves the same bot, server and channel", async () => {
+  const w = world();
+  const { follow, approvalId } = await filed(w);
+  w.edit({});
+  expect(await follow.endUnpostable(event.bindingId)).toBe(0);
+  await answer(w, approvalId, "approve");
+  expect(await w.ledger.apply(approvalId, follow.applyHost)).toMatchObject({
+    kind: "applied",
+  });
+  expect(w.replies).toHaveLength(1);
+});
+
+it.each([
+  [{ enabled: false }, followBlockedWords.off],
+  [{ lifecycle: "suspended" }, followBlockedWords.paused],
+  [{ parentChannelId: "100000000000000099" }, followBlockedWords.changed],
+] as const)(
+  "ends a waiting card at the edit %j and says why",
+  async (change, words) => {
+    const w = world();
+    const { follow, approvalId } = await filed(w);
+    w.edit(change);
+    expect(await follow.endUnpostable(event.bindingId)).toBe(1);
+    expect(w.ledger.get(approvalId)).toMatchObject({
+      state: "denied",
+      refusalDetail: words,
+    });
+    expect(follow.cases(event.bindingId)[0]).toMatchObject({
+      state: "not_posted",
+      problem: words,
+    });
+    expect(await follow.raiseAgain()).toEqual([]);
+    expect(w.replies).toEqual([]);
+  },
+);
+
+it("says why when an approval can no longer post", async () => {
+  const w = world();
+  const { follow, approvalId } = await filed(w);
+  await answer(w, approvalId, "approve");
+  w.edit({ enabled: false });
+  expect(await w.ledger.apply(approvalId, follow.applyHost)).toMatchObject({
+    kind: "refused",
+  });
+  expect(w.ledger.get(approvalId)?.refusalDetail).toBe(followBlockedWords.off);
+});

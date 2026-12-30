@@ -381,7 +381,7 @@ it("removes a replaced bot token before telling the Agent of a new keep-period",
   Object.defineProperty(f.env, "AGENTS", {
     value: {
       getByName: () => ({
-        channelRetentionChanged: () => {
+        channelBindingChanged: () => {
           heldAtTell.push(credentials(f.kv).length);
           return Promise.resolve();
         },
@@ -409,7 +409,7 @@ it("tells the Agent of a new keep-period when the old token cannot be removed", 
   Object.defineProperty(f.env, "AGENTS", {
     value: {
       getByName: () => ({
-        channelRetentionChanged: (bindingId: string) => {
+        channelBindingChanged: (bindingId: string) => {
           told.push(bindingId);
           return Promise.resolve();
         },

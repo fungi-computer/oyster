@@ -710,3 +710,24 @@ if (process.platform === "linux") {
   );
   await proveCelldStart(import.meta.dirname);
 }
+
+import {
+  DiscordBotError,
+  discoverDiscordBot,
+  verifyDiscordBotChannel,
+} from "@fungi.computer/oyster/channels/discord-bot";
+const noDiscordFetch = () => {
+  throw new Error("Invalid bot input must not call Discord");
+};
+await assert.rejects(discoverDiscordBot(noDiscordFetch, { botToken: "" }), {
+  code: "invalid_token",
+});
+await assert.rejects(
+  verifyDiscordBotChannel(noDiscordFetch, {
+    botToken: "",
+    guildId: "2345678901234567890",
+    channelId: "3456789012345678901",
+  }),
+  { code: "invalid_token" },
+);
+assert.equal(new DiscordBotError("invalid_token").code, "invalid_token");

@@ -13,6 +13,9 @@ export type MemberUiConnectionOptions = UiConnectionOptions &
     isChannelSession: (sessionId: string) => boolean | Promise<boolean>;
   }>;
 
+/** The UI module below refuses all work that is not a member's own, itself. */
+export const memberUiModuleId = "knapsack-ui";
+
 /** Keep outside-channel runs and browsers off a member's open Apps. */
 export function createMemberUiConnection(
   options: MemberUiConnectionOptions,

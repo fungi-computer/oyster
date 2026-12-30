@@ -22,6 +22,16 @@ type MemberUiConnectionOptions = UiConnectionOptions &
 
 Host facts and the maintained UI factory, supplied without eager tool imports.
 
+## Variables
+
+### memberUiModuleId
+
+```ts
+const memberUiModuleId: "knapsack-ui" = "knapsack-ui";
+```
+
+The UI module below refuses all work that is not a member's own, itself.
+
 ## Functions
 
 ### createMemberUiConnection()

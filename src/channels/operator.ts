@@ -18,8 +18,12 @@ export type AddressedConversation = Readonly<{
 }>;
 /** What one person's reply came to. */
 export type ChannelReplyResult = Readonly<{
-  kind: "sent" | "not_found" | "not_held" | "not_holder";
+  kind: "sent" | "not_found" | "not_held" | "not_holder" | "closed";
 }>;
+
+/** What a person hears when they try to act in a replaced conversation. */
+export const CONVERSATION_CLOSED =
+  "This conversation is closed. Answer in the newer one with the same name.";
 
 /** A display name visitors can see: no control or direction marks, at most 128 units. */
 function operatorDisplayName(name: string): string {
@@ -112,6 +116,7 @@ export function createChannelOperator(
       ).join("")}`;
       const conversation = addressed(input);
       if (conversation === null) return { kind: "not_found" };
+      if (conversation.closed) return { kind: "closed" };
       if (conversation.handoff.state !== "person") return { kind: "not_held" };
       if (conversation.handoff.memberId !== person.id)
         return { kind: "not_holder" };
@@ -135,7 +140,8 @@ export function projectWebsiteConversation(
   conversation: Pick<
     ChannelConversation,
     "sessionId" | "label" | "lastEventAt" | "handoff"
-  >,
+  > &
+    Readonly<{ closed?: true | undefined }>,
   personId: string,
 ): AppWebsiteConversation {
   const { handoff } = conversation;
@@ -151,5 +157,6 @@ export function projectWebsiteConversation(
     heldByYou: handoff.state === "person" && handoff.memberId === personId,
     heldByName: handoff.state === "person" ? handoff.memberName : null,
     holdVersion: handoff.version,
+    closed: conversation.closed,
   });
 }

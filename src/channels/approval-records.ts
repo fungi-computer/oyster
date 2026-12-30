@@ -120,6 +120,15 @@ export class ApprovalChannelRecords {
     });
   }
 
+  /** Count a card that is already filed; its admission was decided before. */
+  hold(recordId: string, bindingId: string): void {
+    this.storage.sql.exec(
+      "INSERT OR IGNORE INTO approval_channel_quotas(record_id,binding_id) VALUES (?,?)",
+      recordId,
+      bindingId,
+    );
+  }
+
   /** Routing provenance, never answering authority. */
   binding(recordId: string): string | null {
     const [row] = this.storage.sql

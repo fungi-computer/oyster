@@ -516,3 +516,14 @@ export const memberUiConnection = createMemberUiConnection({
   hasSession: () => Promise.resolve(true),
   isChannelSession: () => false,
 });
+
+import {
+  DiscordBotError,
+  discoverDiscordBot,
+  verifyDiscordBotChannel,
+} from "@fungi.computer/oyster/channels/discord-bot";
+export const discordBotBoundary = {
+  discover: discoverDiscordBot,
+  verify: verifyDiscordBotChannel,
+  invalidToken: new DiscordBotError("invalid_token"),
+};

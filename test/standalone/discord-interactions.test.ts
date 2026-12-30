@@ -1008,8 +1008,8 @@ describe("the Agent a Discord channel runs on", () => {
     const options = await agent.options();
     if (options.tools === undefined || !("sources" in options.tools))
       throw new Error("The Agent has no capability sources");
-    // The channel admits or refuses a run; it never changes the Agent's grants.
-    expect(options.tools.access).toBeUndefined();
+    // Every built-in tool needs a grant delivered to the Session.
+    expect(options.tools.access?.required).toContain("botanical-session-goal");
     agent.ensureConversations();
     sql.sql.exec(
       "INSERT INTO hub_channel_conversations (binding_id,conversation,session_id,party_json,created_at,last_event_at) VALUES (?,?,?,?,?,?)",
@@ -1039,9 +1039,16 @@ describe("the Agent a Discord channel runs on", () => {
       }
       return verdicts;
     };
+    // A new channel is chat only until the owner opens the Agent's tools.
+    expect(await blanked("discord-session")).not.toContain(false);
+    const opened = await w.directory.discordUpdate(owner, w.binding.bindingId, {
+      expectedVersion: w.binding.authorityVersion,
+      outsideAccess: "everything",
+    });
+    if ("error" in opened) throw new Error(opened.error);
     expect(await blanked("discord-session")).not.toContain(true);
     const paused = await w.directory.discordUpdate(owner, w.binding.bindingId, {
-      expectedVersion: w.binding.authorityVersion,
+      expectedVersion: opened.authorityVersion,
       lifecycle: "suspended",
     });
     if ("error" in paused) throw new Error(paused.error);

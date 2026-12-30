@@ -30,6 +30,10 @@ const ownRouters = new Map([
   ["machine-link/host.ts", "machine link DO, behind the connect door"],
   ["machine-link/link.ts", "machine link DO, behind the connect door"],
   ["standalone/workflows.ts", "Workflow run DO, behind the webhook door"],
+  [
+    "standalone/agent-engine.ts",
+    "Agent DO Session wire, behind Oyster's admitted Agent door, not a host route",
+  ],
   // Mounted by the Hub and by the standalone Worker-top embed doors; it
   // authenticates a visitor's bearer itself and is never an owner route.
   ["channels/visitor-edge.ts", "embed door, mounted by Hub and standalone"],
@@ -659,6 +663,7 @@ test("a composed host serves exactly its declared table", async () => {
     "/api/computers",
     "/api/builds",
     "/api/apps/:appId/source",
+    "/api/agents/:agentId/automation-causes",
     "/api/agents/:agentId/computers/:operation",
     "/api/installations/:installationId/workflows/webhooks",
   ])
@@ -844,6 +849,7 @@ test("every host /api route's owner reach is classified", async () => {
     "PUT /api/computers/:computerId/keep-awake direct",
     "GET /api/computers/:computerId direct",
     "PUT /api/computers/selected direct",
+    "GET /api/agents/:agentId/automation-causes direct",
     "POST /api/agents/:agentId/computers/:operation direct",
     "POST /api/installations/:installationId/workflows/webhooks direct-or-app",
     "GET /api/websites direct",

@@ -91,6 +91,9 @@ class EngineProbedAgent extends ProbedAgent {
         calls.push("revision");
         return Promise.resolve(7);
       },
+      deliverGrants: (sessionId) => {
+        calls.push(`grants ${sessionId}`);
+      },
       hasStoredSession: () => Promise.resolve(false),
       coldSessions: () => Promise.reject(new Error("not read here")),
       close: () => Promise.resolve(),
