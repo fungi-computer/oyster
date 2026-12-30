@@ -3460,6 +3460,16 @@ test("the standalone Computer serves every COMPUTER operation an App may declare
   );
 });
 
+test("the COMPUTER binding refuses the showing purpose on an App read", () => {
+  assert.throws(
+    () =>
+      computerFrameMethods.COMPUTER.read.decodeArgs([
+        { path: "/a.txt", purpose: "display" },
+      ]),
+    { name: "ZodError" },
+  );
+});
+
 test("gitChanges reads the workspace folder: a plain folder, a new repository, no Git, and each failure by name", async (t) => {
   const folder = mkdtempSync(join(tmpdir(), "oyster-changes-"));
   const tools = mkdtempSync(join(tmpdir(), "oyster-no-git-"));
@@ -5238,6 +5248,18 @@ async function withCapturedConsole(work) {
 
 const readAgentsMd = (files) =>
   files.read({ path: "AGENTS.md", offset: 0, limit: 1_000 });
+
+test("an Agent's byte read refuses the showing purpose", async (t) => {
+  const { computer, authority } = seededHomeComputer(t);
+  await computer.seedWorkspace({ "/workspace/a.txt": "text" });
+  await assert.rejects(
+    computer.tool(authority, "files.readBytes", {
+      path: "/workspace/a.txt",
+      purpose: "display",
+    }),
+    { name: "ZodError" },
+  );
+});
 
 test("source metadata checks stat the real Computer workspace without opening file bodies", async (t) => {
   const { computer, authority } = seededHomeComputer(t);

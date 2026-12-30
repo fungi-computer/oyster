@@ -1,5 +1,51 @@
 # @fungi.computer/oyster
 
+## 0.106.0
+
+### Minor Changes
+
+- Changes since 0.105.4:
+
+  - fix(link): refuse a long key on any letter that is not an answer
+  - fix(prints): keep saved copies out of saveable reads and limit only the
+    Computer's answer
+  - fix(link): refuse a letter the computer could only retry for seven days
+  - fix(link): name the author of received work from the sending Agent
+  - fix(link): keep the causes the link dropped and run its joined proof
+  - fix(link): tell the sender once when held work is refused
+  - fix(link): carry terminal refusal receipts and retry absent stores
+  - feat(link): retain personal computer links with current authority
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.61.2
+  - @fungi.computer/bird-dog@0.3.33
+  - @fungi.computer/computer-contract@0.7.23
+  - @fungi.computer/computer@0.30.4
+  - @fungi.computer/darkroom@0.17.8
+  - @fungi.computer/puffball@0.30.7
+  - @fungi.computer/seam@0.3.0
+  - @fungi.computer/shiitake@0.35.0
+  - @fungi.computer/braid@0.11.4
+  - @fungi.computer/knapsack@0.6.30
+  - @fungi.computer/nacre@0.25.12
+  - @fungi.computer/parakeet@0.37.1
+  - @fungi.computer/session-wire@0.3.3
+  - @fungi.computer/workflows-wire@0.8.22
+  - @fungi.computer/forage@0.10.9
+  - @fungi.computer/mycelium@0.6.51
+  - @fungi.computer/shiitake-extensions@0.20.18
+  - @fungi.computer/zookeeper@0.2.27
+  - @fungi.computer/veil@0.18.4
+
 ## 0.105.4
 
 ### Patch Changes

@@ -192,6 +192,8 @@ it("a direct HTTP bearer request buys one enrollment without specifying a key TT
       scopeId: "agents",
       deviceId: device.deviceId,
       agents: [{ agentId: agent.agentId, selection: 0 }],
+      memberId: device.memberId,
+      openToTeam: false,
     });
     expect((await f.join(key.key, "second-direct")).status).toBe(403);
     expect(f.enrollment.retainedDevices()).toHaveLength(1);
@@ -342,6 +344,11 @@ it("the maintained Ed25519 import rejects an unusable pin and unique pins roll b
     });
     expect(conflict.status).toBe(409);
     expect(await conflict.json()).toEqual({ error: "request_conflict" });
+    expect(
+      f.owner.sql
+        .exec("SELECT * FROM standalone_machine_enroll_keys")
+        .toArray(),
+    ).toHaveLength(1);
     expect((await f.join(second.key, "fresh-pin")).status).toBe(200);
     expect(f.enrollment.retainedDevices()).toHaveLength(2);
   } finally {
@@ -441,6 +448,8 @@ it("the shared client's standalone home projection returns actual homes and refu
     expect(await home(machineAgent.agentId)).toEqual({
       kind: "machine",
       deviceId: joined.deviceId,
+      // An Oyster has one owner, so no member is compared.
+      workFrom: { kind: "owner" },
     });
     const facts = await f.enrollment.target(
       {
@@ -454,6 +463,8 @@ it("the shared client's standalone home projection returns actual homes and refu
     expect(facts.callerHome).toEqual({
       kind: "machine",
       deviceId: joined.deviceId,
+      // An Oyster has one owner, so no member is compared.
+      workFrom: { kind: "owner" },
     });
     f.authority.memberId = null;
     await expect(home(machineAgent.agentId)).rejects.toBeInstanceOf(
@@ -579,6 +590,11 @@ it("a failed directory commit rolls back the key mark and enrollment together", 
     ).rejects.toThrow("directory projection failed");
     expect(f.enrollment.retainedDevices()).toEqual([]);
     expect(f.directory.list(grant)).toEqual([]);
+    expect(
+      f.owner.sql
+        .exec("SELECT * FROM standalone_machine_enroll_keys")
+        .toArray(),
+    ).toHaveLength(0);
     f.authority.failCreation = false;
     await expect(
       f.enrollment.enrollWithKey("enroll", await input("retry")),
@@ -799,9 +815,10 @@ it("target resolution uses ordinary identities and refuses a forged or revoked d
       ),
     ).rejects.toThrow("actor_not_allowed");
     f.enrollment.revoke("owner", joined.deviceId);
+    // Its Agent left the directory with it, so it is nobody here any more.
     await expect(
       f.enrollment.target(caller, hosted.agentId, null),
-    ).rejects.toThrow("device_revoked");
+    ).rejects.toThrow("actor_not_allowed");
   } finally {
     f.close();
   }

@@ -6,9 +6,11 @@ import * as Semaphore from "effect/Semaphore";
 import { correlationKey } from "@fungi.computer/cairn";
 import {
   createMachineLinkPostChannel,
+  machineDirectoryOf,
   MachineLinkPostUnavailable,
   machineLinkAudience,
   machineLinkProtocolVersion,
+  machineWorkRefusalText,
 } from "@fungi.computer/seam/machine-link-protocol";
 import {
   importSeamVerifiers,
@@ -27,7 +29,10 @@ import {
   type PostRuntime,
 } from "@fungi.computer/carrier/post";
 import { undeliverableReply } from "@fungi.computer/bird-dog";
-import { BirdDogMailSchema } from "@fungi.computer/bird-dog/effect";
+import {
+  BirdDogMailSchema,
+  BIRD_DOG_MAIL_KEY_MAX_LENGTH,
+} from "@fungi.computer/bird-dog/effect";
 import { machineAgentOperationSchema } from "@fungi.computer/seam/machine-link-protocol";
 import {
   Watchdog,
@@ -36,6 +41,23 @@ import {
 } from "@fungi.computer/watchdog";
 import { createMachineLinkSockets } from "./presence.js";
 import { machineLinkDisposition } from "./disposition.js";
+import {
+  machineLinkCallerSchema,
+  type MachineLinkCaller,
+} from "./authority.js";
+
+const mailSourceSchema = z.union([machineLinkCallerSchema, z.literal("relay")]);
+type MailSource = z.infer<typeof mailSourceSchema>;
+type SocketWrite = {
+  frame: string;
+  envelope?: PostEnvelope;
+  failure?: unknown;
+};
+class ReleaseRefused extends Error {
+  constructor(readonly result: PostDeliveryResult) {
+    super("Machine mail refused before release");
+  }
+}
 
 const attachmentSchema = z.strictObject({
   deviceId: z.string().min(1).max(256),
@@ -47,6 +69,10 @@ export type MachineLinkDevice = Readonly<{
   publicKey: string;
   fenceEpoch: number;
 }>;
+/** One post its receiver could not carry; the connection itself is sound. */
+class PostNotCarried extends Error {
+  override readonly name = "PostNotCarried";
+}
 type Channel = ReturnType<typeof createMachineLinkPostChannel>;
 const maximumInFlight = 32;
 const custodyDeadlineMs = 7 * 24 * 60 * 60 * 1_000;
@@ -128,6 +154,8 @@ export class MachineLinkHost {
       >
     | undefined;
   private readonly receipts = new Map<string, PostDeliveryResult>();
+  /** Letters whose caller still waits to hear what the device answers. */
+  private readonly awaited = new Set<string>();
   private readonly drainLock = Semaphore.makeUnsafe(1);
 
   constructor(
@@ -148,6 +176,11 @@ export class MachineLinkHost {
         device: MachineLinkDevice,
         envelope: PostEnvelope,
       ) => Promise<PostDeliveryResult>;
+      /** Called at the native write, after every queued wait and recipient check. */
+      release: (
+        envelope: PostEnvelope,
+        source: MachineLinkCaller | "relay" | undefined,
+      ) => Promise<PostDeliveryResult | undefined>;
       /** Deliver one relay-authored reply to its original sender. */
       disposition: (
         original: PostEnvelope,
@@ -159,6 +192,17 @@ export class MachineLinkHost {
       report: (operation: string, cause: unknown) => void;
     }>,
   ) {
+    // Keep Carrier's envelope unchanged: older releases ignore this extra table.
+    this.owner.sql.exec(`CREATE TABLE IF NOT EXISTS hub_machine_mail_authority (
+      mail_key TEXT PRIMARY KEY,
+      source TEXT NOT NULL
+    ) STRICT`);
+    // Refusals already answered to their sender, who needs no notice as well.
+    // A row lasts as long as the dead letter it answers for: every alarm reads
+    // that letter again, and Carrier keeps it until the link is erased.
+    this.owner.sql.exec(`CREATE TABLE IF NOT EXISTS hub_machine_mail_refused (
+      mail_key TEXT PRIMARY KEY
+    ) STRICT`);
     this.custodyRoutes = {
       agentMail: definePostRoute({
         addressKind: "machineLinkAgent",
@@ -271,6 +315,7 @@ export class MachineLinkHost {
   private async publishDirectory(
     socket: WebSocket,
     deviceId: string,
+    senderId?: string,
   ): Promise<void> {
     this.deviceId = deviceId;
     // Ordered before the addressed operation, but its metadata ACK is not a
@@ -282,9 +327,7 @@ export class MachineLinkHost {
           key: `directory:${correlationKey()}`,
           kind: "machineDirectory",
           address: { teamId: this.options.teamId, deviceId },
-          event: {
-            agents: agents.map(({ agentId, name }) => ({ agentId, name })),
-          },
+          event: machineDirectoryOf(agents, senderId),
         })
         .then(
           () => undefined,
@@ -302,11 +345,15 @@ export class MachineLinkHost {
       // Native stream ordering survives asynchronous authority pulls. Bound
       // writes to the combined send/receive budgets independently of receipt
       // timeouts; this is not a custody or retry queue.
-      const writer = new WritableStream<string>(
+      const writer = new WritableStream<SocketWrite>(
         {
-          write: async (frame: string) => {
-            await this.authorizeSocket(socket, deviceId);
-            socket.send(frame);
+          write: async (write: SocketWrite) => {
+            // A per-letter refusal/outage must not poison the socket's writer.
+            await this.writeFrame(socket, deviceId, write).catch(
+              (cause: unknown) => {
+                write.failure = cause;
+              },
+            );
           },
         },
         new CountQueuingStrategy({ highWaterMark: 2 * maximumInFlight }),
@@ -317,16 +364,25 @@ export class MachineLinkHost {
           maxFrameBytes: 512 * 1024,
           acknowledgmentMs: 10_000,
         },
-        send: (frame) => {
+        send: async (frame, envelope) => {
           // A receipt timeout releases Post custody, not a still-blocked
           // native write. Enforce the stream's bound before enqueueing again.
           if (writer.desiredSize === null || writer.desiredSize <= 0)
             throw new MachineLinkPostUnavailable({ reason: "busy" });
-          return writer.write(frame);
+          const write: SocketWrite =
+            envelope === undefined ? { frame } : { frame, envelope };
+          await writer.write(write);
+          if ("failure" in write) throw write.failure;
         },
         receive: async (envelope) => {
           const device = await this.authorizeSocket(socket, deviceId);
-          return await this.options.receive(device, envelope);
+          try {
+            return await this.options.receive(device, envelope);
+          } catch (cause) {
+            throw new PostNotCarried("Machine link post not carried", {
+              cause,
+            });
+          }
         },
       });
       this.channels.set(socket, channel);
@@ -334,10 +390,39 @@ export class MachineLinkHost {
     return channel;
   }
 
+  /** Check the socket and the letter's release, then send its frame. */
+  private async writeFrame(
+    socket: WebSocket,
+    deviceId: string,
+    { frame, envelope }: SocketWrite,
+  ): Promise<void> {
+    await this.authorizeSocket(socket, deviceId);
+    if (envelope?.kind === "agentMail") {
+      const row = this.owner.sql
+        .exec(
+          "SELECT source FROM hub_machine_mail_authority WHERE mail_key = ?",
+          envelope.key,
+        )
+        .toArray()[0];
+      const source =
+        row === undefined
+          ? undefined
+          : mailSourceSchema.parse(
+              JSON.parse(z.object({ source: z.string() }).parse(row).source),
+            );
+      const refusal = await this.options.release(envelope, source);
+      if (refusal !== undefined) throw new ReleaseRefused(refusal);
+    }
+    socket.send(frame);
+  }
+
   async deliver(
     deviceId: string,
     envelope: PostEnvelope,
-    options: Readonly<{ refuseDuplicate?: boolean }> = {},
+    options: Readonly<{
+      refuseDuplicate?: boolean;
+      source?: MachineLinkCaller | "relay";
+    }> = {},
   ): Promise<PostDeliveryResult> {
     this.deviceId = deviceId;
     await this.options.authorize(deviceId);
@@ -350,12 +435,44 @@ export class MachineLinkHost {
     )(envelope);
     if (typedEnvelope.kind === "machineAgent")
       return await this.deliverLiveOperation(deviceId, socket, typedEnvelope);
-    return await this.deliverCustodyMail(
-      deviceId,
+    return await this.answerCustodyMail(
       socket,
       typedEnvelope,
       options.refuseDuplicate === true,
+      options.source,
     );
+  }
+
+  /** Take custody, and remember a refusal this answer itself tells the sender. */
+  private async answerCustodyMail(
+    socket: WebSocket | undefined,
+    envelope: Schema.Schema.Type<typeof machineMailEnvelope>,
+    refuseDuplicate: boolean,
+    source: MailSource | undefined,
+  ): Promise<PostDeliveryResult> {
+    // Without a socket no answer can come while this caller waits.
+    if (socket !== undefined) this.awaited.add(envelope.key);
+    try {
+      const result = await this.deliverCustodyMail(
+        socket,
+        envelope,
+        refuseDuplicate,
+        source,
+      );
+      if (
+        result !== "accepted" &&
+        result !== "duplicate" &&
+        result !== "refused" &&
+        result.status === "refused"
+      )
+        this.owner.sql.exec(
+          "INSERT OR IGNORE INTO hub_machine_mail_refused(mail_key) VALUES (?)",
+          envelope.key,
+        );
+      return result;
+    } finally {
+      this.awaited.delete(envelope.key);
+    }
   }
 
   private async deliverLiveOperation(
@@ -370,10 +487,10 @@ export class MachineLinkHost {
   }
 
   private async deliverCustodyMail(
-    deviceId: string,
     socket: WebSocket | undefined,
     envelope: Schema.Schema.Type<typeof machineMailEnvelope>,
-    refuseDuplicate = false,
+    refuseDuplicate: boolean,
+    source: MailSource | undefined,
   ): Promise<PostDeliveryResult> {
     const { post } = await this.custody();
     const existing = post.read(envelope.key);
@@ -393,6 +510,12 @@ export class MachineLinkHost {
     const duplicate = this.owner.transactionSync(() => {
       if (post.read(envelope.key) !== undefined) return true;
       post.send(envelope);
+      if (source !== undefined)
+        this.owner.sql.exec(
+          "INSERT INTO hub_machine_mail_authority(mail_key,source) VALUES (?,?)",
+          envelope.key,
+          JSON.stringify(source),
+        );
       return false;
     });
     if (duplicate) {
@@ -404,7 +527,6 @@ export class MachineLinkHost {
     }
     await this.options.scheduleWake(Date.now());
     if (socket === undefined) return recipientOffline;
-    await this.publishDirectory(socket, deviceId);
     await this.drainCustody();
     const receipt = this.receipts.get(envelope.key);
     this.receipts.delete(envelope.key);
@@ -434,8 +556,14 @@ export class MachineLinkHost {
     post: PostRuntime<Record<string, PostRegistryRoute>>,
     letter: MachineLinkDeadLetter,
   ): void {
+    const row = post.read(letter.envelope.key);
+    const failure = machineWorkRefusalText(
+      row?.state === "dead" ? row.receipt : undefined,
+    );
     if (
-      (letter.reason !== "exhausted" && letter.reason !== "expired") ||
+      (letter.reason !== "exhausted" &&
+        letter.reason !== "expired" &&
+        failure === undefined) ||
       letter.envelope.kind !== "agentMail"
     )
       return;
@@ -448,7 +576,18 @@ export class MachineLinkHost {
     )
       return;
     const replyKey = `${original.key}:reply:0`;
-    if (post.read(replyKey) !== undefined) return;
+    // A row held before the door refused long keys. Sending this would throw
+    // and stop the notices of every dead letter after it.
+    if (replyKey.length > BIRD_DOG_MAIL_KEY_MAX_LENGTH) {
+      this.options.report(
+        "machine-link.notice_key_too_long",
+        new RangeError("notice_key_too_long"),
+      );
+      return;
+    }
+    if (post.read(replyKey) !== undefined || this.senderHeard(original.key))
+      return;
+    const notice = undeliverableReply(original.event, Date.now());
     const reply: PostEnvelope = {
       key: replyKey,
       kind: "agentMail",
@@ -456,7 +595,13 @@ export class MachineLinkHost {
         scopeId: original.address.scopeId,
         agentId: original.event.from.agentId,
       },
-      event: undeliverableReply(original.event, Date.now()),
+      event:
+        failure === undefined
+          ? notice
+          : {
+              ...notice,
+              content: `Work refused before delivery. ${failure}`,
+            },
     };
     const disposition: PostEnvelope = {
       key: replyKey,
@@ -467,6 +612,19 @@ export class MachineLinkHost {
     this.owner.transactionSync(() => {
       if (post.read(replyKey) === undefined) post.send(disposition);
     });
+  }
+
+  /** Whether the sender has this letter's refusal, or is about to. */
+  private senderHeard(key: string): boolean {
+    return (
+      this.awaited.has(key) ||
+      this.owner.sql
+        .exec(
+          "SELECT mail_key FROM hub_machine_mail_refused WHERE mail_key = ?",
+          key,
+        )
+        .toArray().length > 0
+    );
   }
 
   /** Expose terminal custody rows for the device-owned diagnostic surface. */
@@ -524,7 +682,25 @@ export class MachineLinkHost {
       .find((candidate) => links.isCurrent(candidate));
     if (socket === undefined)
       throw new MachineLinkPostUnavailable({ reason: "closed" });
-    const result = await this.channel(socket, deviceId).deliver(envelope);
+    const { event: mail } =
+      Schema.decodeUnknownSync(machineMailEnvelope)(envelope);
+    // The machine admits mail only from an Agent on its latest list.
+    await this.publishDirectory(
+      socket,
+      deviceId,
+      mail.from.kind === "agent" ? mail.from.agentId : undefined,
+    );
+    let result: PostDeliveryResult;
+    try {
+      result = await this.channel(socket, deviceId).deliver(envelope);
+    } catch (cause) {
+      if (
+        !(cause instanceof MachineLinkPostUnavailable) ||
+        !(cause.cause instanceof ReleaseRefused)
+      )
+        throw cause;
+      result = cause.cause.result;
+    }
     this.receipts.set(envelope.key, result);
     return result;
   }
@@ -630,7 +806,11 @@ export class MachineLinkHost {
       }
       await this.channel(socket, deviceId).receive(text.data);
     } catch (cause) {
-      this.#fail(socket, cause);
+      // Without a receipt the sender's own timeout and retry apply, and the
+      // other work on this link goes on.
+      if (cause instanceof PostNotCarried)
+        this.options.report("machine-link.receive", cause.cause);
+      else this.#fail(socket, cause);
     }
   }
 
@@ -639,8 +819,8 @@ export class MachineLinkHost {
     this.channels.delete(socket);
   }
 
-  // A message that cannot be admitted or received ends this link: the host
-  // records the cause and the device sees 1011, then reconnects with a fresh dial.
+  // A message that is no frame, or a device that lost its authority, ends this
+  // link: the device sees 1011, then reconnects with a fresh dial.
   #fail(socket: WebSocket, cause: unknown): void {
     this.options.report("machine-link.message", cause);
     this.close(socket);

@@ -16,6 +16,7 @@ import {
   type MachineMember,
 } from "../../src/machine-link/enrollment.js";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
+import type { MachineLinkFacts } from "@fungi.computer/seam/machine-link-protocol";
 
 const pair = await crypto.subtle.generateKey("Ed25519", true, [
   "sign",
@@ -111,6 +112,7 @@ await test("login fencing selects only the member's matching retained devices wi
       enrollment.fenceLogins(member.memberId, { clientId: "missing" }),
       [],
     );
+    assert.ok(enrollment.retainedDevices().every(({ revoked }) => !revoked));
     assert.deepEqual(
       enrollment
         .fenceMember(member.memberId)
@@ -118,7 +120,40 @@ await test("login fencing selects only the member's matching retained devices wi
         .sort(),
       [first.deviceId, second.deviceId].sort(),
     );
-    assert.ok(enrollment.retainedDevices().every(({ revoked }) => !revoked));
+    // Removal is not sign-out: adding the member again must not revive a link.
+    await assert.rejects(enrollment.authorizeDevice(first.deviceId), {
+      reason: "device_revoked",
+    });
+    await assert.rejects(enrollment.authorizeDevice(second.deviceId), {
+      reason: "device_revoked",
+    });
+    assert.ok(enrollment.device(outsider.deviceId));
+  } finally {
+    database.close();
+  }
+});
+
+await test("link approval columns migrate together or not at all", () => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    database.exec(`CREATE TABLE hub_machine_devices (
+      device_id TEXT PRIMARY KEY, member_id TEXT NOT NULL,
+      client_id TEXT NOT NULL, login_id TEXT NOT NULL,
+      request_id TEXT NOT NULL UNIQUE, input TEXT NOT NULL,
+      public_key TEXT NOT NULL UNIQUE, machine_label TEXT NOT NULL,
+      revoked INTEGER NOT NULL DEFAULT 0, fence_epoch INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE TABLE index_conflict (member_id TEXT);
+    CREATE INDEX hub_machine_devices_approval ON index_conflict(member_id);`);
+    const owner = fromNodeSqlite(database);
+    assert.throws(() => open(owner), /already exists/);
+    const columns = database
+      .prepare("PRAGMA table_info(hub_machine_devices)")
+      .all();
+    assert.ok(!columns.some((column) => column.name === "work_from"));
+    assert.ok(!columns.some((column) => column.name === "approved_login_id"));
+    database.exec("DROP INDEX hub_machine_devices_approval");
+    assert.doesNotThrow(() => open(owner));
   } finally {
     database.close();
   }
@@ -168,6 +203,7 @@ await test("selected Local Agent becomes one ordinary Team identity, stable over
     assert.deepEqual(enrollment.home(mapping.agentId), {
       kind: "machine",
       deviceId: first.deviceId,
+      workFrom: { kind: "owner" },
     });
     assert.equal(enrollment.home("unjoined"), null);
     await importSeamVerifiers({ [first.deviceId]: publicKey });
@@ -206,6 +242,47 @@ await test("selected Local Agent becomes one ordinary Team identity, stable over
   } finally {
     database.close();
     await rm(work, { recursive: true, force: true });
+  }
+});
+
+await test("removing a computer removes its Agents from the Team and frees their names", async () => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    const owner = fromNodeSqlite(database);
+    const enrollment = open(owner);
+    const directory = createAgentDirectory(owner.sql);
+    const first = await enrollment.enroll(member, input);
+    const [agent] = first.agents;
+    assert.ok(agent);
+    assert.equal(enrollment.revoke("other-member", first.deviceId), false);
+    assert.equal(directory.list(grant).length, 1);
+    assert.equal(enrollment.revoke(member.memberId, first.deviceId), true);
+    assert.deepEqual(directory.list(grant), []);
+    // Erasing the Team later still reaches the removed Agent and computer.
+    assert.deepEqual(directory.listErasureIds(), [agent.agentId]);
+    assert.equal(enrollment.keyRetired(first.deviceId), true);
+
+    const keys = await crypto.subtle.generateKey("Ed25519", true, [
+      "sign",
+      "verify",
+    ]);
+    assert.ok("publicKey" in keys);
+    const bytes = await crypto.subtle.exportKey("raw", keys.publicKey);
+    assert.ok(bytes instanceof ArrayBuffer);
+    const again = await enrollment.enroll(member, {
+      ...input,
+      requestId: "join-again",
+      publicKey: btoa(String.fromCharCode(...new Uint8Array(bytes))),
+    });
+    assert.deepEqual(
+      directory.list(grant).map(({ agentId, name }) => ({ agentId, name })),
+      [{ agentId: again.agents[0]?.agentId, name: selected.name }],
+    );
+    // A closing Team keeps its list; its own erasure removes it.
+    enrollment.retireAllForErasure();
+    assert.equal(directory.list(grant).length, 1);
+  } finally {
+    database.close();
   }
 });
 
@@ -427,5 +504,117 @@ await test("a revoked device public key remains UNIQUE across physical SQLite re
   } finally {
     database.close();
     await rm(work, { recursive: true, force: true });
+  }
+});
+
+await test("a link takes its own member's work unless the join opened it, and only as approved", async () => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    const enrollment = open(fromNodeSqlite(database), {
+      machines: 8,
+      agentsPerMachine: 4,
+    });
+    const join = async (
+      name: string,
+      approvedLoginId: string | null,
+      openToTeam?: true,
+      shown: Partial<MachineLinkFacts> = {},
+    ) => {
+      const keys = await crypto.subtle.generateKey("Ed25519", true, [
+        "sign",
+        "verify",
+      ]);
+      assert.ok("publicKey" in keys);
+      const bytes = await crypto.subtle.exportKey("raw", keys.publicKey);
+      assert.ok(bytes instanceof ArrayBuffer);
+      const request = {
+        ...input,
+        requestId: name,
+        agents: [{ name, mode: "workspace" as const }],
+        publicKey: btoa(String.fromCharCode(...new Uint8Array(bytes))),
+      };
+      const link: MachineLinkFacts = {
+        teamId: "team",
+        machineLabel: request.machineLabel,
+        openToTeam: openToTeam === true,
+        agents: request.agents,
+        ...shown,
+      };
+      const body = openToTeam ? { ...request, openToTeam } : request;
+      const replay = () => enrollment.enroll(member, body, { approved: null });
+      const joined = await enrollment.enroll(member, body, {
+        approved:
+          approvedLoginId === null ? null : { loginId: approvedLoginId, link },
+      });
+      const agentId = joined.agents[0]?.agentId ?? "";
+      const home = enrollment.home(agentId);
+      assert.equal(home?.kind, "machine");
+      assert.equal(home.approvedMode, "workspace");
+      return { joined, replay, workFrom: home.workFrom };
+    };
+    const personal = await join("personal", "approved-one");
+    assert.deepEqual(personal.workFrom, { kind: "member", memberId: "member" });
+    assert.equal(personal.joined.openToTeam, false);
+    const opened = await join("opened", "approved-two", true);
+    assert.deepEqual(opened.workFrom, { kind: "team" });
+    assert.equal(opened.joined.openToTeam, true);
+
+    // Only a person's approval makes a link, and it makes one.
+    await assert.rejects(join("silent", null), {
+      reason: "approval_required",
+    });
+    await assert.rejects(join("second", "approved-one"), {
+      reason: "approval_required",
+    });
+    // The person was shown something else: none of these is their approval.
+    for (const [index, shown] of [
+      { machineLabel: "Another computer" },
+      { openToTeam: false },
+      { agents: [{ name: "other", mode: "read-only" as const }] },
+      { agents: [{ name: "different", mode: "workspace" as const }] },
+      { agents: [] },
+    ].entries())
+      await assert.rejects(
+        join("other", `approved-other-${String(index)}`, true, shown),
+        { reason: "approval_required" },
+      );
+    // A refusal spends nothing: the approval still makes the link it named.
+    await join("other", "approved-other-0", true);
+    // An old request repeated by a new sign-in asks nobody again.
+    assert.deepEqual(await personal.replay(), personal.joined);
+  } finally {
+    database.close();
+  }
+});
+
+await test("a link from before the choice existed is personal", () => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    const owner = fromNodeSqlite(database);
+    owner.sql.exec(`CREATE TABLE hub_machine_devices (
+      device_id TEXT PRIMARY KEY, member_id TEXT NOT NULL,
+      client_id TEXT NOT NULL, login_id TEXT NOT NULL,
+      request_id TEXT NOT NULL UNIQUE, input TEXT NOT NULL,
+      public_key TEXT NOT NULL UNIQUE, machine_label TEXT NOT NULL,
+      revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)),
+      fence_epoch INTEGER NOT NULL DEFAULT 0
+    ) STRICT`);
+    owner.sql.exec(
+      "INSERT INTO hub_machine_devices(device_id, member_id, client_id, login_id, request_id, input, public_key, machine_label) VALUES('old','member','client','login','request',?,'key','Old laptop')",
+      JSON.stringify(input),
+    );
+    // Opened twice: the change is made once.
+    open(owner);
+    const enrollment = open(owner);
+    owner.sql.exec(
+      "INSERT INTO hub_machine_agents(device_id, selection, agent_id) VALUES('old',0,'agent')",
+    );
+    assert.deepEqual(enrollment.home("agent"), {
+      kind: "machine",
+      deviceId: "old",
+      workFrom: { kind: "member", memberId: "member" },
+    });
+  } finally {
+    database.close();
   }
 });

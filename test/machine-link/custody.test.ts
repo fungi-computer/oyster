@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 import { BirdDogMailSchema } from "@fungi.computer/bird-dog/effect";
 import {
   createMachineLinkPostChannel,
+  machineDirectorySchema,
   machineLinkAudience,
   machineLinkDialUrl,
 } from "@fungi.computer/seam/machine-link-protocol";
@@ -27,6 +28,9 @@ import {
   MachineLinkHost,
   type MachineLinkDevice,
 } from "../../src/machine-link/host.js";
+// The package's test script names its files one by one and leaves these two out.
+import "./disposition.test.js";
+import "./relay-disposition-route.test.js";
 
 const device: MachineLinkDevice = {
   deviceId: "device",
@@ -85,12 +89,14 @@ function host(
     original: PostEnvelope,
     reply: PostEnvelope,
   ) => Promise<PostDeliveryResult> = () => Promise.resolve("accepted"),
+  overrides: Partial<ConstructorParameters<typeof MachineLinkHost>[2]> = {},
 ) {
   return new MachineLinkHost(context(sockets), owner, {
     teamId: "team",
     directory: () => Promise.resolve([]),
     authorize: () => Promise.resolve(device),
     receive: () => Promise.resolve("accepted"),
+    release: () => Promise.resolve(undefined),
     disposition,
     replay: () =>
       Promise.resolve(createLocalBackendReplayStore(owner, "machine-link")),
@@ -98,6 +104,7 @@ function host(
     report: (operation, cause) => {
       throw new Error(operation, { cause });
     },
+    ...overrides,
   });
 }
 
@@ -544,6 +551,7 @@ await test("live mail waits for the drain an immediate alarm started, not a Held
       }),
     authorize: () => Promise.resolve(device),
     receive: () => Promise.resolve("accepted"),
+    release: () => Promise.resolve(undefined),
     disposition: () => Promise.resolve("accepted"),
     replay: () =>
       Promise.resolve(createLocalBackendReplayStore(owner, "machine-link")),
@@ -730,6 +738,43 @@ await test("offline mail remains in Carrier custody for seven days, then stages 
   }
 });
 
+await test("a held letter whose notice key cannot fit does not stop later notices", async () => {
+  installAutoResponsePair();
+  const database = new DatabaseSync(":memory:");
+  const originalNow = Date.now;
+  let now = originalNow();
+  Date.now = () => now;
+  const noticed: string[] = [];
+  const reported: string[] = [];
+  try {
+    const relay = host(
+      fromNodeSqlite(database),
+      [],
+      (original) => {
+        noticed.push(original.key);
+        return Promise.resolve("accepted");
+      },
+      {
+        report: (operation) => {
+          reported.push(operation);
+        },
+      },
+    );
+    // Held by the host before its door refused such a key.
+    await relay.deliver(device.deviceId, envelope("k".repeat(250), "agent-a"));
+    now += 1;
+    await relay.deliver(device.deviceId, envelope("z-later", "agent-b"));
+    now += 7 * 24 * 60 * 60 * 1_000;
+    await relay.alarm();
+    await relay.alarm();
+    assert.deepEqual(noticed, ["z-later"]);
+    assert.ok(reported.includes("machine-link.notice_key_too_long"));
+  } finally {
+    Date.now = originalNow;
+    database.close();
+  }
+});
+
 await test("a failed disposition exhausts Carrier's twenty attempts without another reply", async () => {
   installAutoResponsePair();
   const database = new DatabaseSync(":memory:");
@@ -892,6 +937,7 @@ await test(
               createLocalBackendReplayStore(owner, "machine-link"),
             ),
           receive: () => Promise.resolve("refused"),
+          release: () => Promise.resolve(undefined),
           disposition: () => Promise.resolve("accepted"),
           scheduleWake: () => Promise.resolve(),
           report: (operation, cause) => {
@@ -936,3 +982,83 @@ await test(
     }
   },
 );
+
+await test("one post the host cannot carry leaves the link open and unanswered", async () => {
+  installAutoResponsePair();
+  const database = new DatabaseSync(":memory:");
+  const socket = new FakeWebSocket();
+  const answered: string[] = [];
+  socket.sendFrameWith((frame) => answered.push(frame));
+  const reported: unknown[] = [];
+  const outage = new Error("the Team is unavailable");
+  const relay = host(fromNodeSqlite(database), [socket], undefined, {
+    receive: (_device, { key }) =>
+      key === "lost" ? Promise.reject(outage) : Promise.resolve("accepted"),
+    report: (_operation, cause) => reported.push(cause),
+  });
+  const post = (key: string) =>
+    JSON.stringify({ type: "post", envelope: envelope(key, "agent-b") });
+  try {
+    await relay.message(socket, post("lost"));
+    assert.deepEqual(reported, [outage]);
+    assert.deepEqual(answered, [], "an outage is not a refusal");
+    assert.equal(socket.readyState, WebSocket.OPEN);
+    await relay.message(socket, post("next"));
+    assert.equal(answered.length, 1);
+    // A frame that is no frame still ends the link.
+    await relay.message(socket, "{");
+    assert.equal(socket.readyState, WebSocket.CLOSED);
+  } finally {
+    database.close();
+  }
+});
+
+await test("a Team larger than one directory keeps its link, and mail arrives after its sender's name", async () => {
+  installAutoResponsePair();
+  const database = new DatabaseSync(":memory:");
+  const owner = fromNodeSqlite(database);
+  const team = Array.from({ length: 300 }, (_, index) => ({
+    agentId: index === 299 ? "sender" : `agent-${String(index)}`,
+    name: `Agent ${String(index)}`,
+  }));
+  const directory = () => Promise.resolve(team);
+  const held = host(owner, [], undefined, { directory });
+  await held.deliver(device.deviceId, envelope("while-off", "agent-a"));
+  const socket = new FakeWebSocket();
+  const relay = host(owner, [socket], undefined, { directory });
+  let listed: readonly string[] = [];
+  const known: boolean[] = [];
+  const machine = createMachineLinkPostChannel({
+    limits,
+    send: (frame) => {
+      void relay.message(socket, frame);
+    },
+    receive: (incoming) => {
+      if (incoming.kind === "machineDirectory")
+        listed = Schema.decodeUnknownSync(machineDirectorySchema)(
+          incoming.event,
+        ).agents.map(({ agentId }) => agentId);
+      else known.push(listed.includes("sender"));
+      return Promise.resolve("accepted");
+    },
+  });
+  const unread: unknown[] = [];
+  socket.sendFrameWith((frame) => {
+    // As the computer does: a frame it cannot read ends the link.
+    machine.receive(frame).catch((cause: unknown) => {
+      unread.push(cause);
+      socket.close();
+    });
+  });
+  try {
+    await relay.connected(socket, device.deviceId);
+    await relay.deliver(device.deviceId, envelope("while-on", "agent-a"));
+    assert.deepEqual(unread, []);
+    assert.equal(socket.readyState, WebSocket.OPEN);
+    assert.equal(listed.length, 256);
+    assert.deepEqual(known, [true, true]);
+  } finally {
+    machine.close();
+    database.close();
+  }
+});

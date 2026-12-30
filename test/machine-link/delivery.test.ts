@@ -161,6 +161,26 @@ await test(
   },
 );
 
+await test("a letter whose frame would not fit is refused, not retried", async () => {
+  const state = fixture({ kind: "machine", deviceId: "device" });
+  state.respond("accepted");
+  const bytes = (value: PostEnvelope) =>
+    new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  const sized = (content: string): PostEnvelope => ({
+    ...envelope,
+    event: { ...mail, content },
+  });
+  // Under the ceiling by itself, over it once the frame is around it. Control
+  // characters take six bytes each on the wire and one in the letter.
+  const room = 512 * 1024 - 10 - bytes(sized(""));
+  const letter = sized(
+    "\u0001".repeat(Math.floor(room / 6)) + "a".repeat(room % 6),
+  );
+  assert.equal(bytes(letter), 512 * 1024 - 10);
+  assert.equal(await state.deliver(letter), "refused");
+  assert.deepEqual(state.machine, []);
+});
+
 function fixture(initial: MachineAgentHome | null) {
   let home = initial;
   const hosted: PostEnvelope[] = [];

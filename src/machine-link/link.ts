@@ -1,12 +1,22 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import * as Schema from "effect/Schema";
-import { BirdDogMailSchema } from "@fungi.computer/bird-dog/effect";
+import {
+  birdDogKeyLeavesRoom,
+  BirdDogMailSchema,
+} from "@fungi.computer/bird-dog/effect";
 import type { SeamReplayStore } from "@fungi.computer/seam";
 import {
   agentMailAddressSchema,
   machineAgentOperationSchema,
+  machineAnswersOwnWork,
+  machineDirectoryOf,
   MachineLinkPostUnavailable,
+  machineModesSchema,
+  machineModeWithin,
+  machineSpokenMeta,
+  machineWorkRefusal,
+  machineWorkRefusalReceipt,
   type MachineAgentOperation,
 } from "@fungi.computer/seam/machine-link-protocol";
 import type {
@@ -25,10 +35,12 @@ import {
   type MachineLinkFenceResult,
   type MachineLinkIdentity,
 } from "./authority.js";
+import type { MachineAgentHome } from "./home.js";
 import { machineLinkDisposition } from "./disposition.js";
 import { MachineLinkHost } from "./host.js";
 
 const pinKey = "machine-link:identity";
+const modesKey = "machine-link:modes";
 
 function isRetainedRelayFence(
   target: MachineLinkIdentity,
@@ -196,7 +208,23 @@ export function createMachineLink<Readback>(
     identity: MachineLinkIdentity,
     envelope: PostEnvelope,
   ): Promise<PostDeliveryResult> => {
-    await current(identity);
+    const { memberId } = await current(identity);
+    // The same list this device is sent on connect, read when it asks: an Agent
+    // that joined since then is otherwise unknown until mail arrives from it.
+    if (envelope.kind === "machineDirectory")
+      return {
+        status: "accepted",
+        receipt: machineDirectoryOf(await authority.directory(identity)),
+      };
+    if (envelope.kind === "machineModes") {
+      await state.storage.put(
+        modesKey,
+        Schema.decodeUnknownSync(machineModesSchema, {
+          onExcessProperty: "error",
+        })(envelope.event),
+      );
+      return "accepted";
+    }
     if (envelope.kind !== "agentMail") return "refused";
     const { address, mail: body } = mail(envelope);
     if (body.from.kind !== "agent") return "refused";
@@ -205,14 +233,144 @@ export function createMachineLink<Readback>(
       deviceId: identity.deviceId,
       agentId: body.from.agentId,
     };
-    const target = await checkedTarget(identity, caller, address.agentId, null);
+    const target = await checkedTarget(
+      identity,
+      caller,
+      address.agentId,
+      null,
+    ).catch(async (cause: unknown) => {
+      // A host may call its refusal an outage; its list says which one it was.
+      const agents = await authority.directory(identity);
+      if (agents.some(({ agentId }) => agentId === address.agentId))
+        throw cause;
+      return undefined;
+    });
+    if (target === undefined)
+      return {
+        status: "refused",
+        receipt: machineWorkRefusalReceipt("removed"),
+      };
     if (
       envelope.key !== body.key ||
       address.scopeId !== target.teamId ||
       address.agentId !== body.to.agentId
     )
       return "refused";
-    return await authority.deliverHome(identity, caller, target, envelope);
+    // Held or admitted, a longer key would break the mail that answers it.
+    if (!birdDogKeyLeavesRoom(body))
+      return {
+        status: "refused",
+        receipt: machineWorkRefusalReceipt("unacceptable"),
+      };
+    // The machine's own software wrote this mail. It may say that its member
+    // asked for the work, and speak for nobody else.
+    const { meta, ...spoken } = body;
+    const own = machineSpokenMeta(meta, memberId);
+    return await authority.deliverHome(identity, caller, target, {
+      ...envelope,
+      event: own === undefined ? spoken : { ...spoken, meta: own },
+    });
+  };
+
+  /**
+   * Whether the machine last said this Agent may do more than a person approved
+   * for it. An Agent it said nothing about is left to the machine's own check.
+   */
+  const widerThanApproved = async (
+    agentId: string,
+    home: Extract<MachineAgentHome, { kind: "machine" }>,
+  ): Promise<boolean> => {
+    // A host with one owner approves by its key, whatever the mode.
+    if (home.workFrom?.kind === "owner") return false;
+    const saved = await state.storage.get(modesKey);
+    if (saved === undefined) return false;
+    const stated = Schema.decodeUnknownSync(machineModesSchema)(
+      saved,
+    ).agents.find((agent) => agent.agentId === agentId);
+    return (
+      stated !== undefined &&
+      (home.approvedMode === undefined ||
+        !machineModeWithin(stated.mode, home.approvedMode))
+    );
+  };
+
+  /** The same live policy at admission and again at the actual native write. */
+  const admitMail = async (
+    identity: MachineLinkIdentity,
+    caller: MachineLinkCaller,
+    agentId: string,
+    envelope: PostEnvelope,
+  ): Promise<PostDeliveryResult | undefined> => {
+    const { address, mail: body } = mail(envelope);
+    // Membership is independent of the receiving link's personal/Team setting.
+    // Answers remain correlated and authenticated by the recipient's fleet.
+    const first = await checkedTarget(identity, caller, agentId, null);
+    let refusal = machineWorkRefusal(
+      body,
+      first.targetHome.kind === "machine"
+        ? first.targetHome.workFrom
+        : undefined,
+    );
+    if (refusal !== undefined)
+      return {
+        status: "refused",
+        receipt: machineWorkRefusalReceipt(refusal),
+      };
+    if (
+      !machineAnswersOwnWork(body) &&
+      first.targetHome.kind === "machine" &&
+      first.targetHome.workFrom?.kind !== "owner"
+    ) {
+      const members = Schema.decodeUnknownOption(
+        Schema.Struct({
+          workMembers: Schema.Array(Schema.String),
+        }),
+      )(body.meta);
+      if (members._tag === "None" || members.value.workMembers.length === 0)
+        refusal = "unknown";
+      else if (
+        !(await authority.membersCurrent(identity, members.value.workMembers))
+      )
+        refusal = "removed";
+    }
+    if (refusal !== undefined)
+      return {
+        status: "refused",
+        receipt: machineWorkRefusalReceipt(refusal),
+      };
+    // Do not lend the pre-membership sender/setting read across that await.
+    const facts = await checkedTarget(identity, caller, agentId, null);
+    if (
+      facts.targetHome.kind !== "machine" ||
+      facts.targetHome.deviceId !== identity.deviceId ||
+      envelope.key !== body.key ||
+      address.scopeId !== facts.teamId ||
+      address.agentId !== facts.targetAgentId ||
+      body.to.agentId !== facts.targetAgentId ||
+      !(
+        (body.from.kind === "agent" &&
+          body.from.agentId === facts.callerAgentId) ||
+        (body.from.kind === "system" &&
+          body.reply?.outcome === "undeliverable" &&
+          body.reply.reason === "recipient_offline")
+      )
+    )
+      return {
+        status: "refused",
+        receipt: machineWorkRefusalReceipt("removed"),
+      };
+    refusal =
+      machineWorkRefusal(body, facts.targetHome.workFrom) ??
+      (!machineAnswersOwnWork(body) &&
+      (await widerThanApproved(facts.targetAgentId, facts.targetHome))
+        ? "wider_mode"
+        : undefined);
+    return refusal === undefined
+      ? undefined
+      : {
+          status: "refused",
+          receipt: machineWorkRefusalReceipt(refusal),
+        };
   };
 
   const hostFor = (input: MachineLinkIdentity) => {
@@ -227,6 +385,36 @@ export function createMachineLink<Readback>(
       replay: openReplayStore,
       directory: () => authority.directory(identity),
       receive: (_device, envelope) => receive(identity, envelope),
+      release: async (envelope, source) => {
+        const { address } = mail(envelope);
+        if (source === undefined)
+          return {
+            status: "refused",
+            receipt: machineWorkRefusalReceipt("unknown"),
+          };
+        if (source === "relay") {
+          const home = await authority.agentHome(identity, address.agentId);
+          return home?.kind === "machine" && home.deviceId === identity.deviceId
+            ? undefined
+            : {
+                status: "refused",
+                receipt: machineWorkRefusalReceipt("removed"),
+              };
+        }
+        try {
+          return await admitMail(identity, source, address.agentId, envelope);
+        } catch (cause) {
+          if (
+            !(cause instanceof MachineLinkRefused) ||
+            cause.reason !== "actor_not_allowed"
+          )
+            throw cause; // An outage keeps Carrier custody; it is not a departure.
+          return {
+            status: "refused",
+            receipt: machineWorkRefusalReceipt("removed"),
+          };
+        }
+      },
       disposition: (original, reply) =>
         deliverUndeliverable(identity, original, reply),
       scheduleWake: (at) => state.storage.setAlarm(at),
@@ -268,26 +456,13 @@ export function createMachineLink<Readback>(
     ): Promise<PostDeliveryResult> {
       const device = await current(input);
       if (envelope.kind !== "agentMail") return "refused";
-      const { address, mail: body } = mail(envelope);
-      const facts = await checkedTarget(device, caller, agentId, null);
-      const senderMatches =
-        body.from.kind === "agent" && body.from.agentId === facts.callerAgentId;
-      const systemOfflineDisposition =
-        body.from.kind === "system" &&
-        body.reply?.outcome === "undeliverable" &&
-        body.reply.reason === "recipient_offline" &&
-        body.to.agentId === facts.targetAgentId;
-      if (
-        facts.targetHome.kind !== "machine" ||
-        facts.targetHome.deviceId !== device.deviceId ||
-        envelope.key !== body.key ||
-        address.scopeId !== facts.teamId ||
-        address.agentId !== facts.targetAgentId ||
-        body.to.agentId !== facts.targetAgentId ||
-        (!senderMatches && !systemOfflineDisposition)
-      )
-        return "refused";
-      return await hostFor(device).deliver(device.deviceId, envelope);
+      const { address } = mail(envelope);
+      if (address.agentId !== agentId) return "refused";
+      const refusal = await admitMail(device, caller, agentId, envelope);
+      if (refusal !== undefined) return refusal;
+      return await hostFor(device).deliver(device.deviceId, envelope, {
+        source: caller,
+      });
     },
 
     /** A relay's typed terminal reply to an Agent homed on this device. */
@@ -319,6 +494,7 @@ export function createMachineLink<Readback>(
         return "refused";
       return await hostFor(device).deliver(device.deviceId, checked.reply, {
         refuseDuplicate: true,
+        source: "relay",
       });
     },
 

@@ -65,6 +65,7 @@ it("an authenticated version mismatch refuses the dial with upgrade fungi", asyn
         });
       },
       receive: () => Promise.resolve("refused"),
+      release: () => Promise.resolve(undefined),
       disposition: () => Promise.resolve("accepted"),
       scheduleWake: () => Promise.resolve(),
       report: (_operation, cause) => {

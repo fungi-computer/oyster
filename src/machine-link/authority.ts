@@ -98,6 +98,11 @@ export type MachineLinkAuthority = Readonly<{
     id: MachineLinkIdentity,
     agentId: string,
   ): Promise<MachineAgentHome | null>;
+  /** False is a confirmed departure; an unavailable read must reject, not say false. */
+  membersCurrent(
+    id: MachineLinkIdentity,
+    memberIds: readonly string[],
+  ): Promise<boolean>;
   /** Sender, actor and the target's actual home, rechecked for this act. */
   resolveTarget(
     id: MachineLinkIdentity,

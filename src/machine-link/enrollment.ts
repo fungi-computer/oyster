@@ -1,5 +1,11 @@
 import { defineIdFamily } from "@fungi.computer/cairn/id";
 import { importSeamVerifiers } from "@fungi.computer/seam";
+import {
+  machineAgentModes,
+  machineLinkApproved,
+  type MachineLinkFacts,
+  type MachineWorkFrom,
+} from "@fungi.computer/seam/machine-link-protocol";
 import type { MachineAgentHome } from "./home.js";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { z } from "zod";
@@ -7,6 +13,11 @@ import { z } from "zod";
 const identity = z.string().min(1).max(256);
 const selectedAgent = z.strictObject({
   name: z.string().trim().min(1).max(256),
+  /**
+   * The permission mode the machine says this Agent has. A host whose links a
+   * person approves needs it; a link saved before it was sent replays without.
+   */
+  mode: z.enum(machineAgentModes).exactOptional(),
 });
 
 /** Public keys and selected identities only; a local store path never crosses. */
@@ -15,6 +26,11 @@ export const machineEnrollmentSchema = z.strictObject({
   publicKey: z.base64().length(44),
   machineLabel: z.string().trim().min(1).max(256),
   agents: z.array(selectedAgent).max(256),
+  /**
+   * Let any member's work reach this machine. Absent, it takes only the work of
+   * the member who links it, and an earlier request replays unchanged.
+   */
+  openToTeam: z.literal(true).exactOptional(),
 });
 export type MachineEnrollment = z.infer<typeof machineEnrollmentSchema>;
 
@@ -26,6 +42,19 @@ export const machineMemberSchema = z.strictObject({
 });
 export type MachineMember = z.infer<typeof machineMemberSchema>;
 
+/**
+ * What a host with members decides about one join. A host with one owner, whose
+ * enrollment key is itself the owner's approval, passes none.
+ */
+export type MachineLinkApproval = Readonly<{
+  /**
+   * What a person approved on the host's own page a moment ago and the sign-in
+   * that came of it, or null when nobody approved a link to this Team. It
+   * counts once, for exactly those facts.
+   */
+  approved: Readonly<{ loginId: string; link: MachineLinkFacts }> | null;
+}>;
+
 /** Server-selected issuer facts; omitted fields match all of this member's devices. */
 export const machineLoginSelectionSchema = z.strictObject({
   clientId: identity.optional(),
@@ -33,13 +62,19 @@ export const machineLoginSelectionSchema = z.strictObject({
 });
 export type MachineLoginSelection = z.infer<typeof machineLoginSelectionSchema>;
 
-/**
- * Host-owned Agent identity reservation over the enrollment's own store. The
- * same receipt yields the same Team Agent; no hosted Agent is opened.
- */
-export type MachineAgentReservation = (
-  reservation: Readonly<{ memberId: string; requestId: string; name: string }>,
-) => Readonly<{ agentId: string }>;
+/** Host-owned Agent identities over the enrollment's own store. */
+export type MachineAgentReservations = Readonly<{
+  /** The same receipt yields the same Team Agent; no hosted Agent is opened. */
+  reserve(
+    reservation: Readonly<{
+      memberId: string;
+      requestId: string;
+      name: string;
+    }>,
+  ): Readonly<{ agentId: string }>;
+  /** Take the Agent out of the Team and free its name. */
+  release(agent: Readonly<{ memberId: string; agentId: string }>): void;
+}>;
 
 const ids = defineIdFamily({
   family: "machine-enrollment",
@@ -66,7 +101,11 @@ const limitsSchema = z.strictObject({
 export class MachineEnrollmentRefused extends Error {
   constructor(
     readonly reason:
-      "request_conflict" | "capacity" | "device_revoked" | "login_not_current",
+      | "request_conflict"
+      | "capacity"
+      | "device_revoked"
+      | "login_not_current"
+      | "approval_required",
   ) {
     super(reason);
     this.name = "MachineEnrollmentRefused";
@@ -84,12 +123,14 @@ export function createMachineEnrollment(options: {
   authorizeMember: (memberId: string) => Promise<void>;
   authorizeLogin: (member: MachineMember) => Promise<boolean>;
   onAgentCreated: (agentId: string) => void;
+  /** Claim host enrollment authority inside the identity commit, never schema setup. */
+  claimEnrollment?: () => void;
   /** The host's Agent directory, opened over this enrollment's store. */
-  agents: (sql: WatchdogSqliteOwner["sql"]) => MachineAgentReservation;
+  agents: (sql: WatchdogSqliteOwner["sql"]) => MachineAgentReservations;
 }) {
   const { owner } = options;
   const limits = limitsSchema.parse(options.limits);
-  const reserveAgent = options.agents(owner.sql);
+  const reservations = options.agents(owner.sql);
   owner.sql.exec(`CREATE TABLE IF NOT EXISTS hub_machine_devices (
     device_id TEXT PRIMARY KEY,
     member_id TEXT NOT NULL,
@@ -103,6 +144,23 @@ export function createMachineEnrollment(options: {
     fence_epoch INTEGER NOT NULL DEFAULT 0
       CHECK(fence_epoch BETWEEN 0 AND 9007199254740991)
   ) STRICT`);
+  // Links from before this choice existed take only their own member's work.
+  owner.transactionSync(() => {
+    const columns = owner.sql
+      .exec("PRAGMA table_info(hub_machine_devices)")
+      .toArray();
+    if (!columns.some((column) => column.name === "work_from")) {
+      owner.sql.exec(
+        "ALTER TABLE hub_machine_devices ADD COLUMN work_from TEXT NOT NULL DEFAULT 'member' CHECK(work_from IN ('member','team','owner'))",
+      );
+      owner.sql.exec(
+        "ALTER TABLE hub_machine_devices ADD COLUMN approved_login_id TEXT",
+      );
+      owner.sql.exec(
+        "CREATE UNIQUE INDEX hub_machine_devices_approval ON hub_machine_devices(member_id, approved_login_id)",
+      );
+    }
+  });
   owner.sql.exec(`CREATE TABLE IF NOT EXISTS hub_machine_agents (
     device_id TEXT NOT NULL REFERENCES hub_machine_devices(device_id),
     selection INTEGER NOT NULL,
@@ -122,7 +180,22 @@ export function createMachineEnrollment(options: {
         return { selection: parsed.selection, agentId: parsed.agent_id };
       });
 
-  const enroll = async (rawMember: MachineMember, raw: MachineEnrollment) => {
+  const joined = (
+    deviceId: string,
+    input: MachineEnrollment,
+    memberId: string,
+  ) => ({
+    deviceId,
+    agents: mappings(deviceId),
+    memberId,
+    openToTeam: input.openToTeam === true,
+  });
+
+  const enroll = async (
+    rawMember: MachineMember,
+    raw: MachineEnrollment,
+    approval?: MachineLinkApproval,
+  ) => {
     const member = machineMemberSchema.parse(rawMember);
     const { memberId } = member;
     const input = machineEnrollmentSchema.parse(raw);
@@ -131,6 +204,7 @@ export function createMachineEnrollment(options: {
     await options.authorizeMember(memberId);
     const canonical = JSON.stringify(input);
     return owner.transactionSync(() => {
+      options.claimEnrollment?.();
       const prior = owner.sql
         .exec(
           "SELECT device_id, member_id, client_id, login_id, input FROM hub_machine_devices WHERE request_id = ?",
@@ -160,8 +234,23 @@ export function createMachineEnrollment(options: {
           member.loginId,
           row.device_id,
         );
-        return { deviceId: row.device_id, agents: mappings(row.device_id) };
+        return joined(row.device_id, input, memberId);
       }
+      // An Agent on the machine holds the saved sign-in and any terminal, so
+      // only the host's own page can tell that a person wants this link.
+      if (
+        approval !== undefined &&
+        (approval.approved === null ||
+          !machineLinkApproved(approval.approved.link, input) ||
+          owner.sql
+            .exec(
+              "SELECT 1 FROM hub_machine_devices WHERE member_id = ? AND approved_login_id = ?",
+              memberId,
+              approval.approved.loginId,
+            )
+            .toArray().length > 0)
+      )
+        throw new MachineEnrollmentRefused("approval_required");
       // Bound retained identity/replay history, including revoked devices;
       // counting only active devices would leave that history unbounded.
       const count = z
@@ -187,7 +276,7 @@ export function createMachineEnrollment(options: {
         throw new MachineEnrollmentRefused("request_conflict");
       const deviceId = ids.device.generate();
       owner.sql.exec(
-        "INSERT INTO hub_machine_devices(device_id, member_id, client_id, login_id, request_id, input, public_key, machine_label) VALUES(?,?,?,?,?,?,?,?)",
+        "INSERT INTO hub_machine_devices(device_id, member_id, client_id, login_id, request_id, input, public_key, machine_label, work_from, approved_login_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
         deviceId,
         memberId,
         member.clientId,
@@ -196,10 +285,16 @@ export function createMachineEnrollment(options: {
         canonical,
         input.publicKey,
         input.machineLabel,
+        approval === undefined
+          ? "owner"
+          : input.openToTeam === true
+            ? "team"
+            : "member",
+        approval?.approved?.loginId ?? null,
       );
       for (const [index, selected] of input.agents.entries()) {
         // A bounded server-owned receipt, stable across retries.
-        const agent = reserveAgent({
+        const agent = reservations.reserve({
           memberId,
           requestId: `${deviceId}:${String(index)}`,
           name: selected.name,
@@ -212,7 +307,7 @@ export function createMachineEnrollment(options: {
         );
         options.onAgentCreated(agent.agentId);
       }
-      return { deviceId, agents: mappings(deviceId) };
+      return joined(deviceId, input, memberId);
     });
   };
   const device = (deviceId: string) => {
@@ -247,16 +342,36 @@ export function createMachineEnrollment(options: {
   const home = (agentId: string): MachineAgentHome | null => {
     const row = owner.sql
       .exec(
-        `SELECT d.device_id FROM hub_machine_agents a
+        `SELECT a.selection, d.device_id, d.member_id, d.work_from, d.input FROM hub_machine_agents a
        JOIN hub_machine_devices d ON d.device_id = a.device_id WHERE a.agent_id = ?`,
         agentId,
       )
       .toArray()[0];
     if (row === undefined) return null;
-    const value = z.strictObject({ device_id: identity }).parse(row);
-    return { kind: "machine", deviceId: value.device_id };
+    const value = z
+      .strictObject({
+        selection: z.number().int().min(0).max(255),
+        device_id: identity,
+        member_id: identity,
+        work_from: z.enum(["member", "team", "owner"]),
+        input: z.string(),
+      })
+      .parse(row);
+    const workFrom: MachineWorkFrom =
+      value.work_from === "member"
+        ? { kind: "member", memberId: value.member_id }
+        : { kind: value.work_from };
+    const approvedMode = machineEnrollmentSchema.parse(JSON.parse(value.input))
+      .agents[value.selection]?.mode;
+    const machine = {
+      kind: "machine",
+      deviceId: value.device_id,
+      workFrom,
+    } as const;
+    return approvedMode === undefined ? machine : { ...machine, approvedMode };
   };
-  const revoke = (memberId: string, deviceId: string) =>
+  /** Retire the key for good. The Agents stay until the caller removes them. */
+  const retire = (memberId: string, deviceId: string) =>
     owner.transactionSync(() => {
       const current = device(deviceId);
       if (current?.memberId !== memberId) return false;
@@ -264,6 +379,14 @@ export function createMachineEnrollment(options: {
         "UPDATE hub_machine_devices SET revoked = 1, fence_epoch = fence_epoch + 1 WHERE device_id = ?",
         deviceId,
       );
+      return true;
+    });
+  /** A person removes the computer: its Agents leave the Team with it. */
+  const revoke = (memberId: string, deviceId: string) =>
+    owner.transactionSync(() => {
+      if (!retire(memberId, deviceId)) return false;
+      for (const { agentId } of mappings(deviceId))
+        reservations.release({ memberId, agentId });
       return true;
     });
   const authorizeDevice = async (deviceId: string) => {
@@ -346,14 +469,27 @@ export function createMachineEnrollment(options: {
         ),
       ),
     );
-  const fenceMember = (memberId: string) => fenceLogins(memberId, {});
+  /** Leaving the Team retires its links; rejoining needs a fresh approval. */
+  const fenceMember = (memberId: string) =>
+    owner.transactionSync(() =>
+      retainedDevices()
+        .filter((device) => device.memberId === memberId)
+        .map((device) => {
+          if (!device.revoked && !revoke(memberId, device.deviceId))
+            throw new Error("Device retirement did not commit");
+          return {
+            deviceId: device.deviceId,
+            fenceEpoch: device.fenceEpoch + (device.revoked ? 0 : 1),
+          };
+        }),
+    );
   /** Irreversible erasure acceptance, not suspension. Keep every roster row
    * until its link's replay and storage have been erased and read back.
    */
   const retireAllForErasure = () =>
     owner.transactionSync(() => {
       for (const device of retainedDevices()) {
-        if (!device.revoked && !revoke(device.memberId, device.deviceId))
+        if (!device.revoked && !retire(device.memberId, device.deviceId))
           throw new Error("Device retirement did not commit");
       }
       return retainedDevices().map(({ deviceId, fenceEpoch }) => ({

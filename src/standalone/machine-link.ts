@@ -116,6 +116,8 @@ export function standaloneMachineLinkAuthority(
   const teamId = scope.durableName("agents");
   const directory = () => env.AGENT_DIRECTORY.getByName(teamId);
   const authority: MachineLinkAuthority = {
+    // Standalone uses owner authority, not Team membership.
+    membersCurrent: () => Promise.resolve(true),
     admitDevice: async (id) => {
       if (id.teamId !== teamId || (await liveOwner(env)) === null)
         return { live: false };
@@ -552,47 +554,41 @@ export function createStandaloneMachineEnrollment(options: {
         !allowsMachineEnrollment(key)
       )
         throw new MachineLinkRefused("actor_not_allowed");
-      // This wrapper is per call: concurrent joins never share a mutable key
-      // slot. createMachineEnrollment invokes it only around its synchronous
-      // identity/directory commit, after awaited validation and authority reads.
-      const consumingOwner: WatchdogSqliteOwner = {
-        sql: options.owner.sql,
-        transactionSync: (body) =>
-          options.owner.transactionSync(() => {
-            const consumed =
-              options.owner.sql
-                .exec(
-                  "SELECT key_id FROM standalone_machine_enroll_keys WHERE key_id=?",
-                  keyId,
-                )
-                .toArray().length !== 0;
-            if (consumed) {
-              // Replay is an ordinary enrollment receipt, not another spend.
-              // The shared owner checks canonical body, member and
-              // retirement before returning its original directory identities.
-              if (
-                options.owner.sql
-                  .exec(
-                    "SELECT 1 FROM standalone_machine_enroll_keys WHERE key_id=? AND request_id=?",
-                    keyId,
-                    input.requestId,
-                  )
-                  .toArray().length === 0
-              )
-                throw new MachineLinkRefused("actor_not_allowed");
-            } else {
-              options.owner.sql.exec(
-                "INSERT INTO standalone_machine_enroll_keys (key_id, request_id) VALUES (?, ?)",
-                keyId,
-                input.requestId,
-              );
-            }
-            return body();
-          }),
-      };
+      // Capture the key per call, but claim it only in the identity commit.
+      // Wrapping every transaction also spends it during schema initialization.
       return createMachineEnrollment({
         ...configured,
-        owner: consumingOwner,
+        owner: options.owner,
+        claimEnrollment: () => {
+          const consumed =
+            options.owner.sql
+              .exec(
+                "SELECT key_id FROM standalone_machine_enroll_keys WHERE key_id=?",
+                keyId,
+              )
+              .toArray().length !== 0;
+          if (consumed) {
+            // Replay is an ordinary enrollment receipt, not another spend.
+            // The shared owner checks canonical body, member and
+            // retirement before returning its original directory identities.
+            if (
+              options.owner.sql
+                .exec(
+                  "SELECT 1 FROM standalone_machine_enroll_keys WHERE key_id=? AND request_id=?",
+                  keyId,
+                  input.requestId,
+                )
+                .toArray().length === 0
+            )
+              throw new MachineLinkRefused("actor_not_allowed");
+          } else {
+            options.owner.sql.exec(
+              "INSERT INTO standalone_machine_enroll_keys (key_id, request_id) VALUES (?, ?)",
+              keyId,
+              input.requestId,
+            );
+          }
+        },
         authorizeMember: async (member) => {
           await configured.authorizeMember(member);
           const current = await options.liveKey(keyId);

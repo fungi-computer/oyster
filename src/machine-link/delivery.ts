@@ -7,7 +7,10 @@ import {
   type PostDeliveryResult,
   type PostRoute,
 } from "@fungi.computer/carrier/post";
-import { agentMailAddressSchema } from "@fungi.computer/seam/machine-link-protocol";
+import {
+  agentMailAddressSchema,
+  machineLinkPostFrame,
+} from "@fungi.computer/seam/machine-link-protocol";
 import { decodeMachineAgentHome, type MachineAgentHome } from "./home.js";
 import type { MachineLinkIdentity } from "./authority.js";
 import type { MachineLinkDispositionMail } from "./disposition.js";
@@ -31,7 +34,7 @@ export function createHomeAwareAgentMailNamespace(options: {
     getByName: (agentId) => ({
       deliver: async (raw) => {
         if (
-          new TextEncoder().encode(JSON.stringify(raw)).byteLength >
+          new TextEncoder().encode(machineLinkPostFrame(raw)).byteLength >
           512 * 1024
         )
           return "refused";

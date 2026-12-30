@@ -136,10 +136,13 @@ await test("member staging rolls back with removal and requests the first wake n
     assert.equal(pushes, 1);
     assert.equal(fences.family.nextDue(), null);
     fences.fenceMember(member.memberId, 1);
+    assert.equal(enrollment.device(device.deviceId), null);
     assert.equal(
-      enrollment.device(device.deviceId)?.fenceEpoch,
+      enrollment
+        .retainedDevices()
+        .find((row) => row.deviceId === device.deviceId)?.fenceEpoch,
       1,
-      "removal replay cannot fence a rejoined member again",
+      "removal replay cannot retire an already revoked device again",
     );
   } finally {
     database.close();
