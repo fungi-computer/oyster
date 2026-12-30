@@ -91,7 +91,11 @@ describe("run 6 developer file-writing guidance", () => {
     expect(text).toContain('`ui.open_app({ role: "files" })`');
     expect(text).toContain("its menu and choose Upload…");
     expect(text).toContain(
-      "Never ask them to attach these in the chat, which takes pictures only.",
+      "never ask them to attach these in the chat, which takes pictures only.",
+    );
+    // A host whose chat saves files says so, and only then may they attach.
+    expect(text).toContain(
+      "If your instructions say files attached in this chat are saved on your Computer",
     );
     expect(text).not.toContain("files you'd send me");
     expect(text).not.toContain("drop the files in Inkcap");

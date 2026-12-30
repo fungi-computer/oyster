@@ -1,5 +1,42 @@
 # @fungi.computer/oyster
 
+## 0.105.1
+
+### Patch Changes
+
+- Changes since 0.105.0:
+
+  - fix(agents): let a chat go on after a provider refuses a picture
+  - fix(hub): name Team door failures and retry a lost Agent Home read once
+  - fix(chat): stop telling Hub Agents that the chat takes pictures only
+  - fix(computer): receive a sent file before taking the file lane
+  - fix(computer): never lose a write made while a computer is restoring
+  - fix(computer): keep a large workspace readable while its computer wakes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.61.0
+  - @fungi.computer/computer-contract@0.7.20
+  - @fungi.computer/computer@0.30.0
+  - @fungi.computer/darkroom@0.17.5
+  - @fungi.computer/parakeet@0.36.0
+  - @fungi.computer/session-wire@0.3.0
+  - @fungi.computer/shiitake-extensions@0.20.15
+  - @fungi.computer/shiitake@0.34.0
+  - @fungi.computer/braid@0.11.1
+  - @fungi.computer/knapsack@0.6.27
+  - @fungi.computer/nacre@0.25.9
+  - @fungi.computer/workflows-wire@0.8.19
+  - @fungi.computer/mycelium@0.6.48
+  - @fungi.computer/zookeeper@0.2.24
+  - @fungi.computer/veil@0.18.1
+
 ## 0.105.0
 
 ### Minor Changes

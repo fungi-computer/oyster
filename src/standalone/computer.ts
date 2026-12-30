@@ -616,12 +616,12 @@ export class ComputerDO
   }
 
   protected override writeFileAfterAcceptance(
-    ...[input, content, accept]: Parameters<
+    ...[input, content, accept, arrival]: Parameters<
       NativeComputerDO["writeFileAfterAcceptance"]
     >
   ): ReturnType<NativeComputerDO["writeFileAfterAcceptance"]> {
     return this.#revisions.around(accept, (accepted) =>
-      super.writeFileAfterAcceptance(input, content, accepted),
+      super.writeFileAfterAcceptance(input, content, accepted, arrival),
     );
   }
 

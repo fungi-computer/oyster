@@ -61,10 +61,13 @@ Error.name;
 
 ```ts
 readonly reason:
+  | "unknown"
   | "suspended"
+  | "refused"
   | "not_found"
   | "cancelled"
   | "unavailable"
+  | "denied"
   | "request_too_large"
   | "command_access"
   | "authority_error"
@@ -86,6 +89,9 @@ readonly reason:
   | "not_offered"
   | "invalid_principal"
   | "wrong_team"
+  | "connection_lost"
+  | "timeout"
+  | "lease_expired"
   | "actor_not_allowed"
   | "app_rail_unconfigured"
   | "app_call_target_unavailable"

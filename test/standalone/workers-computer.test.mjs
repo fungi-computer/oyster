@@ -134,6 +134,14 @@ const { StandaloneTenants, standaloneTenancy } =
   await import("../../src/standalone/tenancy.ts");
 hooks.deregister();
 
+/** What a fake Workspace answers about its syncs: nothing moves or restores. */
+const quietSync = {
+  restoring: () => null,
+  syncProgressedAt: () => 0,
+  settled: () => Promise.resolve(),
+  whenRestoring: () => new Promise(() => undefined),
+};
+
 test("captured fleet frames keep A and B files and processes isolated from the configured default", async () => {
   const database = new DatabaseSync(":memory:");
   try {
@@ -744,6 +752,7 @@ test("only an admitted owner can restart a recovered unresponsive runtime after 
   class Unresponsive extends ComputerDO {
     workspace() {
       return {
+        ...quietSync,
         ready: async () => undefined,
         blockWrites: async () => {
           let held = true;
@@ -906,6 +915,7 @@ test("multiple Computers start independently on standalone and foreign grants wa
   class HostedComputer extends ComputerDO {
     workspace() {
       return {
+        ...quietSync,
         push: async () => {
           pushed.push(this.state.id.name);
           return 0;
@@ -4991,6 +5001,7 @@ test("a silent App build drops its session and a fresh session can build for fif
   const disconnected = Promise.withResolvers();
   let dropped = false;
   const workspace = {
+    ...quietSync,
     close: async () => {
       connected = false;
     },
@@ -6251,6 +6262,7 @@ test("a VM owner restarts only the observed generation after reconstruction", as
     }
     workspace() {
       return {
+        ...quietSync,
         ready: async () => undefined,
         blockWrites: async () => {
           let held = true;
@@ -6786,6 +6798,7 @@ for (const backing of ["platform-container", "on-box-vm"]) {
       },
     };
     const workspace = {
+      ...quietSync,
       blockWrites: async () => {
         // What the kernel we ship answers inside a VM.
         if (backing === "on-box-vm")
@@ -7088,7 +7101,7 @@ for (const backing of ["platform-container", "on-box-vm"]) {
       assert.equal(result?.error, "save_failed");
       assert.match(
         result.message,
-        /Restart cancelled: saving files timed out after 30s/,
+        /Restart cancelled: saving files made no progress for 30s/,
       );
       assert.equal(f.running(), true);
       assert.equal(f.writesBlocked(), false);
@@ -7119,7 +7132,7 @@ for (const backing of ["platform-container", "on-box-vm"]) {
     };
     await assert.rejects(
       f.computer.discardHostedRuntime(f.grant, "one"),
-      /Restart cancelled: saving files timed out after 30s/,
+      /Restart cancelled: saving files made no progress for 30s/,
     );
     assert.equal(f.writesBlocked(), false);
     assert.equal(f.events.includes("destroy"), false);

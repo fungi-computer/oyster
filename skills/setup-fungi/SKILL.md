@@ -344,9 +344,10 @@ finished; keep it active while any required offer is pending.
      - A private repo, or local files: offer to open Inkcap
        (`ui.open_app({ role: "files" })`). There they tap or click a folder,
        open its menu and choose Upload…; on a computer they can also drag files
-       onto the file list. Never ask them to attach these in the chat, which
-       takes pictures only. Connecting GitHub is not available, so never offer
-       it.
+       onto the file list. If your instructions say files attached in this chat
+       are saved on your Computer, they may attach them here instead; if not,
+       never ask them to attach these in the chat, which takes pictures only.
+       Connecting GitHub is not available, so never offer it.
 
      The clone call already showed you its files, README, manifest and CI. Do
      not search for file tools and do not read those again. Make at most two

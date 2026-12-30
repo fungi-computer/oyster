@@ -27,7 +27,11 @@ function asFailure(failure: DoorFailure): AppFailureWire {
   return {
     reason: failure.code,
     retryable:
-      failure.code === "unavailable" || failure.code === "database_unavailable",
+      failure.code === "unavailable" ||
+      failure.code === "database_unavailable" ||
+      failure.code === "connection_lost" ||
+      failure.code === "timeout" ||
+      failure.code === "refused",
     ref: failure.ref,
     stage: failure.stage,
   };
@@ -221,6 +225,36 @@ export function describeDoorFailure(
       status: deniedStatus,
       category: "denied",
       error: "You're not signed in, or your sign-in ended. Sign in again",
+    },
+    unknown: {
+      status: 503,
+      category: "unavailable",
+      error: "The Agent could not read its Home because of an internal error",
+    },
+    connection_lost: {
+      status: 503,
+      category: "unavailable",
+      error: "The connection to the Agent was lost. Try again",
+    },
+    timeout: {
+      status: 503,
+      category: "unavailable",
+      error: "The Agent took too long to answer. Try again",
+    },
+    refused: {
+      status: 503,
+      category: "unavailable",
+      error: "The Agent refused the connection. Try again",
+    },
+    denied: {
+      status: deniedStatus,
+      category: "denied",
+      error: "This App cannot use that Computer",
+    },
+    lease_expired: {
+      status: deniedStatus,
+      category: "denied",
+      error: "Access to this Computer expired. Refresh and try again",
     },
     wrong_team: { status: 404, category: "not_found", error: "Not found" },
     actor_not_allowed: {
