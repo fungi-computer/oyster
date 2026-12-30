@@ -101,6 +101,7 @@ const {
   ComputerFileConflict,
   mintComputerProcessId,
   mintComputerRequestId,
+  gitChangesCommand,
   ComputerPortConflictError,
   maximumRunningProcesses,
   processStartInputSchema,
@@ -6477,6 +6478,100 @@ for (const kind of ["platform-container", "on-box-vm"]) {
     assert.equal(
       "unsavedFiles" in (await computer.readHostedComputerState(grant)),
       false,
+    );
+  });
+
+  /** Commands stood in for; the sync after each is the real pull. */
+  async function commandsFixture(t) {
+    const fixture = await guestReportFixture(t, kind);
+    const { computer, backing, guest } = fixture;
+    const { runtime } = computer.workspace();
+    t.mock.method(runtime, "exec", async () => ({
+      result: async () => {
+        if (guest.running)
+          await computer.saveTerminalWorkspace(backing, guest.runtimeId);
+        return {
+          status: "completed",
+          exitCode: 0,
+          stdout: "written",
+          stderr: "as the command said",
+          sync: { status: "completed" },
+        };
+      },
+      [Symbol.dispose]: () => undefined,
+    }));
+    const run = async (kind = "exec", command = "true") => {
+      const done = await computer.executeOperationAfterAcceptance(
+        { requestId: mintComputerRequestId(), command },
+        () => undefined,
+        kind,
+      );
+      assert.equal(done.output.exitCode, 0);
+      return done.output.stderr;
+    };
+    return { ...fixture, run };
+  }
+  const note = (counted) =>
+    `Note from Fungi, not an error from this command: ${counted}. The Computers page shows which files.\nas the command said`;
+
+  test(`${kind}: a command's result tells whoever ran it that files can't be saved, once for each change`, async (t) => {
+    const { guest, run } = await commandsFixture(t);
+    guest.unsavedFiles = { paths: ["/workspace/disk.img"], total: 1 };
+    assert.equal(
+      await run(),
+      note(
+        "1 file can't be saved right now. It may be lost when this Computer sleeps; an earlier saved version may come back",
+      ),
+    );
+    assert.equal(await run(), "as the command said");
+    guest.unsavedFiles = {
+      paths: ["/workspace/disk.img", "/workspace/notes.txt"],
+      total: 2,
+    };
+    assert.equal(
+      await run(),
+      note(
+        "2 files can't be saved right now. They may be lost when this Computer sleeps; earlier saved versions may come back",
+      ),
+    );
+    guest.unsavedFiles = undefined;
+    assert.equal(await run(), "as the command said");
+  });
+
+  test(`${kind}: Fungi's own commands leave the note for a command whose output is read`, async (t) => {
+    const { guest, run } = await commandsFixture(t);
+    guest.unsavedFiles = { paths: ["/workspace/disk.img"], total: 1 };
+    // An App build or the Computer's setup, then the Git changes view.
+    assert.equal(await run("hosted"), "as the command said");
+    assert.equal(await run("bash", gitChangesCommand), "as the command said");
+    assert.equal(
+      await run(),
+      note(
+        "1 file can't be saved right now. It may be lost when this Computer sleeps; an earlier saved version may come back",
+      ),
+    );
+  });
+
+  test(`${kind}: a command after the Computer slept says nothing about files it no longer has`, async (t) => {
+    const { computer, guest, backing, run } = await commandsFixture(t);
+    guest.unsavedFiles = { paths: ["/workspace/disk.img"], total: 1 };
+    await computer.saveTerminalWorkspace(backing, "one");
+    guest.running = false;
+    assert.equal(await run(), "as the command said");
+  });
+
+  test(`${kind}: a list that does not parse leaves a finished command finished`, async (t) => {
+    const { computer, backing, storage, guest, run } = await commandsFixture(t);
+    guest.unsavedFiles = { paths: ["/workspace/disk.img"], total: 1 };
+    await computer.saveTerminalWorkspace(backing, "one");
+    storage.sql.exec("UPDATE computer_unsaved_files SET files='{}'");
+    // No pull after this one, so the stored row is what the note reads.
+    guest.running = false;
+    const errors = t.mock.method(console, "error", () => undefined);
+    assert.equal(await run(), "as the command said");
+    assert.match(
+      String(errors.mock.calls[0]?.arguments[0]),
+      /command\.unsaved_files_note/u,
     );
   });
 

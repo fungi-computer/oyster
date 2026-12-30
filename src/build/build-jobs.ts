@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { base64url } from "jose";
+import { computerNotePrefix } from "@fungi.computer/agar/computer-contracts";
 import type { Sha256Digest } from "@fungi.computer/puffball";
 import type { PinnedRecipe } from "./effect.js";
 import { workspaceBuildPolicy } from "./build-policy.js";
@@ -87,7 +88,8 @@ function buildFailureLine(stderr: string): string {
   const lines = stderr
     .split(/\r?\n/u)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+    // Fungi's own note about the Computer's files says nothing about the build.
+    .filter((line) => line.length > 0 && !line.startsWith(computerNotePrefix));
   const named = lines.findLast((line) =>
     line.startsWith(candidateFailurePrefix),
   );

@@ -234,6 +234,23 @@ it("keeps the failure line after a build's long warning output", async () => {
   expect(result.detail).not.toContain("inlineDynamicImports");
 });
 
+it("never gives Fungi's note about unsaved files as a build's reason", async () => {
+  const f = fixture();
+  f.computer.execute.mockResolvedValue({
+    output: {
+      exitCode: 137,
+      stderr:
+        "Note from Fungi, not an error from this command: 1 file can't be saved right now.",
+    },
+  });
+  const result = await f.publisher.run({
+    jobId: "job-1",
+    command: "build",
+    timeoutMs: 4_000,
+  });
+  expect(result.detail).toBe("Build exited with 137");
+});
+
 it("does not overwrite a job already settled by the Computer's own report", async () => {
   const f = fixture();
   f.computer.deliverTeamGitEvents.mockImplementation(() => {

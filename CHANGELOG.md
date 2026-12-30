@@ -1,5 +1,45 @@
 # @fungi.computer/oyster
 
+## 0.105.4
+
+### Patch Changes
+
+- Changes since 0.105.3:
+
+  - fix(computer): keep the unsaved-file note for a command someone reads
+  - fix(shed): say only what is true about a file that cannot be saved
+  - fix(shed): say when a file cannot be saved, before it is lost
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.61.1
+  - @fungi.computer/caps@0.30.3
+  - @fungi.computer/computer-contract@0.7.22
+  - @fungi.computer/computer@0.30.3
+  - @fungi.computer/cordyceps@0.5.8
+  - @fungi.computer/nacre@0.25.11
+  - @fungi.computer/parakeet@0.37.0
+  - @fungi.computer/puffball@0.30.6
+  - @fungi.computer/shiitake-extensions@0.20.17
+  - @fungi.computer/shiitake@0.34.2
+  - @fungi.computer/braid@0.11.3
+  - @fungi.computer/darkroom@0.17.7
+  - @fungi.computer/knapsack@0.6.29
+  - @fungi.computer/session-wire@0.3.2
+  - @fungi.computer/workflows-wire@0.8.21
+  - @fungi.computer/forage@0.10.8
+  - @fungi.computer/mycelium@0.6.50
+  - @fungi.computer/zookeeper@0.2.26
+  - @fungi.computer/veil@0.18.3
+
 ## 0.105.3
 
 ### Patch Changes
