@@ -1,5 +1,33 @@
 # @fungi.computer/oyster
 
+## 0.107.1
+
+### Patch Changes
+
+- Changes since 0.107.0:
+
+  - fix(prints): preserve stored video and verify generated ancestry
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/darkroom@0.17.10
+  - @fungi.computer/puffball@0.30.8
+  - @fungi.computer/agar@0.62.1
+  - @fungi.computer/braid@0.11.6
+  - @fungi.computer/forage@0.10.10
+  - @fungi.computer/mycelium@0.6.53
+  - @fungi.computer/nacre@0.26.1
+  - @fungi.computer/parakeet@0.38.1
+  - @fungi.computer/workflows-wire@0.8.24
+  - @fungi.computer/computer@0.30.6
+  - @fungi.computer/knapsack@0.6.32
+  - @fungi.computer/session-wire@0.3.5
+  - @fungi.computer/shiitake@0.36.1
+  - @fungi.computer/shiitake-extensions@0.21.1
+  - @fungi.computer/veil@0.18.6
+  - @fungi.computer/computer-contract@0.7.25
+  - @fungi.computer/zookeeper@0.2.29
+
 ## 0.107.0
 
 ### Minor Changes

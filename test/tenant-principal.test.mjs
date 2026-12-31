@@ -26,6 +26,7 @@ for (const role of ["owner", "member"]) {
       scope: { kind: "standalone", tenant: "default" },
       ...principal,
       computerId: "fixed-computer",
+      memberWindow: true,
     });
   });
 }

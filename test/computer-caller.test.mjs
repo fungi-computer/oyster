@@ -94,6 +94,7 @@ test("App method context uses the host's Computer despite guest selector claims"
       computerId: "host-workspace",
       actor,
     };
+    if (actor.kind === "member") expected.memberWindow = true;
     if ("role" in principal) expected.role = principal.role;
     assert.deepEqual(await response.json(), expected);
   }
@@ -186,6 +187,7 @@ test("an unconfigured Oyster does not adopt a Computer from method input", async
     scope: { kind: "standalone", tenant: "default" },
     computerId: null,
     actor: { kind: "member", memberId: "owner" },
+    memberWindow: true,
     role: "owner",
   });
 });

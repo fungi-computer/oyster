@@ -10,6 +10,22 @@ import { test } from "node:test";
 
 import { appCallFixture as fixture } from "./app-calls.fixture.mjs";
 
+test("attests only the member's own page, never an App deputy's arguments", async () => {
+  const f = await fixture();
+  const own = await f.host.request("/apps/bonsai-0/methods/context", {
+    method: "POST",
+    body: JSON.stringify({ text: "hello" }),
+  });
+  assert.equal(own.status, 200);
+  assert.equal(f.calls[0].facts.subject.context.memberWindow, true);
+  const delegated = await f.request(
+    "context",
+    JSON.stringify({ text: "hello", memberWindow: true }),
+  );
+  assert.equal(delegated.status, 200);
+  assert.equal(f.calls[1].facts.subject.context.memberWindow, undefined);
+});
+
 test("a declared member call reaches only the target with member facts and no caller grants", async () => {
   const {
     request,

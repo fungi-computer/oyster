@@ -1181,6 +1181,7 @@ it("starts the bundled Storyboard template as an ordinary graph run on standalon
     };
     const facts = f.factsOn("storyboard-computer");
     const started = await f.owner.prepare(facts, request);
+    expect(started, JSON.stringify(started)).toMatchObject({ kind: "started" });
     if (!("runId" in started) || started.runId === undefined)
       throw new Error("Storyboard did not start");
     expect(started.kind).toBe("started");

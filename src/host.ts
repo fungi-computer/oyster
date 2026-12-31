@@ -3429,15 +3429,18 @@ export function oysterRouteTable(host: OysterHost): OysterRouteTable {
     if (method === undefined) return refusal(403, "not_declared");
     let facts: Awaited<ReturnType<typeof admittedMethodCallerFacts>>;
     try {
+      let methodCaller = invocationCallerContext(
+        principal,
+        host.computerId ?? null,
+        host.tenantId,
+      );
+      if (origin !== undefined && principal.actor.kind === "member")
+        methodCaller = { ...methodCaller, memberWindow: true };
       facts = await admittedMethodCallerFacts(
         host,
         installation,
         release,
-        invocationCallerContext(
-          principal,
-          host.computerId ?? null,
-          host.tenantId,
-        ),
+        methodCaller,
         decision.grants,
         methodFacts(name, method),
       );
