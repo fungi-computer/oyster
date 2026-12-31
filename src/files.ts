@@ -10,6 +10,7 @@ import { computerSlots } from "./computer.js";
 import mime from "mime";
 import {
   markSavedCopy,
+  fileDownloadResponse,
   originalFileResponse,
   singleByteRange,
 } from "./file-response.js";
@@ -29,6 +30,7 @@ import { computerFileWriteRefusalReply } from "@fungi.computer/computer-contract
 import type { CapabilityEnv, OysterCapability } from "./host.js";
 import { fileRevisionStream } from "./file-revision-stream.js";
 import { oysterPrincipalId } from "./tenant.js";
+import { HTTPException } from "hono/http-exception";
 
 /** One entry of a directory listing, in Agar's `computer.list` contract. */
 export type FileEntry = Readonly<{
@@ -91,6 +93,8 @@ export type FileSource = Readonly<{
     body: ReadableStream<Uint8Array>;
     total: number;
     length: number;
+    /** Source version used to detect changes between download windows. */
+    version?: string;
     /** The Computer could not be asked: these bytes are its last saved copy. */
     savedCopy?: boolean;
   }> | null>;
@@ -259,6 +263,21 @@ function createFileRoutes(
   table.get("/content", computer(), async (context) => {
     const path = pathOf(context.req.query("path"));
     if (path === null) return refusal(400, "Invalid path");
+    if (context.req.query("download") === "true")
+      return fileDownloadResponse(context.req.raw, path, async (input) => {
+        if (!(await context.env.stillAdmitted())) throw new HTTPException(403);
+        const file = await source.readStream(
+          path,
+          input.byteOffset,
+          input.byteLength,
+        );
+        if (file === null) throw new HTTPException(404);
+        return {
+          ...file,
+          offset: input.byteOffset ?? 0,
+          savedCopy: file.savedCopy === true,
+        };
+      });
     const seen = { savedCopy: false };
     const read = async (limit: number): Promise<Response> => {
       const file = await source.readStream(path);

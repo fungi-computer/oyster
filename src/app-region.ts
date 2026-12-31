@@ -83,11 +83,11 @@ const attachmentSchema = z.strictObject({
 
 const closeCodes = {
   normal: 1000,
-  unsupported: 1003,
-  policy: 1008,
-  refused: 1011,
+  unsupported: 4002,
+  policy: 4403,
+  refused: 4000,
   /** The browser is not draining what the App sends. */
-  slowConsumer: 1013,
+  slowConsumer: 4413,
   fenced: 4403,
   /** The browser sent more messages than its window admits. */
   tooManyMessages: 4429,
@@ -112,7 +112,7 @@ export const appRegionLimits = {
   /**
    * Bytes the App may send to one socket per one-second window. Workers
    * sockets expose no bufferedAmount, so a consumer that cannot take this is
-   * closed (1013) instead of buffered without limit.
+   * closed (4413) instead of buffered without limit.
    */
   sendBytesPerSecond: 524_288,
   /** The earliest App wake is this long after the event that asked for it. */
@@ -131,17 +131,9 @@ type Stamp = Readonly<{
   key: string;
 }>;
 
-/** A close code a server may send back: never 1005, 1006 or 1015. */
+/** celld permits application closes only with 1000 or a registered/private code. */
 const echoCloseCode = (code: number) =>
-  code === 1000 ||
-  (code >= 1001 &&
-    code <= 1014 &&
-    code !== 1004 &&
-    code !== 1005 &&
-    code !== 1006) ||
-  (code >= 3000 && code <= 4999)
-    ? code
-    : closeCodes.normal;
+  code === 1000 || (code >= 3000 && code <= 4999) ? code : closeCodes.normal;
 
 /**
  * Supervisor-owned Region lifecycle: native sockets and alarms stay here; the

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   discordBotDiscoverySchema,
+  discordChannelTypeSchema,
   discordBotLookupSchema,
   type DiscordBotDiscovery,
 } from "@fungi.computer/agar/settings/channels";
@@ -147,7 +148,9 @@ export async function discoverDiscordBot(
       for (const place of found) {
         if (place.guild_id !== guildId)
           throw new DiscordBotError("invalid_response");
-        if (place.type !== 0 && place.type !== 5) continue;
+        const supported = discordChannelTypeSchema.safeParse(place.type);
+        if (!supported.success) continue;
+        const forum = place.type === 15 || place.type === 16;
         let permissions = base;
         if ((base & 8n) === 0n) {
           const apply = (entries: z.output<typeof overwrite>[]) => {
@@ -183,11 +186,11 @@ export async function discoverDiscordBot(
             ? undefined
             : (permissions & 1024n) === 0n
               ? "view_channel"
-              : (permissions & 2048n) === 0n
+              : !forum && (permissions & 2048n) === 0n
                 ? "send_messages"
                 : (permissions & 65536n) === 0n
                   ? "read_message_history"
-                  : (permissions & 34359738368n) === 0n
+                  : !forum && (permissions & 34359738368n) === 0n
                     ? "create_public_threads"
                     : (permissions & 274877906944n) === 0n
                       ? "send_messages_in_threads"
@@ -195,6 +198,7 @@ export async function discoverDiscordBot(
         channels.push({
           id: place.id,
           name: place.name,
+          type: supported.data,
           ...(missing && { problem: missing }),
         });
       }
@@ -203,7 +207,7 @@ export async function discoverDiscordBot(
     invitation.search = new URLSearchParams({
       client_id: app.id,
       scope: "bot",
-      permissions: "309237713920",
+      permissions: "309237713984",
       integration_type: "0",
     }).toString();
     return discordBotDiscoverySchema.parse({
@@ -255,7 +259,8 @@ export async function verifyDiscordBotChannel(
   if (
     actual.id !== input.channelId ||
     actual.guild_id !== input.guildId ||
-    (actual.type !== 0 && actual.type !== 5)
+    ![0, 5, 15, 16].includes(actual.type) ||
+    actual.type !== channel.type
   )
     throw new DiscordBotError("wrong_channel");
   return { ...found, channel };

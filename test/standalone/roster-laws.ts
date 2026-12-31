@@ -5,6 +5,7 @@ import type { SessionAgent } from "@fungi.computer/session-wire";
 export async function ordinaryRosterLaw(
   agent: SessionAgent,
   sessionId: string,
+  person: SessionAgent,
 ) {
   const roster = await agent.extensions.list();
   for (const id of [
@@ -13,6 +14,7 @@ export async function ordinaryRosterLaw(
     "botanical-session-loop",
     "botanical-session-plan",
     "botanical-almanac",
+    "botanical-memory",
   ])
     assert.equal(
       roster.find((entry) => entry.id === id)?.status,
@@ -30,6 +32,23 @@ export async function ordinaryRosterLaw(
     const extension = agent.session(sessionId).extension(id);
     assert.partialDeepStrictEqual(await extension.call(command, {}), { type });
   }
+  const memory = person.session(sessionId).extension("botanical-memory");
+  assert.partialDeepStrictEqual(await memory.call("memory", {}), {
+    type: "done",
+    notice: {
+      message:
+        "Memory is on. Notes are in .fungi/memory/MEMORY.md on Home. /memory off turns it off.",
+    },
+  });
+  await memory.call("memory", { setting: "off" });
+  assert.partialDeepStrictEqual(await memory.call("memory", {}), {
+    type: "done",
+    notice: {
+      message:
+        "Memory is off. Notes are in .fungi/memory/MEMORY.md on Home. /memory on turns it on.",
+    },
+  });
+  await memory.call("memory", { setting: "on" });
   const schedule = {
     requestId: "roster-parity",
     sessionId,

@@ -1727,6 +1727,7 @@ export class ComputerDO
         total: first.total,
         length,
         savedCopy: first.savedCopy,
+        version: first.version,
         body: new ReadableStream<Uint8Array>({
           pull: async (controller) => {
             if (offset >= byteOffset + length) {

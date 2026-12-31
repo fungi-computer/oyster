@@ -1,5 +1,48 @@
 # @fungi.computer/oyster
 
+## 0.108.0
+
+### Minor Changes
+
+- Changes since 0.107.2:
+
+  - fix(hub): preserve gateway reads and long forum questions
+  - feat(hub): support Discord forum and media posts
+  - fix(repository): align guest-room gate declarations and fixtures
+  - fix(downloads): renew live access before saved-file windows
+  - fix(machine-link): ignore queued messages on retired sockets
+  - fix(oyster): close app sockets with celld-legal codes
+  - fix(machine-link): persist accepted socket pins and recover old links
+  - feat(memory): checkpoint unfinished hosted Home notes admission
+  - fix(downloads): keep empty originals and browser fixtures valid
+  - fix(inkcap): stream saved-file downloads through the browser
+  - fix(discord): request Add Reactions without requiring it
+  - feat(channels): save guest access and allowance in trusted owner windows
+  - feat(channels): publish owner guest room fields and measured view contract
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.63.0
+  - @fungi.computer/computer-contract@0.8.0
+  - @fungi.computer/computer@0.31.0
+  - @fungi.computer/cordyceps@0.6.0
+  - @fungi.computer/nacre@0.27.0
+  - @fungi.computer/shiitake-extensions@0.23.0
+  - @fungi.computer/braid@0.11.7
+  - @fungi.computer/darkroom@0.17.11
+  - @fungi.computer/knapsack@0.7.1
+  - @fungi.computer/parakeet@0.38.3
+  - @fungi.computer/session-wire@0.3.6
+  - @fungi.computer/shiitake@0.36.3
+  - @fungi.computer/workflows-wire@0.8.25
+  - @fungi.computer/zookeeper@0.2.31
+
 ## 0.107.2
 
 ### Patch Changes

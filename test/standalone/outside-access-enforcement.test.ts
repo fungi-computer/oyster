@@ -563,6 +563,11 @@ it.each(
       const prompt = prompts.join("\n");
       expect(prompt).toContain(outsideInstruction);
       expect(prompt.includes(privateSystem)).toBe(full);
+      expect(prompt.includes("[extension:botanical-memory.memory]")).toBe(full);
+      expect(
+        computer.paths.includes("/workspace/.fungi/memory/MEMORY.md"),
+      ).toBe(full);
+      expect(prompt.includes(privateFile)).toBe(full);
       expect(prompt.includes("Captured mounts:")).toBe(full);
       if (!full) {
         expect(new Set(computer.paths)).toEqual(

@@ -516,3 +516,28 @@ it("says why when an approval can no longer post", async () => {
   });
   expect(w.ledger.get(approvalId)?.refusalDetail).toBe(followBlockedWords.off);
 });
+
+it("carries the forum disclosure on the first answer, retaining that choice across recovery", async () => {
+  const w = world();
+  w.edit({
+    authorityVersion: 1,
+    readingNotice: "AI Agent: messages are sent to an AI model provider.",
+  });
+  const first = await filed(w);
+  await answer(w, first.approvalId, "approve");
+  await w.ledger.apply(first.approvalId, w.build().applyHost);
+  const secondEvent = { ...event, sourceMessageId: "100000000000000009" };
+  const restarted = w.build();
+  const second = await restarted.portsFor(secondEvent).recordFollowOutput({
+    ...output,
+    sourceMessageId: secondEvent.sourceMessageId,
+  });
+  if (second.approvalId === undefined)
+    throw new Error("Missing second approval");
+  await answer(w, second.approvalId, "approve");
+  await w.ledger.apply(second.approvalId, restarted.applyHost);
+  expect(w.replies.map((reply) => reply.content)).toEqual([
+    "AI Agent: messages are sent to an AI model provider.\n\n" + draftText,
+    draftText,
+  ]);
+});

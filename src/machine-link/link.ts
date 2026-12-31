@@ -89,6 +89,7 @@ export function createMachineLink<Readback>(
     report: (operation: string, cause: unknown) => void;
   }>,
 ) {
+  MachineLinkHost.reconnectUnattached(state);
   const { authority } = options;
   let host: MachineLinkHost | undefined;
   let replayStore: Promise<SeamReplayStore> | undefined;
@@ -602,12 +603,15 @@ export function createMachineLink<Readback>(
 
     webSocketClose(socket: WebSocket, code: number, reason: string) {
       host?.close(socket);
-      socket.close(code === 1005 || code === 1006 ? 1000 : code, reason);
+      socket.close(
+        code === 1000 || (code >= 3000 && code <= 4999) ? code : 1000,
+        reason,
+      );
     },
 
     webSocketError(socket: WebSocket) {
       host?.close(socket);
-      socket.close(1011, "machine link error");
+      socket.close(4000, "machine link error");
     },
   };
 }

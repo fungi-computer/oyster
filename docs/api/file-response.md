@@ -93,7 +93,48 @@ Error.constructor;
 readonly code: "file_mixed" = "file_mixed";
 ```
 
+## Type Aliases
+
+### FileDownloadWindow
+
+```ts
+type FileDownloadWindow = Readonly<{
+  offset: number;
+  total: number;
+  length: number;
+  savedCopy: boolean;
+  version?: string;
+  body: ReadableStream<Uint8Array>;
+}>;
+```
+
+One already-authorized, bounded native byte read.
+
 ## Functions
+
+### fileDownloadResponse()
+
+```ts
+function fileDownloadResponse(request, path, read): Promise<Response>;
+```
+
+Original file delivery over the ordinary file door. Only one native window is
+retained; backpressure and cancellation stop further reads. Every window
+re-enters the caller's existing acceptance fence, never a bearer capability.
+
+#### Parameters
+
+| Parameter | Type                                                                                                                                                                                                                  |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request` | `Request`                                                                                                                                                                                                             |
+| `path`    | `string`                                                                                                                                                                                                              |
+| `read`    | (`input`) => `Promise`\<`Readonly`\<\{ `offset`: `number`; `total`: `number`; `length`: `number`; `savedCopy`: `boolean`; `version?`: `string`; `body`: `ReadableStream`\<`Uint8Array`\<`ArrayBufferLike`\>\>; \}\>\> |
+
+#### Returns
+
+`Promise`\<`Response`\>
+
+---
 
 ### markSavedCopy()
 

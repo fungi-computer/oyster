@@ -639,9 +639,10 @@ export async function openReplyThread(
     parentChannelId: string;
     sourceMessageId: string;
     threadId: string;
+    forumPost?: boolean;
     botToken: string;
   }>,
-): Promise<"ready" | "gone" | "retry"> {
+): Promise<"ready" | "gone" | "retry" | "closed"> {
   const headers = {
     authorization: `Bot ${input.botToken}`,
     "content-type": "application/json",
@@ -652,14 +653,30 @@ export async function openReplyThread(
   });
   if (found.ok) {
     const channel = z
-      .object({ parent_id: z.string().nullish() })
+      .object({
+        parent_id: z.string().nullish(),
+        thread_metadata: z
+          .object({ archived: z.boolean(), locked: z.boolean().optional() })
+          .optional(),
+      })
       .safeParse(await found.json());
+    if (
+      input.forumPost &&
+      channel.success &&
+      (channel.data.thread_metadata?.archived === true ||
+        channel.data.thread_metadata?.locked === true)
+    )
+      return "closed";
     return channel.success && channel.data.parent_id === input.parentChannelId
       ? "ready"
       : "gone";
   }
   await found.body?.cancel();
-  if (found.status !== 404 || input.threadId !== input.sourceMessageId)
+  if (
+    input.forumPost ||
+    found.status !== 404 ||
+    input.threadId !== input.sourceMessageId
+  )
     return [401, 403, 404].includes(found.status) ? "gone" : "retry";
   const opened = await send(
     `${DISCORD_API}/channels/${input.parentChannelId}/messages/${input.sourceMessageId}/threads`,
@@ -688,6 +705,7 @@ export async function postFollowedReply(
     parentChannelId: string;
     sourceMessageId: string;
     threadId: string;
+    forumPost?: boolean;
     content: string;
     nonce: string;
     botToken: string;
@@ -699,6 +717,7 @@ export async function postFollowedReply(
   | "unclear"
   | "gone"
   | "not_permitted"
+  | "post_closed"
   | "rate_limited"
   | "unreachable"
   | "rejected"
@@ -723,6 +742,7 @@ export async function postFollowedReply(
   try {
     if (!input.maySend()) return "gone";
     const thread = await openReplyThread(watched, input);
+    if (thread === "closed") return "post_closed";
     if (thread !== "ready")
       return refusal() ?? (thread === "gone" ? "gone" : "unreachable");
   } catch (cause) {
@@ -868,6 +888,7 @@ export async function readFollowedPlace(
     parentChannelId: string;
     sourceMessageId: string;
     threadId: string;
+    forumPost?: boolean;
     botToken: string;
     withMessage: boolean;
   }>,

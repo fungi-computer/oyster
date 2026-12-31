@@ -77,6 +77,7 @@ function link(
 ) {
   const pinned = sockets.length > 0;
   const saved = new Map<string, Schema.Json>();
+  const reports: unknown[] = [];
   const database = new DatabaseSync(":memory:");
   const owner = fromNodeSqlite(database);
   // This route proof exercises staged-disposition authority and duplicate
@@ -152,10 +153,10 @@ function link(
         erase: () => Promise.resolve(undefined),
         read: () => Promise.resolve(undefined),
       },
-      report: () => undefined,
+      report: (operation, cause) => reports.push({ operation, cause }),
     },
   );
-  return { database, machineLink };
+  return { database, machineLink, reports };
 }
 
 const decodeReceipt = Schema.decodeUnknownSync(
@@ -163,27 +164,84 @@ const decodeReceipt = Schema.decodeUnknownSync(
 );
 
 /** The device's live socket, with every answer the link sent on it. */
-function liveSocket(send?: (frame: string) => void) {
+function liveSocket(send?: (frame: string) => void, unattached = false) {
   const answers: Schema.Json[] = [];
   const closed: (number | undefined)[] = [];
+  let readyState: number = WebSocket.OPEN;
   const attachment = { deviceId: target.deviceId, fenceEpoch: 1 };
   const fake: Pick<
     WebSocket,
     "readyState" | "deserializeAttachment" | "send" | "close"
   > = {
-    readyState: WebSocket.OPEN,
-    deserializeAttachment: () => attachment,
+    get readyState() {
+      return readyState;
+    },
+    deserializeAttachment: () => (unattached ? undefined : attachment),
     send: (frame) => {
       if (send === undefined) answers.push(decodeReceipt(frame).result);
       else send(Schema.decodeUnknownSync(Schema.String)(frame));
     },
-    close: (code) => {
+    close: (code = 1000) => {
+      if (
+        !Number.isInteger(code) ||
+        (code !== 1000 && (code < 3000 || code > 4999))
+      )
+        throw new DOMException(
+          "WebSocket close code is not permitted",
+          "InvalidAccessError",
+        );
       closed.push(code);
+      readyState = WebSocket.CLOSING;
     },
   };
   // SAFETY: the link reads only these members of a live device socket.
   return { socket: fake as WebSocket, answers, closed };
 }
+
+await test("opening a link retires its old unpinned socket before any directory or message", () => {
+  const old = liveSocket(undefined, true);
+  const good = liveSocket();
+  const fixture = link({}, [old.socket, good.socket]);
+  try {
+    assert.deepEqual(old.closed, [4000]);
+    assert.deepEqual(good.closed, []);
+  } finally {
+    fixture.database.close();
+  }
+});
+
+await test("a queued cold-wake message cannot reparse the old socket after recovery closed it", async () => {
+  installAutoResponsePair();
+  const old = liveSocket(undefined, true);
+  const fixture = link(
+    {
+      admitDevice: () => {
+        throw new Error("An unpinned socket cannot authorize a message");
+      },
+    },
+    [old.socket],
+  );
+  try {
+    await fixture.machineLink.webSocketMessage(old.socket, "{}");
+    assert.deepEqual(old.closed, [4000]);
+    assert.deepEqual(fixture.reports, []);
+  } finally {
+    fixture.database.close();
+  }
+});
+
+await test("link error and peer-close handlers use only celld's legal application close codes", () => {
+  const peer = liveSocket();
+  const fixture = link({}, [peer.socket]);
+  try {
+    fixture.machineLink.webSocketError(peer.socket);
+    for (const code of [1000, 4001, 1011, 1006, 1005, 1003])
+      fixture.machineLink.webSocketClose(peer.socket, code, "peer closed");
+    assert.deepEqual(peer.closed, [4000, 1000, 4001, 1000, 1000, 1000, 1000]);
+  } finally {
+    fixture.database.close();
+  }
+});
 
 /** Work for an Agent on the target machine, with what its sender's host stated. */
 function workFor(meta: NonNullable<BirdDogMail["meta"]>): PostEnvelope {

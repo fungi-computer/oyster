@@ -35,6 +35,7 @@ const sendRefusalSchema = z.enum([
   "recovery_limit",
   "gone",
   "not_permitted",
+  "post_closed",
   "rate_limited",
   "unreachable",
   "rejected",
@@ -56,8 +57,10 @@ export const followSendWords = {
   daily_limit:
     "The channel's daily answer limit has been reached. Nothing was posted. Try again when a place opens in the next 24 hours.",
   gone: "The channel, thread or message is gone, or following was turned off. Nothing was posted.",
+  post_closed:
+    "The post is archived or locked. Nothing was posted. Reopen it before trying again.",
   not_permitted:
-    "Discord refused: the bot may not post there. Nothing was posted. Allow it to send messages and create threads in that channel, then approve again.",
+    "Discord refused: the bot may not post there. Nothing was posted. Check View Channel, Read Message History and Send Messages in Threads; text channels also need Send Messages and Create Public Threads. Then approve again.",
   rate_limited:
     "Discord asked the bot to slow down. Nothing was posted. Wait a minute, then approve again.",
   unreachable:
@@ -108,6 +111,8 @@ const bindingSchema = z.strictObject({
   enabled: z.boolean(),
   approval: z.enum(["required", "automatic"]),
   retentionDays: channelRetentionDaysSchema,
+  /** Fixed host disclosure for the first answer in a forum post. */
+  readingNotice: z.string().min(1).max(180).optional(),
 });
 /** Fresh host view of the followed channel. */
 export type FollowOutputBinding = z.infer<typeof bindingSchema>;
@@ -185,6 +190,8 @@ const payloadSchema = z.strictObject({
   /** A host-fenced writing attempt, never an approvable draft. */
   discarded: z.literal("channel_changed").optional(),
   filedAt: z.number().int().nonnegative(),
+  /** Persisted before dispatch so uncertain-send recovery uses identical wire text. */
+  disclose: z.boolean().optional(),
   /** Which card for this message stands; each one can send at most once. */
   attempt: z.number().int().positive().default(1),
   /** Some earlier send may have arrived: read the thread before any other. */
@@ -864,7 +871,7 @@ export class DiscordFollowOutput {
     dispatch: async ({ record, input }) => {
       const row = this.kept(record.recordId);
       if (row === null) return refused();
-      const saved = payload(row);
+      let saved = payload(row);
       const text = saved.output.draftText;
       if (
         text === undefined ||
@@ -874,13 +881,29 @@ export class DiscordFollowOutput {
         return refused();
       const why = await this.stopped(row, saved, record);
       if (why !== null) return ended(why);
+      const notice = saved.binding.readingNotice;
+      if (notice !== undefined && saved.disclose === undefined) {
+        const [earlier] = this.ports.storage.sql
+          .exec(
+            "SELECT 1 FROM discord_follow_output_events WHERE json_extract(payload_json,'$.event.bindingId')=? AND event_id<>? AND json_extract(payload_json,'$.event.threadId')=? AND json_extract(payload_json,'$.sentAt') IS NOT NULL LIMIT 1",
+            saved.event.bindingId,
+            row.event_id,
+            saved.event.threadId,
+          )
+          .toArray();
+        saved = { ...saved, disclose: earlier === undefined };
+        this.save(row, saved);
+      }
       const reply: FollowReply = {
         approvedBy: record.by?.kind === "policy" ? "setting" : "person",
         applicationId: saved.event.applicationId,
         parentChannelId: saved.event.parentChannelId,
         sourceMessageId: saved.event.sourceMessageId,
         threadId: saved.event.threadId,
-        content: text,
+        content:
+          saved.disclose && notice !== undefined
+            ? notice + "\n\n" + text
+            : text,
         nonce: nonce(row),
       };
       const delivered = ({ messageId }: SentReply) => {
@@ -937,6 +960,7 @@ export class DiscordFollowOutput {
         case "daily_limit":
         case "recovery_limit":
         case "not_permitted":
+        case "post_closed":
         case "rate_limited":
         case "unreachable":
         case "rejected":

@@ -140,6 +140,14 @@ const machineAgentEnvelope = Schema.Struct({
  * owns durable custody and per-Agent ordering across socket lifetimes.
  */
 export class MachineLinkHost {
+  /** Old pre-accept pins were lost on celld's cold restore. Redial, never infer authority. */
+  static reconnectUnattached(
+    context: Pick<DurableObjectState, "getWebSockets">,
+  ): void {
+    for (const socket of context.getWebSockets())
+      if (!attachmentSchema.safeParse(socket.deserializeAttachment()).success)
+        socket.close(4000, "machine link state unavailable; reconnect");
+  }
   private readonly channels = new Map<WebSocket, Channel>();
   private replayRuntime: Promise<SeamReplayStore> | undefined;
   private readonly router;
@@ -274,11 +282,13 @@ export class MachineLinkHost {
           if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
             return context.body(null, 426);
           const pair = new WebSocketPair();
+          // celld owns attachment persistence only after native acceptance.
+          // A pre-accept write lives in JS but disappears on a cold wake.
+          createMachineLinkSockets(this.context, deviceId).accept(pair[1]);
           pair[1].serializeAttachment({
             deviceId,
             fenceEpoch: device.fenceEpoch,
           });
-          createMachineLinkSockets(this.context, deviceId).accept(pair[1]);
           const response = new Response(null, {
             status: 101,
             webSocket: pair[0],
@@ -333,7 +343,7 @@ export class MachineLinkHost {
           () => undefined,
           (cause: unknown) => {
             this.options.report("machine-link.directory", cause);
-            socket.close(1011, "directory unavailable");
+            socket.close(4000, "directory unavailable");
           },
         ),
     );
@@ -789,6 +799,8 @@ export class MachineLinkHost {
     socket: WebSocket,
     message: string | ArrayBuffer,
   ): Promise<void> {
+    // Cold-wake recovery can retire this socket before its queued message runs.
+    if (socket.readyState !== WebSocket.OPEN) return;
     try {
       const { deviceId } = attachmentSchema.parse(
         socket.deserializeAttachment(),
@@ -801,7 +813,7 @@ export class MachineLinkHost {
       await this.authorizeSocket(socket, deviceId);
       const text = z.string().safeParse(message);
       if (!text.success) {
-        socket.close(1003, "text required");
+        socket.close(4002, "text required");
         return;
       }
       await this.channel(socket, deviceId).receive(text.data);
@@ -820,11 +832,11 @@ export class MachineLinkHost {
   }
 
   // A message that is no frame, or a device that lost its authority, ends this
-  // link: the device sees 1011, then reconnects with a fresh dial.
+  // link: the device sees a private-range close, then reconnects with a fresh dial.
   #fail(socket: WebSocket, cause: unknown): void {
     this.options.report("machine-link.message", cause);
     this.close(socket);
-    socket.close(1011, "machine link unavailable");
+    socket.close(4000, "machine link unavailable");
   }
 
   private async authorizeSocket(socket: WebSocket, deviceId: string) {

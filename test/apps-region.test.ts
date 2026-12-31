@@ -39,6 +39,14 @@ class FakeSocket {
     this.sent.push(data);
   }
   close(code: number, reason: string) {
+    if (
+      !Number.isInteger(code) ||
+      (code !== 1000 && (code < 3000 || code > 4999))
+    )
+      throw new DOMException(
+        "WebSocket close code is not permitted",
+        "InvalidAccessError",
+      );
     if (this.readyState === 1) this.closed = { code, reason };
     if (this.readyState < 2) this.readyState = 2;
   }
@@ -154,7 +162,7 @@ describe("App Region supervisor", () => {
     const [socket] = fixture.sockets;
     if (socket === undefined) throw new Error("No socket accepted");
     await region.message(socket, new ArrayBuffer(4));
-    expect(socket.closed?.code).toBe(1003);
+    expect(socket.closed?.code).toBe(4002);
     expect(app.events).toHaveLength(1);
   });
 
@@ -198,7 +206,7 @@ describe("App Region supervisor", () => {
     });
     fixture.native.accept(socket);
     await createAppRegion(fixture.native, app.deliver).message(socket, "hi");
-    expect(socket.closed?.code).toBe(1008);
+    expect(socket.closed?.code).toBe(4403);
     expect(app.events).toHaveLength(0);
   });
 
@@ -269,7 +277,7 @@ describe("App Region refusals", () => {
     if (socket === undefined) throw new Error("No socket accepted");
     refuse = true;
     await region.message(socket, "after disable");
-    expect(socket.closed?.code).toBe(1011);
+    expect(socket.closed?.code).toBe(4000);
     await expect(region.close(socket, 1000, "bye")).resolves.toBeUndefined();
   });
 
@@ -281,7 +289,7 @@ describe("App Region refusals", () => {
     await expect(region.connect(caller("team_one"))).rejects.toThrow(
       "App connect failed",
     );
-    expect(fixture.sockets[0]?.closed?.code).toBe(1011);
+    expect(fixture.sockets[0]?.closed?.code).toBe(4000);
   });
 });
 
@@ -377,7 +385,7 @@ describe("App Region bounds", () => {
       throw new Error("Expected two sockets");
     await region.message(slow, "flood me");
     expect(slow.sent).toHaveLength(perSecond);
-    expect(slow.closed?.code).toBe(1013);
+    expect(slow.closed?.code).toBe(4413);
     expect(other.closed).toBeNull();
   });
 
@@ -411,7 +419,7 @@ describe("App Region bounds", () => {
     if (first === undefined || second === undefined)
       throw new Error("Expected two sockets");
     await region.close(first, 1001, "page left");
-    expect(first.closed).toEqual({ code: 1001, reason: "page left" });
+    expect(first.closed).toEqual({ code: 1000, reason: "page left" });
     // A close without a status (1005) or an abnormal one (1006) cannot be sent.
     await region.close(second, 1005, "");
     expect(second.closed?.code).toBe(1000);
@@ -466,7 +474,7 @@ describe("App Region closing sockets", () => {
     if (slow === undefined || other === undefined)
       throw new Error("Expected two sockets");
     await region.message(other, "flood the first");
-    expect(slow.closed?.code).toBe(1013);
+    expect(slow.closed?.code).toBe(4413);
     fixture.advance(5_000);
     await region.message(other, "flood it again");
     expect(slow.sent).toHaveLength(perSecond);

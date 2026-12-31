@@ -195,6 +195,7 @@ export function OutsideAccessWindow({
     >
       {(binding) => (
         <ChannelOutsideAccessForm
+          guestRoomsAvailable={false}
           connectionsAvailable
           current={binding.outsideAccess}
           onSave={(outsideAccess) =>

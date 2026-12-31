@@ -668,6 +668,26 @@ async function openOysterApp(
         hostWindow: window,
         signal: options.signal,
         askToSave: options.askToSave ?? askToSaveInShell,
+        downloadFileUrl: (path) => {
+          const descriptor = config.capabilities.find(
+            (capability) =>
+              capability.id === computerReadFile.id &&
+              capability.version === computerReadFile.version,
+          );
+          const method = descriptor?.methods.open;
+          if (descriptor === undefined || method?.kind !== "read")
+            return Promise.resolve(null);
+          const url = new URL(
+            computerTargetUrl(
+              `${descriptor.base}${method.path}`,
+              options.computerTarget,
+            ),
+            window.location.href,
+          );
+          url.searchParams.set("path", path);
+          url.searchParams.set("download", "true");
+          return Promise.resolve(url.href);
+        },
       }),
     },
   });

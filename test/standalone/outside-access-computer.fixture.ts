@@ -29,6 +29,7 @@ export async function attachOutsideComputer(world: {
     ["/workspace/AGENTS.md", outsideInstruction],
     ["/workspace/SYSTEM.md", privateSystem],
     ["/workspace/MEMORY.md", privateFile],
+    ["/workspace/.fungi/memory/MEMORY.md", privateFile],
     ["/workspace/private/secret.txt", privateFile],
   ]);
   const content = (path: string) => {

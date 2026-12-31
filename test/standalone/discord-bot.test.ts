@@ -11,7 +11,7 @@ const channel = "4234567890123456789";
 const token = "fixture-only-never-a-real-token";
 
 function discord() {
-  let permissions = "309237713920"; // The five ordinary-message/thread permissions.
+  let permissions = "309237713920"; // Required message/thread permissions, deliberately without Add Reactions.
   let flags = 1 << 19; // Gateway Message Content Limited.
   let guilds = [{ id: guild, name: "Garden" }];
   let actual = { id: channel, guild_id: guild, type: 0 };
@@ -40,7 +40,7 @@ function discord() {
             id: channel,
             guild_id: guild,
             name: "help",
-            type: 0,
+            type: actual.type,
             permission_overwrites: [],
           },
           {
@@ -74,6 +74,43 @@ function discord() {
 }
 
 describe("token-only Discord discovery", () => {
+  for (const type of [15, 16])
+    it.each([
+      ["0", "view_channel"],
+      ["1024", "read_message_history"],
+      ["66560", "send_messages_in_threads"],
+    ])(
+      "names only the missing forum permission for %s (type " +
+        String(type) +
+        ")",
+      async (permissions, code) => {
+        const f = discord();
+        f.channel(guild, type);
+        f.permissions(permissions);
+        await expect(
+          verifyDiscordBotChannel(f.send, {
+            botToken: token,
+            guildId: guild,
+            channelId: channel,
+          }),
+        ).rejects.toMatchObject({ code });
+      },
+    );
+  it.each([15, 16])(
+    "connects forum/media type %s using only post permissions",
+    async (type) => {
+      const f = discord();
+      f.channel(guild, type);
+      f.permissions("274877973504"); // View Channel | History | Send Messages in Threads.
+      const found = await verifyDiscordBotChannel(f.send, {
+        botToken: token,
+        guildId: guild,
+        channelId: channel,
+      });
+      expect(found.channel).toMatchObject({ id: channel, type });
+      expect(found.channel.problem).toBeUndefined();
+    },
+  );
   it("reads bot identity and named servers/text channels without OAuth or storing the token", async () => {
     const f = discord();
     const found = await discoverDiscordBot(f.send, { botToken: token });
@@ -120,6 +157,19 @@ describe("token-only Discord discovery", () => {
       }),
     ).rejects.toMatchObject({ code: "wrong_channel" });
   });
+  it("admits the message channel without the optional Add Reactions permission", async () => {
+    const f = discord();
+    f.permissions("309237713920");
+    const found = await discoverDiscordBot(f.send, { botToken: token });
+    expect(found.channels[0]).not.toHaveProperty("problem");
+    await expect(
+      verifyDiscordBotChannel(f.send, {
+        botToken: token,
+        guildId: guild,
+        channelId: channel,
+      }),
+    ).resolves.toMatchObject({ botUserId: bot });
+  });
   it("refuses saving when Message Content Intent is off", async () => {
     const f = discord();
     f.intentOff();
@@ -157,7 +207,7 @@ describe("token-only Discord discovery", () => {
     const invitation = new URL(found.invitationUrl);
     expect(invitation.searchParams.get("client_id")).toBe(app);
     expect(invitation.searchParams.get("scope")).toBe("bot");
-    expect(invitation.searchParams.get("permissions")).toBe("309237713920");
+    expect(invitation.searchParams.get("permissions")).toBe("309237713984");
     expect(JSON.stringify(found)).not.toContain(token);
   });
   it("does not leak transport errors or Discord error bodies", async () => {

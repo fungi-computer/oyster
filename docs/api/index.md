@@ -646,6 +646,7 @@ const createDiscordInputSchema: ZodObject<{
      chat: "chat";
      read-notes: "read-notes";
      write-notes: "write-notes";
+     guest-room: "guest-room";
      everything: "everything";
   }>>;
   botToken: ZodString;

@@ -71,7 +71,7 @@ it.each(["web", "discord"] as const)(
     );
     await shown("What people outside your Team can do");
     expect(document.body.textContent).toContain(
-      "Visitors may learn what is written in this Agent's instructions. Keep secrets out of them.",
+      "People outside can get your Agent to repeat anything in AGENTS.md.",
     );
     expect(sent).toEqual([]);
     const select = document.querySelector<HTMLSelectElement>(

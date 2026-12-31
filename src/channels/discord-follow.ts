@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { discordSnowflakeSchema } from "./binding.js";
 
+const maxMessageChars = 4_000;
+
 /** Host-derived routing facts, never authority from Discord message content. */
 export const followMessageSchema = z.strictObject({
   applicationId: discordSnowflakeSchema,
@@ -9,10 +11,12 @@ export const followMessageSchema = z.strictObject({
   parentChannelId: discordSnowflakeSchema,
   threadId: discordSnowflakeSchema.nullable(),
   messageId: discordSnowflakeSchema,
+  /** A verified post under a forum/media parent, not an optional text-channel thread. */
+  forumPost: z.literal(true).optional(),
   authorId: discordSnowflakeSchema,
   displayName: z.string().max(256).optional(),
   receivedAt: z.number().int().nonnegative(),
-  text: z.string().max(4000),
+  text: z.string().max(maxMessageChars),
   /** A question, a mention of the bot or a reply to it; decided without a model. */
   addressed: z.boolean().optional(),
 });
@@ -55,4 +59,21 @@ export function asksTheBot(
   if (input.isReply) return false;
   // A question mark inside a web address asks nothing.
   return /[?？]/u.test(input.text.replace(/https?:\/\/\S+/gu, ""));
+}
+
+/** Title and tag names are outside text, subject to the same intake/secret checks. */
+export function forumPostText(
+  content: string,
+  title: string,
+  tags: readonly string[],
+): string {
+  return [
+    "Post title: " + title,
+    ...(tags.length ? ["Post tags: " + tags.join(", ")] : []),
+    content,
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, maxMessageChars)
+    .toWellFormed();
 }

@@ -134,6 +134,41 @@ try {
       );
   };
   const call = await filesFixture(source);
+  const downloadWindows = [];
+  const downloadCall = await filesFixture({
+    ...source,
+    readStream: async (path, offset, length) => {
+      downloadWindows.push({ path, offset, length });
+      return source.readStream(path, offset, length);
+    },
+  });
+  const attachment = await downloadCall(
+    "/files/content?path=/notes/a.md&download=true",
+  );
+  assert.equal(attachment.status, 200);
+  assert.match(attachment.headers.get("Content-Disposition"), /^attachment;/);
+  assert.equal(attachment.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(attachment.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(await attachment.text(), "# B");
+  assert.equal(downloadWindows.length, 1);
+  assert.ok(downloadWindows[0].length > 0);
+  assert.ok(downloadWindows[0].length <= 128 * 1024);
+  await source.write("/empty.txt", new Uint8Array());
+  const emptyAttachment = await downloadCall(
+    "/files/content?path=/empty.txt&download=true",
+  );
+  assert.equal(emptyAttachment.status, 200);
+  assert.equal(await emptyAttachment.text(), "");
+  assert.equal(
+    (
+      await downloadCall(
+        "/files/content?path=/notes/a.md&download=true",
+        {},
+        "anonymous",
+      )
+    ).status,
+    401,
+  );
   assert.equal((await call("/files/list?path=/", {}, "anonymous")).status, 401);
   assert.equal((await call("/files/list?path=/../x")).status, 400);
   assert.equal(

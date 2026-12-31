@@ -228,3 +228,78 @@ it("lets no send, first or repeated, ping anyone", async () => {
       allowed_mentions: { parse: [], users: [] },
     });
 });
+
+it("never creates a replacement thread for a missing forum post", async () => {
+  const methods: string[] = [];
+  const result = await postFollowedReply(
+    (_input, init) => {
+      methods.push(init?.method ?? "GET");
+      return Promise.resolve(new Response(null, { status: 404 }));
+    },
+    { ...input, nonce: "forum", forumPost: true },
+  );
+  expect(result).toBe("gone");
+  expect(methods).toEqual(["GET"]);
+});
+
+it.each(["archived", "locked"])(
+  "ends an %s post without sending or reopening it",
+  async (state) => {
+    const methods: string[] = [];
+    const result = await postFollowedReply(
+      (_input, init) => {
+        methods.push(init?.method ?? "GET");
+        return Promise.resolve(
+          Response.json({
+            parent_id: input.parentChannelId,
+            thread_metadata: {
+              archived: state === "archived",
+              locked: state === "locked",
+            },
+          }),
+        );
+      },
+      { ...input, nonce: "forum", forumPost: true },
+    );
+    expect(result).toBe("post_closed");
+    expect(methods).toEqual(["GET"]);
+  },
+);
+
+it("answers inside the existing forum post with no thread/post creation and no mentions", async () => {
+  const paths: string[] = [];
+  const result = await postFollowedReply(
+    (url, init) => {
+      const path = new URL(url instanceof Request ? url.url : url).pathname;
+      paths.push((init?.method ?? "GET") + " " + path);
+      if (init?.method === "POST") {
+        const body = z
+          .object({
+            content: z.string(),
+            allowed_mentions: z.object({
+              parse: z.array(z.string()),
+              users: z.array(z.string()),
+            }),
+          })
+          .parse(JSON.parse(z.string().parse(init.body)));
+        expect(body.content).toBe(input.content);
+        expect(body.allowed_mentions).toEqual({ parse: [], users: [] });
+        return Promise.resolve(Response.json({ id: mine.id }));
+      }
+      return Promise.resolve(
+        Response.json({
+          id: input.threadId,
+          type: 11,
+          parent_id: input.parentChannelId,
+          thread_metadata: { archived: false, locked: false },
+        }),
+      );
+    },
+    { ...input, nonce: "forum", forumPost: true },
+  );
+  expect(result).toEqual({ messageId: mine.id });
+  expect(paths).toEqual([
+    "GET /api/v10/channels/" + input.threadId,
+    "POST /api/v10/channels/" + input.threadId + "/messages",
+  ]);
+});

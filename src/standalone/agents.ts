@@ -249,6 +249,10 @@ import {
   homeGrant,
 } from "@fungi.computer/shiitake-extensions/home/host";
 import {
+  memoryExtension,
+  memoryGrant,
+} from "@fungi.computer/shiitake-extensions/memory/host";
+import {
   homeContract,
   homeInstructionsLimit,
 } from "@fungi.computer/shiitake-extensions/home";
@@ -2905,9 +2909,13 @@ export abstract class StandaloneAgentBase<
       actor: { kind: "agent", agentId: this.ctx.id.name ?? "agent" },
     } as const;
     const observationScope = await this.policyDirectory();
+    const memory = memoryExtension(
+      (port) => (input, context) => port.read(input, context),
+    );
     const grants = [
       ...extensions.grants,
       homeGrant,
+      memoryGrant,
       hostedAgentExtensionsGrant,
     ];
     this.toolGrantKeys = [
@@ -3095,6 +3103,7 @@ export abstract class StandaloneAgentBase<
                 this.mayUseTools(this.cachedChannelRun(sessionId)),
               outsider: ({ sessionId }) =>
                 this.cachedChannelRun(sessionId).kind !== "private",
+              chosen: memory.chosen,
               read: ({ sessionId }) =>
                 (this.cachedChannelRun(sessionId).kind !== "denied"
                   ? readAgentComputerConnections(this.computerConnections())
@@ -3106,6 +3115,7 @@ export abstract class StandaloneAgentBase<
                 })),
             },
           }),
+          memory.extension,
           await this.hostedExtensions(principal),
         ],
         grants,

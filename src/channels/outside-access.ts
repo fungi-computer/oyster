@@ -9,6 +9,7 @@ export const outsideAccessSchema = z.enum([
   "chat",
   "read-notes",
   "write-notes",
+  "guest-room",
   "everything",
 ]);
 /** One step of the choice, narrowest first. */
@@ -46,6 +47,8 @@ const STEPS = {
   chat: { notes: "none", tools: false, connections: false },
   "read-notes": { notes: "read", tools: false, connections: false },
   "write-notes": { notes: "write", tools: false, connections: false },
+  // The host opens the versioned door explicitly; generic readers fail closed.
+  "guest-room": { notes: "none", tools: false, connections: false },
   everything: { notes: "write", tools: true, connections: true },
 } as const satisfies Readonly<Record<OutsideAccess, OutsideCapabilities>>;
 
@@ -90,6 +93,15 @@ export function mayChooseOutsideAccess(
   current: OutsideAccess | undefined,
   ownerInPerson: boolean,
 ): boolean {
+  if (step === "guest-room" && current !== "guest-room") return ownerInPerson;
+  // Notes are not a lowering of the note-free guest profile.
+  if (
+    current === "guest-room" &&
+    step !== undefined &&
+    step !== "chat" &&
+    step !== "guest-room"
+  )
+    return ownerInPerson;
   const steps = outsideAccessSchema.options;
   return (
     ownerInPerson ||

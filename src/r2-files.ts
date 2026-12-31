@@ -137,9 +137,14 @@ export function r2FileSource(bucket: R2Bucket, prefix: string): FileSource {
         : new Uint8Array(await object.arrayBuffer());
     },
     async readStream(path, byteOffset = 0, byteLength) {
+      // An empty R2 object has no byte interval to select.
+      const empty =
+        byteOffset === 0 &&
+        byteLength !== undefined &&
+        (await bucket.head(key(path)))?.size === 0;
       const object = await bucket.get(
         key(path),
-        byteOffset === 0 && byteLength === undefined
+        byteOffset === 0 && (byteLength === undefined || empty)
           ? undefined
           : {
               range: {
@@ -159,6 +164,7 @@ export function r2FileSource(bucket: R2Bucket, prefix: string): FileSource {
           }),
         ),
         total: object.size,
+        version: object.etag,
         length: Math.min(byteLength ?? object.size, object.size - byteOffset),
       };
     },

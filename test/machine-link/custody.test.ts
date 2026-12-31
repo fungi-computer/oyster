@@ -124,14 +124,16 @@ class FakeWebSocket extends EventTarget implements WebSocket {
   protocol = "";
   readyState = WebSocket.OPEN;
   url = "wss://device.test";
-  #attachment: FakeSocketAttachment = {
+  #attachment: FakeSocketAttachment | undefined = {
     deviceId: device.deviceId,
     fenceEpoch: device.fenceEpoch,
   };
+  #persistedAttachment = this.#attachment;
   #sendFrame: ((frame: string) => void) | undefined;
   #accepted = false;
   #upgradeAccepted = true;
   #pendingFrames: string[] = [];
+  closeCode: number | undefined;
 
   accept(): void {
     this.#accepted = true;
@@ -141,6 +143,8 @@ class FakeWebSocket extends EventTarget implements WebSocket {
   }
   holdUntilUpgrade(): void {
     this.#upgradeAccepted = false;
+    this.#attachment = undefined;
+    this.#persistedAttachment = undefined;
   }
   acceptUpgrade(): void {
     this.#upgradeAccepted = true;
@@ -154,14 +158,28 @@ class FakeWebSocket extends EventTarget implements WebSocket {
     }
     this.#sendFrame?.(frame);
   }
-  close(): void {
+  close(code = 1000): void {
+    if (
+      !Number.isInteger(code) ||
+      (code !== 1000 && (code < 3000 || code > 4999))
+    )
+      throw new DOMException(
+        "WebSocket close code is not permitted",
+        "InvalidAccessError",
+      );
+    this.closeCode = code;
     this.readyState = WebSocket.CLOSED;
   }
   serializeAttachment(value: FakeSocketAttachment): void {
     this.#attachment = value;
+    // celld's native metadata exists only after acceptWebSocket.
+    if (this.#accepted) this.#persistedAttachment = value;
   }
-  deserializeAttachment(): FakeSocketAttachment {
+  deserializeAttachment(): FakeSocketAttachment | undefined {
     return this.#attachment;
+  }
+  restoreAttachment(): void {
+    this.#attachment = this.#persistedAttachment;
   }
   sendFrameWith(send: (frame: string) => void): void {
     this.#sendFrame = send;
@@ -185,6 +203,34 @@ const limits = {
   maxFrameBytes: 512 * 1024,
   acknowledgmentMs: 10_000,
 };
+
+await test("a cold old connection without its persisted attachment redials without borrowing another pin", () => {
+  const good = new FakeWebSocket();
+  const old = new FakeWebSocket();
+  old.holdUntilUpgrade();
+  old.accept();
+  old.restoreAttachment();
+  MachineLinkHost.reconnectUnattached(context([good, old]));
+  assert.equal(old.readyState, WebSocket.CLOSED);
+  assert.equal(old.closeCode, 4000);
+  assert.equal(good.readyState, WebSocket.OPEN);
+});
+
+await test("socket fakes enforce celld's application close-code range", () => {
+  for (const code of [1001, 1003, 1008, 1011, 1013, 2999, 5000])
+    assert.throws(
+      () => {
+        new FakeWebSocket().close(code);
+      },
+      {
+        name: "InvalidAccessError",
+      },
+    );
+  for (const code of [1000, 3000, 4000, 4002, 4403, 4999])
+    assert.doesNotThrow(() => {
+      new FakeWebSocket().close(code);
+    });
+});
 
 await test("offline custody survives reopen and expires after seven days", async () => {
   installAutoResponsePair();
@@ -891,6 +937,8 @@ await test(
         const client = new FakeWebSocket();
         client.holdUntilUpgrade();
         const server = new FakeWebSocket();
+        server.holdUntilUpgrade();
+        server.acceptUpgrade();
         server.sendFrameWith((frame) => {
           void machine.receive(frame);
         });
@@ -911,6 +959,7 @@ await test(
         if (pair === undefined)
           throw new Error("The response preceded WebSocket construction");
         assert.equal(pair.server.wasAccepted, true);
+        pair.server.restoreAttachment();
         this.status = init.status;
         this.webSocket = init.webSocket;
         pair.client.acceptUpgrade();

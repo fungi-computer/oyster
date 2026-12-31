@@ -2416,7 +2416,11 @@ for (const scenario of [
         ),
         /Accepted Session command is unavailable/u,
       );
-      await ordinaryRosterLaw(parentClient, sessionId);
+      await ordinaryRosterLaw(
+        parentClient,
+        sessionId,
+        parentClient.withMeta(undefined, "person"),
+      );
       const runtime = await Mycelium.make({
         // A run names the work it answers; without one nobody is a member.
         session: { sessionId, commandId: "parent-work" },
