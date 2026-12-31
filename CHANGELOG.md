@@ -1,5 +1,25 @@
 # @fungi.computer/oyster
 
+## 0.107.2
+
+### Patch Changes
+
+- Changes since 0.107.1:
+
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Knapsack release.
+  - Updated starter Apps for the Shiitake-extensions release.
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/knapsack@0.7.0
+  - @fungi.computer/shiitake-extensions@0.22.0
+  - @fungi.computer/computer@0.30.7
+  - @fungi.computer/computer-contract@0.7.26
+  - @fungi.computer/parakeet@0.38.2
+  - @fungi.computer/shiitake@0.36.2
+  - @fungi.computer/zookeeper@0.2.30
+
 ## 0.107.1
 
 ### Patch Changes
