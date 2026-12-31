@@ -82,8 +82,38 @@ export const followTokenLimitReason =
 export const followTokenLimitNotice =
   "I can't finish answering right now; please try again later.";
 
+/** Host-only refusal: preparation ended before any command was dispatched. */
+export const guestPreparationFailure = "guest_preparation_expired";
+export const guestPreparationNotice =
+  "The guest Computer isn't ready yet; please try again in a minute.";
+
 /** A host refusal still names the question; unfinished model text is never a report. */
 export function followTokenLimitReport(words: string, receivedAt: number) {
+  return followRefusalReport(words, receivedAt, {
+    reason: followTokenLimitReason,
+    action: "Review the channel limit or wait for allowance to return.",
+    owner: "Channel owner",
+  });
+}
+
+/** A known pre-dispatch failure is not an unfinished model answer or a fix. */
+export function followGuestPreparationReport(
+  words: string,
+  receivedAt: number,
+) {
+  return followRefusalReport(words, receivedAt, {
+    reason:
+      "The guest Computer was not ready before the command preparation deadline.",
+    action: "Try the question again in a minute.",
+    owner: "Reporter",
+  });
+}
+
+function followRefusalReport(
+  words: string,
+  receivedAt: number,
+  refusal: Readonly<{ reason: string; action: string; owner: string }>,
+) {
   const title = words
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
     .trim()
@@ -91,13 +121,13 @@ export function followTokenLimitReport(words: string, receivedAt: number) {
   return initialFollowCaseReportSchema.parse({
     title: title || "Unanswered question",
     impact: "The question could not be answered.",
-    observed: followTokenLimitReason,
+    observed: refusal.reason,
     owner: "Channel owner",
     state: "new",
     evidence: "not proven",
     next: {
-      action: "Review the channel limit or wait for allowance to return.",
-      owner: "Channel owner",
+      action: refusal.action,
+      owner: refusal.owner,
       dueAt: new Date(receivedAt).toISOString(),
     },
     fix: "none yet",

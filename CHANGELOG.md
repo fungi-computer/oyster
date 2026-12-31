@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.109.1
+
+### Patch Changes
+
+- Changes since 0.109.0:
+
+  - fix(oyster): document host-attested Git push questions
+  - fix(hub): wait safely for the first guest Computer command
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.66.0
+  - @fungi.computer/computer-contract@0.8.4
+  - @fungi.computer/nacre@0.28.3
+  - @fungi.computer/veil@0.18.7
+  - @fungi.computer/braid@0.11.11
+  - @fungi.computer/computer@0.32.3
+  - @fungi.computer/darkroom@0.17.15
+  - @fungi.computer/knapsack@0.7.5
+  - @fungi.computer/parakeet@0.39.3
+  - @fungi.computer/session-wire@0.3.10
+  - @fungi.computer/shiitake@0.36.7
+  - @fungi.computer/shiitake-extensions@0.23.4
+  - @fungi.computer/workflows-wire@0.8.29
+  - @fungi.computer/cordyceps@0.6.4
+  - @fungi.computer/zookeeper@0.2.35
+
 ## 0.109.0
 
 ### Minor Changes

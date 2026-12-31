@@ -426,6 +426,12 @@ the low-level Instance, invocation and git ports. Most of the package's other
 entry points are parts that the standalone host and the Fungi Hub assemble; you
 do not need them to run Oyster.
 
+The [Git host API](docs/api/workers-git.md) carries an optional
+`canonicalWrite: true` on push questions. This is trusted host-only authority,
+not an Agent request option. Fungi's Hub supplies it only after checking current
+owner consent for the exact selected repository. Never copy it from a caller's
+question; omitting it preserves the App's ordinary push policy.
+
 ## Recover an App
 
 Open `/recovery` on your Oyster and sign in as its owner. This host-owned page
