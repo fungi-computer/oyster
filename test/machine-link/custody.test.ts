@@ -1111,3 +1111,49 @@ await test("a Team larger than one directory keeps its link, and mail arrives af
     database.close();
   }
 });
+
+await test("connection reads only an open socket pinned to this device and epoch without sending work", () => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    const owner = fromNodeSqlite(database);
+    assert.equal(
+      host(owner).connection(device.deviceId, device.fenceEpoch),
+      "disconnected",
+    );
+    const socket = new FakeWebSocket();
+    const link = host(owner, [socket]);
+    assert.equal(
+      link.connection(device.deviceId, device.fenceEpoch),
+      "connected",
+    );
+    assert.equal(
+      link.connection(device.deviceId, device.fenceEpoch + 1),
+      "disconnected",
+    );
+    assert.equal(
+      link.connection("another-device", device.fenceEpoch),
+      "disconnected",
+    );
+    socket.serializeAttachment({
+      deviceId: "another-device",
+      fenceEpoch: device.fenceEpoch,
+    });
+    assert.equal(
+      link.connection(device.deviceId, device.fenceEpoch),
+      "disconnected",
+    );
+    assert.equal(socket.closeCode, undefined);
+    socket.serializeAttachment({
+      deviceId: device.deviceId,
+      fenceEpoch: device.fenceEpoch,
+    });
+    socket.readyState = WebSocket.CLOSED;
+    assert.equal(
+      link.connection(device.deviceId, device.fenceEpoch),
+      "disconnected",
+    );
+    assert.equal(socket.closeCode, undefined);
+  } finally {
+    database.close();
+  }
+});

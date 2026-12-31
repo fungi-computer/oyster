@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import {
   createMachineLinkPostChannel,
   machineDirectorySchema,
+  machineLinkPostFrame,
   machineWorkRefusalReceipt,
   type MachineAgentMode,
   type MachineWorkFrom,
@@ -197,6 +198,52 @@ function liveSocket(send?: (frame: string) => void, unattached = false) {
   // SAFETY: the link reads only these members of a live device socket.
   return { socket: fake as WebSocket, answers, closed };
 }
+
+await test("device mail from a removed or replaced sender gets a final refusal on its live link", async () => {
+  installAutoResponsePair();
+  for (const removed of [true, false]) {
+    const peer = liveSocket();
+    const fixture = link(
+      {
+        directory: () =>
+          Promise.resolve([{ agentId: "recipient", name: "Recipient" }]),
+        resolveTarget: (identity, caller, agentId) => {
+          if (removed)
+            return Promise.reject(new MachineLinkRefused("actor_not_allowed"));
+          return Promise.resolve({
+            teamId: identity.teamId,
+            callerAgentId: caller.agentId,
+            targetAgentId: agentId,
+            actorAgentId: caller.agentId,
+            callerHome: { kind: "hosted" },
+            targetHome: { kind: "hosted" },
+          });
+        },
+      },
+      [peer.socket],
+    );
+    try {
+      await fixture.machineLink.webSocketMessage(
+        peer.socket,
+        machineLinkPostFrame(original),
+      );
+      assert.deepEqual(peer.answers, [
+        {
+          status: "refused",
+          receipt: machineWorkRefusalReceipt("removed"),
+        },
+      ]);
+      assert.deepEqual(peer.closed, [], "one refusal does not close the link");
+      assert.equal(fixture.reports.length, 1);
+      assert.deepEqual(fixture.reports[0], {
+        operation: "machine-link.mail-refused",
+        cause: new MachineLinkRefused("actor_not_allowed"),
+      });
+    } finally {
+      fixture.database.close();
+    }
+  }
+});
 
 await test("opening a link retires its old unpinned socket before any directory or message", () => {
   const old = liveSocket(undefined, true);

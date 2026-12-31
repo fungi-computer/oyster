@@ -633,6 +633,25 @@ export class MachineLinkHost {
     );
   }
 
+  /** An open socket with the current authority pin, not proof of Agent execution. */
+  connection(
+    deviceId: string,
+    fenceEpoch: number,
+  ): "connected" | "disconnected" {
+    const connected = this.context
+      .getWebSockets(`machine-link:${deviceId}`)
+      .some((socket) => {
+        if (socket.readyState !== WebSocket.OPEN) return false;
+        const pin = attachmentSchema.safeParse(socket.deserializeAttachment());
+        return (
+          pin.success &&
+          pin.data.deviceId === deviceId &&
+          pin.data.fenceEpoch === fenceEpoch
+        );
+      });
+    return connected ? "connected" : "disconnected";
+  }
+
   /** Expose terminal custody rows for the device-owned diagnostic surface. */
   async deadLetters(afterKey?: string) {
     const { post } = await this.custody();

@@ -261,6 +261,7 @@ export async function runUnavailablePreviewConformance(host) {
   assert.equal(preview.status, 503);
   assert.deepEqual(await preview.json(), {
     error: "unavailable",
+    code: "image_preview_not_configured",
     reason: "Image previews are not configured on this host",
   });
   assert.equal(preview.headers.get("Cache-Control"), "private, no-store");

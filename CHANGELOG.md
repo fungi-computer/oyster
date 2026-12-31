@@ -1,5 +1,33 @@
 # @fungi.computer/oyster
 
+## 0.108.2
+
+### Patch Changes
+
+- Changes since 0.108.1:
+
+  - fix(agents): settle permanently refused linked mail
+  - fix(agents): report linked status and invalid send fields
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.64.1
+  - @fungi.computer/cordyceps@0.6.2
+  - @fungi.computer/darkroom@0.17.13
+  - @fungi.computer/shiitake@0.36.5
+  - @fungi.computer/braid@0.11.9
+  - @fungi.computer/computer@0.32.1
+  - @fungi.computer/knapsack@0.7.3
+  - @fungi.computer/nacre@0.28.1
+  - @fungi.computer/parakeet@0.39.1
+  - @fungi.computer/session-wire@0.3.8
+  - @fungi.computer/shiitake-extensions@0.23.2
+  - @fungi.computer/workflows-wire@0.8.27
+  - @fungi.computer/zookeeper@0.2.33
+  - @fungi.computer/computer-contract@0.8.2
+
 ## 0.108.1
 
 ### Patch Changes

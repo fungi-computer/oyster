@@ -240,17 +240,29 @@ export function createMachineLink<Readback>(
       address.agentId,
       null,
     ).catch(async (cause: unknown) => {
+      // A confirmed refusal is about the sender too. A still-listed recipient
+      // cannot make a removed/replaced sender valid on a later retry.
+      if (
+        cause instanceof MachineLinkRefused &&
+        cause.reason === "actor_not_allowed"
+      )
+        return undefined;
       // A host may call its refusal an outage; its list says which one it was.
       const agents = await authority.directory(identity);
       if (agents.some(({ agentId }) => agentId === address.agentId))
         throw cause;
       return undefined;
     });
-    if (target === undefined)
+    if (target === undefined) {
+      options.report(
+        "machine-link.mail-refused",
+        new MachineLinkRefused("actor_not_allowed"),
+      );
       return {
         status: "refused",
         receipt: machineWorkRefusalReceipt("removed"),
       };
+    }
     if (
       envelope.key !== body.key ||
       address.scopeId !== target.teamId ||
@@ -511,6 +523,22 @@ export function createMachineLink<Readback>(
         original,
         reply,
       );
+    },
+
+    /** Read this admitted target's socket state without issuing a Local operation. */
+    async connection(
+      input: MachineLinkIdentity,
+      caller: MachineLinkCaller,
+      agentId: string,
+    ) {
+      const device = await current(input);
+      const facts = await checkedTarget(device, caller, agentId, null);
+      if (
+        facts.targetHome.kind !== "machine" ||
+        facts.targetHome.deviceId !== device.deviceId
+      )
+        throw new MachineLinkRefused("actor_not_allowed");
+      return hostFor(device).connection(device.deviceId, device.fenceEpoch);
     },
 
     /** One finite Agent operation on this device, returning its receipt. */
