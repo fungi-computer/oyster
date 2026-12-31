@@ -63,20 +63,20 @@ export const followSendWords = {
   post_closed:
     "The post is archived or locked. Nothing was posted. Reopen it before trying again.",
   not_permitted:
-    "Discord refused: the bot may not post there. Nothing was posted. Check View Channel, Read Message History and Send Messages in Threads; text channels also need Send Messages and Create Public Threads. Then approve again.",
+    "Discord refused: the bot may not post there. Nothing was posted. Check View Channel and Read Message History, plus Send Messages for text channels or Send Messages in Threads for posts and threads. Then approve again.",
   rate_limited:
     "Discord asked the bot to slow down. Nothing was posted. Wait a minute, then approve again.",
   unreachable:
     "Discord could not be reached. Nothing was posted. Approve again to retry.",
   rejected: "Discord rejected the message. Nothing was posted.",
   unclear:
-    "Discord did not confirm the last send. Approving first checks the thread and posts only if the reply is not there.",
+    "Discord did not confirm the last send. Approving first checks Discord and posts only if the reply is not there.",
   source_gone:
     "The message being answered is gone, so nothing more is sent for it.",
   read_not_permitted:
     "Could not check whether the last send arrived: the bot lacks the Read Message History permission. Nothing was sent. Add it, then approve again.",
   unreadable:
-    "Could not check whether the last send arrived: Discord did not show the thread. Nothing was sent. Approve again to retry.",
+    "Could not check whether the last send arrived: Discord did not show the channel or thread. Nothing was sent. Approve again to retry.",
   ask_first:
     "This channel was changed to ask you first. Nothing was posted. Approve to post it.",
 } as const satisfies Record<FollowSendFailure, string>;
@@ -150,7 +150,7 @@ export type FollowReply = Readonly<{
   approvedBy: "person" | "setting";
   applicationId: string;
   parentChannelId: string;
-  /** The message that is answered; a thread is opened on it when it has none. */
+  /** The called message; threadId is its existing channel, text thread or forum post. */
   sourceMessageId: string;
   threadId: string;
   content: string;

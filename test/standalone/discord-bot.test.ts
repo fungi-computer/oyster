@@ -170,6 +170,21 @@ describe("token-only Discord discovery", () => {
       }),
     ).resolves.toMatchObject({ botUserId: bot });
   });
+  it("answers text directly without Create Public Threads and does not request that permission", async () => {
+    const f = discord();
+    f.permissions("274877975552");
+    const found = await verifyDiscordBotChannel(f.send, {
+      botToken: token,
+      guildId: guild,
+      channelId: channel,
+    });
+    expect(found.channel.problem).toBeUndefined();
+    const invitation = BigInt(
+      new URL(found.invitationUrl).searchParams.get("permissions") ?? "0",
+    );
+    expect(invitation & 34359738368n).toBe(0n);
+    expect(invitation & 274877906944n).toBe(274877906944n);
+  });
   it("refuses saving when Message Content Intent is off", async () => {
     const f = discord();
     f.intentOff();
@@ -185,7 +200,7 @@ describe("token-only Discord discovery", () => {
     ["0", "view_channel"],
     ["1024", "send_messages"],
     ["3072", "read_message_history"],
-    ["68608", "create_public_threads"],
+    ["68608", "send_messages_in_threads"],
     ["34359806976", "send_messages_in_threads"],
   ])("names the missing permission for %s", async (permissions, code) => {
     const f = discord();
@@ -207,7 +222,7 @@ describe("token-only Discord discovery", () => {
     const invitation = new URL(found.invitationUrl);
     expect(invitation.searchParams.get("client_id")).toBe(app);
     expect(invitation.searchParams.get("scope")).toBe("bot");
-    expect(invitation.searchParams.get("permissions")).toBe("309237713984");
+    expect(invitation.searchParams.get("permissions")).toBe("274877975616");
     expect(JSON.stringify(found)).not.toContain(token);
   });
   it("does not leak transport errors or Discord error bodies", async () => {

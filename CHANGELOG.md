@@ -1,5 +1,37 @@
 # @fungi.computer/oyster
 
+## 0.109.0
+
+### Minor Changes
+
+- Changes since 0.108.2:
+
+  - feat(hub): choose a Fungi model per hosted Agent
+  - fix(hub): remove canceled Discord cutover notices
+  - fix(hub): disclose Discord text calling-rule cutover once
+  - fix(hub): complete shared Discord text-channel calling
+  - feat(hub): read bounded Discord context only when called
+  - fix(hub): match shared channel replies to their call
+  - feat(hub): call Discord text channels by mention or reply
+
+### Patch Changes
+
+- Updated dependencies
+  - @fungi.computer/agar@0.65.0
+  - @fungi.computer/braid@0.11.10
+  - @fungi.computer/computer@0.32.2
+  - @fungi.computer/darkroom@0.17.14
+  - @fungi.computer/knapsack@0.7.4
+  - @fungi.computer/nacre@0.28.2
+  - @fungi.computer/parakeet@0.39.2
+  - @fungi.computer/session-wire@0.3.9
+  - @fungi.computer/shiitake@0.36.6
+  - @fungi.computer/shiitake-extensions@0.23.3
+  - @fungi.computer/workflows-wire@0.8.28
+  - @fungi.computer/computer-contract@0.8.3
+  - @fungi.computer/zookeeper@0.2.34
+  - @fungi.computer/cordyceps@0.6.3
+
 ## 0.108.2
 
 ### Patch Changes

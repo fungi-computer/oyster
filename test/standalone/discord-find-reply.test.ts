@@ -303,3 +303,64 @@ it("answers inside the existing forum post with no thread/post creation and no m
     "POST /api/v10/channels/" + input.threadId + "/messages",
   ]);
 });
+
+it("replies to the called message in a text channel without creating a thread or ping", async () => {
+  const sent: { path: string; method: string; body: unknown }[] = [];
+  const send: typeof fetch = (url, init) => {
+    sent.push({
+      path: new URL(url instanceof Request ? url.url : url).pathname,
+      method: init?.method ?? "GET",
+      body:
+        init?.body === undefined
+          ? null
+          : JSON.parse(z.string().parse(init.body)),
+    });
+    return Promise.resolve(Response.json({ id: mine.id }));
+  };
+  expect(
+    await postFollowedReply(send, {
+      ...input,
+      threadId: input.parentChannelId,
+      nonce: "text-call",
+    }),
+  ).toEqual({ messageId: mine.id });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({
+    path: "/api/v10/channels/" + input.parentChannelId + "/messages",
+    method: "POST",
+    body: {
+      message_reference: {
+        message_id: input.sourceMessageId,
+        fail_if_not_exists: true,
+      },
+      allowed_mentions: { parse: [], users: [], replied_user: false },
+      nonce: "text-call",
+      enforce_nonce: true,
+    },
+  });
+});
+
+it("recovery in a shared text channel matches the reply reference, not another call's identical answer", async () => {
+  const wrong = {
+    ...mine,
+    id: "200000000000000003",
+    message_reference: { message_id: "100000000000000099" },
+  };
+  const right = {
+    ...mine,
+    message_reference: { message_id: input.sourceMessageId },
+  };
+  const d = discord(200, 200, [wrong, right]);
+  expect(
+    await findPostedReply(d.send, {
+      ...input,
+      threadId: input.parentChannelId,
+    }),
+  ).toEqual({ messageId: right.id });
+  expect(
+    await findPostedReply(discord(200, 200, [wrong, mine]).send, {
+      ...input,
+      threadId: input.parentChannelId,
+    }),
+  ).toBe("absent");
+});

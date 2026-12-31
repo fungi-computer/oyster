@@ -20,7 +20,6 @@ export class DiscordBotError extends Error {
       | "view_channel"
       | "send_messages"
       | "read_message_history"
-      | "create_public_threads"
       | "send_messages_in_threads"
       | "lookup_limited"
       | "application_taken",
@@ -190,11 +189,9 @@ export async function discoverDiscordBot(
                 ? "send_messages"
                 : (permissions & 65536n) === 0n
                   ? "read_message_history"
-                  : !forum && (permissions & 34359738368n) === 0n
-                    ? "create_public_threads"
-                    : (permissions & 274877906944n) === 0n
-                      ? "send_messages_in_threads"
-                      : undefined;
+                  : (permissions & 274877906944n) === 0n
+                    ? "send_messages_in_threads"
+                    : undefined;
         channels.push({
           id: place.id,
           name: place.name,
@@ -207,7 +204,7 @@ export async function discoverDiscordBot(
     invitation.search = new URLSearchParams({
       client_id: app.id,
       scope: "bot",
-      permissions: "309237713984",
+      permissions: "274877975616",
       integration_type: "0",
     }).toString();
     return discordBotDiscoverySchema.parse({

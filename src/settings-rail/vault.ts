@@ -3,6 +3,7 @@ import * as z from "zod";
 import {
   answer,
   oysterPath,
+  OysterRouteRefusal,
   settled,
   type OysterAnswer,
   type OysterCalls,
@@ -121,8 +122,13 @@ export const vaultAnswers: readonly OysterAnswer[] = [
   ),
   answer(
     vaultActions.chooseAgentModel,
-    async ({ input: { agentId, model }, oyster }) =>
-      settled(
+    async ({ input: { agentId, model }, oyster }) => {
+      if (model !== null && !("keyId" in model))
+        throw new OysterRouteRefusal(
+          400,
+          "Fungi platform models are only available on the hosted Hub.",
+        );
+      return settled(
         oyster.request(oysterPath`/api/agent-models/${agentId}`, z.unknown(), {
           method: "PUT",
           body:
@@ -138,6 +144,7 @@ export const vaultAnswers: readonly OysterAnswer[] = [
                 },
           reasons: modelKeyReasons,
         }),
-      ),
+      );
+    },
   ),
 ];

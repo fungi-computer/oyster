@@ -49,8 +49,8 @@ describe("Discord follow wire", () => {
 const botId = "623456789012345678";
 const other = "523456789012345679";
 it.each([
-  ["how do I retry?", [], false, undefined, true],
-  ["どうすれば？", [], false, undefined, true],
+  ["how do I retry?", [], false, undefined, false],
+  ["どうすれば？", [], false, undefined, false],
   ["thanks, that worked", [], false, undefined, false],
   ["https://example.test/a?b=1", [], false, undefined, false],
   ["look at this", [botId], false, undefined, true],

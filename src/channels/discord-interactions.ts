@@ -596,6 +596,8 @@ export async function postChannelMessage(
     withReply: boolean;
     /** Explicit card components replace the ordinary Reply button. */
     components?: readonly DiscordButtonRow[];
+    /** The provider message this answer replies to, without pinging its author. */
+    replyTo?: string;
     /** Discord deduplicates messages carrying this nonce. */
     nonce?: string;
     /** Mention this member, and only them. */
@@ -615,9 +617,16 @@ export async function postChannelMessage(
         components: input.components ?? (input.withReply ? replyRow : []),
         nonce: input.nonce,
         enforce_nonce: input.nonce === undefined ? undefined : true,
+        ...(input.replyTo !== undefined && {
+          message_reference: {
+            message_id: input.replyTo,
+            fail_if_not_exists: true,
+          },
+        }),
         allowed_mentions: {
           parse: [],
           users: input.mentionUserId === null ? [] : [input.mentionUserId],
+          ...(input.replyTo !== undefined && { replied_user: false }),
         },
       }),
       signal: AbortSignal.timeout(15_000),
@@ -630,10 +639,9 @@ export async function postChannelMessage(
 }
 
 /**
- * Make sure the thread a reply goes to is there and hangs under the followed
- * channel. A message with no thread yet gets one, which shares its id.
+ * Verify an existing reply thread under the followed channel. Never create one.
  */
-export async function openReplyThread(
+async function checkReplyThread(
   send: typeof fetch,
   input: Readonly<{
     parentChannelId: string;
@@ -672,24 +680,7 @@ export async function openReplyThread(
       : "gone";
   }
   await found.body?.cancel();
-  if (
-    input.forumPost ||
-    found.status !== 404 ||
-    input.threadId !== input.sourceMessageId
-  )
-    return [401, 403, 404].includes(found.status) ? "gone" : "retry";
-  const opened = await send(
-    `${DISCORD_API}/channels/${input.parentChannelId}/messages/${input.sourceMessageId}/threads`,
-    {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ name: "Reply" }),
-      signal: AbortSignal.timeout(15_000),
-    },
-  );
-  await opened.body?.cancel();
-  if (opened.ok) return "ready";
-  return [401, 403, 404].includes(opened.status) ? "gone" : "retry";
+  return [401, 403, 404].includes(found.status) ? "gone" : "retry";
 }
 
 /** The reply's Discord id, once the post answered with one. */
@@ -741,7 +732,10 @@ export async function postFollowedReply(
   };
   try {
     if (!input.maySend()) return "gone";
-    const thread = await openReplyThread(watched, input);
+    const thread =
+      input.threadId === input.parentChannelId
+        ? "ready"
+        : await checkReplyThread(watched, input);
     if (thread === "closed") return "post_closed";
     if (thread !== "ready")
       return refusal() ?? (thread === "gone" ? "gone" : "unreachable");
@@ -760,6 +754,7 @@ export async function postFollowedReply(
       content: input.content,
       nonce: input.nonce,
       withReply: false,
+      ...(!input.forumPost && { replyTo: input.sourceMessageId }),
       mentionUserId: null,
     });
     if (sent === "delivered") return { messageId: created.messageId };
@@ -786,6 +781,7 @@ const threadPageSchema = z.array(
     id: z.string(),
     content: z.string(),
     author: z.object({ id: z.string() }),
+    message_reference: z.object({ message_id: z.string() }).optional(),
   }),
 );
 const threadPageSize = 100;
@@ -846,6 +842,8 @@ export async function findPostedReply(
       (message) =>
         message.author.id === input.botUserId &&
         message.content === content &&
+        (input.threadId !== input.parentChannelId ||
+          message.message_reference?.message_id === input.sourceMessageId) &&
         !input.ignore.includes(message.id),
     );
     if (own !== undefined) return { messageId: own.id };

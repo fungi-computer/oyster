@@ -579,3 +579,16 @@ it("says why this Oyster made no copy", async () => {
     code: "source_private",
   });
 });
+
+it("refuses hosted Fungi models on Oyster without making any model choice request", async () => {
+  await expect(
+    perform(
+      vaultActions.chooseAgentModel,
+      { agentId: "agent_1", model: { provider: "@fungi", modelId: "sol" } },
+      {},
+    ),
+  ).rejects.toMatchObject({
+    status: 400,
+    message: "Fungi platform models are only available on the hosted Hub.",
+  });
+});

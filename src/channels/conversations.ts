@@ -115,30 +115,36 @@ const boundedKey = z
   .regex(/^[\x21-\x7e]+$/u, "Printable ASCII only");
 
 /** One verified inbound event from a provider edge. */
-const inboundEventSchema = z.strictObject({
-  bindingId: z.string().min(1).max(64),
-  /** Adapter-chosen conversation key: visitor id, thread id, Message-ID… */
-  conversation: boundedKey,
-  /** Provider event identity; a retry carries the same one. */
-  eventId: boundedKey,
-  party: channelPartySchema,
-  /** Whole characters only, so a replay equals the text that was stored. */
-  text: z
-    .string()
-    .min(1)
-    .max(16_000)
-    .transform((text) => text.toWellFormed()),
-  /** Present for a host-translated caller; provider events use their own identity. */
-  sourceRequestId: FungiMessageMetaSchema.shape.sourceRequestId,
-  /**
-   * SHA-256 (hex) of the verified request body. GitHub does not sign its
-   * delivery id, so intake dedupes GitHub events on this too.
-   */
-  bodyDigest: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/u)
-    .optional(),
-});
+const inboundEventSchema = z
+  .strictObject({
+    bindingId: z.string().min(1).max(64),
+    /** Adapter-chosen conversation key: visitor id, thread id, Message-ID… */
+    conversation: boundedKey,
+    /** Provider event identity; a retry carries the same one. */
+    eventId: boundedKey,
+    party: channelPartySchema,
+    /** Whole characters only, so a replay equals the text that was stored. */
+    text: z
+      .string()
+      .min(1)
+      .max(16_000)
+      .transform((text) => text.toWellFormed()),
+    /** Host-read outside context, separate from the caller message-size allowance. */
+    context: z.string().max(16_000).optional(),
+    /** Present for a host-translated caller; provider events use their own identity. */
+    sourceRequestId: FungiMessageMetaSchema.shape.sourceRequestId,
+    /**
+     * SHA-256 (hex) of the verified request body. GitHub does not sign its
+     * delivery id, so intake dedupes GitHub events on this too.
+     */
+    bodyDigest: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/u)
+      .optional(),
+  })
+  .refine(
+    (event) => event.text.length + (event.context?.length ?? 0) <= 16_000,
+  );
 /** One verified inbound event. */
 export type InboundEvent = z.infer<typeof inboundEventSchema>;
 
@@ -387,6 +393,7 @@ const intakeRow = z.strictObject({
   party_key: z.string(),
   session_id: z.string(),
   text: z.string(),
+  context: z.string().nullable(),
   state: z.enum(["pending", "accepted", "held"]),
   command_id: z.string().nullable(),
 });
@@ -463,6 +470,15 @@ export function createChannelConversations(
         ), conversation)`);
       });
     }
+    if (
+      !sql
+        .exec("PRAGMA table_info(hub_channel_intake)")
+        .toArray()
+        .some(
+          (raw) => z.object({ name: z.string() }).parse(raw).name === "context",
+        )
+    )
+      sql.exec(conversationsSchema.alterHubChannelIntakeContext);
     sql.exec(conversationsSchema.createHubChannelParties);
     sql.exec(`INSERT OR IGNORE INTO hub_channel_parties(binding_id,party_key,created_at)
       SELECT binding_id,${storedPartyKey},MIN(created_at)
@@ -960,7 +976,7 @@ export function createChannelConversations(
 
     const prior = sql
       .exec(
-        "SELECT conversation,party_key,session_id,text,state,command_id FROM hub_channel_intake WHERE binding_id=? AND event_id=?",
+        "SELECT conversation,party_key,session_id,text,context,state,command_id FROM hub_channel_intake WHERE binding_id=? AND event_id=?",
         binding.bindingId,
         event.eventId,
       )
@@ -975,7 +991,8 @@ export function createChannelConversations(
         priorIntake.party_key !== partyKey) ||
         (event.party.kind === "visitor" &&
           priorIntake.conversation !== event.conversation) ||
-        priorIntake.text !== event.text)
+        priorIntake.text !== event.text ||
+        priorIntake.context !== (event.context ?? null))
     )
       return { kind: "denied", reason: "event_conflict" };
     if (priorIntake?.state === "accepted" && priorIntake.command_id !== null)
@@ -1067,13 +1084,14 @@ export function createChannelConversations(
             now,
           );
           sql.exec(
-            "INSERT OR IGNORE INTO hub_channel_intake (binding_id,event_id,conversation,party_key,session_id,text,state,command_id,received_at,body_digest) VALUES (?,?,?,?,?,?,'pending',NULL,?,?)",
+            "INSERT OR IGNORE INTO hub_channel_intake (binding_id,event_id,conversation,party_key,session_id,text,context,state,command_id,received_at,body_digest) VALUES (?,?,?,?,?,?,?,'pending',NULL,?,?)",
             binding.bindingId,
             event.eventId,
             event.conversation,
             partyKey,
             sessionId,
             event.text,
+            event.context ?? null,
             now,
             digest,
           );
@@ -1121,7 +1139,7 @@ export function createChannelConversations(
         await options.door.line(sessionId, {
           requestId,
           author: "party",
-          text: event.text,
+          text: (event.context ?? "") + event.text,
           meta,
         });
         options.transactionSync(() => {
@@ -1140,7 +1158,7 @@ export function createChannelConversations(
       }
       const { commandId } = await options.door.prompt(sessionId, {
         requestId,
-        text: event.text,
+        text: (event.context ?? "") + event.text,
         meta,
       });
       options.transactionSync(() => {
