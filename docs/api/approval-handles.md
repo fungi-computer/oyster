@@ -77,13 +77,14 @@ List one bounded page for the current host-bound member.
 
 ###### Parameters
 
-| Parameter                 | Type                                                                                                                                                                                                                                                     |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input`                   | \{ `readsFingerprint?`: `true`; `state?`: \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
-| `input.readsFingerprint?` | `true`                                                                                                                                                                                                                                                   |
-| `input.state?`            | \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                        |
-| `input.cursor?`           | `string`                                                                                                                                                                                                                                                 |
-| `input.limit?`            | `number`                                                                                                                                                                                                                                                 |
+| Parameter                 | Type                                                                                                                                                                                                                                                                            | Description                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `input`                   | \{ `readsFingerprint?`: `true`; `readsPrice?`: `true`; `state?`: \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} | -                                                                       |
+| `input.readsFingerprint?` | `true`                                                                                                                                                                                                                                                                          | -                                                                       |
+| `input.readsPrice?`       | `true`                                                                                                                                                                                                                                                                          | Opt in: older strict card readers must not receive a new display field. |
+| `input.state?`            | \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                                               | -                                                                       |
+| `input.cursor?`           | `string`                                                                                                                                                                                                                                                                        | -                                                                       |
+| `input.limit?`            | `number`                                                                                                                                                                                                                                                                        | -                                                                       |
 
 ###### Returns
 
@@ -183,6 +184,7 @@ get(input): Promise<
      updatedAt: number;
      revision: number;
   };
+  priceMilliunits?: number;
   fingerprint?: string | null;
   inputJson: string | null;
   canAnswer: boolean;
@@ -201,11 +203,12 @@ Read one record without accepting actor identity from the App.
 
 ###### Parameters
 
-| Parameter                 | Type                                                     |
-| ------------------------- | -------------------------------------------------------- |
-| `input`                   | \{ `recordId`: `string`; `readsFingerprint?`: `true`; \} |
-| `input.recordId`          | `string`                                                 |
-| `input.readsFingerprint?` | `true`                                                   |
+| Parameter                 | Type                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| `input`                   | \{ `recordId`: `string`; `readsFingerprint?`: `true`; `readsPrice?`: `true`; \} |
+| `input.recordId`          | `string`                                                                        |
+| `input.readsFingerprint?` | `true`                                                                          |
+| `input.readsPrice?`       | `true`                                                                          |
 
 ###### Returns
 
@@ -231,10 +234,10 @@ readonly `string`[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly `string`[];
 `"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`:
 `"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
 `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
-`revision`: `number`; \}; `fingerprint?`: `string` \| `null`; `inputJson`:
-`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`;
-`outside?`: \{ `place`: `string`; `author`: `string`; `words`: `string` \|
-`null`; `link`: `string`; \}; \} \| `null`\>
+`revision`: `number`; \}; `priceMilliunits?`: `number`; `fingerprint?`: `string`
+\| `null`; `inputJson`: `string` \| `null`; `canAnswer`: `boolean`;
+`canSetAutoApprove`: `boolean`; `outside?`: \{ `place`: `string`; `author`:
+`string`; `words`: `string` \| `null`; `link`: `string`; \}; \} \| `null`\>
 
 ###### Implementation of
 
@@ -353,6 +356,7 @@ answer(input): Promise<
         updatedAt: number;
         revision: number;
      };
+     priceMilliunits?: number;
      fingerprint?: string | null;
      inputJson: string | null;
      canAnswer: boolean;
@@ -412,10 +416,10 @@ Record one revision-pinned decision; native policy refusals remain data.
 `refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
 `"channel_approval_limit"`; `denialNote?`: `string`; `requestedAt`: `number`;
 `expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
-`fingerprint?`: `string` \| `null`; `inputJson`: `string` \| `null`;
-`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; `outside?`: \{ `place`:
-`string`; `author`: `string`; `words`: `string` \| `null`; `link`: `string`; \};
-\}; \}\>\>
+`priceMilliunits?`: `number`; `fingerprint?`: `string` \| `null`; `inputJson`:
+`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`;
+`outside?`: \{ `place`: `string`; `author`: `string`; `words`: `string` \|
+`null`; `link`: `string`; \}; \}; \}\>\>
 
 ###### Implementation of
 

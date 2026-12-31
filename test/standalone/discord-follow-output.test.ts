@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { ApprovalLedger } from "@fungi.computer/approvals";
+import { followTokenLimitReport } from "../../src/channels/discord-follow-cases.js";
 import {
   DiscordFollowOutput,
   followBlockedWords,
@@ -127,6 +128,104 @@ async function answer(
     owner,
   );
 }
+
+it("keeps the true token-limit reason and sends one disclosed notice per post in a rolling day, across restart", async () => {
+  const w = world();
+  const disclosure = "AI Agent: messages are sent to an AI model provider.";
+  w.edit({
+    approval: "automatic",
+    authorityVersion: 1,
+    readingNotice: disclosure,
+  });
+  const failed = event;
+  const follow = w.build();
+  const first = await follow.portsFor(failed).recordFollowOutput({
+    ...output,
+    draftText: undefined,
+    caseReport: followTokenLimitReport("Infinite loading", event.receivedAt),
+  });
+  // The released reader knows these report fields, not a new strict event key.
+  expect(
+    w.database
+      .prepare(
+        "SELECT json_extract(payload_json,'$.event') AS event, json_extract(payload_json,'$.binding.readingNotice') AS notice FROM discord_follow_output_events",
+      )
+      .get(),
+  ).toEqual({ event: JSON.stringify(event), notice: disclosure });
+  expect(first.approvalId).toBeDefined();
+  if (first.approvalId === undefined) throw new Error("Missing first approval");
+  await w.ledger.apply(first.approvalId, w.build().applyHost);
+  await w.ledger.apply(first.approvalId, w.build().applyHost);
+  expect(w.replies.map((reply) => reply.content)).toEqual([
+    disclosure +
+      "\n\nI can't finish answering right now; please try again later.",
+  ]);
+  expect(follow.cases(event.bindingId)[0]).toMatchObject({
+    state: "posted",
+    problem: "The channel's rolling-day token limit stopped this answer.",
+  });
+  const later = { ...failed, sourceMessageId: "100000000000000008" };
+  const second = await w
+    .build()
+    .portsFor(later)
+    .recordFollowOutput({
+      ...output,
+      sourceMessageId: later.sourceMessageId,
+      draftText: undefined,
+      caseReport: followTokenLimitReport("Still loading", event.receivedAt),
+    });
+  expect(second.approvalId).toBeUndefined();
+  expect(w.build().cases(event.bindingId)[0]?.problem).toContain("token limit");
+  expect(w.replies).toHaveLength(1);
+  w.later(86_400_001);
+  const tomorrow = { ...failed, sourceMessageId: "100000000000000009" };
+  const third = await w
+    .build()
+    .portsFor(tomorrow)
+    .recordFollowOutput({
+      ...output,
+      sourceMessageId: tomorrow.sourceMessageId,
+      draftText: undefined,
+      caseReport: followTokenLimitReport("Loading again", event.receivedAt),
+    });
+  if (third.approvalId === undefined)
+    throw new Error("Missing next-day approval");
+  await w.ledger.apply(third.approvalId, w.build().applyHost);
+  expect(w.replies).toHaveLength(2);
+  expect(w.replies[1]?.content).toBe(
+    "I can't finish answering right now; please try again later.",
+  );
+  const completed = await w
+    .build()
+    .portsFor({ ...event, sourceMessageId: "100000000000000010" })
+    .recordFollowOutput({
+      ...output,
+      sourceMessageId: "100000000000000010",
+    });
+  if (completed.approvalId === undefined)
+    throw new Error("Missing answer approval");
+  await w.ledger.apply(completed.approvalId, w.build().applyHost);
+  expect(w.replies[2]?.content).toBe(draftText);
+});
+
+it("files a token-limit notice for review without posting in Asks me first", async () => {
+  const w = world();
+  const follow = w.build();
+  const receipt = await follow.portsFor(event).recordFollowOutput({
+    ...output,
+    draftText: undefined,
+    caseReport: followTokenLimitReport("Infinite loading", event.receivedAt),
+  });
+  if (receipt.approvalId === undefined)
+    throw new Error("Missing review approval");
+  expect(w.ledger.get(receipt.approvalId)?.state).toBe("pending");
+  await w.ledger.apply(receipt.approvalId, follow.applyHost);
+  expect(w.replies).toEqual([]);
+  expect(follow.cases(event.bindingId)[0]).toMatchObject({
+    state: "waiting",
+    problem: "The channel's rolling-day token limit stopped this answer.",
+  });
+});
 
 it("shows exactly the text an approval posts, and posts it once", async () => {
   const w = world();

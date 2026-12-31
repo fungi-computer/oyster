@@ -304,8 +304,11 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
         return providerReply.promise;
       },
     };
+    let pickups = 0;
     t.mock.method(globalThis, "fetch", async (url) => {
       assert.equal(url, "https://media-results.example/clip.mp4");
+      pickups += 1;
+      if (pickups === 1) return new globalThis.Response(null, { status: 503 });
       return new globalThis.Response(mp4);
     });
     const { bucket, operations, runAlarms } = mediaStorage(
@@ -369,14 +372,22 @@ for (const filename of ["wrangler.jsonc", "wrangler.celld.jsonc"]) {
       result: { video: "https://media-results.example/clip.mp4" },
     });
     const alarmResult = await Promise.allSettled([alarm]);
+    assert.equal(alarmResult[0].status, "fulfilled");
+    const bringingHome = await poll();
+    assert.equal(bringingHome.kind, "bringing-home");
+    assert.ok(bringingHome.retryAfterMs >= 1_000);
+    assert.equal(pickups, 1);
+    assert.equal(dispatches, 1);
     // Replay the same ID at the background lease boundary, as in the live receipt.
     t.mock.timers.tick(20 * 60 * 1000 + 1);
+    await runAlarms();
     const outcome = await poll();
     assert.equal(outcome.kind, "succeeded", JSON.stringify(outcome));
     assert.equal(outcome.result.format, "mp4");
     assert.equal(alarmResult[0].status, "fulfilled");
     assert.deepEqual(await poll(), outcome);
     assert.equal(dispatches, 1);
+    assert.equal(pickups, 2);
     const read = await fixture.app.request("/files/content?path=%2Fclip.mp4", {
       headers,
     });

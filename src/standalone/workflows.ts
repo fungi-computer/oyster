@@ -90,6 +90,7 @@ import {
 import { workflowWebhookRefusal } from "../webhook-ingress.js";
 import { instanceSecretSealer } from "./model-key-vault.js";
 import { Hono } from "hono";
+import { workflowsSchema } from "./workflows-schema.js";
 
 export type StandaloneWorkflowEnv = OysterGitWorkerEnv &
   StandaloneComputerEnv &
@@ -122,10 +123,7 @@ export abstract class StandaloneWorkflowRunsBase<
     // This object is named by its Workflows library installation; the alarm
     // and App events have no library frame, so the first admitted trigger
     // control records that name.
-    ctx.storage.sql
-      .exec(`CREATE TABLE IF NOT EXISTS standalone_workflow_library (
-      singleton INTEGER PRIMARY KEY CHECK (singleton = 1), installation_id TEXT NOT NULL
-    ) STRICT`);
+    ctx.storage.sql.exec(workflowsSchema.createStandaloneWorkflowLibrary);
     this.composed = ctx.blockConcurrencyWhile(async () => {
       const shared = await standaloneTenancy(env);
       const host = await this.hostFor(

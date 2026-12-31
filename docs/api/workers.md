@@ -302,15 +302,16 @@ Read a bounded page for the current member of the pinned native home.
 
 ###### Parameters
 
-| Parameter                 | Type                                                                                                                                                                                                                                                     |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pin`                     | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                                                            |
-| `actor`                   | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                                                                    |
-| `input`                   | \{ `readsFingerprint?`: `true`; `state?`: \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} |
-| `input.readsFingerprint?` | `true`                                                                                                                                                                                                                                                   |
-| `input.state?`            | \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                        |
-| `input.cursor?`           | `string`                                                                                                                                                                                                                                                 |
-| `input.limit?`            | `number`                                                                                                                                                                                                                                                 |
+| Parameter                 | Type                                                                                                                                                                                                                                                                            | Description                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `pin`                     | `Readonly`\<\{ `tenantId`: `string`; `origin`: `string`; \}\>                                                                                                                                                                                                                   | -                                                                       |
+| `actor`                   | \| \{ `kind`: `"member"`; `memberId`: `string`; \} \| \{ `kind`: `"agent"`; `agentId`: `string`; \} \| \{ `kind`: `"team-key"`; `keyId`: `string`; \}                                                                                                                           | -                                                                       |
+| `input`                   | \{ `readsFingerprint?`: `true`; `readsPrice?`: `true`; `state?`: \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} | -                                                                       |
+| `input.readsFingerprint?` | `true`                                                                                                                                                                                                                                                                          | -                                                                       |
+| `input.readsPrice?`       | `true`                                                                                                                                                                                                                                                                          | Opt in: older strict card readers must not receive a new display field. |
+| `input.state?`            | \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                                               | -                                                                       |
+| `input.cursor?`           | `string`                                                                                                                                                                                                                                                                        | -                                                                       |
+| `input.limit?`            | `number`                                                                                                                                                                                                                                                                        | -                                                                       |
 
 ###### Returns
 
@@ -408,6 +409,7 @@ approvalGet(
      updatedAt: number;
      revision: number;
   };
+  priceMilliunits?: number;
   fingerprint?: string | null;
   inputJson: string | null;
   canAnswer: boolean;
@@ -456,10 +458,10 @@ readonly `string`[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly `string`[];
 `"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`:
 `"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
 `requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
-`revision`: `number`; \}; `fingerprint?`: `string` \| `null`; `inputJson`:
-`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`;
-`outside?`: \{ `place`: `string`; `author`: `string`; `words`: `string` \|
-`null`; `link`: `string`; \}; \} \| `null`\>
+`revision`: `number`; \}; `priceMilliunits?`: `number`; `fingerprint?`: `string`
+\| `null`; `inputJson`: `string` \| `null`; `canAnswer`: `boolean`;
+`canSetAutoApprove`: `boolean`; `outside?`: \{ `place`: `string`; `author`:
+`string`; `words`: `string` \| `null`; `link`: `string`; \}; \} \| `null`\>
 
 ##### approvalAnswer()
 
@@ -576,6 +578,7 @@ approvalAnswer(
         updatedAt: number;
         revision: number;
      };
+     priceMilliunits?: number;
      fingerprint?: string | null;
      inputJson: string | null;
      canAnswer: boolean;
@@ -637,10 +640,10 @@ Persist an eligible answer and attempt its native decision work once.
 `refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
 `"channel_approval_limit"`; `denialNote?`: `string`; `requestedAt`: `number`;
 `expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
-`fingerprint?`: `string` \| `null`; `inputJson`: `string` \| `null`;
-`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; `outside?`: \{ `place`:
-`string`; `author`: `string`; `words`: `string` \| `null`; `link`: `string`; \};
-\}; \}\>\>
+`priceMilliunits?`: `number`; `fingerprint?`: `string` \| `null`; `inputJson`:
+`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`;
+`outside?`: \{ `place`: `string`; `author`: `string`; `words`: `string` \|
+`null`; `link`: `string`; \}; \}; \}\>\>
 
 ##### approvalSetAutoApprove()
 

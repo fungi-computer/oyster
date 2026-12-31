@@ -15,6 +15,7 @@ import { mediaSlot } from "../media.js";
 import { computer, routes as routeTable } from "../authorization.js";
 import * as Schema from "effect/Schema";
 import { pendingSchema } from "@fungi.computer/agar/backend-definition";
+import { mediaDeliveryPendingSchema } from "@fungi.computer/agar/media";
 import {
   mediaGenerationDescriptionSchema,
   mediaGenerationJsonRequestSchema,
@@ -216,6 +217,13 @@ export function workersMedia(
     }
     if (response.status === 202) {
       const pending = mediaPendingSchema.parse(await response.json());
+      if (pending.delivery === "bringing-home")
+        return context.json(
+          mediaDeliveryPendingSchema.parse({
+            kind: "bringing-home",
+            retryAfterMs: pending.retryAfterSeconds * 1_000,
+          }),
+        );
       return context.json(
         pendingSchema.parse({
           kind: "pending",

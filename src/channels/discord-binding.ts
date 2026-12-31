@@ -6,6 +6,7 @@ import { channelIds } from "./ids.js";
 import { outsideAccessSchema } from "./outside-access.js";
 import { storedBindingFields } from "./stored-binding-fields.js";
 import type { VisitorSql } from "./visitors.js";
+import { discordBindingSql } from "./discord-binding-schema.js";
 
 /**
  * The Discord channel's neutral binding rules. The owner brings their own
@@ -151,15 +152,7 @@ export function createDiscordBindings(
 ) {
   const { sql } = options;
   const ensure = () => {
-    sql.exec(`CREATE TABLE IF NOT EXISTS oyster_discord_bindings (
-      binding_id TEXT PRIMARY KEY,
-      agent_id TEXT NOT NULL,
-      application_id TEXT NOT NULL UNIQUE,
-      token_credential_id TEXT NOT NULL,
-      request_id TEXT UNIQUE,
-      input_json TEXT,
-      payload TEXT NOT NULL
-    ) STRICT`);
+    sql.exec(discordBindingSql.createOysterDiscordBindings);
   };
   const decode = (raw: z.output<typeof payloadRow>): DiscordBinding =>
     discordBindingSchema.parse(JSON.parse(raw.payload));

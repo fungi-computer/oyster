@@ -65,7 +65,7 @@ type Stored =
   | Readonly<{ content: string; actor: string }>;
 
 /** One Agent over a map-backed store, and the directory's view of its Home. */
-function starter(options: { kept?: boolean; home: boolean }) {
+function starter(options: { kept?: boolean; home: boolean; search?: boolean }) {
   const store = new Map<string, Stored>([
     [
       "app-policy-directory",
@@ -86,6 +86,13 @@ function starter(options: { kept?: boolean; home: boolean }) {
     },
   });
   const env: StandaloneAgentEnv = agentEnv();
+  if (options.search)
+    Object.assign(env, {
+      PARALLEL_API_KEY: "parallel-fixture-key",
+      AI_GATEWAY_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+      AI_GATEWAY_ID: "oyster-fixture",
+      AI_GATEWAY_AUTH_TOKEN: "gateway-fixture-token",
+    });
   const attachments = [
     {
       attachmentId: "starter-home:v1",
@@ -123,7 +130,9 @@ it("carries the kept setup prompt in its instructions while it has no Home", asy
   await agent.seedFirstConversation(prompt, actor);
   const text = await agent.promptText();
   expect(text).toBe(bare + "\n\n" + prompt);
-  expect(await agent.promptRevision()).toBe("oyster-9+first-conversation");
+  expect(await agent.promptRevision()).toBe(
+    "oyster-9+first-conversation:web-search:off",
+  );
 });
 
 it("keeps the first prompt it was given, and is seeded once", async () => {
@@ -139,7 +148,7 @@ it("moves the kept prompt into a Home that gains a Computer midway, as the owner
   // The owner attaches a Computer during the interview.
   agent.hasHome = true;
   expect(await agent.promptText()).not.toContain("First conversation");
-  expect(await agent.promptRevision()).toBe("oyster-9");
+  expect(await agent.promptRevision()).toBe("oyster-9:web-search:off");
   expect(agent.home.content).toBe(prompt);
   expect(agent.home.writers).toEqual([actor]);
   expect(store.has(key)).toBe(false);
@@ -176,11 +185,29 @@ it("keeps carrying the prompt while the Home cannot be written, then moves it", 
 
 it("leaves an Agent with no kept prompt exactly as it was", async () => {
   const noHome = starter({ home: false });
-  expect(await noHome.agent.promptRevision()).toBe("oyster-9");
+  expect(await noHome.agent.promptRevision()).toBe("oyster-9:web-search:off");
   expect(await noHome.agent.promptText()).not.toContain("First conversation");
   expect([...noHome.store.keys()]).toEqual(["app-policy-directory"]);
   const withHome = starter({ home: true });
-  expect(await withHome.agent.promptRevision()).toBe("oyster-9");
+  expect(await withHome.agent.promptRevision()).toBe("oyster-9:web-search:off");
   expect(withHome.agent.home.writers).toEqual([]);
   expect([...withHome.store.keys()]).toEqual(["app-policy-directory"]);
 });
+
+it.each([false, true])(
+  "tells a standalone Agent only about configured search: %s",
+  async (search) => {
+    const { agent } = starter({ home: false, search });
+    const text = await agent.promptText();
+    if (search) expect(text).toContain("web.search");
+    else {
+      expect(text).not.toContain("web.search");
+      expect(text).toContain("Web search is unavailable");
+      expect(text).toContain("what you could not do");
+    }
+    expect(text).toContain("web.fetch of a known address still works");
+    expect(await agent.promptRevision()).toContain(
+      "web-search:" + (search ? "on" : "off"),
+    );
+  },
+);

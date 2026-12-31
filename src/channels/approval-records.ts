@@ -1,6 +1,7 @@
 import type { ApprovalAdmissionRefusal } from "@fungi.computer/approvals";
 import type { WatchdogSqliteOwner } from "@fungi.computer/watchdog";
 import { z } from "zod";
+import { approvalRecordsSchema } from "./approval-records-schema.js";
 
 /** Bounds open approval cards and their owed Agent follow-ups for one channel binding. */
 export const MAX_PENDING_CHANNEL_APPROVALS = 5;
@@ -15,23 +16,11 @@ const recordRow = z.object({ record_id: z.string().min(1) });
 /** Host-local provenance beside the unchanged approvals ledger. */
 export class ApprovalChannelRecords {
   constructor(private readonly storage: WatchdogSqliteOwner) {
-    storage.sql.exec(`CREATE TABLE IF NOT EXISTS approval_channel_records (
-      record_id TEXT PRIMARY KEY,
-      binding_id TEXT NOT NULL,
-      created_at INTEGER NOT NULL CHECK(created_at >= 0)
-    ) STRICT`);
-    storage.sql
-      .exec(`CREATE TABLE IF NOT EXISTS approval_channel_outcome_notices (
-      record_id TEXT PRIMARY KEY REFERENCES approval_channel_records(record_id) ON DELETE CASCADE
-    ) STRICT`);
+    storage.sql.exec(approvalRecordsSchema.createApprovalChannelRecords);
+    storage.sql.exec(approvalRecordsSchema.createApprovalChannelOutcomeNotices);
     // Quotas include every inherited source; notification routing remains singular.
-    storage.sql.exec(`CREATE TABLE IF NOT EXISTS approval_channel_quotas (
-      record_id TEXT NOT NULL,
-      binding_id TEXT NOT NULL,
-      PRIMARY KEY (record_id, binding_id)
-    ) STRICT`);
-    storage.sql.exec(`CREATE INDEX IF NOT EXISTS approval_channel_quotas_binding
-      ON approval_channel_quotas(binding_id, record_id)`);
+    storage.sql.exec(approvalRecordsSchema.createApprovalChannelQuotas);
+    storage.sql.exec(approvalRecordsSchema.createApprovalChannelQuotasBinding);
   }
 
   /** Bind a parked record once; retries must never announce or rebind it. */

@@ -9,6 +9,7 @@ import {
   type PublicGet,
 } from "@fungi.computer/veil/public-fetch";
 import { decodeHTML } from "entities";
+import { unconfiguredWebSearch } from "./search.js";
 import { z } from "zod";
 import {
   webSearchInputSchema,
@@ -364,44 +365,49 @@ export function createWebSource(
   options: Readonly<{
     /** Veil's public-fetch door, the only way this module reaches the web. */
     get: PublicGet;
-    /** Metered search, or the explicit unconfigured refusal. */
+    /** Only a configured search is registered; the unconfigured sentinel is omitted. */
     search: WebSearch;
   }>,
 ): CapabilitySource {
   const { get } = options;
+  const searchConfigured = options.search !== unconfiguredWebSearch;
   return {
     id: "hub-web",
     acquire: ({ signal }) => {
       signal.throwIfAborted();
+      const operations = {
+        fetch: Mycelium.operation({
+          replay: "unsafe",
+          description: `Fetch one public http(s) URL with GET and return its readable text, title and description. Redirects are followed (up to ${String(maxRedirects)}); private, local and internal addresses are refused. Reads at most 1 MiB in ${String(WEB_FETCH_TIMEOUT_MS / 1_000)} s and returns up to maxChars characters (default ${String(WEB_FETCH_DEFAULT_CHARS)}); check truncated.`,
+          input: inputSchema,
+          output: outputSchema,
+          execute: (input, context) =>
+            fetchWebPage(input, { get, signal: context.signal }),
+        }),
+      };
+      if (searchConfigured)
+        Object.assign(operations, {
+          search: Mycelium.operation({
+            replay: "unsafe",
+            description:
+              "Search the public web for an objective (optionally with up to 5 short keyword queries) and return ranked URLs with titles and text excerpts. Then read a result with web.fetch.",
+            input: webSearchInputSchema,
+            output: webSearchOutputSchema,
+            execute: (input, context) =>
+              options.search.search(input, context.signal),
+          }),
+        });
       return Promise.resolve({
         snapshot: {
-          version: "hub-web-v2",
+          version: searchConfigured ? "hub-web-v3:search" : "hub-web-v3:fetch",
           modules: [
             Mycelium.module({
               id: "hub-web",
               name: "web",
-              description: "Search and read the public web.",
-              operations: {
-                fetch: Mycelium.operation({
-                  replay: "unsafe",
-                  description: `Fetch one public http(s) URL with GET and return its readable text, title and description. Redirects are followed (up to ${String(maxRedirects)}); private, local and internal addresses are refused. Reads at most 1 MiB in ${String(WEB_FETCH_TIMEOUT_MS / 1_000)} s and returns up to maxChars characters (default ${String(WEB_FETCH_DEFAULT_CHARS)}); check truncated.`,
-                  input: inputSchema,
-                  output: outputSchema,
-                  execute: (input, context) =>
-                    fetchWebPage(input, {
-                      get,
-                      signal: context.signal,
-                    }),
-                }),
-                search: Mycelium.operation({
-                  replay: "unsafe",
-                  description: `Search the public web for an objective (optionally with up to 5 short keyword queries) and return ranked URLs with titles and text excerpts. Then read a result with web.fetch.`,
-                  input: webSearchInputSchema,
-                  output: webSearchOutputSchema,
-                  execute: (input, context) =>
-                    options.search.search(input, context.signal),
-                }),
-              },
+              description: searchConfigured
+                ? "Search and read the public web."
+                : "Read the public web at a known address; search is unavailable.",
+              operations,
             }),
           ],
         },

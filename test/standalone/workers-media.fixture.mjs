@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { createNativeSqliteFixture } from "../../../darkroom/test/fixtures/native-sqlite.fixture.ts";
 import {
   DailyMediaMeter,
   MediaOperationOwner,
@@ -47,31 +48,15 @@ export function mediaStorage(t, bucketBindings = ["APP_ARTIFACTS"], provider) {
   const operations = {
     getByName(name) {
       if (!owners.has(name)) {
-        const database = new DatabaseSync(":memory:");
-        t.after(() => database.close());
+        const native = createNativeSqliteFixture();
+        t.after(native.close);
         let marker = null;
         const owner = new MediaOperationOwner(
           {
             id: { name },
             blockConcurrencyWhile: (body) => body(),
             storage: {
-              sql: {
-                exec: (query, ...bindings) => {
-                  const rows = database.prepare(query).all(...bindings);
-                  return { toArray: () => rows };
-                },
-              },
-              transactionSync: (body) => {
-                database.exec("BEGIN IMMEDIATE");
-                try {
-                  const result = body();
-                  database.exec("COMMIT");
-                  return result;
-                } catch (cause) {
-                  database.exec("ROLLBACK");
-                  throw cause;
-                }
-              },
+              ...native.storage,
               isErased: async () => marker !== null,
               readErasureMarker: async () => marker,
               markErased: async (facts) => {
@@ -154,7 +139,11 @@ export function mediaStorage(t, bucketBindings = ["APP_ARTIFACTS"], provider) {
     bucket,
     operations,
     async runAlarms() {
-      for (const name of alarms.keys()) {
+      // One due batch: an owner may re-arm itself while this batch runs.
+      const due = [...alarms].filter(
+        ([, timestamp]) => timestamp <= Date.now(),
+      );
+      for (const [name] of due) {
         alarms.delete(name);
         await owners.get(name).alarm();
       }

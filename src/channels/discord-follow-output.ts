@@ -12,8 +12,11 @@ import { channelRetentionDaysSchema } from "./retention-days.js";
 import {
   initialFollowCaseReportSchema,
   followDraftTextSchema,
+  followTokenLimitReason,
+  followTokenLimitNotice,
   type FollowCaseReport,
 } from "./discord-follow-cases.js";
+import { discordFollowOutputSchema } from "./discord-follow-output-schema.js";
 
 const eventSchema = z.strictObject({
   bindingId: z.string().min(1).max(256),
@@ -270,6 +273,9 @@ const nonce = (row: Row) => `f${row.event_id.slice(0, 24)}`;
 /** Outside-channel safety: reserve paid starts and uncertain sends, not Team credit. */
 export const DEFAULT_FOLLOW_ANSWERS_PER_DAY = 200;
 const dayMs = 86_400_000;
+/** Presentation only; this report never grants permission or authorizes spend. */
+const tokenLimited = (saved: Pick<Payload, "output">) =>
+  saved.output.caseReport?.observed === followTokenLimitReason;
 /**
  * Whether the channel's setting is this attempt's approval. It approves the
  * first send, and after an unclear one a single more that reads the thread
@@ -301,28 +307,16 @@ async function replyInput(row: Row, saved: Payload, text: string) {
  */
 export class DiscordFollowOutput {
   constructor(private readonly ports: FollowOutputPorts) {
-    ports.storage.sql
-      .exec(`CREATE TABLE IF NOT EXISTS discord_follow_output_events (
-      event_id TEXT PRIMARY KEY,
-      payload_json TEXT NOT NULL,
-      approval_id TEXT UNIQUE
-    ) STRICT`);
-    ports.storage.sql.exec(`CREATE TABLE IF NOT EXISTS discord_follow_daily (
-      binding_id TEXT NOT NULL,
-      event_id TEXT NOT NULL,
-      admitted_at INTEGER NOT NULL,
-      send_at INTEGER,
-      PRIMARY KEY(binding_id,event_id)
-    ) STRICT`);
     ports.storage.sql.exec(
-      "CREATE INDEX IF NOT EXISTS discord_follow_daily_time ON discord_follow_daily(binding_id,admitted_at,send_at)",
+      discordFollowOutputSchema.createDiscordFollowOutputEvents,
     );
-    ports.storage.sql
-      .exec(`CREATE TABLE IF NOT EXISTS discord_follow_credit_recovery (
-      binding_id TEXT PRIMARY KEY,
-      resumed_at INTEGER,
-      sources_json TEXT NOT NULL
-    ) STRICT`);
+    ports.storage.sql.exec(discordFollowOutputSchema.createDiscordFollowDaily);
+    ports.storage.sql.exec(
+      discordFollowOutputSchema.createDiscordFollowDailyTime,
+    );
+    ports.storage.sql.exec(
+      discordFollowOutputSchema.createDiscordFollowCreditRecovery,
+    );
   }
 
   /** One funding pause; only its first good read fixes the recovery cutoff. */
@@ -671,6 +665,23 @@ export class DiscordFollowOutput {
             await this.ports.redact(JSON.stringify(output.caseReport)),
           ),
         );
+      if (!discarded && tokenLimited({ output })) {
+        // Reserve the one notice in the existing durable case, before a send.
+        // There is no await between this check and the insert: concurrent
+        // hand-overs and restart both see the same first obligation.
+        const earlier = this.rows(event.bindingId).some((other) => {
+          const prior = payload(other);
+          return (
+            tokenLimited(prior) &&
+            prior.event.threadId === event.threadId &&
+            prior.event.applicationId === event.applicationId &&
+            prior.filedAt > this.ports.now() - dayMs &&
+            prior.output.draftText !== undefined
+          );
+        });
+        if (earlier) delete output.draftText;
+        else output.draftText = followTokenLimitNotice;
+      }
       this.ports.storage.sql.exec(
         "INSERT INTO discord_follow_output_events(event_id,payload_json) VALUES (?,?) ON CONFLICT(event_id) DO NOTHING",
         id,
@@ -999,6 +1010,9 @@ export class DiscordFollowOutput {
                 problem:
                   "The channel settings changed while this answer was being written. Nothing was posted.",
               }),
+          ...(tokenLimited(saved) && {
+            problem: followTokenLimitReason,
+          }),
         };
       });
   }

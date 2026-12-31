@@ -440,6 +440,7 @@ import type {
   OysterInboxItem,
   OysterSessionRow,
 } from "../agents.js";
+import { agentsSchema } from "./agents-schema.js";
 
 /** A failure for the host log: Veil's pattern rules mask any key in its text. */
 const redactedFailure = (cause: unknown): Promise<string> =>
@@ -2445,12 +2446,26 @@ export abstract class StandaloneAgentBase<
   }> {
     const { appApprovalInstructions } = await import("../mcp.js");
     const first = await this.firstConversation();
+    const search =
+      configuredProviderEgress(this.env).baseUrl("parallel") !== null;
+    const webGuidance = [
+      "Use web.fetch to read a known public address.",
+      search
+        ? "Use web.search to find public pages."
+        : "Web search is unavailable. Tell the person what you could not do; do not claim to have searched.",
+      'If a search fails, say in one sentence: "I could not search; web.fetch of a known address still works." Then try a supplied or known public address, or ask for one; never invent an address or claim to have read it without a result.',
+    ].join(" ");
     return {
-      revision: first === null ? "oyster-9" : "oyster-9+first-conversation",
+      revision:
+        (first === null ? "oyster-9" : "oyster-9+first-conversation") +
+        ":web-search:" +
+        (search ? "on" : "off"),
       text:
         instructions +
         "\n" +
         appApprovalInstructions +
+        "\n\n" +
+        webGuidance +
         (first === null ? "" : "\n\n" + first),
     };
   }
@@ -3859,7 +3874,7 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
   constructor(ctx: DurableObjectState, env: StandaloneAgentEnv) {
     super(ctx, env);
     // 0.33.0 kept owner text here; instructions now live in Home's AGENTS.md.
-    ctx.storage.sql.exec("DROP TABLE IF EXISTS agent_instructions");
+    ctx.storage.sql.exec(agentsSchema.dropIF);
     this.directory = createAgentDirectory(ctx.storage.sql);
     this.avatars = createAgentAvatarStore(ctx.storage.sql);
     this.extensionAttachments = createAgentExtensionAttachments(
@@ -3887,15 +3902,9 @@ export class AgentDirectory extends DurableObject<StandaloneAgentEnv> {
         );
       },
     });
-    ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS visits (agent_id TEXT NOT NULL, session_id TEXT NOT NULL, visited_at INTEGER NOT NULL, PRIMARY KEY (agent_id, session_id)) STRICT",
-    );
-    ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT",
-    );
-    ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS app_tool_policies (agent_id TEXT PRIMARY KEY, policy TEXT NOT NULL) STRICT",
-    );
+    ctx.storage.sql.exec(agentsSchema.createVisits);
+    ctx.storage.sql.exec(agentsSchema.createCounters);
+    ctx.storage.sql.exec(agentsSchema.createAppToolPolicies);
     // Stored authors from before every author carried a kind are upgraded once.
     ctx.storage.transactionSync(() => {
       const done = ctx.storage.sql

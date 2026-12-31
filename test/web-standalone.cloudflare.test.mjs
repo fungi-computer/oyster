@@ -7,6 +7,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { standaloneWebSource } from "../src/standalone/web.ts";
 
 const session = { sessionId: "session-one" };
+const configuredEnv = {
+  PARALLEL_API_KEY: "parallel-secret-key",
+  AI_GATEWAY_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+  AI_GATEWAY_ID: "oyster-fixture",
+  AI_GATEWAY_AUTH_TOKEN: "gateway-fixture-token",
+};
 
 /** Run `body(web)` against the real registered `web` module of a standalone host. */
 async function withWeb(env, body) {
@@ -56,7 +62,7 @@ afterEach(() => {
 
 describe("standalone web module", () => {
   it("offers web.fetch and web.search through tool discovery", async () => {
-    const { listing } = await withWeb({}, () => null);
+    const { listing } = await withWeb(configuredEnv, () => null);
     expect(listing.results.map((operation) => operation.path)).toEqual([
       "web.fetch",
       "web.search",
@@ -83,19 +89,38 @@ describe("standalone web module", () => {
     expect(network).not.toHaveBeenCalled();
   });
 
-  it("states that search is not configured without a Parallel key", async () => {
+  it.each([
+    {},
+    { PARALLEL_API_KEY: configuredEnv.PARALLEL_API_KEY },
+    { ...configuredEnv, PARALLEL_API_KEY: "" },
+    { ...configuredEnv, AI_GATEWAY_ID: "" },
+  ])("offers only fetch without a configured search route: %j", async (env) => {
     const network = vi.fn(() => Promise.reject(new Error("no network")));
     vi.stubGlobal("fetch", network);
+    const { listing } = await withWeb(env, () => null);
+    expect(listing.results.map((operation) => operation.path)).toEqual([
+      "web.fetch",
+    ]);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("names known-address fetching when a configured search fails", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(new Response("busy", { status: 503 })),
+    );
     let failure;
-    await withWeb({}, async (web) => {
+    await withWeb(configuredEnv, async (web) => {
       failure = await web.search({ objective: "ferns" }).then(
         () => undefined,
         (error) => error,
       );
       return null;
     });
-    expect(String(failure?.message ?? failure)).toContain("not configured");
-    expect(network).not.toHaveBeenCalled();
+    expect(failure).toMatchObject({
+      message: expect.stringMatching(
+        /HTTP 503.*web\.fetch of a known address still works/u,
+      ),
+    });
   });
 
   it("searches Parallel with the owner's key held by Veil, not the Agent", async () => {

@@ -14,6 +14,7 @@ import {
   type AppRegionEvent,
   type AppRegionReply,
 } from "@fungi.computer/puffball/backend";
+import { appRegionSchema } from "./app-region-schema.js";
 
 /** The socket operations a Region supervisor uses; App code never sees one. */
 export type AppRegionSocket = Pick<
@@ -383,9 +384,7 @@ export function durableAppRegionNative(
       )
       .toArray().length > 0;
   const createRegionTable = () => {
-    ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS app_region_wake (id INTEGER PRIMARY KEY CHECK (id = 1), wake_at INTEGER) STRICT",
-    );
+    ctx.storage.sql.exec(appRegionSchema.createAppRegionWake);
   };
   return {
     pair: () => {

@@ -76,6 +76,7 @@ import {
 import { AppMethodRefused, keyAppAccess } from "../authorization.js";
 import type { LiveOysterKey } from "../keys.js";
 import { Validator } from "@cfworker/json-schema";
+import { workflowHostSchema } from "./workflow-host-schema.js";
 
 // Mirrors packages/oyster/src/cloudflare.ts's MAX_APP_REPLY_BYTES. That
 // module imports "cloudflare:workers" at the top level, so it cannot be
@@ -257,9 +258,7 @@ export function createStandaloneWorkflowHost(
   };
   // Only the host's attested invocation context is associated here. Lifecycle,
   // events, reviews and replay are owned by the shared runtime store.
-  owner.sql.exec(`CREATE TABLE IF NOT EXISTS standalone_workflow_callers (
-    run_id TEXT PRIMARY KEY, caller TEXT NOT NULL
-  ) STRICT`);
+  owner.sql.exec(workflowHostSchema.createStandaloneWorkflowCallers);
   // Store attribution, not a second tenant authority. Reconstruct scope from
   // this host's pin on every read; the persisted caller representation stays
   // unchanged and cannot choose another tenant.
@@ -287,9 +286,7 @@ export function createStandaloneWorkflowHost(
   };
   // A dispatched Git step, keyed by its engine call identity: the only
   // admission a Workflow Git pass mint accepts. Removed when the run ends.
-  owner.sql.exec(`CREATE TABLE IF NOT EXISTS standalone_workflow_git_nodes (
-    idempotency_key TEXT PRIMARY KEY, run_id TEXT NOT NULL, record TEXT NOT NULL
-  ) STRICT`);
+  owner.sql.exec(workflowHostSchema.createStandaloneWorkflowGitNodes);
   const gitNodeCodec = S.fromJsonString(
     S.Struct({
       teamId: S.String,
@@ -335,9 +332,7 @@ export function createStandaloneWorkflowHost(
       ? node
       : null;
   };
-  owner.sql.exec(`CREATE TABLE IF NOT EXISTS standalone_workflow_catalog (
-    installation_id TEXT PRIMARY KEY, release_key TEXT NOT NULL, record TEXT NOT NULL
-  ) STRICT`);
+  owner.sql.exec(workflowHostSchema.createStandaloneWorkflowCatalog);
   const admitted = async (installationId: string) => {
     const installation = await host.installations.get(installationId);
     if (installation?.status !== "enabled")

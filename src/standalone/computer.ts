@@ -212,6 +212,7 @@ import {
   workflowGitStepGrant,
   type WorkflowGitStepEnv,
 } from "./workflow-binding.js";
+import { computerSchema } from "./computer-schema.js";
 
 /** Native bindings selected by the standalone composition, never by an App. */
 export type StandaloneComputerEnv = ComputerEnv &
@@ -523,8 +524,7 @@ export type StandaloneAgentComputerRpc = ComputerFilesRpc &
     ): Promise<"created" | "exists">;
   }>;
 
-const sizeTable =
-  "CREATE TABLE IF NOT EXISTS oyster_computer_size (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), size TEXT NOT NULL CHECK (size IN ('small','default','large'))) STRICT";
+const sizeTable = computerSchema.createOysterComputerSize;
 
 /**
  * The size fixed at creation. The configured Computer and the build Computer

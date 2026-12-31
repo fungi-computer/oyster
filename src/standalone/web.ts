@@ -9,7 +9,7 @@ import { loadLazily } from "../lazy-import.js";
  * public-fetch door exactly as the Hub's do (one resolve, non-public addresses
  * refused, redirects rechecked). Search is Parallel through Veil's route when
  * the owner configured `PARALLEL_API_KEY` and the authenticated AI Gateway,
- * else an explicit refusal. There is
+ * else only page reading is offered. There is
  * no credit ledger here: the owner's Parallel account pays directly. The
  * module itself loads with the first tool catalog, not at start.
  */

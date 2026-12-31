@@ -1,5 +1,48 @@
 # @fungi.computer/oyster
 
+## 0.108.1
+
+### Patch Changes
+
+- Changes since 0.108.0:
+
+  - fix(oyster): ship the complete Computer image context
+  - fix(channels): keep owner usage observations truthful
+  - fix(channels): scope sharing permission to the owner persona
+  - fix(channels): retain disclosure on token-limit notices
+  - fix(channels): respect owner permission to share instructions
+  - fix(hub): explain Discord answers stopped by a channel limit
+  - fix(agent): offer web search only when configured
+  - fix(media): shrink pickup recovery and bound artifact reads
+  - fix(media): bound pickup and preserve occupied destinations
+  - fix(oyster): document exact-price approval handles
+  - fix(media): bring completed videos home with Watchdog
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.64.0
+  - @fungi.computer/approvals@0.10.0
+  - @fungi.computer/caps@0.31.0
+  - @fungi.computer/computer@0.32.0
+  - @fungi.computer/cordyceps@0.6.1
+  - @fungi.computer/darkroom@0.17.12
+  - @fungi.computer/nacre@0.28.0
+  - @fungi.computer/parakeet@0.39.0
+  - @fungi.computer/braid@0.11.8
+  - @fungi.computer/knapsack@0.7.2
+  - @fungi.computer/session-wire@0.3.7
+  - @fungi.computer/shiitake@0.36.4
+  - @fungi.computer/shiitake-extensions@0.23.1
+  - @fungi.computer/workflows-wire@0.8.26
+  - @fungi.computer/computer-contract@0.8.1
+  - @fungi.computer/zookeeper@0.2.32
+
 ## 0.108.0
 
 ### Minor Changes

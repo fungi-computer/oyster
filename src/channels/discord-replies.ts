@@ -12,6 +12,7 @@ import type {
   SealedTable002,
   SecretSealer,
 } from "../credential-migration-002.js";
+import { discordRepliesSchema } from "./discord-replies-schema.js";
 
 /**
  * The Discord replies an Agent still owes. An interaction token is valid for
@@ -119,28 +120,7 @@ const tokenContext = (interactionId: string) => [
 ];
 
 function ensureReplies(sql: Pick<ConversationSql, "exec">) {
-  sql.exec(`CREATE TABLE IF NOT EXISTS oyster_discord_replies (
-    interaction_id TEXT PRIMARY KEY,
-    binding_id TEXT NOT NULL,
-    application_id TEXT NOT NULL,
-    sealed_token TEXT,
-    guild_id TEXT NOT NULL,
-    channel_id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    text TEXT NOT NULL,
-    echo TEXT,
-    display_name TEXT,
-    delivered_parts INTEGER NOT NULL DEFAULT 0,
-    still_working INTEGER NOT NULL DEFAULT 0,
-    session_id TEXT,
-    command_id TEXT,
-    state TEXT NOT NULL CHECK (state IN ('waiting','expired','failed')),
-    attempts INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    next_at INTEGER NOT NULL,
-    closed_at INTEGER
-  ) STRICT`);
+  sql.exec(discordRepliesSchema.createOysterDiscordReplies);
 }
 
 const legacyReply = z.looseObject({

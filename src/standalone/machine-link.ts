@@ -47,6 +47,7 @@ import { defaultTenant, tenantScope, type TenantScope } from "../tenant.js";
 import { presentedGitKey } from "../git-auth.js";
 import { standaloneTenancy, type StandaloneTenancyEnv } from "./tenancy.js";
 import type { StandaloneAgentsEnv, AgentDirectory } from "./agents.js";
+import { machineLinkSchema } from "./machine-link-schema.js";
 
 /** Standalone's fresh directory projection for the shared hosted client. */
 export function standaloneMachineAgentHome(options: {
@@ -416,9 +417,7 @@ export function createStandaloneMachineEnrollment(options: {
   liveKey: (keyId: string) => Promise<LiveOysterKey | null>;
   onAgentCreated: (agentId: string) => void;
 }) {
-  options.owner.sql.exec(
-    "CREATE TABLE IF NOT EXISTS standalone_machine_enroll_keys (key_id TEXT PRIMARY KEY, request_id TEXT NOT NULL) STRICT",
-  );
+  options.owner.sql.exec(machineLinkSchema.createStandaloneMachineEnrollKeys);
   const configured = {
     // Retained host's private storage/representation ceilings, not plan quotas.
     limits: { machines: 256, agentsPerMachine: 256 },

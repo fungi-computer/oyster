@@ -45,6 +45,7 @@ import {
   machineLinkCallerSchema,
   type MachineLinkCaller,
 } from "./authority.js";
+import { hostSchema } from "./host-schema.js";
 
 const mailSourceSchema = z.union([machineLinkCallerSchema, z.literal("relay")]);
 type MailSource = z.infer<typeof mailSourceSchema>;
@@ -201,16 +202,11 @@ export class MachineLinkHost {
     }>,
   ) {
     // Keep Carrier's envelope unchanged: older releases ignore this extra table.
-    this.owner.sql.exec(`CREATE TABLE IF NOT EXISTS hub_machine_mail_authority (
-      mail_key TEXT PRIMARY KEY,
-      source TEXT NOT NULL
-    ) STRICT`);
+    this.owner.sql.exec(hostSchema.createHubMachineMailAuthority);
     // Refusals already answered to their sender, who needs no notice as well.
     // A row lasts as long as the dead letter it answers for: every alarm reads
     // that letter again, and Carrier keeps it until the link is erased.
-    this.owner.sql.exec(`CREATE TABLE IF NOT EXISTS hub_machine_mail_refused (
-      mail_key TEXT PRIMARY KEY
-    ) STRICT`);
+    this.owner.sql.exec(hostSchema.createHubMachineMailRefused);
     this.custodyRoutes = {
       agentMail: definePostRoute({
         addressKind: "machineLinkAgent",

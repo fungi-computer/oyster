@@ -329,7 +329,7 @@ describe("web.fetch", () => {
       invalidate: () => undefined,
     });
     expect(source.id).toBe("hub-web");
-    expect(lease.snapshot).toMatchObject({ version: "hub-web-v2" });
+    expect(lease.snapshot).toMatchObject({ version: "hub-web-v3:fetch" });
     expect(lease.snapshot.modules).toHaveLength(1);
   });
 });

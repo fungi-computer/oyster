@@ -36,7 +36,9 @@ export class WebSearchError extends Error {
     /** Bounded host admission delay, when the supplier was not called. */
     readonly retryAfterMs?: number,
   ) {
-    super(`web.search ${code}: ${message}`);
+    super(
+      `web.search ${code}: ${message}; web.fetch of a known address still works.`,
+    );
     this.name = "WebSearchError";
   }
 }

@@ -77,6 +77,34 @@ export const initialFollowCaseReportSchema = followCaseReportSchema.safeExtend({
   verified: z.literal("not proven"),
 });
 
+export const followTokenLimitReason =
+  "The channel's rolling-day token limit stopped this answer.";
+export const followTokenLimitNotice =
+  "I can't finish answering right now; please try again later.";
+
+/** A host refusal still names the question; unfinished model text is never a report. */
+export function followTokenLimitReport(words: string, receivedAt: number) {
+  const title = words
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+    .trim()
+    .slice(0, 80);
+  return initialFollowCaseReportSchema.parse({
+    title: title || "Unanswered question",
+    impact: "The question could not be answered.",
+    observed: followTokenLimitReason,
+    owner: "Channel owner",
+    state: "new",
+    evidence: "not proven",
+    next: {
+      action: "Review the channel limit or wait for allowance to return.",
+      owner: "Channel owner",
+      dueAt: new Date(receivedAt).toISOString(),
+    },
+    fix: "none yet",
+    verified: "not proven",
+  });
+}
+
 /** A complete private Discord review and its controls must fit one message, without truncation. */
 /** Discord drops outer whitespace, so the stored and shown text has none. */
 export const FOLLOW_DRAFT_MAX_CHARS = 1800;

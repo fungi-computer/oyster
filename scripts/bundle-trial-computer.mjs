@@ -179,6 +179,9 @@ export async function bundleOysterTrialComputer() {
     "Dockerfile",
     "container",
     "dist/computerd.cjs",
+    "dist/conversation-supervisor.cjs",
+    "dist/conversation-wall-proof.cjs",
+    "dist/bwrap",
     "dist/team-candidate-builder.mjs",
     "dist/apply-patch",
   ]) {
