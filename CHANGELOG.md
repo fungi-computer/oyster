@@ -1,5 +1,13 @@
 # @fungi.computer/oyster
 
+## 0.111.1
+
+### Patch Changes
+
+- Changes since 0.111.0:
+
+  - Updated starter Apps for the Bonsai release.
+
 ## 0.111.0
 
 ### Minor Changes
