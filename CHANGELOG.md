@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.112.0
+
+### Minor Changes
+
+- Changes since 0.111.2:
+
+  - fix(bonsai)!: preserve the qualified local display candidate
+  - fix(oyster): defer schedule client until its first request
+  - fix(oyster): defer Home host until Agent use
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.69.0
+  - @fungi.computer/shiitake-extensions@0.24.1
+  - @fungi.computer/braid@0.11.16
+  - @fungi.computer/computer@0.33.1
+  - @fungi.computer/darkroom@0.17.20
+  - @fungi.computer/knapsack@0.7.10
+  - @fungi.computer/nacre@0.28.8
+  - @fungi.computer/parakeet@0.39.11
+  - @fungi.computer/session-wire@0.3.16
+  - @fungi.computer/shiitake@0.36.14
+  - @fungi.computer/workflows-wire@0.8.34
+  - @fungi.computer/computer-contract@0.9.1
+  - @fungi.computer/zookeeper@0.2.42
+  - @fungi.computer/cordyceps@0.6.10
+
 ## 0.111.2
 
 ### Patch Changes

@@ -1,5 +1,8 @@
+import { AppGitBlobTooLargeError } from "@fungi.computer/agar/git-blob-refusal";
 import { appCallInputMaxBytes } from "@fungi.computer/agar/apps";
 import { appMethodReplySchema } from "@fungi.computer/agar/backend";
+import { MAX_APP_REPLY_BYTES } from "@fungi.computer/agar/backend-definition";
+export { MAX_APP_REPLY_BYTES } from "@fungi.computer/agar/backend-definition";
 import { defineIdFamily } from "@fungi.computer/cairn/id";
 import { nativeGitFrameMethods } from "@fungi.computer/agar/git-rpc";
 import { rpcHandleSchema, rpcMethod } from "@fungi.computer/agar/rpc";
@@ -281,12 +284,11 @@ export async function captureFrameBindingReply<Value>(
   } catch (cause) {
     if (cause instanceof AppInstanceError)
       return { kind: "local_refusal", code: cause.code };
+    if (cause instanceof AppGitBlobTooLargeError)
+      return { kind: "blob_too_large", byteLength: cause.byteLength };
     throw cause;
   }
 }
-
-/** Retained shard reply ceiling; replies settle before the frame aborts its facet. */
-export const MAX_APP_REPLY_BYTES = 240 * 1024;
 
 type HttpBodyCeiling = Readonly<{ bytes: number; message: string }>;
 // An anonymous Site visitor's body; the Hub's Site bridge takes little more.

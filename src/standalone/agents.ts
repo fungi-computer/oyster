@@ -245,14 +245,9 @@ import type {
   Placement,
 } from "@fungi.computer/veil/connections";
 import {
-  homeExtension,
-  homeGrant,
-} from "@fungi.computer/shiitake-extensions/home/host";
-import {
   homeContract,
   homeInstructionsLimit,
 } from "@fungi.computer/shiitake-extensions/home";
-import { resolveHome } from "@fungi.computer/shiitake-extensions/home/host";
 import { DurableObject } from "cloudflare:workers";
 import {
   standaloneHomeInstructionsFile,
@@ -355,12 +350,7 @@ import {
   type AgentScheduleTarget,
   type AgentScheduleControlReceipt,
 } from "../agent-schedules.js";
-import {
-  readAgentSchedulePage,
-  controlAgentSchedule,
-  readAutomationCauses,
-  type AutomationCauses,
-} from "@fungi.computer/shiitake-extensions/schedules/client";
+import type { AutomationCauses } from "@fungi.computer/shiitake-extensions/schedules/client";
 import { agentScheduleTargetSchema } from "@fungi.computer/shiitake-extensions/schedules";
 import {
   agentAvatarSchema,
@@ -2333,6 +2323,8 @@ export abstract class StandaloneAgentBase<
   private async homeComputer(): Promise<
     Readonly<{ name: string; computerId: string }> | undefined
   > {
+    const { resolveHome } =
+      await import("@fungi.computer/shiitake-extensions/home/host");
     const attachments =
       (await this.preparedComputerSnapshot())?.projection.attachments ?? [];
     // Home's choice is Agent state; any Session id projects it, run or not.
@@ -2730,6 +2722,8 @@ export abstract class StandaloneAgentBase<
     directory: typeof policyDirectorySchema.Type,
     input: AppAgentScheduleListInput,
   ): Promise<AgentSchedulePage> {
+    const { readAgentSchedulePage } =
+      await import("@fungi.computer/shiitake-extensions/schedules/client");
     const { agentId, ...page } = appAgentScheduleListInputSchema.parse(input);
     const owner = await this.scheduleOwner(directory, agentId);
     return readAgentSchedulePage(agentId, owner, page);
@@ -2739,6 +2733,8 @@ export abstract class StandaloneAgentBase<
   async automationCauses(
     directory: typeof policyDirectorySchema.Type,
   ): Promise<AutomationCauses> {
+    const { readAutomationCauses } =
+      await import("@fungi.computer/shiitake-extensions/schedules/client");
     const owner = await this.scheduleOwner(directory, this.agentName());
     return readAutomationCauses(owner);
   }
@@ -2749,6 +2745,8 @@ export abstract class StandaloneAgentBase<
     input: AgentScheduleTarget,
     action: "pause" | "resume" | "delete",
   ): Promise<AgentScheduleControlReceipt> {
+    const { controlAgentSchedule } =
+      await import("@fungi.computer/shiitake-extensions/schedules/client");
     const target = agentScheduleTargetSchema.parse(input);
     const owner = await this.scheduleOwner(directory, target.agentId);
     return controlAgentSchedule(owner, target, action);
@@ -2864,12 +2862,14 @@ export abstract class StandaloneAgentBase<
       { agentMcpSourceOptions },
       { mcpRequestData },
       { memoryExtension, memoryGrant },
+      { homeExtension, homeGrant },
     ] = await Promise.all([
       import("@fungi.computer/shiitake-extensions/roster/conversation-agents"),
       import("@fungi.computer/knapsack"),
       import("./agent-connections.js"),
       import("@fungi.computer/veil/connections"),
       import("@fungi.computer/shiitake-extensions/memory/host"),
+      import("@fungi.computer/shiitake-extensions/home/host"),
     ]);
     const conversationAgents = await this.conversationAgents();
     const computerSource = createAgentComputerSource({

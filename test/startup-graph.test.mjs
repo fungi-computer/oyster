@@ -27,8 +27,16 @@ const deferred = [
   ],
   [/\/shiitake\/dist\/model-list\.js$/, "an Agent model catalog request"],
   [
+    /\/shiitake-extensions\/dist\/home\/host\.js$/,
+    "the Agent owner's first runtime construction or Home lookup",
+  ],
+  [
     /\/shiitake-extensions\/dist\/memory\/host\.js$/,
     "the Agent owner's first runtime construction",
+  ],
+  [
+    /\/shiitake-extensions\/dist\/schedules\/client\.js$/,
+    "the first schedule or automation read/control request",
   ],
   [/\/isomorphic-git\/index\.(?:js|cjs)$/, "the first Git operation"],
   [

@@ -323,11 +323,12 @@ type FrameBindingReply<Value> =
       kind: "git_storage_full";
       message: string;
       ref: string;
-    }>;
+    }>
+  | AppGitBlobTooLargeResult;
 ```
 
-Private RPC envelope. Domain results, including domain refusals, stay inside
-value.
+Private RPC envelope: returned domain values stay in value; known thrown
+failures survive RPC.
 
 #### Type Parameters
 
@@ -450,7 +451,7 @@ Per-invocation budgets enforced by the guest Worker Loader, including facets.
 const MAX_APP_REPLY_BYTES: number;
 ```
 
-Retained shard reply ceiling; replies settle before the frame aborts its facet.
+Existing generated App method reply ceiling, shared by the definition and host.
 
 ---
 

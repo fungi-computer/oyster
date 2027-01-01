@@ -1,7 +1,12 @@
 import * as z from "zod/mini";
 import type { AppInstanceErrorCode } from "./index.js";
+import {
+  AppGitBlobTooLargeError,
+  appGitBlobTooLargeResultSchema,
+  type AppGitBlobTooLargeResult,
+} from "@fungi.computer/agar/git-blob-refusal";
 
-/** Private RPC envelope. Domain results, including domain refusals, stay inside value. */
+/** Private RPC envelope: returned domain values stay in value; known thrown failures survive RPC. */
 export type FrameBindingReply<Value> =
   | Readonly<{ kind: "result"; value: Value }>
   | Readonly<{
@@ -9,7 +14,8 @@ export type FrameBindingReply<Value> =
       code: AppInstanceErrorCode;
       ref?: string;
     }>
-  | Readonly<{ kind: "git_storage_full"; message: string; ref: string }>;
+  | Readonly<{ kind: "git_storage_full"; message: string; ref: string }>
+  | AppGitBlobTooLargeResult;
 
 /** Native entrypoint methods carry the envelope; guest interfaces are restored by wrap. */
 export type FrameBindingWire<Methods> = {
@@ -78,6 +84,7 @@ export function createFrameBindingWire<
 
   const replySchema = z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("result"), value: z.unknown() }),
+    appGitBlobTooLargeResultSchema,
     z.strictObject({
       kind: z.literal("local_refusal"),
       code: z.enum(codes),
@@ -99,6 +106,8 @@ export function createFrameBindingWire<
   const unwrap = (raw: unknown) => {
     const reply = replySchema.parse(raw);
     if (reply.kind === "result") return reply.value;
+    if (reply.kind === "blob_too_large")
+      throw new AppGitBlobTooLargeError(reply.byteLength);
     const error =
       reply.kind === "local_refusal"
         ? new LocalRefusal(reply.code)
