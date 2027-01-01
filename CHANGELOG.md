@@ -1,5 +1,31 @@
 # @fungi.computer/oyster
 
+## 0.112.1
+
+### Patch Changes
+
+- Changes since 0.112.0:
+
+  - Updated starter Apps for the Tourtois release.
+  - Updated starter Apps for the Prints release.
+  - Updated starter Apps for the Agar release.
+
+- Updated dependencies
+  - @fungi.computer/agar@0.69.1
+  - @fungi.computer/braid@0.11.17
+  - @fungi.computer/computer@0.33.2
+  - @fungi.computer/darkroom@0.17.21
+  - @fungi.computer/knapsack@0.7.11
+  - @fungi.computer/nacre@0.28.9
+  - @fungi.computer/parakeet@0.39.12
+  - @fungi.computer/session-wire@0.3.17
+  - @fungi.computer/shiitake@0.36.15
+  - @fungi.computer/shiitake-extensions@0.24.2
+  - @fungi.computer/workflows-wire@0.8.35
+  - @fungi.computer/computer-contract@0.9.2
+  - @fungi.computer/zookeeper@0.2.43
+  - @fungi.computer/cordyceps@0.6.11
+
 ## 0.112.0
 
 ### Minor Changes
