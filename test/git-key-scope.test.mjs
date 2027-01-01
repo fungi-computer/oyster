@@ -1,6 +1,6 @@
 // A key reaches an App's Git repository only through its own grants: clone
 // needs App read, push App use. Otherwise the door asks for a key.
-/* global Request */
+/* global Request, Response */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createOyster } from "../dist/host.js";
@@ -77,7 +77,10 @@ function host() {
             writer: writer?.actor.kind ?? null,
             repository,
           });
-          return reply;
+          return new Response(new Uint8Array(reply.body), {
+            status: reply.status,
+            headers: reply.headers,
+          });
         },
         push: async (writer, repository) => {
           exchanges.push({

@@ -13,7 +13,10 @@
 ### GitStore
 
 ```ts
-type GitStore = GitBinding;
+type GitStore = GitBinding &
+  Readonly<{
+    readHttp?: Promise<Response>;
+  }>;
 ```
 
 Installation-scoped storage; transport and credentials stay with its provider
@@ -87,13 +90,7 @@ type AdmittedGit = Readonly<{
       body: Uint8Array;
     }>
   >;
-  read: Promise<
-    Readonly<{
-      status: number;
-      headers: Readonly<Record<string, string>>;
-      body: Uint8Array;
-    }>
-  >;
+  read: Promise<Response>;
   binding: GitBinding;
 }>;
 ```
@@ -155,11 +152,7 @@ type GitDoorHost = Readonly<{
         headers: Readonly<Record<..., ...>>;
         body: Uint8Array;
      }>>;
-     read: Promise<Readonly<{
-        status: number;
-        headers: Readonly<Record<..., ...>>;
-        body: Uint8Array;
-     }>>;
+     read: Promise<Response>;
      binding: GitBinding;
    }>
     | null>;

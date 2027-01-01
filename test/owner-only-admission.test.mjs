@@ -1,6 +1,6 @@
 // Oyster is owner-only. A request with no credential reaches only sign-in,
 // robots.txt and digest-pinned shell assets; every other door refuses it.
-/* global Request */
+/* global Request, Response */
 import { memoryOwnerSessions } from "./memory-owner-sessions.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -43,7 +43,10 @@ async function oyster() {
         return {
           read: async () => {
             gitExchanges.push(installation.installationId);
-            return reply;
+            return new Response(new Uint8Array(reply.body), {
+              status: reply.status,
+              headers: reply.headers,
+            });
           },
           push: async () => {
             gitExchanges.push(installation.installationId);

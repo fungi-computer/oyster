@@ -1,5 +1,14 @@
 # @fungi.computer/oyster
 
+## 0.109.2
+
+### Patch Changes
+
+- Changes since 0.109.1:
+
+  - fix(hub): renew Git transfer stall guards on progress
+  - fix(hub): stream large Bonsai Git downloads
+
 ## 0.109.1
 
 ### Patch Changes
