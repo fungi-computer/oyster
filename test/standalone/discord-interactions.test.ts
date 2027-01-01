@@ -1073,6 +1073,7 @@ describe("the shared Discord protocol", () => {
       }),
       body,
       nowSeconds,
+      personAllowed: vi.fn(() => true),
       place: vi.fn(() => true),
     };
   }

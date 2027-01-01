@@ -291,6 +291,7 @@ it("shows exactly the text an approval posts, and posts it once", async () => {
     {
       approvedBy: "person",
       applicationId: event.applicationId,
+      authorId: event.authorId,
       parentChannelId: event.parentChannelId,
       sourceMessageId: event.sourceMessageId,
       threadId: event.threadId,

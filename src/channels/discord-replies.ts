@@ -44,7 +44,11 @@ const PASS_LIMIT = 4;
 const POLL_MS = 1_000;
 
 /** What one delivery attempt found. */
+export type DiscordRecordDenial = ChannelPrecheckDenial | "person_blocked";
+
 export type DiscordDelivery =
+  /** Live person policy ended this obligation silently; nothing was delivered. */
+  | "discarded"
   /** The answer, or a refusal, reached Discord; the debt is paid. */
   | "delivered"
   /** The run has not settled yet; look again soon. */
@@ -158,13 +162,19 @@ export function createDiscordReplies(
     sealer: SecretSealer | undefined;
     /** The host's migration 002; it runs before any row is read or written. */
     ready: () => Promise<void>;
+    /** Live host authority; checked before custody, on recovery and by the sender. */
+    personAllowed: (
+      bindingId: string,
+      applicationId: string,
+      userId: string,
+    ) => Promise<boolean>;
     /** One delivery attempt; it may itself call `attach`. */
     deliver: (
       reply: DiscordPendingReply & Readonly<{ interactionId: string }>,
     ) => Promise<DiscordDelivery>;
     onExpired: (interactionId: string) => void;
-    /** A corrupt credential closed a row; contains no credential or provider prose. */
-    onFailed?: (stage: "unseal") => void;
+    /** An attempt failed; contains no credential or provider prose. */
+    onFailed?: (stage: "unseal" | "person_policy") => void;
   }>,
 ) {
   const { sql } = options;
@@ -191,6 +201,39 @@ export function createDiscordReplies(
       interactionId,
     );
   };
+  /** A policy outage defers only its own row; terminal age always wins. */
+  const mayRecover = async (
+    row: z.infer<typeof pendingRow>,
+  ): Promise<boolean> => {
+    const at = options.now();
+    if (at >= row.created_at + CHANNEL_WINDOW_MS) {
+      close(row.interaction_id, "expired");
+      options.onExpired(row.interaction_id);
+      return false;
+    }
+    let allowed: boolean;
+    try {
+      allowed = await options.personAllowed(
+        row.binding_id,
+        row.application_id,
+        row.user_id,
+      );
+    } catch {
+      options.onFailed?.("person_policy");
+      reschedule(
+        row.interaction_id,
+        options.now() + SLOW_POLL_MS,
+        row.attempts,
+      );
+      return false;
+    }
+    if (allowed) return true;
+    sql.exec(
+      "DELETE FROM oyster_discord_replies WHERE interaction_id=?",
+      row.interaction_id,
+    );
+    return false;
+  };
   let active: Promise<void> | undefined;
   const pass = async (): Promise<void> => {
     await options.ready();
@@ -209,12 +252,8 @@ export function createDiscordReplies(
       .toArray()
       .map((raw) => pendingRow.parse(raw));
     for (const row of rows) {
+      if (!(await mayRecover(row))) continue;
       const at = options.now();
-      if (at >= row.created_at + CHANNEL_WINDOW_MS) {
-        close(row.interaction_id, "expired");
-        options.onExpired(row.interaction_id);
-        continue;
-      }
       let interactionToken: string;
       try {
         interactionToken = await sealer().open(
@@ -258,6 +297,7 @@ export function createDiscordReplies(
           at >= row.created_at + STILL_WORKING_AFTER_MS,
       });
       switch (delivery) {
+        case "discarded":
         case "delivered":
           sql.exec(
             "DELETE FROM oyster_discord_replies WHERE interaction_id=?",
@@ -296,14 +336,22 @@ export function createDiscordReplies(
       precheck: (
         pending: readonly PendingChannelIntake[],
       ) => ChannelPrecheckDenial | null,
-    ): Promise<ChannelPrecheckDenial | null> => {
+    ): Promise<DiscordRecordDenial | null> => {
+      if (
+        !(await options.personAllowed(bindingId, ask.applicationId, ask.userId))
+      )
+        return "person_blocked";
       await options.ready();
       ensure();
       const sealedToken = await sealer().seal(
         tokenContext(ask.interactionId),
         ask.interactionToken,
       );
-      // Sealing yielded: read capacity and insert without another await, so
+      if (
+        !(await options.personAllowed(bindingId, ask.applicationId, ask.userId))
+      )
+        return "person_blocked";
+      // Sealing and live authority yielded: read capacity and insert without another await, so
       // concurrent asks cannot all spend the same remaining allowance.
       if (
         sql

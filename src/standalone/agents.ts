@@ -85,7 +85,6 @@ import {
   createChannelConversations,
   createChannelRetention,
   channelPartyKey,
-  type ChannelPrecheckDenial,
   type ChannelConversation,
   type ChannelConversations,
   type ChannelHandoffResult,
@@ -121,6 +120,7 @@ import {
   createDiscordReplies,
   discordReplies002,
   type DiscordDelivery,
+  type DiscordRecordDenial,
   type DiscordReplies,
 } from "../channels/discord-replies.js";
 import {
@@ -1255,7 +1255,7 @@ export abstract class StandaloneAgentBase<
   async askDiscord(
     bindingId: string,
     ask: DiscordAsk,
-  ): Promise<ChannelPrecheckDenial | "unmapped" | "suspended" | null> {
+  ): Promise<DiscordRecordDenial | "unmapped" | "suspended" | null> {
     const binding = await this.loadChannelBinding(bindingId);
     if (binding === null || !isDiscordBinding(binding)) return "unmapped";
     if (binding.lifecycle !== "active") return "suspended";
@@ -1293,6 +1293,8 @@ export abstract class StandaloneAgentBase<
         env: this.env,
         tables: [discordReplies002],
       }),
+      // This standalone directory has no Fungi Team/bot policy.
+      personAllowed: () => Promise.resolve(true),
       deliver: (reply) => this.deliverDiscord(reply),
       onExpired: (interactionId) => {
         console.warn("discord reply expired undelivered", interactionId);

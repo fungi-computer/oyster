@@ -428,6 +428,7 @@ it("migration 002 seals a seeded open Discord interaction token; the reply still
       env,
       tables: [discordReplies002],
     }),
+    personAllowed: () => Promise.resolve(true),
     deliver: (reply) => {
       tokens.push(reply.ask.interactionToken);
       return Promise.resolve("waiting");

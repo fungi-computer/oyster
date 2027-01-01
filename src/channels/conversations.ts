@@ -1127,6 +1127,9 @@ export function createChannelConversations(
             sessionId,
             bindingId: binding.bindingId,
             provider: binding.selector.provider,
+            ...(author.channel === "discord-user" && {
+              discordUserId: author.id,
+            }),
           },
         ],
       },

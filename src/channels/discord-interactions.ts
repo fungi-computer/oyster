@@ -206,6 +206,7 @@ export type DiscordInteraction = z.infer<typeof interactionSchema>;
 
 /** Admission completes before any command or component can run. */
 export type DiscordAdmission =
+  | Readonly<{ kind: "ignored" }>
   | Readonly<{ kind: "pong" }>
   | Readonly<{
       kind: "refused";
@@ -237,6 +238,11 @@ export async function admitDiscordInteraction(
     headers: Headers;
     body: string;
     nowSeconds: number;
+    /** Signature-verified identity; a refusal is silent, before place or command handling. */
+    personAllowed: (
+      interaction: Exclude<DiscordInteraction, { type: 1 }>,
+      userId: string,
+    ) => boolean | Promise<boolean>;
     place: (guildId: string, channelId: string) => boolean | Promise<boolean>;
   }>,
 ): Promise<DiscordAdmission> {
@@ -261,6 +267,8 @@ export async function admitDiscordInteraction(
   if (interaction.application_id !== input.applicationId)
     return { kind: "refused", status: 400, reason: "wrong_application" };
   const userId = interaction.member?.user.id ?? interaction.user?.id;
+  if (userId !== undefined && !(await input.personAllowed(interaction, userId)))
+    return { kind: "ignored" };
   const { guild_id: guildId, channel_id: channelId } = interaction;
   if (guildId === undefined || channelId === undefined || userId === undefined)
     return {

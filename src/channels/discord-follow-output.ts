@@ -83,7 +83,7 @@ export const followSendWords = {
 } as const satisfies Record<FollowSendFailure, string>;
 /** Why a waiting reply can no longer be posted at all. */
 export const followBlockedWords = {
-  removed: "This channel is no longer followed. Nothing was posted.",
+  removed: "This case is no longer allowed to post. Nothing was posted.",
   off: "Following was turned off for this channel. Nothing was posted.",
   paused: "This channel was paused after the draft. Nothing was posted.",
   changed: "This channel was changed after the draft. Nothing was posted.",
@@ -146,6 +146,8 @@ export type FollowEventOutputPort = Readonly<{
 export type FollowReply = Readonly<{
   /** The ledger's decision, not a model or caller-supplied permission. */
   approvedBy: "person" | "setting";
+  /** Frozen triggering person (the reactor for a reaction), never the target's author. */
+  authorId: string;
   applicationId: string;
   parentChannelId: string;
   /** The called message; threadId is its existing channel, text thread or forum post. */
@@ -913,6 +915,7 @@ export class DiscordFollowOutput {
       const reply: FollowReply = {
         approvedBy: record.by?.kind === "policy" ? "setting" : "person",
         applicationId: saved.event.applicationId,
+        authorId: saved.event.authorId,
         parentChannelId: saved.event.parentChannelId,
         sourceMessageId: saved.event.sourceMessageId,
         threadId: saved.event.threadId,

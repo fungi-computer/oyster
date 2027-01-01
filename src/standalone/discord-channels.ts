@@ -404,6 +404,8 @@ export function standaloneDiscordApp() {
         headers: context.req.raw.headers,
         body: await context.req.text(),
         nowSeconds: Date.now() / 1_000,
+        // This standalone edge has no Fungi Team/bot policy.
+        personAllowed: () => true,
         place: (guildId, channelId) =>
           binding.lifecycle !== "active" ||
           discordPlaceAllowed(binding.selector, { guildId, channelId }),
@@ -413,6 +415,7 @@ export function standaloneDiscordApp() {
           return context.text("invalid request signature", 401);
         return context.json({ error: admission.reason }, admission.status);
       }
+      if (admission.kind === "ignored") return context.body(null, 204);
       if (admission.kind === "pong") return context.json(pongResponse);
       if (binding.lifecycle !== "active")
         return context.json(ephemeralResponse(discordDenial.suspended));
@@ -464,6 +467,7 @@ export function standaloneDiscordApp() {
         binding.bindingId,
         question,
       );
+      if (denied === "person_blocked") return context.body(null, 204);
       return context.json(
         denied === null
           ? deferredResponse

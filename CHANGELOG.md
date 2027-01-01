@@ -1,5 +1,34 @@
 # @fungi.computer/oyster
 
+## 0.109.5
+
+### Patch Changes
+
+- Changes since 0.109.4:
+
+  - fix(discord): let channel managers block people
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.68.0
+  - @fungi.computer/puffball@0.31.0
+  - @fungi.computer/braid@0.11.14
+  - @fungi.computer/computer@0.32.6
+  - @fungi.computer/darkroom@0.17.18
+  - @fungi.computer/knapsack@0.7.8
+  - @fungi.computer/nacre@0.28.6
+  - @fungi.computer/parakeet@0.39.6
+  - @fungi.computer/session-wire@0.3.13
+  - @fungi.computer/shiitake@0.36.10
+  - @fungi.computer/shiitake-extensions@0.23.7
+  - @fungi.computer/workflows-wire@0.8.32
+  - @fungi.computer/forage@0.10.12
+  - @fungi.computer/mycelium@0.6.55
+  - @fungi.computer/computer-contract@0.8.7
+  - @fungi.computer/zookeeper@0.2.38
+  - @fungi.computer/veil@0.18.9
+  - @fungi.computer/cordyceps@0.6.7
+
 ## 0.109.4
 
 ### Patch Changes
