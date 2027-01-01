@@ -1,5 +1,20 @@
 # @fungi.computer/oyster
 
+## 0.109.7
+
+### Patch Changes
+
+- Changes since 0.109.6:
+
+  - fix(discord): bound role discovery and isolate lookup failures
+  - fix(discord): retain role mentions and calls across gaps
+
+- Updated dependencies
+  - @fungi.computer/shiitake@0.36.12
+  - @fungi.computer/parakeet@0.39.8
+  - @fungi.computer/shiitake-extensions@0.23.9
+  - @fungi.computer/zookeeper@0.2.40
+
 ## 0.109.6
 
 ### Patch Changes

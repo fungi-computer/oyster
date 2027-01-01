@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   followEventId,
   asksTheBot,
+  mentionsTheBot,
   followMessageSchema,
   followReceiptSchema,
 } from "../../src/channels/discord-follow.js";
@@ -61,7 +62,32 @@ it.each([
 ] as const)(
   "tells without a model whether %j asks the bot",
   (text, mentioned, isReply, repliesTo, expected) => {
-    expect(asksTheBot({ text, botId, mentioned, isReply, repliesTo })).toBe(
+    expect(
+      asksTheBot({
+        text,
+        botId,
+        mentioned,
+        mentionedRoles: [],
+        botRoleId: null,
+        isReply,
+        repliesTo,
+      }),
+    ).toBe(expected);
+  },
+);
+
+it.each([
+  [[], ["713456789012345678"], "713456789012345678", true],
+  [[], ["723456789012345678"], "713456789012345678", false],
+  [[], ["223456789012345678"], "713456789012345678", false],
+  [[], ["713456789012345678"], null, false],
+  [[botId], [], null, true],
+] as const)(
+  "standalone host uses only the own user or verified bot role (%j, %j)",
+  (mentioned, mentionedRoles, botRoleId, expected) => {
+    const mention = { botId, mentioned, mentionedRoles, botRoleId };
+    expect(mentionsTheBot(mention)).toBe(expected);
+    expect(asksTheBot({ ...mention, text: "synthetic", isReply: false })).toBe(
       expected,
     );
   },

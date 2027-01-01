@@ -64,7 +64,11 @@ export function channelSessionDoor(
       // deliver Agent tools before the first run can call one.
       deliverGrants(sessionId);
       const agent = await open();
-      return await agent.withMeta(meta).session(sessionId).command({
+      // A retry continues the original admission, not today's metadata builder.
+      // The command door still rejects a changed input under this request ID.
+      const admitted = await agent.readAdmittedMeta(sessionId, requestId);
+      const frozen = admitted === null ? meta : admitted.meta;
+      return await agent.withMeta(frozen).session(sessionId).command({
         type: "prompt",
         requestId,
         text,

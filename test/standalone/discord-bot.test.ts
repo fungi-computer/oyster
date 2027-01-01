@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   discoverDiscordBot,
+  discordBotManagedRole,
   verifyDiscordBotChannel,
 } from "../../src/channels/discord-bot.js";
 
@@ -276,4 +277,57 @@ describe("token-only Discord discovery", () => {
       ),
     ).rejects.toMatchObject({ message: "invalid_token" });
   });
+});
+
+it("finds the managed role by the actual bot user tag, never role name or application ID", async () => {
+  const roleId = "713456789012345678";
+  const send: typeof fetch = (input, init) => {
+    expect(new URL(new Request(input).url).pathname).toBe(
+      "/api/v10/guilds/" + guild + "/roles",
+    );
+    expect(new Headers(init?.headers).get("authorization")).toBe(
+      "Bot " + token,
+    );
+    return Promise.resolve(
+      Response.json([
+        { id: guild, name: "@everyone", permissions: "0" },
+        {
+          id: "723456789012345678",
+          name: "Shiitake",
+          permissions: "0",
+          tags: { bot_id: app },
+        },
+        {
+          id: roleId,
+          name: "Renamed by the server",
+          permissions: "0",
+          managed: true,
+          tags: { bot_id: bot },
+        },
+      ]),
+    );
+  };
+  expect(
+    await discordBotManagedRole(send, {
+      botToken: token,
+      guildId: guild,
+      botId: bot,
+    }),
+  ).toEqual({ roleId, roleIds: [guild, "723456789012345678", roleId] });
+});
+it("does not invent a bot role from a same-name normal role or @everyone", async () => {
+  const send: typeof fetch = () =>
+    Promise.resolve(
+      Response.json([
+        { id: guild, name: "@everyone", permissions: "0" },
+        { id: "723456789012345678", name: "Shiitake", permissions: "0" },
+      ]),
+    );
+  expect(
+    await discordBotManagedRole(send, {
+      botToken: token,
+      guildId: guild,
+      botId: bot,
+    }),
+  ).toMatchObject({ roleId: null });
 });

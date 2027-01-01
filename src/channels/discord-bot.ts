@@ -34,6 +34,15 @@ const named = z.object({
   name: z.string().min(1).max(100),
 });
 const decimal = z.string().regex(/^[0-9]{1,30}$/u);
+const guildRolesSchema = z
+  .array(
+    z.object({
+      id: discordSnowflakeSchema,
+      permissions: decimal,
+      tags: z.object({ bot_id: discordSnowflakeSchema.optional() }).optional(),
+    }),
+  )
+  .max(250);
 const overwrite = z.object({
   id: discordSnowflakeSchema,
   type: z.union([z.literal(0), z.literal(1)]),
@@ -77,6 +86,23 @@ async function readBotFact<T>(
         : "provider_unavailable",
     );
   }
+}
+
+/** The bot-managed role is provider identity, never a guild's chosen name. */
+export async function discordBotManagedRole(
+  send: typeof fetch,
+  input: Readonly<{ botToken: string; guildId: string; botId: string }>,
+): Promise<Readonly<{ roleId: string | null; roleIds: readonly string[] }>> {
+  const roles = await readBotFact(
+    send,
+    input.botToken,
+    "/guilds/" + discordSnowflakeSchema.parse(input.guildId) + "/roles",
+    guildRolesSchema,
+  );
+  return {
+    roleId: roles.find((role) => role.tags?.bot_id === input.botId)?.id ?? null,
+    roleIds: roles.map((role) => role.id),
+  };
 }
 
 /** Token-only discovery. Hosts authorize and rate-limit before entering here. */
@@ -131,12 +157,7 @@ export async function discoverDiscordBot(
       );
       if (member.user.id !== bot.id)
         throw new DiscordBotError("invalid_response");
-      const roles = await get(
-        `/guilds/${guildId}/roles`,
-        z
-          .array(z.object({ id: discordSnowflakeSchema, permissions: decimal }))
-          .max(250),
-      );
+      const roles = await get(`/guilds/${guildId}/roles`, guildRolesSchema);
       const assigned = new Set([guildId, ...member.roles]);
       const base = roles
         .filter(({ id }) => assigned.has(id))

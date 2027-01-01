@@ -45,7 +45,7 @@ export const followMessageSchema = z.strictObject({
   context: contextSchema.optional(),
   /** A direct mention or a reply to the bot; decided without a model. */
   addressed: z.boolean().optional(),
-  /** A direct user mention, required to join an unjoined text thread. */
+  /** A direct user or own managed-role mention, required to join an unjoined text thread. */
   mentioned: z.boolean().optional(),
 });
 export type FollowMessage = z.infer<typeof followMessageSchema>;
@@ -67,24 +67,36 @@ export function followEventId(
   return message.applicationId + ":" + message.messageId;
 }
 
+/** Only this bot's user or provider-verified managed role names this bot. */
+export function mentionsTheBot(
+  input: Readonly<{
+    botId: string;
+    mentioned: readonly string[];
+    mentionedRoles: readonly string[];
+    botRoleId: string | null;
+  }>,
+): boolean {
+  return (
+    input.mentioned.includes(input.botId) ||
+    (input.botRoleId !== null && input.mentionedRoles.includes(input.botRoleId))
+  );
+}
+
 /**
  * Whether a message asks the bot, decided from its own facts and never by a
  * model: it directly mentions the bot or replies to the bot. A
  * reply to somebody else is theirs unless it mentions the bot.
  */
 export function asksTheBot(
-  input: Readonly<{
-    text: string;
-    botId: string;
-    mentioned: readonly string[];
-    isReply: boolean;
-    /** Who wrote the replied-to message, when Discord said. */
-    repliesTo?: string | undefined;
-  }>,
+  input: Parameters<typeof mentionsTheBot>[0] &
+    Readonly<{
+      text: string;
+      isReply: boolean;
+      /** Who wrote the replied-to message, when Discord said. */
+      repliesTo?: string | undefined;
+    }>,
 ): boolean {
-  return (
-    input.mentioned.includes(input.botId) || input.repliesTo === input.botId
-  );
+  return mentionsTheBot(input) || input.repliesTo === input.botId;
 }
 
 /** Title and tag names are outside text, subject to the same intake/secret checks. */
