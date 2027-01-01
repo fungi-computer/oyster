@@ -26,6 +26,10 @@ const deferred = [
     "a model catalog request or BYOK selection",
   ],
   [/\/shiitake\/dist\/model-list\.js$/, "an Agent model catalog request"],
+  [
+    /\/shiitake-extensions\/dist\/memory\/host\.js$/,
+    "the Agent owner's first runtime construction",
+  ],
   [/\/isomorphic-git\/index\.(?:js|cjs)$/, "the first Git operation"],
   [
     /\/shiitake\/dist\/agent-control\.js$/,

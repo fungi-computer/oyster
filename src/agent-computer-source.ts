@@ -62,33 +62,57 @@ export function readAgentComputerConnections(
   return capturedConnections(options, options.read());
 }
 
+/** Capture one attachment for a host-only file operation under the same live admission as its tools. */
+export function captureAgentComputerConnection(
+  options: Pick<AgentComputerSourceOptions, "read">,
+  attachmentId: string,
+): AgentComputerConnection | null {
+  const captured = options.read();
+  const attachment = captured?.projection.attachments.find(
+    (entry) => entry.attachmentId === attachmentId,
+  );
+  return captured === null || attachment === undefined
+    ? null
+    : capturedConnection(options, captured, attachment);
+}
+
+function capturedConnection(
+  options: Pick<AgentComputerSourceOptions, "read">,
+  captured: AgentComputerSnapshot,
+  attachment: AgentComputerSnapshot["projection"]["attachments"][number],
+): AgentComputerConnection {
+  return {
+    scopeId: captured.scopeId,
+    agentId: captured.agentId,
+    attachment,
+    admission: () => {
+      const current = options.read();
+      if (
+        current?.scopeId !== captured.scopeId ||
+        current.agentId !== captured.agentId
+      )
+        return null;
+      return (
+        current.projection.attachments.find(
+          (candidate) =>
+            candidate.attachmentId === attachment.attachmentId &&
+            candidate.computerId === attachment.computerId &&
+            candidate.version === attachment.version,
+        )?.admission ?? null
+      );
+    },
+  };
+}
+
 function capturedConnections(
   options: Pick<AgentComputerSourceOptions, "read" | "connect">,
   captured: AgentComputerSnapshot | null,
 ) {
   if (captured === null) return [];
   return captured.projection.attachments.map((attachment) => {
-    const ports = options.connect({
-      scopeId: captured.scopeId,
-      agentId: captured.agentId,
-      attachment,
-      admission: () => {
-        const current = options.read();
-        if (
-          current?.scopeId !== captured.scopeId ||
-          current.agentId !== captured.agentId
-        )
-          return null;
-        return (
-          current.projection.attachments.find(
-            (candidate) =>
-              candidate.attachmentId === attachment.attachmentId &&
-              candidate.computerId === attachment.computerId &&
-              candidate.version === attachment.version,
-          )?.admission ?? null
-        );
-      },
-    });
+    const ports = options.connect(
+      capturedConnection(options, captured, attachment),
+    );
     return {
       id: `computer:${attachment.attachmentId}`,
       attachmentId: attachment.attachmentId,

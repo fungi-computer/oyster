@@ -1,5 +1,25 @@
 # @fungi.computer/oyster
 
+## 0.111.0
+
+### Minor Changes
+
+- Changes since 0.110.0:
+
+  - fix(memory): qualify replay, installed grants and standalone startup
+  - feat(discord): share owner-authorized notes across channels
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/computer-contract@0.9.0
+  - @fungi.computer/computer@0.33.0
+  - @fungi.computer/shiitake-extensions@0.24.0
+  - @fungi.computer/cordyceps@0.6.9
+  - @fungi.computer/parakeet@0.39.10
+
 ## 0.110.0
 
 ### Minor Changes

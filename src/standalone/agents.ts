@@ -249,10 +249,6 @@ import {
   homeGrant,
 } from "@fungi.computer/shiitake-extensions/home/host";
 import {
-  memoryExtension,
-  memoryGrant,
-} from "@fungi.computer/shiitake-extensions/memory/host";
-import {
   homeContract,
   homeInstructionsLimit,
 } from "@fungi.computer/shiitake-extensions/home";
@@ -2867,11 +2863,13 @@ export abstract class StandaloneAgentBase<
       { Knapsack },
       { agentMcpSourceOptions },
       { mcpRequestData },
+      { memoryExtension, memoryGrant },
     ] = await Promise.all([
       import("@fungi.computer/shiitake-extensions/roster/conversation-agents"),
       import("@fungi.computer/knapsack"),
       import("./agent-connections.js"),
       import("@fungi.computer/veil/connections"),
+      import("@fungi.computer/shiitake-extensions/memory/host"),
     ]);
     const conversationAgents = await this.conversationAgents();
     const computerSource = createAgentComputerSource({
