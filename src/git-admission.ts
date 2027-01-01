@@ -27,7 +27,15 @@ import type { AppDeclaration } from "@fungi.computer/puffball/app";
 import type { Installation } from "@fungi.computer/nacre/app-permissions";
 
 /** Installation-scoped storage; transport and credentials stay with its provider adapter. */
-export type GitStore = GitBinding;
+export type GitStore = GitBinding &
+  Readonly<{
+    /** Native HTTP reads can stream; this host-only channel never enters App RPC. */
+    readHttp?(
+      repository: string,
+      request: GitExchangeRequest,
+      assertAdmitted: () => Promise<void>,
+    ): Promise<Response>;
+  }>;
 /** Live host authority, reopened before every provider call. */
 export type GitGrants = Readonly<{
   /** Reopen the host authority for this repository and requested scope. */
@@ -77,7 +85,7 @@ export type AdmittedGit = Readonly<{
     writer: Extract<GitWriter, { kind: "actor" }>,
     repository: string,
     request: GitExchangeRequest,
-  ): Promise<GitExchangeResponse>;
+  ): Promise<Response>;
   /** Bind installation-authored operations; null attribution is lifecycle-only. */
   binding(onBehalfOf: HostActor | null): GitBinding;
 }>;
@@ -329,7 +337,15 @@ export function createAdmittedGit(
       if (request.service !== "upload-pack")
         throw new Error("Git read cannot push");
       await admit(writer, repository, "read");
-      return store.exchange(repository, request);
+      if (store.readHttp !== undefined)
+        return store.readHttp(repository, request, () =>
+          admit(writer, repository, "read"),
+        );
+      const response = await store.exchange(repository, request);
+      return new Response(new Uint8Array(response.body), {
+        status: response.status,
+        headers: response.headers,
+      });
     },
     binding(onBehalfOf) {
       const writer: GitWriter = {

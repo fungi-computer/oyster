@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.109.8
+
+### Patch Changes
+
+- Changes since 0.109.7:
+
+  - fix(hub): stream clones with bounded live-authority checks
+
+- Updated dependencies
+  - @fungi.computer/computer@0.32.8
+
 ## 0.109.7
 
 ### Patch Changes
