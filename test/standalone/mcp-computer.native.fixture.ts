@@ -70,6 +70,7 @@ const proofAgents = (): OysterAgents => ({
         name: "Amber",
         avatar: seededAvatar("amber"),
         sessionOperations: [],
+        hosting: "hosted",
       },
     ]),
   policyRevision: () => Promise.resolve(null),

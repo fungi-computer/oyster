@@ -5425,6 +5425,7 @@ export function standaloneAgents(
     agentId: entry.agentId,
     name: entry.name,
     avatar: entry.avatar,
+    hosting: "hosted",
     sessionOperations: everyOperation,
   });
   const created = async (

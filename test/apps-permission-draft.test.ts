@@ -202,6 +202,7 @@ it("an archived Agent keeps its access through another change, until it is back"
               name: id,
               avatar: seededAvatar(id),
               sessionOperations: [],
+              hosting: "hosted",
             })),
         ),
     },

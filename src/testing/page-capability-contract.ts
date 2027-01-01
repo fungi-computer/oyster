@@ -626,6 +626,7 @@ const agentRecord = {
   ...subject,
   name: "One",
   avatar: seededAvatar(subject.agentId),
+  hosting: "hosted" as const,
   sessionOperations: ["agent.read", "agent.send", "agent.manage"],
 };
 const instructions = {

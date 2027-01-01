@@ -124,6 +124,7 @@ const adapter = {
       agentId: agent.agentId,
       name: agent.name,
       avatar: agent.avatar,
+      hosting: "hosted",
       sessionOperations: ["agent.read", "agent.send", "agent.manage"],
     })),
   create: async (name, requestId, principal, actor, avatar) => {
@@ -133,6 +134,7 @@ const adapter = {
       name,
       requestId,
       avatar: avatar ?? seededAvatar(agentId),
+      hosting: "hosted",
       sessionOperations: ["agent.read", "agent.send", "agent.manage"],
     };
     directory.push(agent);

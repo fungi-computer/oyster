@@ -127,6 +127,7 @@ export type OysterAgent = Readonly<{
   name: string;
   /** The Agent's own avatar: the owner's choice, else its seeded default. */
   avatar: Avatar;
+  hosting: "hosted" | "linked";
   sessionOperations: readonly ("agent.read" | "agent.send" | "agent.manage")[];
 }>;
 

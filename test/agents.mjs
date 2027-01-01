@@ -72,6 +72,7 @@ const adapter = {
       agentId: `agent_${agents.length + 1}`,
       name,
       avatar: avatar ?? seededAvatar(`agent_${agents.length + 1}`),
+      hosting: "hosted",
       sessionOperations: ["agent.read", "agent.send", "agent.manage"],
     };
     createdByRequest.set(requestId, agent);

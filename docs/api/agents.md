@@ -63,6 +63,7 @@ type OysterAgent = Readonly<{
   agentId: string;
   name: string;
   avatar: Avatar;
+  hosting: "hosted" | "linked";
   sessionOperations: readonly ("agent.read" | "agent.send" | "agent.manage")[];
 }>;
 ```
@@ -253,6 +254,7 @@ type OysterAgents = Readonly<{
      agentId: string;
      name: string;
      avatar: Avatar;
+     hosting: "hosted" | "linked";
      sessionOperations: readonly ("agent.read" | "agent.send" | "agent.manage")[];
   }>[]>;
   offerStarter: Promise<"unavailable" | StarterOffer | "not-owner">;
@@ -278,6 +280,7 @@ type OysterAgents = Readonly<{
      agentId: string;
      name: string;
      avatar: Avatar;
+     hosting: "hosted" | "linked";
      sessionOperations: readonly ("agent.read" | "agent.send" | "agent.manage")[];
   }>>;
   computers: Promise<readonly object[]>;
@@ -295,6 +298,7 @@ type OysterAgents = Readonly<{
      agentId: string;
      name: string;
      avatar: Avatar;
+     hosting: "hosted" | "linked";
      sessionOperations: readonly ("agent.read" | "agent.send" | "agent.manage")[];
    }>
      | Readonly<{
@@ -305,6 +309,7 @@ type OysterAgents = Readonly<{
      agentId: string;
      name: string;
      avatar: Avatar;
+     hosting: "hosted" | "linked";
      sessionOperations: readonly ("agent.read" | "agent.send" | "agent.manage")[];
    }>
      | Readonly<{

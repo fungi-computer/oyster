@@ -104,6 +104,7 @@ function routedAgents(fetch: OysterAgents["fetch"]): OysterAgents {
     agentId: "agent_fresh",
     name: "Fresh",
     avatar: seededAvatar("agent_fresh"),
+    hosting: "hosted" as const,
     sessionOperations: ["agent.read", "agent.send", "agent.manage"] as const,
   };
   return {
@@ -161,6 +162,7 @@ it("opens a fresh Agent's new Session from a desk window that carries its Comput
     agentId: "agent_fresh",
     name: "Fresh",
     avatar: seededAvatar("agent_fresh"),
+    hosting: "hosted" as const,
     sessionOperations: ["agent.read", "agent.send", "agent.manage"],
   } as const;
   const agents = routedAgents((agentId, request) =>
