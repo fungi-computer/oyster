@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  discordBotChannelReadable,
   discordBotDiscoverySchema,
   discordChannelTypeSchema,
   discordBotLookupSchema,
@@ -185,10 +186,10 @@ export async function discoverDiscordBot(
             ? undefined
             : (permissions & 1024n) === 0n
               ? "view_channel"
-              : !forum && (permissions & 2048n) === 0n
-                ? "send_messages"
-                : (permissions & 65536n) === 0n
-                  ? "read_message_history"
+              : (permissions & 65536n) === 0n
+                ? "read_message_history"
+                : !forum && (permissions & 2048n) === 0n
+                  ? "send_messages"
                   : (permissions & 274877906944n) === 0n
                     ? "send_messages_in_threads"
                     : undefined;
@@ -242,7 +243,8 @@ export async function verifyDiscordBotChannel(
     throw new DiscordBotError("message_content_disabled");
   const channel = found.channels.find(({ id }) => id === input.channelId);
   if (channel === undefined) throw new DiscordBotError("wrong_channel");
-  if (channel.problem !== undefined) throw new DiscordBotError(channel.problem);
+  if (!discordBotChannelReadable(channel) && channel.problem !== undefined)
+    throw new DiscordBotError(channel.problem);
   const actual = await readBotFact(
     send,
     input.botToken,

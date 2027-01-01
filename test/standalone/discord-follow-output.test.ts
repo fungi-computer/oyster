@@ -36,6 +36,7 @@ const owner = {
   mayUseOperation: true,
 };
 const draftText = "Please retry the download. We have not verified a fix yet.";
+const syntheticToken = "ghp_" + "mF8qR2vC5nT9xH3jL6pW0sK4dY7bA1eU5zN8";
 const output = {
   bindingId: event.bindingId,
   sessionId: event.sessionId,
@@ -207,6 +208,45 @@ it("keeps the true token-limit reason and sends one disclosed notice per post in
     throw new Error("Missing answer approval");
   await w.ledger.apply(completed.approvalId, w.build().applyHost);
   expect(w.replies[2]?.content).toBe(draftText);
+});
+
+it("posts only one notice for parallel token-limit records while masking waits", async () => {
+  const entered = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const redact = followOutputRedactor([]);
+  let waiting = 0;
+  const w = world(undefined, undefined, async (text) => {
+    waiting += 1;
+    if (waiting === 2) entered.resolve(undefined);
+    await release.promise;
+    return redact(text);
+  });
+  w.edit({ approval: "automatic", authorityVersion: 1 });
+  const follow = w.build();
+  const events = [event, { ...event, sourceMessageId: "100000000000000008" }];
+  const records = events.map((from) =>
+    follow.portsFor(from).recordFollowOutput({
+      ...output,
+      sourceMessageId: from.sourceMessageId,
+      draftText: undefined,
+      question: "Why " + syntheticToken,
+      refusal: "token_limit",
+    }),
+  );
+  // Both independent hand-overs are inside the outside masking service.
+  await entered.promise;
+  release.resolve(undefined);
+  const receipts = await Promise.all(records);
+  for (const receipt of receipts)
+    if (receipt.approvalId !== undefined)
+      await w.ledger.apply(receipt.approvalId, follow.applyHost);
+  expect(w.replies.map((reply) => reply.content)).toEqual([
+    "I can't finish answering right now; please try again later.",
+  ]);
+  expect(follow.cases(event.bindingId).map((item) => item.question)).toEqual([
+    "Why [REDACTED]",
+    "Why [REDACTED]",
+  ]);
 });
 
 it("files a token-limit notice for review without posting in Asks me first", async () => {
@@ -709,7 +749,6 @@ it("an edit drops the unfinished draft but retains its captured question", async
   expect(w.replies).toEqual([]);
 });
 
-const syntheticToken = "ghp_" + "mF8qR2vC5nT9xH3jL6pW0sK4dY7bA1eU5zN8";
 it("masks a token in the public answer and captured question before either is stored", async () => {
   const w = world();
   w.edit({ approval: "automatic", authorityVersion: 1 });

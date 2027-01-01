@@ -78,7 +78,6 @@ describe("token-only Discord discovery", () => {
     it.each([
       ["0", "view_channel"],
       ["1024", "read_message_history"],
-      ["66560", "send_messages_in_threads"],
     ])(
       "names only the missing forum permission for %s (type " +
         String(type) +
@@ -198,10 +197,8 @@ describe("token-only Discord discovery", () => {
   });
   it.each([
     ["0", "view_channel"],
-    ["1024", "send_messages"],
+    ["1024", "read_message_history"],
     ["3072", "read_message_history"],
-    ["68608", "send_messages_in_threads"],
-    ["34359806976", "send_messages_in_threads"],
   ])("names the missing permission for %s", async (permissions, code) => {
     const f = discord();
     f.permissions(permissions);
@@ -213,6 +210,38 @@ describe("token-only Discord discovery", () => {
       }),
     ).rejects.toMatchObject({ code });
   });
+  it.each([0, 5, 15, 16])(
+    "connects a readable type %s without Send rights and keeps its warning",
+    async (type) => {
+      const f = discord();
+      f.channel(guild, type);
+      f.permissions("66560"); // View Channel | Read Message History.
+      const found = await verifyDiscordBotChannel(f.send, {
+        botToken: token,
+        guildId: guild,
+        channelId: channel,
+      });
+      expect(found.channel.problem).toBe(
+        type === 15 || type === 16
+          ? "send_messages_in_threads"
+          : "send_messages",
+      );
+      expect(f.calls.some((url) => url.endsWith("/messages"))).toBe(false);
+    },
+  );
+  it.each(["68608", "34359806976"])(
+    "keeps missing thread Send rights as a warning for %s",
+    async (permissions) => {
+      const f = discord();
+      f.permissions(permissions);
+      const found = await verifyDiscordBotChannel(f.send, {
+        botToken: token,
+        guildId: guild,
+        channelId: channel,
+      });
+      expect(found.channel.problem).toBe("send_messages_in_threads");
+    },
+  );
   it("offers a ready bot-only invitation when the bot is in no server", async () => {
     const f = discord();
     f.noServers();

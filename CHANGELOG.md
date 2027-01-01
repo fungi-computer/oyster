@@ -1,5 +1,32 @@
 # @fungi.computer/oyster
 
+## 0.109.4
+
+### Patch Changes
+
+- Changes since 0.109.3:
+
+  - fix(discord): reserve one token-limit notice after masking
+  - fix(discord): remove the daily answer-count cap
+  - fix(discord): keep connection lifecycle changes silent
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.67.1
+  - @fungi.computer/parakeet@0.39.5
+  - @fungi.computer/braid@0.11.13
+  - @fungi.computer/computer@0.32.5
+  - @fungi.computer/darkroom@0.17.17
+  - @fungi.computer/knapsack@0.7.7
+  - @fungi.computer/nacre@0.28.5
+  - @fungi.computer/session-wire@0.3.12
+  - @fungi.computer/shiitake@0.36.9
+  - @fungi.computer/shiitake-extensions@0.23.6
+  - @fungi.computer/workflows-wire@0.8.31
+  - @fungi.computer/computer-contract@0.8.6
+  - @fungi.computer/zookeeper@0.2.37
+  - @fungi.computer/cordyceps@0.6.6
+
 ## 0.109.3
 
 ### Patch Changes

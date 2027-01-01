@@ -35,7 +35,6 @@ const eventSchema = z.strictObject({
 export type FollowOutputEvent = z.infer<typeof eventSchema>;
 const sendRefusalSchema = z.enum([
   "ask_first",
-  "daily_limit",
   "recovery_limit",
   "gone",
   "not_permitted",
@@ -47,6 +46,8 @@ const sendRefusalSchema = z.enum([
 /** Why Discord certainly does not have the reply. */
 export type FollowSendRefusal = z.infer<typeof sendRefusalSchema>;
 const sendFailureSchema = z.enum([
+  // Historical receipts remain readable; no new send can produce this reason.
+  "daily_limit",
   ...sendRefusalSchema.options,
   "unclear",
   "source_gone",
@@ -58,8 +59,7 @@ type FollowSendFailure = z.infer<typeof sendFailureSchema>;
 export const followSendWords = {
   recovery_limit:
     "Only five old questions are answered after the Team's credit returns. Nothing was posted for this question. New questions can still be answered.",
-  daily_limit:
-    "The channel's daily answer limit has been reached. Nothing was posted. Try again when a place opens in the next 24 hours.",
+  daily_limit: "This reply was not posted. Approve to try again.",
   gone: "The channel, thread or message is gone, or following was turned off. Nothing was posted.",
   post_closed:
     "The post is archived or locked. Nothing was posted. Reopen it before trying again.",
@@ -88,7 +88,7 @@ export const followBlockedWords = {
   paused: "This channel was paused after the draft. Nothing was posted.",
   changed: "This channel was changed after the draft. Nothing was posted.",
 } as const;
-/** Why the whole Team's bots are silent, independent of a channel's safety ceiling. */
+/** Why the whole Team's bots are silent, independent of a channel's settings. */
 export const followHaltWords = {
   team_suspended: "The Team is suspended. Nothing was posted.",
   no_credit: "The Team has no credit. Nothing was posted.",
@@ -279,8 +279,6 @@ function outcome(
   }
 }
 const nonce = (row: Row) => `f${row.event_id.slice(0, 24)}`;
-/** Outside-channel safety: reserve paid starts and uncertain sends, not Team credit. */
-export const DEFAULT_FOLLOW_ANSWERS_PER_DAY = 200;
 const dayMs = 86_400_000;
 /** Presentation only; this report never grants permission or authorizes spend. */
 const tokenLimited = (saved: Pick<Payload, "output">) =>
@@ -293,7 +291,8 @@ const tokenLimited = (saved: Pick<Payload, "output">) =>
 const bySetting = (saved: Payload) =>
   saved.binding.approval === "automatic" &&
   (saved.attempt === 1 ||
-    (saved.attempt === 2 && saved.previous === "unclear"));
+    (saved.attempt === 2 && saved.previous === "unclear") ||
+    saved.previous === "daily_limit");
 const retentionEnd = (saved: Payload) =>
   saved.event.receivedAt + saved.binding.retentionDays * 86_400_000;
 
@@ -380,56 +379,24 @@ export class DiscordFollowOutput {
     );
   }
 
-  /** Five old questions per recovery, sharing the daily owner's replay identity. */
+  /** Five old questions per credit recovery, sharing each source's reservation. */
   room(bindingId: string, eventId: string, receivedAt: number): FollowRoom {
     const old = this.oldSources(bindingId, receivedAt);
     if (old !== null && old.length === 5 && !old.includes(eventId))
       return "discard";
-    if (!this.admit(bindingId, eventId)) return "waiting";
+    this.reserveStart(bindingId, eventId);
     this.takeOldPlace(bindingId, eventId, old);
     return "ready";
   }
 
-  private dailyCount(
-    bindingId: string,
-    column: "admitted_at" | "send_at",
-  ): number {
-    const [row] = this.ports.storage.sql
-      .exec(
-        `SELECT COUNT(*) AS count FROM discord_follow_daily WHERE binding_id=? AND ${column}>?`,
-        bindingId,
-        this.ports.now() - dayMs,
-      )
-      .toArray();
-    return z.object({ count: z.number().int().nonnegative() }).parse(row).count;
-  }
-
-  /** Fail closed before a paid run; retries of one source retain one place. */
-  admit(bindingId: string, eventId: string): boolean {
+  /** One durable reservation per source, independent of how many answers were sent. */
+  private reserveStart(bindingId: string, eventId: string): void {
     this.ports.storage.sql.exec(
-      "DELETE FROM discord_follow_daily WHERE binding_id=? AND admitted_at<=? AND (send_at IS NULL OR send_at<=?)",
-      bindingId,
-      this.ports.now() - dayMs,
-      this.ports.now() - dayMs,
-    );
-    if (
-      this.ports.storage.sql
-        .exec(
-          "SELECT 1 FROM discord_follow_daily WHERE binding_id=? AND event_id=?",
-          bindingId,
-          eventId,
-        )
-        .toArray().length > 0
-    )
-      return true;
-    if (this.dailyLimited(bindingId)) return false;
-    this.ports.storage.sql.exec(
-      "INSERT INTO discord_follow_daily(binding_id,event_id,admitted_at) VALUES (?,?,?)",
+      "INSERT INTO discord_follow_daily(binding_id,event_id,admitted_at) VALUES (?,?,?) ON CONFLICT(binding_id,event_id) DO NOTHING",
       bindingId,
       eventId,
       this.ports.now(),
     );
-    return true;
   }
 
   /** Refund a definite intake refusal, never a send or an uncertain effect. */
@@ -443,11 +410,7 @@ export class DiscordFollowOutput {
       )
       .toArray();
     if (refundable.length === 0) return;
-    this.ports.storage.sql.exec(
-      "DELETE FROM discord_follow_daily WHERE binding_id=? AND event_id=? AND send_at IS NULL",
-      bindingId,
-      eventId,
-    );
+    // Count removal never deletes a stored reservation. Only recovery room is returned.
     const recovery = this.recovery(bindingId);
     if (recovery?.sources.includes(eventId))
       this.ports.storage.sql.exec(
@@ -457,19 +420,10 @@ export class DiscordFollowOutput {
       );
   }
 
-  /** The Settings row's explanation, including uncertain or still-running work. */
-  dailyLimited(bindingId: string): boolean {
-    return (
-      this.dailyCount(bindingId, "admitted_at") >=
-        DEFAULT_FOLLOW_ANSWERS_PER_DAY ||
-      this.dailyCount(bindingId, "send_at") >= DEFAULT_FOLLOW_ANSWERS_PER_DAY
-    );
-  }
-
   private reserveSend(
     event: FollowOutputEvent,
     approvedBy: FollowReply["approvedBy"],
-  ): "ready" | "daily_limit" | "recovery_limit" {
+  ): "ready" | "recovery_limit" {
     const eventId = followEventId({
       applicationId: event.applicationId,
       messageId: event.sourceMessageId,
@@ -492,17 +446,12 @@ export class DiscordFollowOutput {
       const { send_at } = z
         .object({ send_at: z.number().nullable() })
         .parse(row);
-      if (send_at !== null && send_at > this.ports.now() - dayMs) {
+      if (send_at !== null) {
         this.takeOldPlace(event.bindingId, eventId, old);
         return "ready";
       }
     }
-    if (
-      this.dailyCount(event.bindingId, "send_at") >=
-      DEFAULT_FOLLOW_ANSWERS_PER_DAY
-    )
-      return "daily_limit";
-    // Older approved drafts share today's send ceiling with today's new runs.
+    // Preserve each source's send reservation, including uncertain outcomes.
     this.ports.storage.sql.exec(
       `INSERT INTO discord_follow_daily(binding_id,event_id,admitted_at,send_at) VALUES (?,?,?,?)
        ON CONFLICT(binding_id,event_id) DO UPDATE SET send_at=excluded.send_at`,
@@ -573,14 +522,6 @@ export class DiscordFollowOutput {
     // The owner now asks to see it: a card follows.
     this.save(row, { ...saved, send: "ask_first" });
     return followSendWords.ask_first;
-  }
-
-  /** Replies confirmed in Discord for this channel since `since`. */
-  answered(bindingId: string, since: number): number {
-    return this.rows(bindingId).filter((row) => {
-      const { sentAt } = payload(row);
-      return sentAt !== undefined && sentAt > since;
-    }).length;
   }
 
   /** At a channel edit, end every waiting card that could no longer post. */
@@ -694,17 +635,21 @@ export class DiscordFollowOutput {
           binding.parentChannelId !== event.parentChannelId)
       )
         throw new Error("Follow output binding changed");
-      const output: RecordFollowOutput = discarded
-        ? {
-            bindingId: event.bindingId,
-            sessionId: event.sessionId,
-            sourceMessageId: event.sourceMessageId,
-            threadId: event.threadId,
-            question: input.question,
-          }
-        : { ...input };
+      const output = await this.maskForStorage(
+        discarded
+          ? {
+              bindingId: event.bindingId,
+              sessionId: event.sessionId,
+              sourceMessageId: event.sourceMessageId,
+              threadId: event.threadId,
+              question: input.question,
+            }
+          : input,
+        discarded,
+      );
       if (!discarded && tokenLimited({ output })) {
         // Reserve the one notice in the existing durable case, before a send.
+        // Its fixed host sentence needs no further masking.
         // There is no await between this check and the insert: concurrent
         // hand-overs and restart both see the same first obligation.
         const earlier = this.rows(event.bindingId).some((other) => {
@@ -720,14 +665,13 @@ export class DiscordFollowOutput {
         if (earlier) delete output.draftText;
         else output.draftText = followTokenLimitNotice;
       }
-      const masked = await this.maskForStorage(output, discarded);
       this.ports.storage.sql.exec(
         "INSERT INTO discord_follow_output_events(event_id,payload_json) VALUES (?,?) ON CONFLICT(event_id) DO NOTHING",
         id,
         JSON.stringify({
           event,
           binding,
-          output: masked,
+          output,
           filedAt: this.ports.now(),
           ...(discarded && { discarded: "channel_changed" }),
         }),
@@ -814,7 +758,8 @@ export class DiscordFollowOutput {
       .exec(
         `SELECT * FROM discord_follow_output_events
          WHERE payload_json <> 'null' AND approval_id IS NOT NULL
-           AND json_extract(payload_json,'$.send') IS NOT NULL`,
+           AND (json_extract(payload_json,'$.send') IS NOT NULL
+             OR json_extract(payload_json,'$.previous') = 'daily_limit')`,
       )
       .toArray()
       .map((row) => rowSchema.parse(row));
@@ -825,9 +770,23 @@ export class DiscordFollowOutput {
     return state === "denied" || state === "outcome_unknown";
   }
 
+  /** A stored automatic reply waiting only on the removed count policy. */
+  private capBlocked(row: Row): boolean {
+    const saved = payload(row);
+    return (
+      saved.previous === "daily_limit" &&
+      saved.binding.approval === "automatic" &&
+      this.ports.ledger.get(row.approval_id ?? "")?.state === "pending"
+    );
+  }
+
   /** A failed send still owes its card, for example after a restart. */
   raiseDue(): boolean {
-    return this.unsettled().some((row) => this.ended(row));
+    return this.unsettled().some(
+      (row) =>
+        (payload(row).send !== undefined && this.ended(row)) ||
+        this.capBlocked(row),
+    );
   }
 
   /**
@@ -838,7 +797,20 @@ export class DiscordFollowOutput {
   async raiseAgain(): Promise<readonly ApprovalRecord[]> {
     const raised: ApprovalRecord[] = [];
     for (const row of this.unsettled()) {
-      const { send, ...saved } = payload(row);
+      let savedPayload = payload(row);
+      // Keep the old card and its reason in the ledger. The two writes are one
+      // durable transition: a restart resumes the ordinary failed-send lane.
+      if (this.capBlocked(row)) {
+        savedPayload = { ...savedPayload, send: "daily_limit" };
+        this.ports.storage.transactionSync(() => {
+          this.save(row, savedPayload);
+          this.ports.ledger.end(
+            row.approval_id ?? "",
+            "The retired daily answer limit no longer blocks this reply.",
+          );
+        });
+      }
+      const { send, ...saved } = savedPayload;
       if (send === undefined || !this.ended(row)) continue;
       // What can never post is settled here, so it is not looked at again.
       if (
@@ -1001,7 +973,6 @@ export class DiscordFollowOutput {
           throw new Error("Discord external delivery uncertain");
         case "ask_first":
         case "gone":
-        case "daily_limit":
         case "recovery_limit":
         case "not_permitted":
         case "post_closed":
