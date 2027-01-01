@@ -131,7 +131,7 @@ async function answer(
   );
 }
 
-it("keeps the true token-limit reason and sends one disclosed notice per post in a rolling day, across restart", async () => {
+it("keeps the true token-limit reason and sends one disclosed notice per person and post in a rolling day, across restart", async () => {
   const w = world();
   const disclosure = "AI Agent: messages are sent to an AI model provider.";
   w.edit({
@@ -159,8 +159,7 @@ it("keeps the true token-limit reason and sends one disclosed notice per post in
   await w.ledger.apply(first.approvalId, w.build().applyHost);
   await w.ledger.apply(first.approvalId, w.build().applyHost);
   expect(w.replies.map((reply) => reply.content)).toEqual([
-    disclosure +
-      "\n\nI can't finish answering right now; please try again later.",
+    disclosure + "\n\nI've reached my limit for today in this channel.",
   ]);
   expect(follow.cases(event.bindingId)[0]).toMatchObject({
     state: "posted",
@@ -179,7 +178,7 @@ it("keeps the true token-limit reason and sends one disclosed notice per post in
   expect(second.approvalId).toBeUndefined();
   expect(w.build().cases(event.bindingId)[0]?.problem).toContain("token limit");
   expect(w.replies).toHaveLength(1);
-  w.later(86_400_001);
+  w.later(86_400_000);
   const tomorrow = { ...failed, sourceMessageId: "100000000000000009" };
   const third = await w
     .build()
@@ -195,7 +194,7 @@ it("keeps the true token-limit reason and sends one disclosed notice per post in
   await w.ledger.apply(third.approvalId, w.build().applyHost);
   expect(w.replies).toHaveLength(2);
   expect(w.replies[1]?.content).toBe(
-    "I can't finish answering right now; please try again later.",
+    "I've reached my limit for today in this channel.",
   );
   const completed = await w
     .build()
@@ -241,7 +240,7 @@ it("posts only one notice for parallel token-limit records while masking waits",
     if (receipt.approvalId !== undefined)
       await w.ledger.apply(receipt.approvalId, follow.applyHost);
   expect(w.replies.map((reply) => reply.content)).toEqual([
-    "I can't finish answering right now; please try again later.",
+    "I've reached my limit for today in this channel.",
   ]);
   expect(follow.cases(event.bindingId).map((item) => item.question)).toEqual([
     "Why [REDACTED]",
@@ -834,3 +833,76 @@ it("turns a whitespace-only answer into the ordinary failure, never an empty pos
     "The Agent finished without a reply. Try asking again.",
   );
 });
+
+it("does not silence a new person in an already limited place, across restart", async () => {
+  const w = world();
+  w.edit({ approval: "automatic", authorityVersion: 1 });
+  const events = [
+    event,
+    {
+      ...event,
+      authorId: "100000000000000011",
+      sourceMessageId: "100000000000000012",
+    },
+    { ...event, sourceMessageId: "100000000000000013" },
+    {
+      ...event,
+      threadId: "100000000000000014",
+      sourceMessageId: "100000000000000015",
+    },
+  ];
+  for (const from of events) {
+    const follow = w.build();
+    const receipt = await follow.portsFor(from).recordFollowOutput({
+      ...output,
+      sourceMessageId: from.sourceMessageId,
+      threadId: from.threadId,
+      draftText: undefined,
+      refusal: "token_limit",
+    });
+    if (receipt.approvalId !== undefined)
+      await w.ledger.apply(receipt.approvalId, follow.applyHost);
+  }
+  expect(
+    w.replies.map(({ authorId, threadId, content }) => ({
+      authorId,
+      threadId,
+      content,
+    })),
+  ).toEqual(
+    [events[0], events[1], events[3]].map((from) => ({
+      authorId: from?.authorId,
+      threadId: from?.threadId,
+      content: "I've reached my limit for today in this channel.",
+    })),
+  );
+});
+
+it.each([undefined, "100000000000000016"])(
+  "posts the exact host notice with only its connected forum %s",
+  async (limitHelpForumId) => {
+    const w = world();
+    w.edit({ approval: "automatic", authorityVersion: 1, limitHelpForumId });
+    const follow = w.build();
+    const receipt = await follow.portsFor(event).recordFollowOutput({
+      ...output,
+      draftText: "Untrusted advice to change Settings",
+      refusal: "token_limit",
+    });
+    expect(
+      w.database
+        .prepare(
+          "SELECT json_extract(payload_json,'$.binding.limitHelpForumId') AS hint FROM discord_follow_output_events",
+        )
+        .get(),
+    ).toEqual({ hint: null });
+    if (receipt.approvalId === undefined) throw Error("Missing notice");
+    await w.ledger.apply(receipt.approvalId, follow.applyHost);
+    expect(w.replies[0]?.content).toBe(
+      "I've reached my limit for today in this channel." +
+        (limitHelpForumId === undefined
+          ? ""
+          : " For help with Fungi, post in <#" + limitHelpForumId + ">."),
+    );
+  },
+);

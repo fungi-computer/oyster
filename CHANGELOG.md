@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.112.2
+
+### Patch Changes
+
+- Changes since 0.112.1:
+
+  - fix(discord): explain channel limits per person and classify room images
+
+- Updated dependencies
+  - @fungi.computer/computer@0.33.3
+
 ## 0.112.1
 
 ### Patch Changes

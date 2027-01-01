@@ -115,6 +115,8 @@ const bindingSchema = z.strictObject({
   enabled: z.boolean(),
   approval: z.enum(["required", "automatic"]),
   retentionDays: channelRetentionDaysSchema,
+  /** Connected forum of this Agent on this server; absent in a forum itself. */
+  limitHelpForumId: discordSnowflakeSchema.optional(),
   /** Fixed host disclosure for the first answer in a forum post. */
   readingNotice: z.string().min(1).max(180).optional(),
 });
@@ -626,7 +628,8 @@ export class DiscordFollowOutput {
     if (row === null) {
       const current = await this.ports.current(event);
       if (current === null) throw new Error("Follow output no longer allowed");
-      const binding = bindingSchema.parse(current);
+      // The forum hint formats this notice; the existing frozen binding stays unchanged.
+      const { limitHelpForumId, ...binding } = bindingSchema.parse(current);
       const discarded = binding.authorityVersion !== event.authorityVersion;
       if (
         !discarded &&
@@ -650,7 +653,7 @@ export class DiscordFollowOutput {
         discarded,
       );
       if (!discarded && tokenLimited({ output })) {
-        // Reserve the one notice in the existing durable case, before a send.
+        // Reserve this person's notice in this place before a send.
         // Its fixed host sentence needs no further masking.
         // There is no await between this check and the insert: concurrent
         // hand-overs and restart both see the same first obligation.
@@ -659,13 +662,19 @@ export class DiscordFollowOutput {
           return (
             tokenLimited(prior) &&
             prior.event.threadId === event.threadId &&
+            prior.event.authorId === event.authorId &&
             prior.event.applicationId === event.applicationId &&
             prior.filedAt > this.ports.now() - dayMs &&
             prior.output.draftText !== undefined
           );
         });
         if (earlier) delete output.draftText;
-        else output.draftText = followTokenLimitNotice;
+        else
+          output.draftText =
+            followTokenLimitNotice +
+            (limitHelpForumId === undefined
+              ? ""
+              : " For help with Fungi, post in <#" + limitHelpForumId + ">.");
       }
       this.ports.storage.sql.exec(
         "INSERT INTO discord_follow_output_events(event_id,payload_json) VALUES (?,?) ON CONFLICT(event_id) DO NOTHING",

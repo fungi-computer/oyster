@@ -23,7 +23,7 @@ export function followOutputRedactor(
 export const followTokenLimitReason =
   "The channel's rolling-day token limit stopped this answer.";
 export const followTokenLimitNotice =
-  "I can't finish answering right now; please try again later.";
+  "I've reached my limit for today in this channel.";
 export const guestPreparationFailure = "guest_preparation_expired";
 export const guestPreparationNotice =
   "The guest Computer isn't ready yet; please try again in a minute.";
