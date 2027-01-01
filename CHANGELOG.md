@@ -1,5 +1,16 @@
 # @fungi.computer/oyster
 
+## 0.111.2
+
+### Patch Changes
+
+- Changes since 0.111.1:
+
+  - Updated starter Apps for the Burrow release.
+
+- Updated dependencies
+  - @fungi.computer/burrow@0.4.1
+
 ## 0.111.1
 
 ### Patch Changes
