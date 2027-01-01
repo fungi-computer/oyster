@@ -59,7 +59,7 @@ export function channelSessionDoor(
         },
       });
     },
-    prompt: async (sessionId, { requestId, text, meta }) => {
+    prompt: async (sessionId, { requestId, text, images, meta }) => {
       // The conversation row exists now, so its channel admission is known;
       // deliver Agent tools before the first run can call one.
       deliverGrants(sessionId);
@@ -68,23 +68,34 @@ export function channelSessionDoor(
       // The command door still rejects a changed input under this request ID.
       const admitted = await agent.readAdmittedMeta(sessionId, requestId);
       const frozen = admitted === null ? meta : admitted.meta;
-      return await agent.withMeta(frozen).session(sessionId).command({
-        type: "prompt",
-        requestId,
-        text,
-        delivery: "followUp",
-      });
+      return await agent
+        .withMeta(frozen)
+        .session(sessionId)
+        .command({
+          type: "prompt",
+          requestId,
+          text,
+          ...(images !== undefined && { images }),
+          delivery: "followUp",
+        });
     },
     line: async (sessionId, input) => {
       const agent = await open();
       const meta =
         input.author === "operator" ? authorMeta(input.identity) : input.meta;
-      await agent.withMeta(meta).session(sessionId).command({
-        type: "operator",
-        requestId: input.requestId,
-        author: input.author,
-        text: input.text,
-      });
+      await agent
+        .withMeta(meta)
+        .session(sessionId)
+        .command({
+          type: "operator",
+          requestId: input.requestId,
+          author: input.author,
+          text: input.text,
+          ...(input.author === "party" &&
+            input.images !== undefined && {
+              images: input.images,
+            }),
+        });
     },
     errorKind: sessionDoorErrorKind,
   };

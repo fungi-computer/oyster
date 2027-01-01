@@ -8,7 +8,11 @@ import {
   type FungiWorkOrigin,
 } from "@fungi.computer/agar/agents";
 import { handoffSchema, type Handoff } from "@fungi.computer/agar/channels";
-import { ShiitakeError } from "@fungi.computer/session-wire";
+import {
+  ShiitakeError,
+  type PromptCommand,
+} from "@fungi.computer/session-wire";
+import { channelMessageImagesSchema } from "./message-images.js";
 import {
   EVENT_REPLAY_WINDOW_SECONDS,
   channelPartySchema,
@@ -126,9 +130,9 @@ const inboundEventSchema = z
     /** Whole characters only, so a replay equals the text that was stored. */
     text: z
       .string()
-      .min(1)
       .max(16_000)
       .transform((text) => text.toWellFormed()),
+    images: channelMessageImagesSchema.optional(),
     /** Host-read outside context, separate from the caller message-size allowance. */
     context: z.string().max(16_000).optional(),
     /** Present for a host-translated caller; provider events use their own identity. */
@@ -142,6 +146,7 @@ const inboundEventSchema = z
       .regex(/^[a-f0-9]{64}$/u)
       .optional(),
   })
+  .refine((event) => event.text.length > 0 || event.images !== undefined)
   .refine(
     (event) => event.text.length + (event.context?.length ?? 0) <= 16_000,
   );
@@ -310,6 +315,7 @@ export type SessionDoor = Readonly<{
     input: Readonly<{
       requestId: string;
       text: string;
+      images?: NonNullable<PromptCommand["images"]>;
       meta: AuthorMeta &
         Readonly<{ sourceRequestId?: string; workOrigin: FungiWorkOrigin }>;
     }>,
@@ -328,6 +334,7 @@ export type SessionDoor = Readonly<{
           }>
         | Readonly<{
             author: "party";
+            images?: NonNullable<PromptCommand["images"]>;
             meta: AuthorMeta &
               Readonly<{
                 sourceRequestId?: string;
@@ -393,6 +400,7 @@ const intakeRow = z.strictObject({
   party_key: z.string(),
   session_id: z.string(),
   text: z.string(),
+  images: z.string().nullable(),
   context: z.string().nullable(),
   state: z.enum(["pending", "accepted", "held"]),
   command_id: z.string().nullable(),
@@ -452,6 +460,15 @@ export function createChannelConversations(
     sql.exec(conversationsSchema.createHubChannelChatOnlySessions);
     sql.exec(conversationsSchema.createHubChannelConversationAliases);
     sql.exec(conversationsSchema.createHubChannelIntake);
+    if (
+      !sql
+        .exec("PRAGMA table_info(hub_channel_intake)")
+        .toArray()
+        .some(
+          (raw) => z.object({ name: z.string() }).parse(raw).name === "images",
+        )
+    )
+      sql.exec(conversationsSchema.alterHubChannelIntakeImages);
     if (
       !sql
         .exec("PRAGMA table_info(hub_channel_intake)")
@@ -976,12 +993,14 @@ export function createChannelConversations(
 
     const prior = sql
       .exec(
-        "SELECT conversation,party_key,session_id,text,context,state,command_id FROM hub_channel_intake WHERE binding_id=? AND event_id=?",
+        "SELECT conversation,party_key,session_id,text,images,context,state,command_id FROM hub_channel_intake WHERE binding_id=? AND event_id=?",
         binding.bindingId,
         event.eventId,
       )
       .toArray()[0];
     const priorIntake = prior === undefined ? null : intakeRow.parse(prior);
+    const imagesJson =
+      event.images === undefined ? null : JSON.stringify(event.images);
     const partyKey = channelPartyKey(event.party, event.conversation);
     // Visitor bearers own separate conversations. A verified provider-body
     // replay, in contrast, intentionally resolves to its original conversation.
@@ -992,6 +1011,7 @@ export function createChannelConversations(
         (event.party.kind === "visitor" &&
           priorIntake.conversation !== event.conversation) ||
         priorIntake.text !== event.text ||
+        priorIntake.images !== imagesJson ||
         priorIntake.context !== (event.context ?? null))
     )
       return { kind: "denied", reason: "event_conflict" };
@@ -1084,13 +1104,14 @@ export function createChannelConversations(
             now,
           );
           sql.exec(
-            "INSERT OR IGNORE INTO hub_channel_intake (binding_id,event_id,conversation,party_key,session_id,text,context,state,command_id,received_at,body_digest) VALUES (?,?,?,?,?,?,?,'pending',NULL,?,?)",
+            "INSERT OR IGNORE INTO hub_channel_intake (binding_id,event_id,conversation,party_key,session_id,text,images,context,state,command_id,received_at,body_digest) VALUES (?,?,?,?,?,?,?,?,'pending',NULL,?,?)",
             binding.bindingId,
             event.eventId,
             event.conversation,
             partyKey,
             sessionId,
             event.text,
+            imagesJson,
             event.context ?? null,
             now,
             digest,
@@ -1143,6 +1164,7 @@ export function createChannelConversations(
           requestId,
           author: "party",
           text: (event.context ?? "") + event.text,
+          ...(event.images !== undefined && { images: event.images }),
           meta,
         });
         options.transactionSync(() => {
@@ -1162,6 +1184,7 @@ export function createChannelConversations(
       const { commandId } = await options.door.prompt(sessionId, {
         requestId,
         text: (event.context ?? "") + event.text,
+        ...(event.images !== undefined && { images: event.images }),
         meta,
       });
       options.transactionSync(() => {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { discordSnowflakeSchema } from "./binding.js";
+import { channelMessageImagesSchema } from "./message-images.js";
 
 const maxMessageChars = 4_000;
 
@@ -42,6 +43,10 @@ export const followMessageSchema = z.strictObject({
   displayName: z.string().max(256).optional(),
   receivedAt: z.number().int().nonnegative(),
   text: z.string().max(maxMessageChars),
+  /** Fitted pixels of this call only; never remote attachment addresses. */
+  images: channelMessageImagesSchema.max(4).optional(),
+  /** Host-owned one-sentence disclosure naming attachments not opened. */
+  pictureNotice: z.string().min(1).max(1400).optional(),
   context: contextSchema.optional(),
   /** A direct mention or a reply to the bot; decided without a model. */
   addressed: z.boolean().optional(),

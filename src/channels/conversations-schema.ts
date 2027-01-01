@@ -27,6 +27,7 @@ export const conversationsSchema = {
       party_key TEXT NOT NULL,
       session_id TEXT NOT NULL,
       text TEXT NOT NULL,
+      images TEXT,
       context TEXT,
       state TEXT NOT NULL CHECK (state IN ('pending','accepted','held')),
       command_id TEXT,
@@ -36,6 +37,8 @@ export const conversationsSchema = {
     ) STRICT`,
   alterHubChannelIntake:
     "ALTER TABLE hub_channel_intake ADD COLUMN party_key TEXT NOT NULL DEFAULT ''",
+  alterHubChannelIntakeImages:
+    "ALTER TABLE hub_channel_intake ADD COLUMN images TEXT",
   alterHubChannelIntakeContext:
     "ALTER TABLE hub_channel_intake ADD COLUMN context TEXT",
   createHubChannelParties: `CREATE TABLE IF NOT EXISTS hub_channel_parties (

@@ -326,6 +326,115 @@ it("releases a visitor intake reservation only after the real Session host close
   }
 });
 
+it("keeps a held picture run-free and reads it with the current picture after hand back", async () => {
+  const database = new DatabaseSync(":memory:");
+  const owner = fromNodeSqlite(database);
+  const seen: NonNullable<InboundEvent["images"]>[] = [];
+  const host = await memoryHost({
+    owner,
+    meta: { schema: FungiMessageMetaSchema },
+    model: fauxModelSource([
+      (context) => {
+        seen.push(
+          context.messages.flatMap((message) =>
+            message.role === "user" && Array.isArray(message.content)
+              ? message.content.filter((part) => part.type === "image")
+              : [],
+          ),
+        );
+        return fauxAssistantMessage("Ready.");
+      },
+    ]),
+  });
+  const picture = {
+    type: "image" as const,
+    mimeType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfssAAAAASUVORK5CYII=",
+  };
+  try {
+    const binding: ConversationBinding = {
+      bindingId: channelIds.binding.generate(),
+      lifecycle: "active",
+      selector: {
+        provider: "web",
+        siteKey: channelIds.site.generate(),
+        origins: ["https://example.com"],
+      },
+    };
+    const conversations = createChannelConversations({
+      ...owner,
+      binding: (id) => (id === binding.bindingId ? binding : null),
+      door: channelSessionDoor(
+        () => Promise.resolve(host.agent),
+        () => undefined,
+        () => conversations,
+      ),
+      now: () => 1_000_000,
+    });
+    const visitorId = channelIds.visitor.generate();
+    const event = (eventId: string, text: string): InboundEvent => ({
+      bindingId: binding.bindingId,
+      conversation: visitorId,
+      eventId,
+      party: { kind: "visitor", visitorId },
+      text,
+    });
+    const opened = await conversations.receive(
+      event("open-for-pictures", "Hello"),
+    );
+    if (opened.kind !== "accepted") throw new Error("No Session opened");
+    const sessionId = opened.sessionId;
+    await host.settle(sessionId);
+    expect(
+      conversations.takeOver(
+        sessionId,
+        { kind: "member", id: "sam", name: "Sam" },
+        0,
+        true,
+      ),
+    ).toMatchObject({ kind: "ok" });
+    const before = seen.length;
+    const held = { ...event("held-picture", ""), images: [picture] };
+    expect(await conversations.receive(held)).toMatchObject({
+      kind: "held",
+      sessionId,
+    });
+    expect(await conversations.receive(held)).toMatchObject({
+      kind: "held",
+      sessionId,
+    });
+    await host.settle(sessionId);
+    expect(seen).toHaveLength(before);
+    expect(
+      (await host.agent.session(sessionId).read()).messages.at(-1)?.value,
+    ).toMatchObject({
+      role: "user",
+      content: [picture],
+    });
+    const conversation = conversations.sessionConversation(sessionId);
+    if (conversation === null) throw new Error("Conversation disappeared");
+    expect(
+      conversations.handBack(
+        sessionId,
+        "sam",
+        conversation.handoff.version,
+        true,
+      ),
+    ).toMatchObject({ kind: "ok" });
+    expect(
+      await conversations.receive({
+        ...event("picture-after-hand-back", "Look at the two pictures."),
+        images: [picture],
+      }),
+    ).toMatchObject({ kind: "accepted", sessionId });
+    await host.settle(sessionId);
+    expect(seen.at(-1)).toEqual([picture, picture]);
+  } finally {
+    await host.close();
+    database.close();
+  }
+});
+
 it("refuses a visitor's pasted key in a channel prompt and a takeover line, keeping no intake row", async () => {
   const database = new DatabaseSync(":memory:");
   const owner = fromNodeSqlite(database);

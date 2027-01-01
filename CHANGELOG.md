@@ -1,5 +1,23 @@
 # @fungi.computer/oyster
 
+## 0.110.0
+
+### Minor Changes
+
+- Changes since 0.109.8:
+
+  - feat(hub): read pictures in current Discord calls
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/parakeet@0.39.9
+  - @fungi.computer/session-wire@0.3.15
+  - @fungi.computer/shiitake@0.36.13
+  - @fungi.computer/shiitake-extensions@0.23.10
+  - @fungi.computer/zookeeper@0.2.41
+
 ## 0.109.8
 
 ### Patch Changes

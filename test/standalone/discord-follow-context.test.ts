@@ -73,7 +73,7 @@ it("does not repeat context before the preceding admitted call", () => {
   expect(prefix).toContain("message-2");
 });
 
-it("two calls use the real Session queue; a long context does not spend the raw message-size allowance", async () => {
+it("two picture calls freeze pixels and context in the real Session queue and expire through ordinary retention", async () => {
   const database = new DatabaseSync(":memory:");
   const owner = fromNodeSqlite(database);
   const host = await memoryHost({
@@ -117,6 +117,13 @@ it("two calls use the real Session queue; a long context does not spend the raw 
       },
       text: call.text,
       context,
+      images: [
+        {
+          type: "image" as const,
+          mimeType: "image/png",
+          data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+        },
+      ],
     };
     const first = await conversations.receive(event);
     const second = await conversations.receive({
@@ -141,12 +148,39 @@ it("two calls use the real Session queue; a long context does not spend the raw 
       settled.messages
         .filter((message) => message.value.role === "user")
         .map((message) => message.value.content),
-    ).toEqual([(context ?? "") + call.text, (context ?? "") + "Next?"]);
+    ).toEqual([
+      [{ type: "text", text: (context ?? "") + call.text }, ...event.images],
+      [{ type: "text", text: (context ?? "") + "Next?" }, ...event.images],
+    ]);
     expect(await conversations.receive(event)).toMatchObject({
       kind: "accepted",
       delivery: "replay",
       commandId: first.commandId,
     });
+    expect(
+      await conversations.receive({
+        ...event,
+        images: [
+          {
+            type: "image",
+            mimeType: "image/jpeg",
+            data: event.images[0]?.data ?? "",
+          },
+        ],
+      }),
+    ).toMatchObject({ kind: "denied", reason: "event_conflict" });
+    expect(
+      await conversations.receive({
+        ...event,
+        images: [
+          {
+            type: "image",
+            mimeType: "image/png",
+            data: "Y2hhbmdlZC1waXhlbHM=",
+          },
+        ],
+      }),
+    ).toMatchObject({ kind: "denied", reason: "event_conflict" });
     const retention = createChannelRetention({
       conversations: () => conversations,
       retentionDays: () => 7,
