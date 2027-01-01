@@ -841,7 +841,8 @@ export async function findPostedReply(
     const own = messages.find(
       (message) =>
         message.author.id === input.botUserId &&
-        message.content === content &&
+        // Discord normalizes outer whitespace, also on each split part.
+        message.content.trim() === content.trim() &&
         (input.threadId !== input.parentChannelId ||
           message.message_reference?.message_id === input.sourceMessageId) &&
         !input.ignore.includes(message.id),

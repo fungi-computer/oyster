@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { discordFailureText } from "./discord-interactions.js";
 import {
   ApprovalLedger,
   type ApprovalApplyHost,
@@ -10,11 +11,11 @@ import { discordSnowflakeSchema } from "./binding.js";
 import { followEventId } from "./discord-follow.js";
 import { channelRetentionDaysSchema } from "./retention-days.js";
 import {
-  initialFollowCaseReportSchema,
   followDraftTextSchema,
+  followAnswerDataSchema,
+  storedFollowAnswerDataSchema,
   followTokenLimitReason,
   followTokenLimitNotice,
-  type FollowCaseReport,
 } from "./discord-follow-cases.js";
 import { discordFollowOutputSchema } from "./discord-follow-output-schema.js";
 
@@ -127,10 +128,7 @@ export const recordFollowOutputSchema = eventSchema
     sourceMessageId: true,
     threadId: true,
   })
-  .extend({
-    draftText: followDraftTextSchema.optional(),
-    caseReport: initialFollowCaseReportSchema.optional(),
-  });
+  .extend(followAnswerDataSchema.shape);
 /** The narrow output operation handed to an outside-origin Session. */
 export type RecordFollowOutput = z.infer<typeof recordFollowOutputSchema>;
 /** IDs are private receipts, not capabilities or approval decisions. */
@@ -163,7 +161,7 @@ export type FollowOutputPorts = Readonly<{
   now: () => number;
   /** Null unless the followed channel may still be answered now. */
   current: (event: FollowOutputEvent) => Promise<FollowOutputBinding | null>;
-  /** Owner-side Veil redaction; throw when it is unavailable. */
+  /** Owner-side Veil masking; unavailable masking must never release raw text. */
   redact: (text: string) => Promise<string>;
   /** One post. Throw, or answer "unclear", when Discord may or may not have it. */
   sendReply: (
@@ -189,7 +187,18 @@ export type FollowOutputPorts = Readonly<{
 const payloadSchema = z.strictObject({
   event: eventSchema,
   binding: bindingSchema,
-  output: recordFollowOutputSchema,
+  output: recordFollowOutputSchema
+    .omit({ draftText: true, question: true, refusal: true })
+    .extend(storedFollowAnswerDataSchema.in.shape)
+    .transform(({ caseReport, ...value }) => ({
+      ...value,
+      ...storedFollowAnswerDataSchema.parse({
+        draftText: value.draftText,
+        question: value.question,
+        refusal: value.refusal,
+        caseReport,
+      }),
+    })),
   /** A host-fenced writing attempt, never an approvable draft. */
   discarded: z.literal("channel_changed").optional(),
   filedAt: z.number().int().nonnegative(),
@@ -275,7 +284,7 @@ export const DEFAULT_FOLLOW_ANSWERS_PER_DAY = 200;
 const dayMs = 86_400_000;
 /** Presentation only; this report never grants permission or authorizes spend. */
 const tokenLimited = (saved: Pick<Payload, "output">) =>
-  saved.output.caseReport?.observed === followTokenLimitReason;
+  saved.output.refusal === "token_limit";
 /**
  * Whether the channel's setting is this attempt's approval. It approves the
  * first send, and after an unclear one a single more that reads the thread
@@ -616,6 +625,45 @@ export class DiscordFollowOutput {
       .flatMap((other) => payload(rowSchema.parse(other)).posted ?? []);
   }
 
+  /** Only a fully masked output or a fixed host failure reaches storage. */
+  private async maskForStorage(
+    input: RecordFollowOutput,
+    discarded: boolean,
+  ): Promise<RecordFollowOutput> {
+    const output = { ...input };
+    try {
+      if (output.draftText !== undefined)
+        output.draftText = followDraftTextSchema.parse(
+          await this.ports.redact(output.draftText),
+        );
+      if (output.draftText?.trim().length === 0)
+        output.draftText = discordFailureText({
+          outcome: "completed",
+          commandId: output.sourceMessageId,
+          diagnostic: null,
+          messages: [],
+          hostCause: () => undefined,
+        });
+      if (output.question !== undefined)
+        output.question = followAnswerDataSchema.shape.question.parse(
+          await this.ports.redact(output.question),
+        );
+      return output;
+    } catch {
+      // A fixed host sentence is safe even when the masker itself is unavailable.
+      delete output.question;
+      if (!discarded)
+        output.draftText = discordFailureText({
+          outcome: "failed",
+          commandId: output.sourceMessageId,
+          diagnostic: null,
+          messages: [],
+          hostCause: () => undefined,
+        });
+      return output;
+    }
+  }
+
   private async record(
     event: FollowOutputEvent,
     raw: RecordFollowOutput,
@@ -646,25 +694,15 @@ export class DiscordFollowOutput {
           binding.parentChannelId !== event.parentChannelId)
       )
         throw new Error("Follow output binding changed");
-      // Redact before storing. Parse again so redaction cannot break the bounded grammar.
       const output: RecordFollowOutput = discarded
         ? {
             bindingId: event.bindingId,
             sessionId: event.sessionId,
             sourceMessageId: event.sourceMessageId,
             threadId: event.threadId,
+            question: input.question,
           }
         : { ...input };
-      if (output.draftText !== undefined)
-        output.draftText = followDraftTextSchema.parse(
-          await this.ports.redact(output.draftText),
-        );
-      if (output.caseReport !== undefined)
-        output.caseReport = initialFollowCaseReportSchema.parse(
-          JSON.parse(
-            await this.ports.redact(JSON.stringify(output.caseReport)),
-          ),
-        );
       if (!discarded && tokenLimited({ output })) {
         // Reserve the one notice in the existing durable case, before a send.
         // There is no await between this check and the insert: concurrent
@@ -682,13 +720,14 @@ export class DiscordFollowOutput {
         if (earlier) delete output.draftText;
         else output.draftText = followTokenLimitNotice;
       }
+      const masked = await this.maskForStorage(output, discarded);
       this.ports.storage.sql.exec(
         "INSERT INTO discord_follow_output_events(event_id,payload_json) VALUES (?,?) ON CONFLICT(event_id) DO NOTHING",
         id,
         JSON.stringify({
           event,
           binding,
-          output,
+          output: masked,
           filedAt: this.ports.now(),
           ...(discarded && { discarded: "channel_changed" }),
         }),
@@ -844,7 +883,6 @@ export class DiscordFollowOutput {
     inputJson: string,
   ): Promise<Readonly<{
     text: string;
-    report?: FollowCaseReport;
     /** The message the card answers, so the host can show it. */
     event: FollowOutputEvent;
   }> | null> {
@@ -857,12 +895,7 @@ export class DiscordFollowOutput {
       inputJson !== JSON.stringify(await replyInput(row, saved, text))
     )
       return null;
-    const report = saved.output.caseReport;
-    return {
-      text,
-      event: saved.event,
-      ...(report !== undefined && { report }),
-    };
+    return { text, event: saved.event };
   }
 
   /** TeamApprovals routes this host-owned operation here; the ledger owns claim, restart and uncertainty. */
@@ -992,12 +1025,10 @@ export class DiscordFollowOutput {
           row.approval_id === null
             ? null
             : this.ports.ledger.get(row.approval_id);
-        const report = saved.output.caseReport;
         return {
           at: saved.event.receivedAt,
-          ...(report !== undefined && {
-            title: report.title,
-            observed: report.observed,
+          ...(saved.output.question !== undefined && {
+            question: saved.output.question,
           }),
           ...(saved.output.draftText !== undefined && {
             reply: saved.output.draftText,

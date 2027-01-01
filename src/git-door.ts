@@ -133,12 +133,9 @@ export function createGitDoor(host: GitDoorHost): GitDoor {
       body,
     };
     try {
-      if (!writing)
-        return await git.read(writer, repository, {
-          ...request,
-          signal: incoming.signal,
-        });
-      const response = await git.push(writer, repository, request);
+      const response = writing
+        ? await git.push(writer, repository, request)
+        : await git.read(writer, repository, request);
       return new Response(new Uint8Array(response.body), {
         status: response.status,
         headers: response.headers,

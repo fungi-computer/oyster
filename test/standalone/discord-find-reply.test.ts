@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   findPostedReply,
   postFollowedReply,
+  splitDiscordMessage,
 } from "../../src/channels/discord-interactions.js";
 import { followDraftTextSchema } from "../../src/channels/discord-follow-cases.js";
 
@@ -361,6 +362,32 @@ it("recovery in a shared text channel matches the reply reference, not another c
     await findPostedReply(discord(200, 200, [wrong, mine]).send, {
       ...input,
       threadId: input.parentChannelId,
+    }),
+  ).toBe("absent");
+});
+
+it("compares only outer whitespace on both sides, including every long-answer part", async () => {
+  const parts = splitDiscordMessage(
+    "First  paragraph\n\nSecond  paragraph. ".repeat(150),
+    1800,
+  );
+  expect(parts.length).toBeGreaterThan(1);
+  for (const part of parts) {
+    for (const [content, stored] of [
+      [" \n" + part + "\n ", part],
+      [part, " \n" + part + "\n "],
+    ] as const) {
+      const d = discord(200, 200, [{ ...mine, content: stored }]);
+      expect(await findPostedReply(d.send, { ...input, content })).toEqual({
+        messageId: mine.id,
+      });
+    }
+  }
+  const d = discord(200, 200, [{ ...mine, content: "First second\nThird" }]);
+  expect(
+    await findPostedReply(d.send, {
+      ...input,
+      content: " First  second\n\nThird \n",
     }),
   ).toBe("absent");
 });

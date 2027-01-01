@@ -1,8 +1,8 @@
+import { followOutputRedactor } from "../../src/channels/discord-follow-cases.js";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import { fromNodeSqlite } from "@fungi.computer/watchdog/node-sqlite";
 import { ApprovalLedger } from "@fungi.computer/approvals";
-import { followTokenLimitReport } from "../../src/channels/discord-follow-cases.js";
 import {
   DiscordFollowOutput,
   followBlockedWords,
@@ -47,6 +47,7 @@ const output = {
 function world(
   send?: FollowOutputPorts["sendReply"],
   find?: FollowOutputPorts["findReply"],
+  redact = followOutputRedactor([]),
 ) {
   const database = new DatabaseSync(":memory:");
   databases.push(database);
@@ -75,7 +76,7 @@ function world(
       ledger,
       now: () => now,
       current: () => Promise.resolve(binding),
-      redact: (text: string) => Promise.resolve(text),
+      redact,
       sendReply:
         send ??
         ((_bindingId, reply) => {
@@ -142,9 +143,9 @@ it("keeps the true token-limit reason and sends one disclosed notice per post in
   const first = await follow.portsFor(failed).recordFollowOutput({
     ...output,
     draftText: undefined,
-    caseReport: followTokenLimitReport("Infinite loading", event.receivedAt),
+    refusal: "token_limit",
   });
-  // The released reader knows these report fields, not a new strict event key.
+  // The source identity and existing disclosure remain unchanged.
   expect(
     w.database
       .prepare(
@@ -172,7 +173,7 @@ it("keeps the true token-limit reason and sends one disclosed notice per post in
       ...output,
       sourceMessageId: later.sourceMessageId,
       draftText: undefined,
-      caseReport: followTokenLimitReport("Still loading", event.receivedAt),
+      refusal: "token_limit",
     });
   expect(second.approvalId).toBeUndefined();
   expect(w.build().cases(event.bindingId)[0]?.problem).toContain("token limit");
@@ -186,7 +187,7 @@ it("keeps the true token-limit reason and sends one disclosed notice per post in
       ...output,
       sourceMessageId: tomorrow.sourceMessageId,
       draftText: undefined,
-      caseReport: followTokenLimitReport("Loading again", event.receivedAt),
+      refusal: "token_limit",
     });
   if (third.approvalId === undefined)
     throw new Error("Missing next-day approval");
@@ -214,7 +215,7 @@ it("files a token-limit notice for review without posting in Asks me first", asy
   const receipt = await follow.portsFor(event).recordFollowOutput({
     ...output,
     draftText: undefined,
-    caseReport: followTokenLimitReport("Infinite loading", event.receivedAt),
+    refusal: "token_limit",
   });
   if (receipt.approvalId === undefined)
     throw new Error("Missing review approval");
@@ -521,7 +522,7 @@ it("says in the list why a reply was not posted", async () => {
   });
 });
 
-it("stores, shows and posts the draft without its outer whitespace", async () => {
+it("stores, shows and posts the draft verbatim, including outer whitespace", async () => {
   const w = world();
   const follow = w.build();
   const { approvalId = "" } = await follow
@@ -530,11 +531,13 @@ it("stores, shows and posts the draft without its outer whitespace", async () =>
   const review = await w.ledger.review(approvalId, owner);
   if (review.kind !== "review") throw new Error("Missing review");
   expect(await follow.shown(approvalId, review.inputJson)).toMatchObject({
-    text: draftText,
+    text: "\n  " + draftText + " \n",
   });
   await answer(w, approvalId, "approve");
   await w.ledger.apply(approvalId, follow.applyHost);
-  expect(w.replies.map((reply) => reply.content)).toEqual([draftText]);
+  expect(w.replies.map((reply) => reply.content)).toEqual([
+    "\n  " + draftText + " \n",
+  ]);
 });
 
 it("does not count a reply already recorded for another message", async () => {
@@ -639,4 +642,155 @@ it("carries the forum disclosure on the first answer, retaining that choice acro
     "AI Agent: messages are sent to an AI model provider.\n\n" + draftText,
     draftText,
   ]);
+});
+
+it("reopens a report-release approval as its existing text, without posting its old metadata", async () => {
+  const w = world();
+  const { approvalId } = await filed(w);
+  // Bytes that the report writer could store; no current API writes this field.
+  const oldReport = {
+    title: "A synthetic question",
+    impact: "The caller needs an answer.",
+    observed: "A synthetic caller asked.",
+    expected: "An answer.",
+    kind: "normal",
+    state: "open",
+    reportedBy: "caller",
+    labels: [],
+    linkedCases: [],
+    owner: "unassigned",
+    note: "",
+    dueAt: event.receivedAt + 86_400_000,
+  };
+  w.database
+    .prepare(
+      "UPDATE discord_follow_output_events SET payload_json=json_set(payload_json,'$.output.caseReport',json(?))",
+    )
+    .run(JSON.stringify(oldReport));
+  const reopened = w.build();
+  const view = await w.ledger.review(approvalId, owner);
+  if (view.kind !== "review") throw Error("Missing retained approval");
+  expect(await reopened.shown(approvalId, view.inputJson)).toEqual({
+    text: draftText,
+    event,
+  });
+  await answer(w, approvalId, "approve");
+  await w.ledger.apply(approvalId, reopened.applyHost);
+  expect(w.replies.map((reply) => reply.content)).toEqual([draftText]);
+  expect(reopened.cases(event.bindingId)[0]?.state).toBe("posted");
+});
+
+it("retains the captured question beside the plain draft in Recent questions", async () => {
+  const w = world();
+  const follow = w.build();
+  await follow
+    .portsFor(event)
+    .recordFollowOutput({ ...output, question: "GM!" });
+  expect(follow.cases(event.bindingId)[0]).toMatchObject({
+    question: "GM!",
+    reply: draftText,
+    state: "waiting",
+  });
+});
+
+it("an edit drops the unfinished draft but retains its captured question", async () => {
+  const w = world();
+  w.edit({ authorityVersion: 2 });
+  const follow = w.build();
+  const receipt = await follow
+    .portsFor(event)
+    .recordFollowOutput({ ...output, question: "GM!" });
+  expect(receipt.approvalId).toBeUndefined();
+  expect(follow.cases(event.bindingId)[0]).toMatchObject({
+    question: "GM!",
+    state: "not_posted",
+  });
+  expect(follow.cases(event.bindingId)[0]?.reply).toBeUndefined();
+  expect(w.replies).toEqual([]);
+});
+
+const syntheticToken = "ghp_" + "mF8qR2vC5nT9xH3jL6pW0sK4dY7bA1eU5zN8";
+it("masks a token in the public answer and captured question before either is stored", async () => {
+  const w = world();
+  w.edit({ approval: "automatic", authorityVersion: 1 });
+  const follow = w.build();
+  const receipt = await follow.portsFor(event).recordFollowOutput({
+    ...output,
+    draftText: "Use " + syntheticToken,
+    question: "Why " + syntheticToken,
+  });
+  if (receipt.approvalId === undefined) throw new Error("Missing approval");
+  await w.ledger.apply(receipt.approvalId, follow.applyHost);
+  expect(w.replies.map((reply) => reply.content)).toEqual(["Use [REDACTED]"]);
+  expect(follow.cases(event.bindingId)[0]).toMatchObject({
+    question: "Why [REDACTED]",
+    reply: "Use [REDACTED]",
+  });
+  const row = w.database
+    .prepare("SELECT payload_json FROM discord_follow_output_events")
+    .get();
+  expect(String(row?.payload_json)).not.toContain(syntheticToken);
+});
+it.each([
+  "GM!",
+  "```js\nconsole.log(42);\n```",
+  "support@fungi.computer",
+  '{"relevant":false}',
+])("masking keeps ordinary text unchanged: %s", async (text) => {
+  const w = world();
+  w.edit({ approval: "automatic", authorityVersion: 1 });
+  const follow = w.build();
+  const receipt = await follow
+    .portsFor(event)
+    .recordFollowOutput({ ...output, draftText: text, question: text });
+  if (receipt.approvalId === undefined) throw new Error("Missing approval");
+  await w.ledger.apply(receipt.approvalId, follow.applyHost);
+  expect(w.replies.map((reply) => reply.content)).toEqual([text]);
+  expect(follow.cases(event.bindingId)[0]?.question).toBe(text);
+});
+it.each(["draft", "question"])(
+  "masking unavailable at %s posts the ordinary failure, never raw text",
+  async (failureAt) => {
+    const redact = followOutputRedactor([]);
+    const question = "Private question " + syntheticToken;
+    const w = world(undefined, undefined, async (text) => {
+      if ((failureAt === "question") === (text === question))
+        throw new Error("redaction unavailable");
+      return redact(text);
+    });
+    w.edit({ approval: "automatic", authorityVersion: 1 });
+    const follow = w.build();
+    const receipt = await follow.portsFor(event).recordFollowOutput({
+      ...output,
+      draftText: "Use " + syntheticToken,
+      question,
+    });
+    if (receipt.approvalId === undefined) throw new Error("Missing approval");
+    await w.ledger.apply(receipt.approvalId, follow.applyHost);
+    expect(w.replies.map((reply) => reply.content)).toEqual([
+      "The Agent stopped before it could answer. Ask again; if it repeats, tell its owner.",
+    ]);
+    expect(follow.cases(event.bindingId)[0]?.question).toBeUndefined();
+    const row = w.database
+      .prepare("SELECT payload_json FROM discord_follow_output_events")
+      .get();
+    expect(String(row?.payload_json)).not.toContain(syntheticToken);
+  },
+);
+
+it("turns a whitespace-only answer into the ordinary failure, never an empty post", async () => {
+  const w = world();
+  w.edit({ approval: "automatic", authorityVersion: 1 });
+  const follow = w.build();
+  const receipt = await follow
+    .portsFor(event)
+    .recordFollowOutput({ ...output, draftText: " \n\t  " });
+  if (receipt.approvalId === undefined) throw new Error("Missing approval");
+  await w.ledger.apply(receipt.approvalId, follow.applyHost);
+  expect(w.replies.map((reply) => reply.content)).toEqual([
+    "The Agent finished without a reply. Try asking again.",
+  ]);
+  expect(follow.cases(event.bindingId)[0]?.reply).toBe(
+    "The Agent finished without a reply. Try asking again.",
+  );
 });

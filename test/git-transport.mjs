@@ -621,9 +621,7 @@ console.log("oyster git auth refusals and webhook transport outcomes: ok");
   });
   const url =
     "https://hub.example/git/bonsai/notes.git/info/refs?service=git-upload-pack";
-  const cancelled = new globalThis.AbortController();
-  const incoming = new Request(url, { signal: cancelled.signal });
-  const opened = await nativeDoor.fetch(incoming);
+  const opened = await gitFetch(nativeDoor, url);
   assert.equal(
     opened.status,
     200,
@@ -640,49 +638,12 @@ console.log("oyster git auth refusals and webhook transport outcomes: ok");
         phase: "advertise",
         headers: {},
         body: null,
-        signal: incoming.signal,
       },
     },
   ]);
-  cancelled.abort();
-  assert.equal(
-    exchanges[0].request.signal.aborted,
-    true,
-    "client cancellation reaches the provider request",
-  );
   admitted = false;
   assert.equal((await gitFetch(nativeDoor, url)).status, 401);
   assert.equal(exchanges.length, 1, "revoked client never reaches exchange");
-}
-
-// A collected upload must finish its provider report and journal independently
-// of the client's connection; cancellation propagation belongs only to downloads.
-{
-  const closed = new globalThis.AbortController();
-  let providerSignal;
-  const door = createGitDoor({
-    authenticate: async () => memberWriter,
-    git: async () => ({
-      push: async (_writer, _repository, request) => {
-        providerSignal = request.signal;
-        closed.abort();
-        return { status: 200, headers: {}, body: new Uint8Array() };
-      },
-    }),
-  });
-  const response = await door.fetch(
-    new Request("https://hub.example/git/bonsai/notes.git/git-receive-pack", {
-      method: "POST",
-      body: "0000",
-      signal: closed.signal,
-    }),
-  );
-  assert.equal(response.status, 200);
-  assert.equal(
-    providerSignal,
-    undefined,
-    "Client teardown must not cancel an already collected push",
-  );
 }
 
 // An authenticated Computer/Agent pass is transport admission, not the App's

@@ -393,7 +393,13 @@ type OysterGitHost = Readonly<{
           body: Uint8Array;
         }>
       >;
-      read: Promise<Response>;
+      read: Promise<
+        Readonly<{
+          status: number;
+          headers: Readonly<Record<string, string>>;
+          body: Uint8Array;
+        }>
+      >;
       binding: GitBinding;
     }>
   >;
