@@ -1,5 +1,17 @@
 # @fungi.computer/oyster
 
+## 0.113.4
+
+### Patch Changes
+
+- Changes since 0.113.3:
+
+  - fix(hub): let people take over individual Discord forum posts
+
+- Updated dependencies
+  - @fungi.computer/ear-tag@0.3.7
+  - @fungi.computer/nacre@0.28.11
+
 ## 0.113.3
 
 ### Patch Changes

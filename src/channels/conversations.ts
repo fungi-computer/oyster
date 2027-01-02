@@ -964,6 +964,7 @@ export function createChannelConversations(
   const admit = async (
     rawEvent: InboundEvent,
     retried: boolean,
+    contextOnly = false,
   ): Promise<IntakeResult> => {
     const parsed = inboundEventSchema.parse(rawEvent);
     ensure();
@@ -1123,7 +1124,7 @@ export function createChannelConversations(
         // Intake lost a race while opening the Session. Re-read the winner,
         // including its conversation, rather than treating insert-ignore as ours.
         if (retried) throw new Error("A replayed event body was not found");
-        return await admit(rawEvent, true);
+        return await admit(rawEvent, true, contextOnly);
       }
       if (admitted !== "inserted") return { kind: "denied", reason: admitted };
     } else sessionId = priorIntake.session_id;
@@ -1158,8 +1159,11 @@ export function createChannelConversations(
     if (event.sourceRequestId !== undefined)
       meta.sourceRequestId = event.sourceRequestId;
     try {
-      // A held conversation is a person's: the event is a run-free party line.
-      if (sessionConversation(sessionId)?.handoff.state === "person") {
+      // Context-only intake and a person's held conversation are run-free party lines.
+      if (
+        contextOnly ||
+        sessionConversation(sessionId)?.handoff.state === "person"
+      ) {
         await options.door.line(sessionId, {
           requestId,
           author: "party",
@@ -1244,8 +1248,11 @@ export function createChannelConversations(
     }
   };
 
-  const receive = (rawEvent: InboundEvent): Promise<IntakeResult> =>
-    admit(rawEvent, false);
+  const receive = (
+    rawEvent: InboundEvent,
+    mode?: Readonly<{ contextOnly: boolean }>,
+  ): Promise<IntakeResult> =>
+    admit(rawEvent, false, mode?.contextOnly ?? false);
 
   const changeHandoff = (
     sessionId: string,
