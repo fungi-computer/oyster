@@ -1192,3 +1192,97 @@ export function discordChannelAction(
     } as const;
   return { kind: "question", text, echo } as const;
 }
+
+/**
+ * Close an already-authorized forum post. The caller owns connected-parent,
+ * owner-work and live-binding checks; this provider primitive adds no authority.
+ * Closing both archives and locks, which requires Discord's Manage Threads.
+ */
+export async function closeForumPost(
+  send: typeof fetch,
+  input: Readonly<{ threadId: string; botToken: string }>,
+): Promise<"closed" | "gone" | "forbidden" | "retry"> {
+  const response = await send(DISCORD_API + "/channels/" + input.threadId, {
+    method: "PATCH",
+    headers: {
+      authorization: "Bot " + input.botToken,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ archived: true, locked: true }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 403) return "forbidden";
+    return "retry";
+  }
+  const closed = z
+    .object({
+      id: z.string(),
+      thread_metadata: z.object({
+        archived: z.literal(true),
+        locked: z.literal(true),
+      }),
+    })
+    .safeParse(await response.json());
+  return closed.success && closed.data.id === input.threadId
+    ? "closed"
+    : "retry";
+}
+
+/** Metadata-only check for an owner write; it never reads messages or accepts private threads. */
+export async function checkDiscordWriteThread(
+  send: typeof fetch,
+  input: Readonly<{
+    botToken: string;
+    guildId: string;
+    parentChannelId: string;
+    threadId: string;
+    forum: boolean;
+  }>,
+): Promise<"open" | "closed" | "archived" | "gone" | "retry"> {
+  const response = await send(DISCORD_API + "/channels/" + input.threadId, {
+    method: "GET",
+    headers: { authorization: "Bot " + input.botToken },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    return [401, 403, 404].includes(response.status) ? "gone" : "retry";
+  }
+  try {
+    const parsed = z
+      .object({
+        id: discordSnowflakeSchema,
+        guild_id: discordSnowflakeSchema,
+        parent_id: discordSnowflakeSchema,
+        type: z.union([z.literal(10), z.literal(11)]),
+        thread_metadata: z.object({
+          archived: z.boolean(),
+          locked: z.boolean().optional(),
+        }),
+      })
+      .safeParse(await response.json());
+    if (!parsed.success) return "gone";
+    const thread = parsed.data;
+    if (
+      thread.id !== input.threadId ||
+      thread.guild_id !== input.guildId ||
+      thread.parent_id !== input.parentChannelId ||
+      (input.forum && thread.type !== 11)
+    )
+      return "gone";
+    if (
+      thread.thread_metadata.archived &&
+      thread.thread_metadata.locked === true
+    )
+      return "closed";
+    return thread.thread_metadata.archived ||
+      thread.thread_metadata.locked === true
+      ? "archived"
+      : "open";
+  } catch {
+    // A provider body is never an exception diagnostic; the caller owns bounded retry.
+    return "retry";
+  }
+}

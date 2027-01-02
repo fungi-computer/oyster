@@ -878,8 +878,8 @@ it("does not silence a new person in an already limited place, across restart", 
   );
 });
 
-it.each([undefined, "100000000000000016"])(
-  "posts the exact host notice with only its connected forum %s",
+it.each([undefined, "100000000000000016", "100000000000000017"])(
+  "posts a generic limit notice using only the supplied forum %s",
   async (limitHelpForumId) => {
     const w = world();
     w.edit({ approval: "automatic", authorityVersion: 1, limitHelpForumId });
@@ -902,7 +902,7 @@ it.each([undefined, "100000000000000016"])(
       "I've reached my limit for today in this channel." +
         (limitHelpForumId === undefined
           ? ""
-          : " For help with Fungi, post in <#" + limitHelpForumId + ">."),
+          : " For help, post in <#" + limitHelpForumId + ">."),
     );
   },
 );

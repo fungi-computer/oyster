@@ -323,7 +323,7 @@ call gets 1,000 ms of CPU and 50 subrequests.
 Install an App Release that `packRelease` produced with the `oyster` command:
 
 ```sh
-oyster install ./notes-release --installation-id notes
+npx @fungi.computer/oyster install ./notes-release --installation-id notes
 ```
 
 It lists what the App asks for and asks you to confirm once. Several Releases

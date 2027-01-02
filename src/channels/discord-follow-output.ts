@@ -674,7 +674,7 @@ export class DiscordFollowOutput {
             followTokenLimitNotice +
             (limitHelpForumId === undefined
               ? ""
-              : " For help with Fungi, post in <#" + limitHelpForumId + ">.");
+              : " For help, post in <#" + limitHelpForumId + ">.");
       }
       this.ports.storage.sql.exec(
         "INSERT INTO discord_follow_output_events(event_id,payload_json) VALUES (?,?) ON CONFLICT(event_id) DO NOTHING",

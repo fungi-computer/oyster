@@ -17,6 +17,8 @@ import {
   approvalButtons,
   approvalCustomId,
   postChannelMessage,
+  closeForumPost,
+  checkDiscordWriteThread,
   REPLY_ID,
   updateMessageResponse,
   discordFailureText,
@@ -1364,4 +1366,181 @@ it("proves a BYO token's app ID and signing key against Discord", async () => {
   expect(await verifyDiscordApplication(send, input)).toBe("invalid_input");
   send.mockResolvedValueOnce(new Response(null, { status: 401 }));
   expect(await verifyDiscordApplication(send, input)).toBe("invalid_input");
+});
+
+it("retains supplied text exactly through the existing nonce-backed message sender", async () => {
+  const requests: Request[] = [];
+  const send: typeof fetch = (resource, init) => {
+    requests.push(new Request(resource, init));
+    return Promise.resolve(new Response(null, { status: 200 }));
+  };
+  const supplied =
+    "  Keep my spacing.\r\n\t**verbatim** <@123456789012345678> 🌱\n\n";
+  expect(
+    await postChannelMessage(send, {
+      channelId,
+      botToken,
+      content: supplied,
+      withReply: false,
+      mentionUserId: null,
+      nonce: "owner-given-text-1",
+    }),
+  ).toBe("delivered");
+  expect(requests).toHaveLength(1);
+  const request = requests[0];
+  if (request === undefined) throw new Error("Message was not sent");
+  const body = z
+    .strictObject({
+      content: z.string(),
+      components: z.array(z.json()),
+      allowed_mentions: z.strictObject({
+        parse: z.array(z.string()),
+        users: z.array(z.string()),
+      }),
+      nonce: z.string(),
+      enforce_nonce: z.boolean(),
+    })
+    .parse(await request.json());
+  expect(body).toEqual({
+    content: supplied,
+    components: [],
+    allowed_mentions: { parse: [], users: [] },
+    nonce: "owner-given-text-1",
+    enforce_nonce: true,
+  });
+});
+
+it("closes a forum post by archiving and locking it, and confirms the returned state", async () => {
+  const requests: Request[] = [];
+  const threadId = "9234567890123456789";
+  const send: typeof fetch = (resource, init) => {
+    requests.push(new Request(resource, init));
+    return Promise.resolve(
+      Response.json({
+        id: threadId,
+        thread_metadata: { archived: true, locked: true },
+      }),
+    );
+  };
+  expect(await closeForumPost(send, { threadId, botToken })).toBe("closed");
+  expect(requests).toHaveLength(1);
+  const request = requests[0];
+  if (request === undefined) throw new Error("Close was not sent");
+  expect(request.url).toBe(
+    "https://discord.com/api/v10/channels/9234567890123456789",
+  );
+  expect(request.method).toBe("PATCH");
+  expect(await request.json()).toEqual({ archived: true, locked: true });
+});
+
+it("distinguishes a forbidden forum close from a retryable provider outage", async () => {
+  const send = vi.fn<typeof fetch>(() =>
+    Promise.resolve(new Response("omitted-provider-body", { status: 403 })),
+  );
+  expect(
+    await closeForumPost(send, { threadId: "9234567890123456789", botToken }),
+  ).toBe("forbidden");
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+describe("Discord write target metadata", () => {
+  const threadId = "9234567890123456789";
+  const target = {
+    botToken,
+    guildId,
+    parentChannelId: channelId,
+    threadId,
+    forum: true,
+  };
+  const thread = {
+    id: threadId,
+    guild_id: guildId,
+    parent_id: channelId,
+    type: 11,
+    thread_metadata: { archived: false, locked: false },
+  };
+
+  it("uses one metadata-only GET, not a second message reader", async () => {
+    const requests: Request[] = [];
+    const send: typeof fetch = (resource, init) => {
+      requests.push(new Request(resource, init));
+      return Promise.resolve(
+        Response.json({
+          ...thread,
+          name: "display only",
+          extra_provider_field: true,
+        }),
+      );
+    };
+    expect(await checkDiscordWriteThread(send, target)).toBe("open");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe("GET");
+    expect(requests[0]?.url).toBe(
+      "https://discord.com/api/v10/channels/" + threadId,
+    );
+    expect(requests[0]?.headers.get("authorization")).toBe("Bot " + botToken);
+  });
+
+  it.each([
+    [{ archived: false, locked: false }, "open"],
+    [{ archived: true, locked: false }, "archived"],
+    [{ archived: false, locked: true }, "archived"],
+    [{ archived: true, locked: true }, "closed"],
+  ] as const)(
+    "keeps archive/lock state explicit: %j -> %s",
+    async (state, expected) => {
+      const send: typeof fetch = () =>
+        Promise.resolve(Response.json({ ...thread, thread_metadata: state }));
+      expect(await checkDiscordWriteThread(send, target)).toBe(expected);
+    },
+  );
+
+  it.each([
+    { id: "8234567890123456789" },
+    { guild_id: "8234567890123456789" },
+    { parent_id: "8234567890123456789" },
+    { type: 12 },
+    { type: 10 },
+  ])(
+    "refuses an unmatched, private or non-forum thread: %j",
+    async (change) => {
+      const send: typeof fetch = () =>
+        Promise.resolve(Response.json({ ...thread, ...change }));
+      expect(await checkDiscordWriteThread(send, target)).toBe("gone");
+    },
+  );
+
+  it("accepts a public announcement thread only under a non-forum parent", async () => {
+    const send: typeof fetch = () =>
+      Promise.resolve(Response.json({ ...thread, type: 10 }));
+    expect(
+      await checkDiscordWriteThread(send, { ...target, forum: false }),
+    ).toBe("open");
+  });
+
+  it.each([
+    [401, "gone"],
+    [403, "gone"],
+    [404, "gone"],
+    [429, "retry"],
+    [503, "retry"],
+  ] as const)(
+    "keeps unavailable and inaccessible metadata distinct: %s -> %s",
+    async (status, expected) => {
+      const send: typeof fetch = () =>
+        Promise.resolve(new Response("omitted-provider-body", { status }));
+      expect(await checkDiscordWriteThread(send, target)).toBe(expected);
+    },
+  );
+
+  it("leaves an undecodable provider response retryable without exposing its body", async () => {
+    const send: typeof fetch = () => Promise.resolve(new Response("not-json"));
+    expect(await checkDiscordWriteThread(send, target)).toBe("retry");
+  });
+
+  it("does not infer an open thread from missing provider state", async () => {
+    const send: typeof fetch = () =>
+      Promise.resolve(Response.json({ id: threadId }));
+    expect(await checkDiscordWriteThread(send, target)).toBe("gone");
+  });
 });
