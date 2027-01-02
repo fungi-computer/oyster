@@ -1,5 +1,50 @@
 # @fungi.computer/oyster
 
+## 0.117.0
+
+### Minor Changes
+
+- Changes since 0.116.0:
+
+  - fix(hub): every road a member's words take, and a letter that says what it
+    is
+  - feat(hub): the member hears why, and a waiting letter is asked for again
+  - feat: a machine says what it understands, and nobody is disconnected for it
+  - feat(hub): the owner's approval lets an agent register a repository as an
+    app
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.70.0
+  - @fungi.computer/approvals@0.10.4
+  - @fungi.computer/caps@0.32.1
+  - @fungi.computer/computer@0.34.5
+  - @fungi.computer/darkroom@0.18.1
+  - @fungi.computer/knapsack@0.7.16
+  - @fungi.computer/puffball@0.32.0
+  - @fungi.computer/seam@0.4.0
+  - @fungi.computer/braid@0.11.22
+  - @fungi.computer/nacre@0.28.14
+  - @fungi.computer/parakeet@0.39.18
+  - @fungi.computer/session-wire@0.3.22
+  - @fungi.computer/shiitake@0.37.2
+  - @fungi.computer/shiitake-extensions@0.25.6
+  - @fungi.computer/workflows-wire@0.8.40
+  - @fungi.computer/computer-contract@0.9.7
+  - @fungi.computer/forage@0.10.16
+  - @fungi.computer/mycelium@0.6.60
+  - @fungi.computer/zookeeper@0.2.49
+  - @fungi.computer/cordyceps@0.6.17
+  - @fungi.computer/veil@0.18.14
+
 ## 0.116.0
 
 ### Minor Changes

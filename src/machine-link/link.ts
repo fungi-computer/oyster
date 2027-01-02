@@ -311,6 +311,19 @@ export function createMachineLink<Readback>(
     );
   };
 
+  /**
+   * What the program on this machine says it understands. A word nobody
+   * knows is ignored, and silence is an older program: a host sends it
+   * nothing new and asks its person to update Fungi there first.
+   */
+  const understands = async (): Promise<readonly string[]> => {
+    const saved = await state.storage.get(modesKey);
+    if (saved === undefined) return [];
+    return (
+      Schema.decodeUnknownSync(machineModesSchema)(saved).understands ?? []
+    );
+  };
+
   /** The same live policy at admission and again at the actual native write. */
   const admitMail = async (
     identity: MachineLinkIdentity,
@@ -431,7 +444,32 @@ export function createMachineLink<Readback>(
               };
         }
         try {
-          return await admitMail(identity, source, address.agentId, envelope);
+          const refusal = await admitMail(
+            identity,
+            source,
+            address.agentId,
+            envelope,
+          );
+          if (refusal !== undefined) return refusal;
+          // A member's own letter may have waited here for days. Ask the same
+          // door once more before it is handed over: still that member, still
+          // that channel, still this computer. If not, it is dropped with a
+          // receipt and the member hears it in the channel he wrote in.
+          const { mail: body } = mail(envelope);
+          if (
+            body.from.kind === "channel-member" &&
+            !(await authority.channelLetterAdmitted(identity, {
+              teamId: body.from.teamId,
+              bindingId: body.from.bindingId,
+              memberId: body.from.memberId,
+              agentId: address.agentId,
+            }))
+          )
+            return {
+              status: "refused",
+              receipt: machineWorkRefusalReceipt("removed"),
+            };
+          return undefined;
         } catch (cause) {
           if (
             !(cause instanceof MachineLinkRefused) ||
@@ -599,6 +637,15 @@ export function createMachineLink<Readback>(
       )
         throw new MachineLinkRefused("unavailable");
       return result.receipt;
+    },
+
+    /**
+     * What the program on this machine says it understands, for a host that
+     * must not send an older one something it would refuse for ever.
+     */
+    understands: (identity: MachineLinkIdentity) => {
+      match(machineLinkIdentitySchema.parse(identity));
+      return understands();
     },
 
     /**

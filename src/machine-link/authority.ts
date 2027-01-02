@@ -118,6 +118,23 @@ export type MachineLinkAuthority = Readonly<{
     id: MachineLinkIdentity,
     agentId: string,
   ): Promise<MachineAgentHome | null>;
+  /**
+   * Whether a member's channel letter may still reach this device: the same
+   * member, the same channel of the same Team, and this very computer. A
+   * letter may wait here for days, and everything it rested on can end while
+   * it waits, so it is asked again before the letter is handed over. An
+   * unavailable read must reject, not say false.
+   */
+  channelLetterAdmitted(
+    id: MachineLinkIdentity,
+    from: Readonly<{
+      teamId: string;
+      bindingId: string;
+      memberId: string;
+      /** The Agent this waiting letter is addressed to, not today's binding. */
+      agentId: string;
+    }>,
+  ): Promise<boolean>;
   /** False is a confirmed departure; an unavailable read must reject, not say false. */
   membersCurrent(
     id: MachineLinkIdentity,

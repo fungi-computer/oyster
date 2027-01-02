@@ -300,11 +300,14 @@ return {before, read, found, ran};`;
             assert.equal(sessions.length, 1, JSON.stringify(sessions));
             const target = recipient.session(sessions[0].sessionId);
             const snapshot = await target.read();
-            const adopted = snapshot.extensions.goal?.value?.goal;
+            const adopted =
+              snapshot.extensions["botanical-session-goal"]?.value?.goal;
             if (goal === false) assert.ok(adopted == null);
             else {
               assert.equal(adopted?.objective, goal ?? text);
-              await target.extension("goal").call("pause", {});
+              await target
+                .extension("botanical-session-goal")
+                .call("pause", {});
             }
             assert.deepEqual(
               await value(

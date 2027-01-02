@@ -99,6 +99,7 @@ function link(
   };
   const authority: Omit<MachineLinkAuthority, "deliverControlFact"> = {
     membersCurrent: () => Promise.resolve(true),
+    channelLetterAdmitted: () => Promise.resolve(true),
     admitDevice: (identity) =>
       Promise.resolve({
         ...identity,
@@ -1203,5 +1204,85 @@ await test("the receiver route refuses forged live relays and malformed disposit
     );
   } finally {
     database.close();
+  }
+});
+
+await test("a member's letter waiting on an absent computer is asked for again before it is released", async () => {
+  for (const stillHis of [true, false]) {
+    let good = true;
+    const asked: unknown[] = [];
+    const letter: PostEnvelope = {
+      key: "channel:binding:900000000000000001",
+      kind: "agentMail",
+      address: { scopeId: "team", agentId: "local" },
+      event: {
+        key: "channel:binding:900000000000000001",
+        from: {
+          kind: "channel-member",
+          teamId: "team",
+          bindingId: "binding",
+          memberId: "member",
+          memberName: "Levi",
+        },
+        to: { kind: "agent", agentId: "local" },
+        replyTo: [],
+        content: "Only for my own computer",
+        createdAt: 1,
+        meta: { workOrigin: null, workMembers: ["member"] },
+      },
+    };
+    const fixture = queuedDelivery({
+      channelLetterAdmitted: (_identity, from) => {
+        asked.push(from);
+        return Promise.resolve(good);
+      },
+      resolveTarget: (identity, caller, agentId) =>
+        Promise.resolve({
+          teamId: identity.teamId,
+          callerAgentId: caller.agentId,
+          targetAgentId: agentId,
+          actorAgentId: caller.agentId,
+          callerHome: { kind: "hosted" },
+          targetHome: {
+            kind: "machine",
+            deviceId: target.deviceId,
+            workFrom: { kind: "member", memberId: "member" },
+            approvedMode: "full-access",
+          },
+        }),
+    });
+    try {
+      // His computer is off, so the letter waits in custody.
+      const held = await fixture.machineLink.deliver(
+        target,
+        { kind: "hub", agentId: "local" },
+        "local",
+        letter,
+      );
+      assert.equal(
+        JSON.stringify(held).includes("recipient_offline"),
+        true,
+        String(stillHis),
+      );
+      assert.deepEqual(fixture.received, []);
+      // While it waits, he may take his account off that channel.
+      good = stillHis;
+      fixture.connect();
+      await fixture.machineLink.alarm();
+      // The same door is asked again, for this member, channel and computer.
+      // The letter names the Agent it was written for, and that name travels
+      // with the question: today's proof must still be for that very Agent.
+      assert.deepEqual(asked, [
+        {
+          teamId: "team",
+          bindingId: "binding",
+          memberId: "member",
+          agentId: "local",
+        },
+      ]);
+      assert.equal(fixture.received.length, stillHis ? 1 : 0, String(stillHis));
+    } finally {
+      fixture.close();
+    }
   }
 });

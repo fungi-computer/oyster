@@ -19,8 +19,8 @@ its own link would do, load the `publish-pages` skill instead.
 - **Change an App, or make a new one**: fork an App with `gitTeam`.
 - **The desktop for everyone**: fork Tourtois, only when the owner asks to
   customize their desktop.
-- **A project of their own**: push it to a project in the Team's Bonsai. Then a
-  person makes it an App, as below.
+- **A project of their own**: push it to a project in the Team's Bonsai. Then
+  make it an App, as below.
 
 ## Forks and projects
 
@@ -28,8 +28,10 @@ A `gitTeam` fork is already an App, and its repository is named after its App ID
 (`app_…`). Never call `BONSAI.apps.register` for it: publish it, run it, then
 accept it, as below.
 
-A Bonsai project becomes an App only when a person does it. No approval lets an
-Agent do it, so do not call `BONSAI.apps.register`. The Team owner does this:
+A Bonsai project becomes an App only with the Team owner's say. You may call
+`BONSAI.apps.register`: the owner gets an approval card. Approving it only
+registers the project. The owner still builds and installs it, from step 2. If
+the call is refused, do not retry. The owner can do all of it themselves:
 
 1. In **Bonsai**, open the project, then **More**, **Repository settings**.
 2. Choose **Make this an App**, then **Build and install**. That opens **App

@@ -36,10 +36,12 @@ export class StandaloneAgent extends NativeAgent {
           ? parsed.data.map((part) => part.text ?? "").join("\n")
           : parsed.data;
       const code = /```js\n([\s\S]*?)```/u.exec(text)?.[1];
-      return fauxAssistantMessage(
-        fauxToolCall("execute", { code: code ?? "return 'no program'" }),
-        { stopReason: "toolUse" },
-      );
+      // A letter the proof did not write, such as a recipient's reply, runs no
+      // tool: its result would read as the answer to the program just sent.
+      if (code === undefined) return fauxAssistantMessage("noted");
+      return fauxAssistantMessage(fauxToolCall("execute", { code }), {
+        stopReason: "toolUse",
+      });
     };
     faux.setResponses(Array.from({ length: 64 }, () => step));
     return {

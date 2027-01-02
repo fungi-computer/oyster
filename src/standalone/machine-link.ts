@@ -119,6 +119,9 @@ export function standaloneMachineLinkAuthority(
   const authority: MachineLinkAuthority = {
     // Standalone uses owner authority, not Team membership.
     membersCurrent: () => Promise.resolve(true),
+    // A standalone host has no Team channels, so no channel letter is ever
+    // admitted here; one that somehow waits is dropped on release.
+    channelLetterAdmitted: () => Promise.resolve(false),
     admitDevice: async (id) => {
       if (id.teamId !== teamId || (await liveOwner(env)) === null)
         return { live: false };
