@@ -28,6 +28,7 @@ afterEach(async () => {
  * the policy does not know (`command`). */
 type FixtureManifest = Readonly<{
   name?: string;
+  type?: "module";
   private?: boolean;
   packageManager?: string;
   keywords?: readonly string[];
@@ -161,6 +162,58 @@ it("ignores erased types and authoring imports, but retains inline and selected 
     '<script type="module">import "@fixture/dep";</script>',
   );
   expect((await resolveWorkspaceBuild(options)).steps).toEqual(backend.steps);
+});
+
+it.each(["?worker&url", "?url", "?raw"])(
+  "plans default asset imports in an ES module package (%s), leaving their contents to Vite",
+  async (suffix) => {
+    await workspace({});
+    await writeFile(
+      join(root, "apps/page/package.json"),
+      json({
+        name: "@fixture/page",
+        type: "module",
+        dependencies: { "@fixture/dep": "workspace:*" },
+        devDependencies: { vite: "8.2.2", "vite-plugin-singlefile": "2.3.3" },
+      }),
+    );
+    await writeFile(
+      join(root, "apps/page/main.ts"),
+      `import "@fixture/dep"; import asset from "./asset.ts${suffix}"; console.log(asset);`,
+    );
+    await writeFile(
+      join(root, "apps/page/asset.ts"),
+      'import "@fixture/asset-only"; export const content = 1;',
+    );
+    const build = await resolveWorkspaceBuild({
+      root,
+      entry: "apps/page/index.html",
+      projects: fixtureProjects(),
+    });
+    expect(build.steps).toEqual([
+      { kind: "typescript", config: "packages/dep/tsconfig.build.json" },
+    ]);
+  },
+);
+
+it("leaves named CSS-module imports to Vite", async () => {
+  await workspace({});
+  await writeFile(
+    join(root, "apps/page/main.ts"),
+    'import "@fixture/dep"; import { button } from "./a.module.css"; console.log(button);',
+  );
+  await writeFile(
+    join(root, "apps/page/a.module.css"),
+    ".button { color: red; }",
+  );
+  const build = await resolveWorkspaceBuild({
+    root,
+    entry: "apps/page/index.html",
+    projects: fixtureProjects(),
+  });
+  expect(build.steps).toEqual([
+    { kind: "typescript", config: "packages/dep/tsconfig.build.json" },
+  ]);
 });
 
 it.each([

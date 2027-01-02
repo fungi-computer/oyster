@@ -87,7 +87,7 @@ export const CLOUD_BROWSER_DESCRIPTIONS = Object.freeze({
     "Capture a PNG screenshot of an open session's page and save it to a Computer path; returns the saved byte count, never the bytes.",
   pdf: "Render an open session's page to PDF and save it to a Computer path; returns the saved byte count, never the bytes.",
   handoff:
-    "Pause an open session so the person can take over for a login or captcha. In a channel conversation the browser is closed and the owner is notified to take the conversation over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that. Screenshots and PDFs are not masked.",
+    "Pause an open session so the person can take over for a login or captcha. In a channel conversation the browser is closed and the owner is notified to take the conversation over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that. After Done, text the person typed can still become visible: in page addresses, in screenshots or PDFs, and in page text once its field is gone. Two tabs signed in as the initiating member are both admitted.",
   close: "End a driven session and release its lease.",
 } as const);
 

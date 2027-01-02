@@ -107,7 +107,14 @@ export async function appRuntimeImports(options: {
                 query.has("raw") ||
                 query.has("url")
               )
-                return { contents: "", loader: "empty" };
+                // URL/raw imports have default string exports, even in an
+                // ES module package. Other assets can have named exports
+                // (CSS modules, for example); leave those to Vite.
+                return {
+                  contents: "",
+                  loader:
+                    query.has("raw") || query.has("url") ? "text" : "empty",
+                };
               return undefined;
             });
           },

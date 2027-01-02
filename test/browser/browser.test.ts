@@ -558,6 +558,93 @@ it("only the requester may use the handoff, including Done", async () => {
   ).resolves.toBeNull();
 });
 
+it("admits two live-view tabs for the initiating member until either presses Done", async () => {
+  const f = fixture({ attributes: ["type", "text"] });
+  const leaseId = await open(f);
+  f.browser.handoff(owner, leaseId, "alice");
+  const viewAs = (memberId: string, teamId = owner.teamId) =>
+    liveView(
+      (action, abort) =>
+        f.browser.member(teamId, leaseId, action, abort, memberId),
+      liveViewPaths("/browser"),
+      () => undefined,
+    );
+  const first = viewAs("alice");
+  const second = viewAs("alice");
+  const input = (body: Readonly<Record<string, string>>) =>
+    new Request("https://example.test/input", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://example.test",
+        "Sec-Fetch-Site": "same-origin",
+      },
+      body: JSON.stringify(body),
+    });
+  const pages = await Promise.all([first.page(signal), second.page(signal)]);
+  expect(pages.map((response) => response.status)).toEqual([200, 200]);
+  const frames = await Promise.all([first.frame(signal), second.frame(signal)]);
+  expect(frames.map((response) => response.status)).toEqual([200, 200]);
+  const typing = await Promise.all([
+    first.input(input({ kind: "type", text: "first" }), signal),
+    second.input(input({ kind: "type", text: "second" }), signal),
+  ]);
+  expect(typing.map((response) => response.status)).toEqual([200, 200]);
+  expect(
+    f.methods.filter((method) => method === "Input.insertText"),
+  ).toHaveLength(2);
+  expect((await viewAs("bob").page(signal)).status).toBe(403);
+  expect((await viewAs("alice", "other-team").page(signal)).status).toBe(404);
+  await expect(
+    f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
+  ).rejects.toBeInstanceOf(CloudBrowserLeasePaused);
+  expect((await second.input(input({ kind: "resume" }), signal)).status).toBe(
+    200,
+  );
+  expect((await first.frame(signal)).status).toBe(404);
+  expect(
+    (await first.input(input({ kind: "type", text: "late" }), signal)).status,
+  ).toBe(404);
+  expect(
+    await f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
+  ).toMatchObject({ tree: "textbox · Sign in · [hidden]" });
+  await f.browser.call(owner, { kind: "close", leaseId }, signal);
+});
+
+it("can return a page address after Done even though the same field value is masked", async () => {
+  const address = "https://1.1.1.1/continue?code=canary";
+  const f = fixture({
+    attributes: ["type", "text"],
+    held: {
+      method: "Page.getNavigationHistory",
+      answer: Promise.resolve({
+        currentIndex: 0,
+        entries: [{ url: address, title: "Continue" }],
+      }),
+    },
+  });
+  const leaseId = await open(f);
+  f.browser.handoff(owner, leaseId, "alice");
+  await f.browser.member(
+    owner.teamId,
+    leaseId,
+    { kind: "resume" },
+    signal,
+    "alice",
+  );
+  expect(
+    await f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
+  ).toMatchObject({ tree: "textbox · Sign in · [hidden]" });
+  expect(
+    await f.browser.call(
+      owner,
+      { kind: "navigate", leaseId, url: "https://1.1.1.1/" },
+      signal,
+    ),
+  ).toMatchObject({ url: address, title: "Continue" });
+  await f.browser.call(owner, { kind: "close", leaseId }, signal);
+});
+
 it("delivers Enter and Tab down and up without recording input", async () => {
   const f = fixture();
   const leaseId = await open(f);
@@ -628,7 +715,7 @@ it("explains the same-Team refusal on every live-view route", async () => {
   }
 });
 
-it("protects Chromium values and derived names through Done and history restoration", async () => {
+it("protects Chromium fields through Done and history, but exposes an echo after field removal", async () => {
   const port = await freePort();
   const browser = await launchIsolatedChromium(chromium, [], {
     exposePorts: [port],
@@ -734,6 +821,39 @@ it("protects Chromium values and derived names through Done and history restorat
     await tab.waitForURL("https://signin.test/first");
     expect((await tab.locator("input").inputValue()) === ordinary).toBe(true);
     expect((await snapshot()).includes(ordinary)).toBe(false);
+
+    // Ordinary page text, not an address or capture: only the field disappears.
+    await tab.goto("about:blank");
+    await tab.setContent(
+      `<input oninput="document.querySelector('p').textContent = 'Confirmed ' + this.value"><p></p>`,
+    );
+    f.browser.handoff(owner, leaseId, "alice");
+    await tab.locator("input").focus();
+    const echo = crypto.randomUUID();
+    await f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "type", text: echo },
+      signal,
+      "alice",
+    );
+    expect((await tab.locator("input").inputValue()) === echo).toBe(true);
+    expect((await tab.locator("p").textContent()) === `Confirmed ${echo}`).toBe(
+      true,
+    );
+    await f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "resume" },
+      signal,
+      "alice",
+    );
+    expect((await snapshot()).includes(echo)).toBe(false);
+    await tab.locator("input").evaluate((field) => field.remove());
+    expect(tab.url()).toBe("about:blank");
+    const afterRemoval = await snapshot();
+    expect(afterRemoval.includes("StaticText")).toBe(true);
+    expect(afterRemoval.includes(`Confirmed ${echo}`)).toBe(true);
     await f.browser.call(owner, { kind: "close", leaseId }, signal);
   } finally {
     await browser.close();

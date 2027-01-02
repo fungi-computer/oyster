@@ -29,6 +29,7 @@ import {
   openVoiceLibrary,
   type VoicePort,
   readHostReference,
+  readGuideVideoReference,
   removeMediaIfWritten,
   referenceFilename,
   estimateMediaModel,
@@ -379,7 +380,7 @@ function standaloneMediaService(
       ? undefined
       : createImagesReferenceFitter(env.IMAGES);
   const readWorkspaceReference = (
-    kind: "image" | "audio",
+    kind: "image" | "audio" | "video",
     reference: MediaReference,
   ) =>
     readHostReference({
@@ -415,10 +416,14 @@ function standaloneMediaService(
       : {
           ...destination,
           readReference: async (reference, model) => ({
-            ...(await fit(
-              await readWorkspaceReference("image", reference),
-              model,
-            )),
+            ...(reference.role === "guide-video"
+              ? await readGuideVideoReference(
+                  await readWorkspaceReference("video", reference),
+                )
+              : await fit(
+                  await readWorkspaceReference("image", reference),
+                  model,
+                )),
             filename: referenceFilename(reference),
           }),
         };
@@ -564,6 +569,12 @@ export async function dispatchMediaBinding(
       workspace.computerId,
       "assemble",
     );
+  } else if (
+    input.input.kind !== "audio" &&
+    input.input.spendLimitMilliunits !== undefined
+  ) {
+    // Without a price of its own this host cannot keep to one, so nothing runs.
+    response = Response.json({ error: "unavailable" }, { status: 503 });
   } else {
     const body = mediaBindingRequest(input.input, workspace.computerId);
     const generated = await service.request("/generate", {

@@ -128,6 +128,42 @@ it("keeps ordinary labels useful inside the work budgets", async () => {
   });
 });
 
+it.each([false, true])(
+  "masks an address that repeats a protected field, not ordinary links (mask=%s)",
+  async (mask) => {
+    const f = fixture([
+      {
+        role: { value: "link" },
+        name: { value: "https://example.test/continue?code=private-canary" },
+      },
+      {
+        role: { value: "link" },
+        name: { value: "https://example.test/help" },
+      },
+      {
+        role: { value: "textbox" },
+        name: { value: "Code" },
+        value: { value: "private-canary" },
+      },
+    ]);
+    expect(await f.snapshot(mask)).toEqual({
+      leaseId: "lease",
+      tree: "link · [hidden]\nlink · https://example.test/help\ntextbox · Code · [hidden]",
+      truncated: false,
+    });
+  },
+);
+
+it("cannot infer a protected value from a page address after the field is gone", async () => {
+  const address = "https://example.test/continue?code=private-canary";
+  const f = fixture([{ role: { value: "link" }, name: { value: address } }]);
+  expect(await f.snapshot()).toEqual({
+    leaseId: "lease",
+    tree: `link · ${address}`,
+    truncated: false,
+  });
+});
+
 it("bounds DOM inspections before Done without exposing earlier labels", async () => {
   const f = fixture([
     { role: { value: "button" }, name: { value: "secret-599" } },
