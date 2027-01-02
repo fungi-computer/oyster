@@ -1,5 +1,37 @@
 # @fungi.computer/oyster
 
+## 0.113.3
+
+### Patch Changes
+
+- Changes since 0.113.2:
+
+  - fix(oyster): the modes reader keeps the words it knows and drops the rest
+  - fix(agents): keep owner patch tools out of stranger prompts
+  - fix(agents): let Computer programs write their files
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/mycelium@0.6.57
+  - @fungi.computer/parakeet@0.39.15
+  - @fungi.computer/seam@0.3.3
+  - @fungi.computer/session-wire@0.3.19
+  - @fungi.computer/shiitake-extensions@0.25.3
+  - @fungi.computer/shiitake@0.36.18
+  - @fungi.computer/braid@0.11.19
+  - @fungi.computer/knapsack@0.7.13
+  - @fungi.computer/veil@0.18.11
+  - @fungi.computer/computer@0.34.1
+  - @fungi.computer/zookeeper@0.2.46
+  - @fungi.computer/workflows-wire@0.8.37
+  - @fungi.computer/computer-contract@0.9.4
+  - @fungi.computer/darkroom@0.17.23
+  - @fungi.computer/cordyceps@0.6.13
+
 ## 0.113.2
 
 ### Patch Changes

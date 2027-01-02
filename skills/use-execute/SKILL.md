@@ -28,7 +28,11 @@ If discovery does not return it, you do not have it. Say so.
   `Promise.all`.
 - Read files inside `execute` through the Computer's `files.list` and
   `files.read`. A Computer name with dashes is spelled with underscores.
-- Create and edit files with the `apply_patch` tool, outside `execute`.
+- For text you write or edit yourself, use the direct `apply_patch` tool outside
+  `execute`.
+- Programs you run on a Computer, including git clone, builds, ffmpeg, scripts
+  and touch, may create and change files normally under the permissions and
+  approvals for those commands.
 - Keep large bytes out of your results. Tools that make files take a path on a
   Computer; look at a saved image with `images.view`.
 

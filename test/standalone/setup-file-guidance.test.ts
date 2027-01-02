@@ -77,14 +77,22 @@ describe("run 6 developer file-writing guidance", () => {
     expect(received).toEqual([run6Developer.patch]);
   });
 
-  it("keeps file writing on apply_patch, even after a failed patch, and never on a shell", () => {
+  it("keeps authored text on apply_patch, even after a failed patch, without banning program output", () => {
     expect(text).toContain(
-      "Files are only ever written with `apply_patch`: never `cat >`, `printf >`, `tee`, `echo >` or a heredoc",
+      "Text you write or edit yourself goes through direct `apply_patch`: never `cat >`, `printf >`, `tee`, `echo >` or a heredoc",
     );
     expect(text).toContain(
       "If `apply_patch` fails, read its error, fix the patch",
     );
     expect(text).toContain("end with `*** End Patch` on its own last line");
+    const executeGuide =
+      platformSkillFiles.find(({ path }) => path === "use-execute/SKILL.md")
+        ?.content ?? "";
+    for (const guide of [text, executeGuide.replace(/\s+/gu, " ")]) {
+      expect(guide).toContain(
+        "Programs you run on a Computer, including git clone, builds, ffmpeg, scripts and touch, may create and change files normally under the permissions and approvals for those commands.",
+      );
+    }
   });
 
   it("sends a person's files to Upload in Inkcap, never to the chat's picture button", () => {

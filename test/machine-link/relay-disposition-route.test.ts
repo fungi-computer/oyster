@@ -1013,6 +1013,91 @@ await test("the Hub's link holds a linked Agent to the mode a person approved", 
   }
 });
 
+await test("a machine's report is taken whole when it says words this Hub has never read", async () => {
+  installAutoResponsePair();
+  const { socket, answers } = liveSocket();
+  const sockets = [socket];
+  const { database, machineLink } = link(
+    {
+      resolveTarget: (identity, caller, agentId) =>
+        Promise.resolve({
+          teamId: identity.teamId,
+          callerAgentId: caller.agentId,
+          targetAgentId: agentId,
+          actorAgentId: caller.agentId,
+          callerHome: { kind: "hosted" },
+          targetHome: {
+            kind: "machine",
+            deviceId: target.deviceId,
+            workFrom: { kind: "member", memberId: "member" },
+            approvedMode: "workspace",
+          },
+        }),
+    },
+    sockets,
+  );
+  let sent = 0;
+  const report = async (key: string, event: Schema.Json) => {
+    sockets.splice(0, 1, socket);
+    await machineLink.webSocketMessage(
+      socket,
+      JSON.stringify({
+        type: "post",
+        envelope: { key, kind: "machineModes", address: target, event },
+      }),
+    );
+    // The computer is off for the work itself, so only the link can refuse it.
+    sockets.length = 0;
+  };
+  const outcome = async () => {
+    sent += 1;
+    const work = workFor({ workOrigin: null, workMembers: ["member"] });
+    const key = `work-${String(sent)}`;
+    const result = await machineLink.deliver(
+      target,
+      { kind: "hosted", agentId: "hosted" },
+      "local",
+      { ...work, key, event: { ...Object(work.event), key } },
+    );
+    return Schema.decodeUnknownSync(
+      Schema.Struct({
+        receipt: Schema.Struct({
+          refused: Schema.optionalKey(Schema.String),
+          status: Schema.optionalKey(Schema.String),
+        }),
+      }),
+    )(result).receipt;
+  };
+  try {
+    sockets.length = 0;
+    // A program newer than this Hub names what it understands. The words it
+    // knows are kept, a word from a later release is dropped, and the modes in
+    // the same report are written down as if nothing unusual had arrived.
+    await report("modes-understands", {
+      agents: [{ agentId: "local", mode: "full-access" }],
+      understands: ["channel-member", "a-word-from-a-later-release"],
+      // A whole field a later release adds, which this reader never reads.
+      spokenFor: [{ agentId: "local", memberId: "member" }],
+    });
+    assert.deepEqual(answers, ["accepted"]);
+    assert.deepEqual(
+      await outcome(),
+      { refused: "wider_mode" },
+      "the report arrived with it",
+    );
+    // Strictness that matters is untouched: a mode the protocol does not have
+    // is still refused, whatever else the report says it understands.
+    await report("modes-bad-mode", {
+      agents: [{ agentId: "local", mode: "root" }],
+      understands: ["channel-member"],
+    });
+    assert.equal(answers.length, 1, "a wrong mode is still refused");
+    assert.deepEqual(await outcome(), { refused: "wider_mode" });
+  } finally {
+    database.close();
+  }
+});
+
 await test("the receiver route accepts one staged reply and refuses its duplicate", async () => {
   installAutoResponsePair();
   const { database, machineLink } = link();

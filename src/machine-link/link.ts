@@ -218,11 +218,13 @@ export function createMachineLink<Readback>(
         receipt: machineDirectoryOf(await authority.directory(identity)),
       };
     if (envelope.kind === "machineModes") {
+      // Every field this reader knows stays strict: a mode it does not know is
+      // still refused. A word it has never heard of is dropped instead, so a
+      // program newer than this Hub is never refused for ever, and only the
+      // words read here are written down.
       await state.storage.put(
         modesKey,
-        Schema.decodeUnknownSync(machineModesSchema, {
-          onExcessProperty: "error",
-        })(envelope.event),
+        Schema.decodeUnknownSync(machineModesSchema)(envelope.event),
       );
       return "accepted";
     }

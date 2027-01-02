@@ -327,17 +327,22 @@ finished; keep it active while any required offer is pending.
    or do you make things like this often?" End your turn. Skip the question when
    they already told you.
 
-   For files on Home, group several in one direct `apply_patch` tool call with
-   Add File blocks and Home-relative paths. Send the patch as tool data, keeping
-   HTML, JavaScript backticks and `${...}` out of JavaScript source strings.
-   This is a direct tool call, outside `execute`; never shell heredocs inside
-   `execute`. Files are only ever written with `apply_patch`: never `cat >`,
-   `printf >`, `tee`, `echo >` or a heredoc (`<<'EOF'`) through `execute`,
-   `bash` or `exec`, not even as a fallback. If `apply_patch` fails, read its
-   error, fix the patch (it must start with `*** Begin Patch`, give every file
-   line a leading `+`, and end with `*** End Patch` on its own last line) and
-   call `apply_patch` again. If this tool is unavailable, say file writing is
-   blocked and continue to the offers in step 5.
+   For text you write on Home, group several in one direct `apply_patch` tool
+   call with Add File blocks and Home-relative paths. Send the patch as tool
+   data, keeping HTML, JavaScript backticks and `${...}` out of JavaScript
+   source strings. This is a direct tool call, outside `execute`; never shell
+   heredocs inside `execute`. Text you write or edit yourself goes through
+   direct `apply_patch`: never `cat >`, `printf >`, `tee`, `echo >` or a heredoc
+   (`<<'EOF'`) through `execute`, `bash` or `exec`, not even as a fallback. If
+   `apply_patch` fails, read its error, fix the patch (it must start with
+   `*** Begin Patch`, give every file line a leading `+`, and end with
+   `*** End Patch` on its own last line) and call `apply_patch` again. If this
+   tool is unavailable, say writing your own text is blocked and continue to the
+   offers in step 5.
+
+   Programs you run on a Computer, including git clone, builds, ffmpeg, scripts
+   and touch, may create and change files normally under the permissions and
+   approvals for those commands.
 
    - Their code. Get it onto your Computer.
      - A public repo: `git clone` into `/workspace/<repo>`.
