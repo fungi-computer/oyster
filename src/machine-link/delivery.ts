@@ -50,6 +50,14 @@ export function createHomeAwareAgentMailNamespace(options: {
         const senderMatches =
           mail.from.kind === "agent" &&
           mail.from.agentId === options.sender.agentId;
+        // A member's own letter from a channel of this Team: no Agent sends
+        // it, and it answers nothing.
+        const channelMemberMatches =
+          mail.from.kind === "channel-member" &&
+          options.sender.agentId === mail.to.agentId &&
+          mail.from.teamId === options.sender.teamId &&
+          mail.replyTo.length === 0 &&
+          mail.reply === undefined;
         const systemOfflineDisposition =
           mail.from.kind === "system" &&
           mail.reply?.outcome === "undeliverable" &&
@@ -60,7 +68,7 @@ export function createHomeAwareAgentMailNamespace(options: {
           address.scopeId !== options.sender.teamId ||
           address.agentId !== agentId ||
           mail.to.agentId !== agentId ||
-          (!senderMatches && !systemOfflineDisposition)
+          (!senderMatches && !channelMemberMatches && !systemOfflineDisposition)
         )
           return "refused";
         const projected = await options.home(agentId);

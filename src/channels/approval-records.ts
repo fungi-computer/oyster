@@ -75,6 +75,53 @@ export class ApprovalChannelRecords {
         };
   }
 
+  /**
+   * Re-admit the same credit-denied record before its explicit retry. The ledger
+   * calls this inside its answer transaction; retained bindings become occupied
+   * by the approved state in that transaction, never by a new reservation owner.
+   */
+  retryAdmission(
+    recordId: string,
+    now: number,
+  ): ApprovalAdmissionRefusal | null {
+    const creditDenied =
+      this.storage.sql
+        .exec(
+          "SELECT record_id FROM approval_records WHERE record_id=? AND json_extract(record_json,'$.state')='denied' AND json_extract(record_json,'$.refusalCode')='credit_required' LIMIT 1",
+          recordId,
+        )
+        .toArray().length === 1;
+    if (!creditDenied)
+      throw new Error("Retry admission requires an existing credit refusal");
+    const bindings = this.storage.sql
+      .exec(
+        "SELECT binding_id FROM approval_channel_records WHERE record_id=? UNION SELECT binding_id FROM approval_channel_quotas WHERE record_id=?",
+        recordId,
+        recordId,
+      )
+      .toArray()
+      .map((row) => bindingRow.parse(row).binding_id);
+    // A denied result that is still owed already occupies one place in each
+    // retained binding. Count other work, not the same place twice.
+    const ownPlace = this.storage.sql
+      .exec(
+        "SELECT record_id FROM approval_deliveries WHERE record_id=? AND state='owed' LIMIT 1",
+        recordId,
+      )
+      .toArray().length;
+    for (const binding of bindings) {
+      const occupied = this.open(binding, now);
+      if (occupied < ownPlace)
+        throw new Error("Retry binding lost its owed result");
+      if (occupied - ownPlace >= MAX_PENDING_CHANNEL_APPROVALS)
+        return {
+          refusalCode: "channel_approval_limit",
+          refusalDetail: CHANNEL_APPROVAL_LIMIT_MESSAGE,
+        };
+    }
+    return null;
+  }
+
   /** Reserve all causes atomically; an already-held slot survives an identical replay. */
   reserve(
     recordId: string,

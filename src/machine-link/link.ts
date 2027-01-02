@@ -185,8 +185,10 @@ export function createMachineLink<Readback>(
       facts.actorAgentId !== (requesterAgentId ?? caller.agentId)
     )
       throw new MachineLinkRefused("actor_not_allowed");
-    if (caller.kind === "hosted") {
-      if (facts.callerHome.kind !== "hosted")
+    if (caller.kind === "hosted" || caller.kind === "hub") {
+      // The Hub authors a channel letter for an Agent that lives on a machine,
+      // so only a hosted caller must live on the Hub.
+      if (caller.kind === "hosted" && facts.callerHome.kind !== "hosted")
         throw new MachineLinkRefused("actor_not_allowed");
       return facts;
     }
@@ -334,7 +336,10 @@ export function createMachineLink<Readback>(
     if (
       !machineAnswersOwnWork(body) &&
       first.targetHome.kind === "machine" &&
-      first.targetHome.workFrom?.kind !== "owner"
+      // A channel letter is checked against its Team's members every time,
+      // whatever the link says about who may send.
+      (body.from.kind === "channel-member" ||
+        first.targetHome.workFrom?.kind !== "owner")
     ) {
       const members = Schema.decodeUnknownOption(
         Schema.Struct({
@@ -365,6 +370,15 @@ export function createMachineLink<Readback>(
       !(
         (body.from.kind === "agent" &&
           body.from.agentId === facts.callerAgentId) ||
+        // A member writing in their own channel of this very Team. A machine
+        // may never claim it: this sender is stated by the Hub, so only a
+        // caller on the Hub can carry it. Whether the link is theirs is
+        // machineWorkRefusal's question and the machine's own.
+        (body.from.kind === "channel-member" &&
+          caller.kind === "hub" &&
+          body.from.teamId === facts.teamId &&
+          body.replyTo.length === 0 &&
+          body.reply === undefined) ||
         (body.from.kind === "system" &&
           body.reply?.outcome === "undeliverable" &&
           body.reply.reason === "recipient_offline")

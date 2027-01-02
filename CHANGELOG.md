@@ -1,5 +1,56 @@
 # @fungi.computer/oyster
 
+## 0.114.0
+
+### Minor Changes
+
+- Changes since 0.113.4:
+
+  - fix(oyster): a caller kind for the Hub itself, and both gates demand it
+  - fix: the review's seven on the receiving side
+  - feat(oyster): the relay carries a member's own channel letter
+  - fix(browser): refuse an Agent read that a handoff overtook
+  - fix(browser): keep sign-in typing private in a browser handoff
+  - fix: keep credit refusals truthful and explicitly retryable
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/agar@0.69.3
+  - @fungi.computer/approvals@0.10.3
+  - @fungi.computer/bird-dog@0.4.0
+  - @fungi.computer/cairn@0.1.4
+  - @fungi.computer/darkroom@0.17.24
+  - @fungi.computer/parakeet@0.39.16
+  - @fungi.computer/shiitake@0.37.0
+  - @fungi.computer/braid@0.11.20
+  - @fungi.computer/computer@0.34.2
+  - @fungi.computer/knapsack@0.7.14
+  - @fungi.computer/nacre@0.28.12
+  - @fungi.computer/session-wire@0.3.20
+  - @fungi.computer/shiitake-extensions@0.25.4
+  - @fungi.computer/workflows-wire@0.8.38
+  - @fungi.computer/carrier@0.6.1
+  - @fungi.computer/computer-contract@0.9.5
+  - @fungi.computer/cordyceps@0.6.14
+  - @fungi.computer/ear-tag@0.3.8
+  - @fungi.computer/mycelium@0.6.58
+  - @fungi.computer/puffball@0.31.2
+  - @fungi.computer/sprite@0.2.8
+  - @fungi.computer/veil@0.18.12
+  - @fungi.computer/watchdog@0.6.1
+  - @fungi.computer/zookeeper@0.2.47
+  - @fungi.computer/seam@0.3.4
+  - @fungi.computer/forage@0.10.14
+  - @fungi.computer/caps@0.31.0
+  - @fungi.computer/sprite-zdog@0.4.1
+
 ## 0.113.4
 
 ### Patch Changes

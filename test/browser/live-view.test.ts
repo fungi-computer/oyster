@@ -21,7 +21,12 @@ function recordingDoor(frame: Uint8Array | null = new Uint8Array([1, 2, 3])) {
       actions.push(action);
       return Promise.resolve(
         action.kind === "screenshot" && frame !== null
-          ? { leaseId: "lease_1", bytes: frame, contentType: "image/png" }
+          ? {
+              leaseId: "lease_1",
+              bytes: frame,
+              hideInput: true,
+              contentType: "image/png",
+            }
           : null,
       );
     },
@@ -46,7 +51,7 @@ const post = (body: Readonly<Record<string, string | number>>) =>
 describe("the shared cloud-browser live view", () => {
   it("serves a page whose fetches are same-origin paths with no bearer or CDP URL", async () => {
     const { door } = recordingDoor();
-    const response = liveView(door, paths, () => undefined).page();
+    const response = await liveView(door, paths, () => undefined).page(signal);
     const html = await response.text();
     expect(response.headers.get("content-type")).toContain("text/html");
     expect(response.headers.get("content-security-policy")).toBe(
@@ -90,7 +95,7 @@ describe("the shared cloud-browser live view", () => {
   ])("refuses %s without reaching the lease", async (_label, body) => {
     const { door, actions } = recordingDoor();
     const reports: unknown[] = [];
-    const view = liveView(door, paths, (_event, cause) => reports.push(cause));
+    const view = liveView(door, paths, (event) => reports.push(event));
     expect((await view.input(request(body), signal)).status).toBe(400);
     expect(actions).toEqual([]);
     expect(reports).toHaveLength(body === "{" ? 1 : 0);
@@ -170,7 +175,8 @@ describe("cloudBrowser.handoff", () => {
             provider: "closed",
           });
         },
-        handoff: (_owner, leaseId) => {
+        handoff: (_owner, leaseId, memberId) => {
+          expect(memberId).toBe("alice");
           paused.push(leaseId);
           return Promise.resolve();
         },
@@ -179,7 +185,10 @@ describe("cloudBrowser.handoff", () => {
       saveFile: null,
       handoff: ports,
     });
-    const session = { sessionId: "session-a" };
+    const session = {
+      sessionId: "session-a",
+      meta: { author: { kind: "member", id: "alice", name: "Alice" } },
+    };
     const acquired = await source.acquire({
       signal,
       invalidate: () => undefined,
@@ -345,3 +354,38 @@ it.each([false, true])(
     expect(closed).toEqual(opened);
   },
 );
+
+it("starts masked and keeps a manual hidden control for remote sign-in", async () => {
+  const { door } = recordingDoor();
+  const page = await liveView(door, paths, () => undefined).page(signal);
+  const html = await page.text();
+  expect(html).toContain('id="text" type="password"');
+  expect(html).toContain('id="hidden"');
+  expect(html).toContain('response.headers.get("x-hide-input")');
+});
+
+it("admits only the five sign-in keys", async () => {
+  const { door, actions } = recordingDoor();
+  const view = liveView(door, paths, () => undefined);
+  for (const key of ["Enter", "Tab", "Shift+Tab", "Backspace", "Escape"]) {
+    expect(
+      (await view.input(post({ kind: "press", key }), signal)).status,
+    ).toBe(200);
+    expect(actions.at(-1)).toEqual({ kind: "press", key });
+  }
+  expect(
+    (await view.input(post({ kind: "press", key: "F12" }), signal)).status,
+  ).toBe(400);
+});
+
+it("keeps typed data and parser diagnostics out of events and replies", async () => {
+  const { door } = recordingDoor();
+  const events: unknown[] = [];
+  const view = liveView(door, paths, (...args) => events.push(args));
+  const secret = "private-canary";
+  for (const req of [post({ kind: "type", text: secret }), request(secret)]) {
+    const response = await view.input(req, signal);
+    expect(await response.text()).not.toContain(secret);
+  }
+  expect(events).toEqual([["input_body_unavailable"]]);
+});

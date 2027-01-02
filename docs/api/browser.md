@@ -666,6 +666,13 @@ internal to this directory.
 ```ts
 type BrowserMemberAction =
   | Readonly<{
+      kind: "view";
+    }>
+  | Readonly<{
+      kind: "press";
+      key: "Enter" | "Tab" | "Shift+Tab" | "Backspace" | "Escape";
+    }>
+  | Readonly<{
       kind: "screenshot";
     }>
   | Readonly<{
@@ -702,8 +709,14 @@ type Browser = Readonly<{
     signal,
     onCapacityWait?,
   ) => Promise<CloudBrowserOperationResult>;
-  handoff: (owner, leaseId) => void;
-  member: (teamId, leaseId, action, signal) => Promise<BinaryResult | null>;
+  handoff: (owner, leaseId, memberId) => void;
+  member: (
+    teamId,
+    leaseId,
+    action,
+    signal,
+    memberId,
+  ) => Promise<(BinaryResult & object) | null>;
 }>;
 ```
 
@@ -755,7 +768,7 @@ type AgentBrowserDoor = Readonly<{
     signal,
     onCapacityWait?,
   ) => Promise<CloudBrowserOperationResult>;
-  handoff: (owner, leaseId) => Promise<void>;
+  handoff: (owner, leaseId, memberId) => Promise<void>;
 }>;
 ```
 
@@ -847,20 +860,14 @@ type LeaseOwner = Readonly<{
 }>;
 ```
 
-The one place that binds a cloud-browser lease to the (teamId, agentId,
-sessionId) that opened it, times idle leases out, and remembers why the host
-closed one so its owner is told. The provider (`sessions.ts`) only knows CDP
-connections; it has no idea which Team or Session owns one. This registry is
-in-process (one Hub instance): see the report for why a durable, cross-instance
-counter (the `TeamDO`-backed shape Computer admission uses) is the better home
-for this long-term.
+The Agent Session that opened a lease.
 
 ---
 
 ### LiveViewDoor
 
 ```ts
-type LiveViewDoor = (action, signal) => Promise<BinaryResult | null>;
+type LiveViewDoor = (action, signal) => ReturnType<Browser["member"]>;
 ```
 
 One admitted viewer's door into one lease: `Browser.member` already bound to it.
@@ -874,7 +881,7 @@ One admitted viewer's door into one lease: `Browser.member` already bound to it.
 
 #### Returns
 
-`Promise`\<[`BinaryResult`](#binaryresult) \| `null`\>
+`ReturnType`\<[`Browser`](#browser)\[`"member"`\]\>
 
 ---
 
@@ -896,7 +903,7 @@ The three paths a host serves for one lease, relative to its own origin.
 
 ```ts
 type LiveView = Readonly<{
-  page: () => Response;
+  page: (signal) => Promise<Response>;
   frame: (signal) => Promise<Response>;
   input: (request, signal) => Promise<Response>;
 }>;
@@ -1274,7 +1281,7 @@ const CLOUD_BROWSER_DESCRIPTIONS: Readonly<{
   scroll: "Scroll an open session's page by a pixel delta.";
   screenshot: "Capture a PNG screenshot of an open session's page and save it to a Computer path; returns the saved byte count, never the bytes.";
   pdf: "Render an open session's page to PDF and save it to a Computer path; returns the saved byte count, never the bytes.";
-  handoff: "Pause an open session so the person can take over for a login or captcha. In a channel conversation the browser is closed and the owner is notified to take the conversation over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that.";
+  handoff: "Pause an open session so the person can take over for a login or captcha. In a channel conversation the browser is closed and the owner is notified to take the conversation over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that. Screenshots and PDFs are not masked.";
   close: "End a driven session and release its lease.";
 }>;
 ```
@@ -1566,8 +1573,8 @@ The host-relative paths for a lease whose live view is served under `base`.
 function liveView(door, paths, report): LiveView;
 ```
 
-Build the handlers for one admitted viewer and lease. `report` receives a
-request body that did not decode, so the host can log it with its own sink.
+Build the handlers for one admitted viewer and lease. `report` receives a closed
+event code only. Parser errors can contain fragments of typed text.
 
 #### Parameters
 
@@ -1575,7 +1582,7 @@ request body that did not decode, so the host can log it with its own sink.
 | --------- | --------------------------------- |
 | `door`    | [`LiveViewDoor`](#liveviewdoor)   |
 | `paths`   | [`LiveViewPaths`](#liveviewpaths) |
-| `report`  | (`event`, `cause`) => `void`      |
+| `report`  | (`event`) => `void`               |
 
 #### Returns
 

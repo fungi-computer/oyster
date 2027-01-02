@@ -125,15 +125,21 @@ describe("provider teardown stays owned until the provider confirms it", () => {
         const { leaseId } = openSchema.parse(
           await browser.call(owner, { kind: "open", url: null }, signal),
         );
-        if (door === "member") browser.handoff(owner, leaseId);
+        if (door === "member") browser.handoff(owner, leaseId, null);
         clock = 30_001;
         if (door === "handoff")
           expect(() => {
-            browser.handoff(owner, leaseId);
+            browser.handoff(owner, leaseId, null);
           }).toThrow(CloudBrowserLeaseNotFound);
         else
           await expect(
-            browser.member(owner.teamId, leaseId, { kind: "resume" }, signal),
+            browser.member(
+              owner.teamId,
+              leaseId,
+              { kind: "resume" },
+              signal,
+              null,
+            ),
           ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
 
         await expect(

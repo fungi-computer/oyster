@@ -57,7 +57,27 @@ export const machineLinkCallerSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("hosted"), agentId: id }),
   z.strictObject({ kind: z.literal("device"), deviceId: id, agentId: id }),
 ]);
-export type MachineLinkCaller = z.infer<typeof machineLinkCallerSchema>;
+
+/**
+ * The Hub itself, for mail the Hub authors rather than carries: a channel
+ * letter of a member. It is deliberately absent from the caller schema every
+ * request is read with, so no Agent, App, device or other machine can ever
+ * ask to be it. Only the Hub own code path makes one, with hubCaller.
+ */
+export const machineLinkHubCallerSchema = z.strictObject({
+  kind: z.literal("hub"),
+  agentId: id,
+});
+export type MachineLinkHubCaller = z.infer<typeof machineLinkHubCallerSchema>;
+
+/** The Hub naming itself as the author of one Agent mail. */
+export function hubCaller(agentId: string): MachineLinkHubCaller {
+  return machineLinkHubCallerSchema.parse({ kind: "hub", agentId });
+}
+
+/** Who asked, as the Hub knows it: a request caller, or the Hub itself. */
+export type MachineLinkCaller =
+  z.infer<typeof machineLinkCallerSchema> | MachineLinkHubCaller;
 
 export const machineLinkFenceFactSchema = z.strictObject({
   teamId: id,

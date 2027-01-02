@@ -1,12 +1,12 @@
 import { parse as parseContentType } from "content-type";
 import { z } from "zod";
-import type { BrowserMemberAction } from "./browser.js";
+import type { Browser, BrowserMemberAction } from "./browser.js";
 import {
   CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
   CloudBrowserUnavailable,
 } from "./errors.js";
-import type { BinaryResult } from "./operations.js";
+import { HandoffDenied } from "./lease-registry.js";
 
 /**
  * The person's live view of a paused cloud-browser lease, shared by both
@@ -22,7 +22,7 @@ import type { BinaryResult } from "./operations.js";
 export type LiveViewDoor = (
   action: BrowserMemberAction,
   signal: AbortSignal,
-) => Promise<BinaryResult | null>;
+) => ReturnType<Browser["member"]>;
 
 /** The three paths a host serves for one lease, relative to its own origin. */
 export type LiveViewPaths = Readonly<{
@@ -43,8 +43,9 @@ export function liveViewPaths(base: string): LiveViewPaths {
   };
 }
 
+const keys = ["Enter", "Tab", "Shift+Tab", "Backspace", "Escape"] as const;
 const actionSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("screenshot") }),
+  z.strictObject({ kind: z.literal("press"), key: z.enum(keys) }),
   z.strictObject({
     kind: z.literal("click"),
     x: z.number().int().min(0).max(20_000),
@@ -59,7 +60,13 @@ const actionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("resume") }),
 ]);
 
-/** 402 tells the page why its browser is gone; the rest may still recover. */
+function refusal(error: HandoffDenied) {
+  return new Response(error.message, {
+    status: 403,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 function failureStatus(cause: unknown): 402 | 404 | 502 | 503 {
   if (cause instanceof CloudBrowserCreditDenied) return 402;
   if (cause instanceof CloudBrowserLeaseNotFound) return 404;
@@ -76,7 +83,7 @@ function json(body: Reply, status: number): Response {
 /** The handlers for one lease's view, frame and input routes. */
 export type LiveView = Readonly<{
   /** The HTML page a member opens to watch and steer the lease. */
-  page: () => Response;
+  page: (signal: AbortSignal) => Promise<Response>;
   /** The current screenshot of the lease's page. */
   frame: (signal: AbortSignal) => Promise<Response>;
   /** Applies the member's click or typing and answers whether it was accepted. */
@@ -85,16 +92,27 @@ export type LiveView = Readonly<{
 
 /**
  * Build the handlers for one admitted viewer and lease. `report` receives a
- * request body that did not decode, so the host can log it with its own sink.
+ * closed event code only. Parser errors can contain fragments of typed text.
  */
 export function liveView(
   door: LiveViewDoor,
   paths: LiveViewPaths,
-  report: (event: "input_body_unavailable", cause: unknown) => void,
+  report: (event: "input_body_unavailable") => void,
 ): LiveView {
   return {
-    page: () =>
-      new Response(viewPage(paths), {
+    page: async (signal) => {
+      try {
+        await door({ kind: "view" }, signal);
+      } catch (error) {
+        if (error instanceof HandoffDenied) return refusal(error);
+        if (error instanceof CloudBrowserCreditDenied)
+          return new Response(
+            "This browser was closed because the Team ran out of credit.",
+            { status: 402 },
+          );
+        return json({ error: "view_unavailable" }, failureStatus(error));
+      }
+      return new Response(viewPage(paths), {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
@@ -102,7 +120,8 @@ export function liveView(
           "content-security-policy": "frame-ancestors 'none'",
           "x-frame-options": "DENY",
         },
-      }),
+      });
+    },
     frame: async (signal) => {
       try {
         const frame = await door({ kind: "screenshot" }, signal);
@@ -111,10 +130,12 @@ export function liveView(
           status: 200,
           headers: {
             "content-type": frame.contentType,
+            "x-hide-input": frame.hideInput ? "yes" : "no",
             "cache-control": "no-store",
           },
         });
       } catch (error) {
+        if (error instanceof HandoffDenied) return refusal(error);
         return json({ error: "frame_unavailable" }, failureStatus(error));
       }
     },
@@ -138,8 +159,8 @@ export function liveView(
       let body: unknown;
       try {
         body = await request.json();
-      } catch (cause) {
-        report("input_body_unavailable", cause);
+      } catch {
+        report("input_body_unavailable");
         return json({ error: "invalid_action" }, 400);
       }
       const parsed = actionSchema.safeParse(body);
@@ -148,6 +169,7 @@ export function liveView(
         await door(parsed.data, signal);
         return json({ ok: true }, 200);
       } catch (error) {
+        if (error instanceof HandoffDenied) return refusal(error);
         return json({ error: "input_failed" }, failureStatus(error));
       }
     },
@@ -176,7 +198,7 @@ function viewPage(paths: LiveViewPaths): string {
   .dot[data-state="idle"] { background: var(--muted); }
   .hint { color: var(--muted); margin: 0; }
   .controls { display: flex; gap: 8px; flex-wrap: wrap; }
-  .controls input { flex: 1; min-width: 12ch; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; }
+  #text { flex: 1; min-width: 12ch; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; }
   button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
   #stage { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
@@ -191,19 +213,66 @@ function viewPage(paths: LiveViewPaths): string {
     <h1>The Agent needs you in this browser</h1>
     <div class="controls"><button class="primary" id="done-button" type="button">Done</button></div>
   </header>
-  <p class="hint" id="hint">Click the page to interact, type below, then press Done so the Agent can continue.</p>
+  <p class="hint" id="hint">Click the page to interact, type below, then press Done so the Agent can continue. After Done the Agent is signed in as you are here, and its screenshots show what is on the page.</p>
   <div class="controls">
-    <input id="text" type="text" autocomplete="off" placeholder="Text to type into the focused field" />
+    <label><input id="hidden" type="checkbox" checked /> Hidden</label>
+    <input id="text" type="password" autocomplete="off" spellcheck="false" placeholder="Text to type into the focused field" />
     <button id="send" type="button">Send text</button>
   </div>
+  <div class="controls">${keys.map((key) => `<button type="button" data-key="${key}">${key}</button>`).join("")}</div>
   <div id="stage"><img id="frame" alt="Live cloud browser" /></div>
 </main>
 <script>
   const paths = ${JSON.stringify(paths)};
   const img = document.getElementById("frame");
   const dot = document.getElementById("dot");
+  const field = document.getElementById("text");
+  const hidden = document.getElementById("hidden");
+  let sensitive = true;
+  let revision = 0;
+  let refreshing = false;
+  function mask() {
+    field.type = sensitive || hidden.checked ? "password" : "text";
+  }
+  hidden.addEventListener("change", mask);
   let finished = false;
+  let inputQueue = Promise.resolve();
+  let pendingInputs = 0;
+  let inputStopped = false;
+  // Capture text and coordinates at the event, but apply each complete gesture
+  // only after the previous response. Clicks and Done share the keyboard queue.
+  function enqueue(actions, done = false) {
+    if (finished || inputStopped) return;
+    if (pendingInputs >= 32) {
+      inputStopped = true;
+      finish("Input queue is full. Reload the live view and check the page before continuing.");
+      return;
+    }
+    pendingInputs++;
+    revision++;
+    sensitive = true;
+    mask();
+    inputQueue = inputQueue.then(async () => {
+      try {
+        for (const action of actions) {
+          if (finished || inputStopped) return;
+          if (!(await act(action))) throw new Error("Unconfirmed input");
+        }
+        if (finished || inputStopped) return;
+        if (done) finish("Done. The Agent can drive the browser again.");
+        else await refresh();
+      } catch {
+        inputStopped = true;
+        if (!finished) finish("Input was not confirmed. Reload the live view and check the page before continuing.");
+      } finally {
+        pendingInputs--;
+      }
+    });
+  }
   async function act(action) {
+    revision++;
+    sensitive = true;
+    mask();
     const response = await fetch(paths.input, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -222,7 +291,19 @@ function viewPage(paths: LiveViewPaths): string {
   }
   async function refresh() {
     if (finished) return;
+    refreshing = true;
+    try {
+      await frame();
+    } finally {
+      refreshing = false;
+    }
+  }
+  async function frame() {
+    const current = ++revision;
     const response = await fetch(paths.frame, { cache: "no-store" });
+    if (current !== revision || finished) return;
+    sensitive = !response.ok || response.headers.get("x-hide-input") !== "no";
+    if (!field.value || sensitive) mask();
     dot.dataset.state = response.ok ? "live" : "idle";
     if (response.status === 402) closedWithoutCredit();
     if (!response.ok) return;
@@ -230,27 +311,39 @@ function viewPage(paths: LiveViewPaths): string {
     img.src = URL.createObjectURL(await response.blob());
     if (previous.startsWith("blob:")) URL.revokeObjectURL(previous);
   }
-  img.addEventListener("click", async (event) => {
+  img.addEventListener("click", (event) => {
     const rect = img.getBoundingClientRect();
-    await act({
+    enqueue([{
       kind: "click",
       x: Math.round((event.clientX - rect.left) * (img.naturalWidth / rect.width)),
       y: Math.round((event.clientY - rect.top) * (img.naturalHeight / rect.height)),
-    });
-    await refresh();
+    }]);
   });
-  document.getElementById("send").addEventListener("click", async () => {
-    const field = document.getElementById("text");
-    if (field.value) await act({ kind: "type", text: field.value });
+  document.getElementById("send").addEventListener("click", () => {
+    send();
+  });
+  function send(key) {
+    const text = field.value;
     field.value = "";
-    await refresh();
+    const actions = [];
+    if (text) actions.push({ kind:"type", text });
+    if (key) actions.push({ kind:"press", key });
+    if (actions.length) enqueue(actions);
+  }
+  for (const button of document.querySelectorAll("[data-key]")) {
+    button.addEventListener("click", () => send(button.dataset.key));
+  }
+  field.addEventListener("keydown", event => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== "Enter" && event.key !== "Tab") return;
+    event.preventDefault();
+    send(event.shiftKey && event.key === "Tab" ? "Shift+Tab" : event.key);
   });
-  document.getElementById("done-button").addEventListener("click", async () => {
-    if (!(await act({ kind: "resume" }))) return;
-    finish("Done. The Agent can drive the browser again.");
+  document.getElementById("done-button").addEventListener("click", () => {
+    enqueue([{ kind: "resume" }], true);
   });
   refresh();
-  setInterval(refresh, 1000);
+  setInterval(() => { if (!refreshing) refresh(); }, 1000);
 </script>
 </body>
 </html>`;

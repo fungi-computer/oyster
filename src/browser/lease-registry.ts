@@ -6,14 +6,23 @@ import {
 
 /**
  * The one place that binds a cloud-browser lease to the (teamId, agentId,
- * sessionId) that opened it, times idle leases out, and remembers why the host
- * closed one so its owner is told. The provider (`sessions.ts`) only knows CDP connections; it
- * has no idea which Team or Session owns one.
+ * sessionId) that opened it and a handoff to the one member who may use it,
+ * times idle leases out, and remembers why the host closed one so its owner is
+ * told. The provider (`sessions.ts`) only knows CDP connections; it has no idea
+ * which Team or Session owns one.
  * This registry is in-process (one Hub instance): see the report for why a
  * durable, cross-instance counter (the `TeamDO`-backed shape Computer
  * admission uses) is the better home for this long-term.
  */
 
+/** A member of the lease's Team who is not the one this handoff is for. */
+export class HandoffDenied extends Error {
+  constructor() {
+    super("This browser handoff is for another member.");
+  }
+}
+
+/** The Agent Session that opened a lease. */
 export type LeaseOwner = Readonly<{
   teamId: string;
   agentId: string;
@@ -23,8 +32,12 @@ export type LeaseOwner = Readonly<{
 export type LeaseRecord = LeaseOwner & {
   leaseId: string;
   lastActiveAt: number;
-  /** Set by `cloudBrowser.handoff`; cleared when a member presses "Done". */
-  paused: boolean;
+  /**
+   * Who a paused lease waits for; `null` while the Agent drives. Set by
+   * `cloudBrowser.handoff`, cleared by that person's "Done". A standalone
+   * Oyster's sole owner has no member id.
+   */
+  recipient: Readonly<{ memberId: string | null }> | null;
 };
 
 export type LeaseRegistryConfig = Readonly<{
@@ -53,14 +66,19 @@ export type LeaseRegistry = Readonly<{
   /** Read-only lookup of a held lease. */
   get: (leaseId: string) => Readonly<LeaseRecord> | undefined;
   /** `cloudBrowser.handoff`: the Agent cannot drive the lease until `resume`. */
-  pause: (leaseId: string) => void;
+  pause: (leaseId: string, memberId: string | null) => void;
   /** The member's "Done": the Agent may drive the lease again. */
   resume: (leaseId: string, teamId: string) => void;
   /**
-   * The live view's own admission: Team membership, not Agent identity.
-   * Throws `CloudBrowserLeaseNotFound` for a lease outside this Team.
+   * The live view's own admission: the handoff's recipient, not Agent identity.
+   * Throws `CloudBrowserLeaseNotFound` for a lease outside this Team or not
+   * handed off, and `HandoffDenied` for another member of the Team.
    */
-  touchAsMember: (leaseId: string, teamId: string) => void;
+  touchAsMember: (
+    leaseId: string,
+    teamId: string,
+    memberId: string | null,
+  ) => void;
 }>;
 
 export function createLeaseRegistry(
@@ -90,7 +108,7 @@ export function createLeaseRegistry(
         ...owner,
         leaseId,
         lastActiveAt: now(),
-        paused: false,
+        recipient: null,
       });
     },
     touch: (leaseId, owner) => {
@@ -103,10 +121,11 @@ export function createLeaseRegistry(
         throw new CloudBrowserLeaseNotFound({ leaseId });
       if (!ownedBy(lease, owner))
         throw new CloudBrowserLeaseNotFound({ leaseId });
-      if (lease.paused) throw new CloudBrowserLeasePaused({ leaseId });
+      if (lease.recipient !== null)
+        throw new CloudBrowserLeasePaused({ leaseId });
       lease.lastActiveAt = at;
     },
-    touchAsMember: (leaseId, teamId) => {
+    touchAsMember: (leaseId, teamId, memberId) => {
       const closed = refused.get(leaseId);
       if (closed?.teamId === teamId) throw closed.reason;
       const lease = leases.get(leaseId);
@@ -114,8 +133,9 @@ export function createLeaseRegistry(
       const at = now();
       if (isExpired(lease, at))
         throw new CloudBrowserLeaseNotFound({ leaseId });
-      if (lease.teamId !== teamId)
+      if (lease.teamId !== teamId || lease.recipient === null)
         throw new CloudBrowserLeaseNotFound({ leaseId });
+      if (lease.recipient.memberId !== memberId) throw new HandoffDenied();
       lease.lastActiveAt = at;
     },
     release: (leaseId) => {
@@ -144,14 +164,14 @@ export function createLeaseRegistry(
       return ids;
     },
     get: (leaseId) => leases.get(leaseId),
-    pause: (leaseId) => {
+    pause: (leaseId, memberId) => {
       const lease = leases.get(leaseId);
-      if (lease !== undefined) lease.paused = true;
+      if (lease !== undefined) lease.recipient = { memberId };
     },
     resume: (leaseId, teamId) => {
       const lease = leases.get(leaseId);
       if (lease?.teamId !== teamId) return;
-      lease.paused = false;
+      lease.recipient = null;
       lease.lastActiveAt = now();
     },
   };

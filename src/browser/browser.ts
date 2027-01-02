@@ -4,6 +4,7 @@ import {
   CloudBrowserBudgetFull,
   CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
+  CloudBrowserLeasePaused,
   CloudBrowserUnavailable,
   CloudBrowserUpstreamError,
 } from "./errors.js";
@@ -19,6 +20,7 @@ import type {
 } from "./operations.js";
 import {
   attachPage,
+  hideInput,
   clickPage,
   navigatePage,
   pdfPage,
@@ -125,6 +127,11 @@ export type BrowserLimits = Readonly<{
 
 /** What a Team member may do to a lease an Agent handed off. */
 export type BrowserMemberAction =
+  | Readonly<{ kind: "view" }>
+  | Readonly<{
+      kind: "press";
+      key: "Enter" | "Tab" | "Shift+Tab" | "Backspace" | "Escape";
+    }>
   | Readonly<{ kind: "screenshot" }>
   | Readonly<{ kind: "click"; x: number; y: number }>
   | Readonly<{ kind: "type"; text: string }>
@@ -142,14 +149,19 @@ export type Browser = Readonly<{
     onCapacityWait?: () => void,
   ) => Promise<CloudBrowserOperationResult>;
   /** Pause the owner's lease until a Team member presses "Done". */
-  handoff: (owner: LeaseOwner, leaseId: string) => void;
+  handoff: (
+    owner: LeaseOwner,
+    leaseId: string,
+    memberId: string | null,
+  ) => void;
   /** A Team member's door into a paused lease (membership checked by the host). */
   member: (
     teamId: string,
     leaseId: string,
     action: BrowserMemberAction,
     signal: AbortSignal,
-  ) => Promise<BinaryResult | null>;
+    memberId: string | null,
+  ) => Promise<(BinaryResult & { hideInput: boolean }) | null>;
 }>;
 
 type Lease = Readonly<{
@@ -162,6 +174,8 @@ type Lease = Readonly<{
   hold: Readonly<{ executionId: string; startedAt: number }>;
   /** When the renewal now in flight began. */
   renewingSince: number | null;
+  /** History can restore filled fields, so Done protects the rest of the lease. */
+  maskInputs: boolean;
   /** Why the latest renewal of this hold failed. */
   failure: Readonly<{ cause: unknown }> | null;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -763,6 +777,7 @@ export function createBrowser(
       page,
       hold: { executionId: holdId, startedAt: openedAt },
       renewingSince: null,
+      maskInputs: false,
       failure: null,
       timer: undefined,
     };
@@ -777,6 +792,24 @@ export function createBrowser(
       end(leaseId, cleanupSignal(), "reap").catch(cleanup);
     });
     return opened;
+  }
+
+  /**
+   * What an Agent reads from its page, unless a handoff began meanwhile: the
+   * answer could then hold what the member typed, read with the old mask.
+   */
+  async function unlessHandedOff<Result>(
+    owner: LeaseOwner,
+    leaseId: string,
+    read: (open: Lease) => Promise<Result>,
+  ): Promise<Result> {
+    const open = lease(leaseId);
+    const { maskInputs } = open;
+    const result = await read(open);
+    registry.touch(leaseId, owner);
+    if (open.maskInputs !== maskInputs)
+      throw new CloudBrowserLeasePaused({ leaseId });
+    return result;
   }
 
   async function driven(
@@ -799,7 +832,11 @@ export function createBrowser(
     switch (op.kind) {
       case "navigate": {
         const url = await allowed(op.url, signal);
-        const location = await navigatePage(page, url, navigationTimeoutMs);
+        // A handoff may have paused the lease while the address was checked.
+        registry.touch(op.leaseId, owner);
+        const location = await unlessHandedOff(owner, op.leaseId, () =>
+          navigatePage(page, url, navigationTimeoutMs),
+        );
         return {
           leaseId: op.leaseId,
           url: location.url,
@@ -808,7 +845,9 @@ export function createBrowser(
         };
       }
       case "snapshot":
-        return snapshotPage(page, op.leaseId, signal);
+        return unlessHandedOff(owner, op.leaseId, ({ maskInputs }) =>
+          snapshotPage(page, op.leaseId, signal, maskInputs),
+        );
       case "click":
         await clickPage(page, op.x, op.y, signal);
         return { leaseId: op.leaseId };
@@ -822,9 +861,13 @@ export function createBrowser(
         await scrollPage(page, op.deltaX, op.deltaY, signal);
         return { leaseId: op.leaseId };
       case "screenshot":
-        return screenshotPage(page, op.leaseId, signal);
+        return unlessHandedOff(owner, op.leaseId, () =>
+          screenshotPage(page, op.leaseId, signal),
+        );
       case "pdf":
-        return pdfPage(page, op.leaseId, signal);
+        return unlessHandedOff(owner, op.leaseId, () =>
+          pdfPage(page, op.leaseId, signal),
+        );
     }
   }
 
@@ -875,26 +918,37 @@ export function createBrowser(
           });
       }
     },
-    handoff: (owner, leaseId) => {
+    handoff: (owner, leaseId, memberId) => {
       registry.touch(leaseId, owner);
-      registry.pause(leaseId);
+      registry.pause(leaseId, memberId);
     },
-    member: async (teamId, leaseId, action, signal) => {
-      // Only its own Team's ask renews or closes a lease that is due.
-      if (overdue(leaseId) && registry.get(leaseId)?.teamId === teamId)
+    member: async (teamId, leaseId, action, signal, memberId) => {
+      // Only the recipient may trigger renewal before the final admission check.
+      const current = registry.get(leaseId);
+      if (
+        overdue(leaseId) &&
+        current?.teamId === teamId &&
+        current.recipient?.memberId === memberId
+      )
         await maintain(leaseId);
-      registry.touchAsMember(leaseId, teamId);
+      registry.touchAsMember(leaseId, teamId, memberId);
       schedule(leaseId);
       if (action.kind === "resume") {
         registry.resume(leaseId, teamId);
+        lease(leaseId).maskInputs = true;
         return null;
       }
-      if (registry.get(leaseId)?.paused !== true)
-        throw new CloudBrowserLeaseNotFound({ leaseId });
+      if (action.kind === "view") return null;
       const { page } = lease(leaseId);
       switch (action.kind) {
         case "screenshot":
-          return screenshotPage(page, leaseId, signal);
+          return {
+            ...(await screenshotPage(page, leaseId, signal)),
+            hideInput: await hideInput(page, signal),
+          };
+        case "press":
+          await pressPage(page, action.key, signal);
+          return null;
         case "click":
           await clickPage(page, action.x, action.y, signal);
           return null;

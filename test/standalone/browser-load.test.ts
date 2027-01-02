@@ -50,11 +50,12 @@ describe("the standalone browser loads on first use", () => {
     expect(load.count).toBe(0);
   });
 
-  it("names a failed load and serves the live view on the next request", async () => {
+  it("recovers after a failed load and checks the requested lease", async () => {
     load.fail = true;
     await expect(ask("view")).rejects.toMatchObject(failure);
     load.fail = false;
-    expect((await ask("view")).status).toBe(200);
+    expect((await ask("view")).status).toBe(404);
+    expect(load.count).toBe(2);
   });
 
   it("names a failed load and offers the tools on the next acquisition", async () => {

@@ -1,8 +1,13 @@
+import { chromium } from "playwright";
+import { launchIsolatedChromium } from "../../../../tooling/proof-runner/isolated-chromium.mjs";
+import { freePort } from "../standalone/free-port.js";
 import { hangLimitMs } from "../../../../tooling/repository/scripts/test-limits.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createBrowser,
+  liveView,
+  liveViewPaths,
   CloudBrowserCreditDenied,
   CloudBrowserLeaseNotFound,
   CloudBrowserLeasePaused,
@@ -33,6 +38,10 @@ const commandSchema = z.object({ id: z.number(), method: z.string() });
 
 function fixture(
   options: Readonly<{
+    connect?: BrowserSessions["connect"];
+    attributes?: string[];
+    /** One CDP answer that waits; the page also reports its load. */
+    held?: Readonly<{ method: string; answer: Promise<Json> }>;
     holdError?: Error;
     acquireError?: Error;
     attachError?: string;
@@ -50,6 +59,7 @@ function fixture(
   let providerNumber = 0;
   const order: string[] = [];
   const methods: string[] = [];
+  const keys: unknown[] = [];
   const acquired: Parameters<BrowserSessions["create"]>[0][] = [];
   const held: Parameters<BrowserMeter["hold"]>[0][] = [];
   const started: string[] = [];
@@ -102,7 +112,38 @@ function fixture(
         ],
         ["Target.attachToTarget", { sessionId: "cdp-session-1" }],
         ["Page.enable", {}],
-        ["Accessibility.getFullAXTree", { nodes: [] }],
+        [
+          "Accessibility.getFullAXTree",
+          {
+            nodes: options.attributes
+              ? [
+                  {
+                    nodeId: "1",
+                    backendDOMNodeId: 7,
+                    role: { value: "textbox" },
+                    name: { value: "Sign in" },
+                    value: { value: "canary" },
+                    childIds: ["2"],
+                  },
+                  {
+                    nodeId: "2",
+                    role: { value: "StaticText" },
+                    name: { value: "canary" },
+                  },
+                ]
+              : [],
+          },
+        ],
+        [
+          "DOM.describeNode",
+          {
+            node: { localName: "input", attributes: options.attributes ?? [] },
+          },
+        ],
+        ["Input.dispatchKeyEvent", {}],
+        ["Page.captureScreenshot", { data: "AQID" }],
+        ["Page.printToPDF", { data: "AQID" }],
+        ["Runtime.evaluate", { result: { type: "boolean", value: true } }],
         ["Input.insertText", {}],
         ["Page.navigate", { frameId: "frame-1" }],
         ["Page.getNavigationHistory", { currentIndex: 0, entries: [] }],
@@ -111,6 +152,10 @@ function fixture(
         send: (data) => {
           const { id, method } = commandSchema.parse(JSON.parse(data));
           methods.push(method);
+          if (method === "Input.dispatchKeyEvent")
+            keys.push(
+              z.object({ params: z.json() }).parse(JSON.parse(data)).params,
+            );
           if (
             options.accessibilityStallsRenderer === true &&
             method === "Accessibility.getFullAXTree" &&
@@ -120,15 +165,30 @@ function fixture(
           const result = responses.get(method);
           if (result === undefined)
             throw new Error(`Unexpected CDP command: ${method}`);
-          const response =
+          const response: Json =
             method === "Target.attachToTarget" &&
             options.attachError !== undefined
               ? { id, error: { code: -1, message: options.attachError } }
               : { id, result };
-          queueMicrotask(() => {
+          const answer = (message: Json) => {
             events.dispatchEvent(
-              new MessageEvent("message", { data: JSON.stringify(response) }),
+              new MessageEvent("message", { data: JSON.stringify(message) }),
             );
+          };
+          if (method === options.held?.method) {
+            void options.held.answer.then((late) => {
+              answer({ id, result: late });
+            });
+            return;
+          }
+          queueMicrotask(() => {
+            answer(response);
+            if (options.held !== undefined && method === "Page.navigate")
+              answer({
+                method: "Page.loadEventFired",
+                params: {},
+                sessionId: "cdp-session-1",
+              });
           });
         },
         close: () => {
@@ -166,7 +226,9 @@ function fixture(
   };
   const browser = createBrowser(
     {
-      sessions,
+      sessions: options.connect
+        ? { ...sessions, connect: options.connect }
+        : sessions,
       quickReads: options.quickReads === null ? null : quickReads,
       meter: () => meter,
       report: (event) => reports.push(event),
@@ -182,6 +244,7 @@ function fixture(
     acquired,
     order,
     methods,
+    keys,
     held,
     started,
     releasedHolds,
@@ -362,12 +425,12 @@ describe("the one agent browser", () => {
   it("pauses agent calls for handoff and allows only that Team's member to resume", async () => {
     const f = fixture();
     const leaseId = await open(f);
-    f.browser.handoff(owner, leaseId);
+    f.browser.handoff(owner, leaseId, null);
     await expect(
       f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
     ).rejects.toBeInstanceOf(CloudBrowserLeasePaused);
     await expect(
-      f.browser.member("other-team", leaseId, { kind: "resume" }, signal),
+      f.browser.member("other-team", leaseId, { kind: "resume" }, signal, null),
     ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
     await expect(
       f.browser.member(
@@ -375,23 +438,27 @@ describe("the one agent browser", () => {
         leaseId,
         { kind: "type", text: "member input" },
         signal,
+        null,
       ),
     ).resolves.toBeNull();
-    await f.browser.member(owner.teamId, leaseId, { kind: "resume" }, signal);
+    await f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "resume" },
+      signal,
+      null,
+    );
     await expect(
       f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
     ).resolves.toMatchObject({ leaseId, tree: "" });
   });
 
-  it("same-Team resume is an idempotent no-op on an unpaused lease", async () => {
+  it("refuses Done outside a handoff", async () => {
     const f = fixture();
     const leaseId = await open(f);
     await expect(
-      f.browser.member(owner.teamId, leaseId, { kind: "resume" }, signal),
-    ).resolves.toBeNull();
-    await expect(
-      f.browser.member(owner.teamId, leaseId, { kind: "resume" }, signal),
-    ).resolves.toBeNull();
+      f.browser.member(owner.teamId, leaseId, { kind: "resume" }, signal, null),
+    ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
     await expect(
       f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
     ).resolves.toMatchObject({ leaseId, tree: "" });
@@ -401,7 +468,7 @@ describe("the one agent browser", () => {
     const f = fixture();
     const leaseId = await open(f);
     await expect(
-      f.browser.member("other-team", leaseId, { kind: "resume" }, signal),
+      f.browser.member("other-team", leaseId, { kind: "resume" }, signal, null),
     ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
   });
 
@@ -417,7 +484,7 @@ describe("the one agent browser", () => {
       const f = fixture();
       const leaseId = await open(f);
       await expect(
-        f.browser.member(owner.teamId, leaseId, action, signal),
+        f.browser.member(owner.teamId, leaseId, action, signal, null),
       ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
     },
   );
@@ -458,4 +525,400 @@ describe("the one agent browser", () => {
     expect(f.methods).not.toContain("Page.getNavigationHistory");
     await f.browser.call(owner, { kind: "close", leaseId }, signal);
   });
+});
+
+it.each([
+  ["type", "password"],
+  ["autocomplete", "current-password"],
+  ["autocomplete", "section-a NEW-password"],
+  ["autocomplete", "one-time-code"],
+])("masks %s %s and its accessibility children", async (name, value) => {
+  const f = fixture({ attributes: [name, value] });
+  const leaseId = await open(f);
+  expect(
+    await f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
+  ).toMatchObject({ tree: "textbox · Sign in · [hidden]" });
+});
+
+it("only the requester may use the handoff, including Done", async () => {
+  const f = fixture();
+  const leaseId = await open(f);
+  f.browser.handoff(owner, leaseId, "alice");
+  await expect(
+    f.browser.member(owner.teamId, leaseId, { kind: "resume" }, signal, "bob"),
+  ).rejects.toThrow("another member");
+  await expect(
+    f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "resume" },
+      signal,
+      "alice",
+    ),
+  ).resolves.toBeNull();
+});
+
+it("delivers Enter and Tab down and up without recording input", async () => {
+  const f = fixture();
+  const leaseId = await open(f);
+  f.browser.handoff(owner, leaseId, "alice");
+  for (const key of ["Enter", "Tab"] as const)
+    await f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "press", key },
+      signal,
+      "alice",
+    );
+  await f.browser.member(
+    owner.teamId,
+    leaseId,
+    { kind: "type", text: "private-canary" },
+    signal,
+    "alice",
+  );
+  expect(JSON.stringify(f.reports)).not.toContain("private-canary");
+  expect(f.keys).toMatchObject([
+    { type: "keyDown", key: "Enter", windowsVirtualKeyCode: 13 },
+    { type: "keyUp", key: "Enter" },
+    { type: "keyDown", key: "Tab", windowsVirtualKeyCode: 9 },
+    { type: "keyUp", key: "Tab" },
+  ]);
+});
+
+it("reports only a masking flag with a sensitive frame", async () => {
+  const f = fixture();
+  const leaseId = await open(f);
+  f.browser.handoff(owner, leaseId, "alice");
+  expect(
+    await f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "screenshot" },
+      signal,
+      "alice",
+    ),
+  ).toMatchObject({ hideInput: true });
+});
+
+it("explains the same-Team refusal on every live-view route", async () => {
+  const f = fixture();
+  const leaseId = await open(f);
+  f.browser.handoff(owner, leaseId, "alice");
+  const view = liveView(
+    (action, abort) =>
+      f.browser.member(owner.teamId, leaseId, action, abort, "bob"),
+    liveViewPaths("/browser"),
+    () => undefined,
+  );
+  const input = new Request("https://example.test/input", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "resume" }),
+  });
+  for (const response of [
+    await view.page(signal),
+    await view.frame(signal),
+    await view.input(input, signal),
+  ]) {
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe(
+      "This browser handoff is for another member.",
+    );
+  }
+});
+
+it("protects Chromium values and derived names through Done and history restoration", async () => {
+  const port = await freePort();
+  const browser = await launchIsolatedChromium(chromium, [], {
+    exposePorts: [port],
+    args: [`--remote-debugging-port=${String(port)}`],
+  });
+  try {
+    const tab = await browser.newPage();
+    const response = await fetch(
+      `http://127.0.0.1:${String(port)}/json/version`,
+    );
+    const { webSocketDebuggerUrl } = z
+      .object({ webSocketDebuggerUrl: z.url() })
+      .parse(await response.json());
+    const socket = new WebSocket(webSocketDebuggerUrl);
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener("open", () => {
+        resolve();
+      });
+      socket.addEventListener("error", () => {
+        reject(new Error("Chromium connection failed"));
+      });
+    });
+    const f = fixture({
+      connect: () => Promise.resolve(createCdpClient(socket)),
+    });
+    const leaseId = await open(f);
+    const snapshot = async () =>
+      z
+        .object({ tree: z.string() })
+        .parse(
+          await f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
+        ).tree;
+    await tab.setContent(`<button aria-labelledby="label otp"></button><span id="label">Confirm</span>
+      <input autocomplete="cc-number"><input autocomplete="section-a CC-CSC">
+      <input id="otp" autocomplete="one-time-code"><input><input type="password"><textarea></textarea><div contenteditable></div>`);
+    const fields = tab.locator("input,textarea,div");
+    const values = Array.from({ length: await fields.count() }, () =>
+      crypto.randomUUID(),
+    );
+    for (const [index, value] of values.entries())
+      await fields.nth(index).fill(value);
+    const before = await snapshot();
+    expect
+      .soft(values.slice(0, 2).some((value) => before.includes(value)))
+      .toBe(false);
+    expect.soft(before.includes(z.string().parse(values[2]))).toBe(false);
+    expect(before.includes(z.string().parse(values[3]))).toBe(true);
+    // Chromium collapses field whitespace when deriving a button's name.
+    // Check booleans only so a failure never prints the protected field text.
+    const spaced = "AAA  BBB";
+    await tab.locator("#otp").fill(spaced);
+    expect(
+      (await tab.getByRole("button").ariaSnapshot()).includes(
+        spaced.replace(/ +/gu, " "),
+      ),
+    ).toBe(true);
+    expect((await snapshot()).includes(spaced.replace(/ +/gu, " "))).toBe(
+      false,
+    );
+    f.browser.handoff(owner, leaseId, "alice");
+    await tab
+      .locator("[type=password]")
+      .evaluate((field) => field.setAttribute("type", "text"));
+    await f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "resume" },
+      signal,
+      "alice",
+    );
+    const checkMasked = async () => {
+      const tree = await snapshot();
+      expect.soft(values.some((value) => tree.includes(value))).toBe(false);
+      expect(tree.includes(spaced.replace(/ +/gu, " "))).toBe(false);
+      expect(tree.includes("Confirm")).toBe(true);
+    };
+    await checkMasked();
+    await tab.evaluate(
+      'document.body.append(document.createElement("iframe")); location.hash="stay"',
+    );
+    await checkMasked();
+    await tab.route("https://signin.test/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: route.request().url().endsWith("/first")
+          ? '<input name="code">'
+          : "<button onclick='history.back()'>Back</button>",
+      }),
+    );
+    await tab.goto("https://signin.test/first");
+    f.browser.handoff(owner, leaseId, "alice");
+    const ordinary = crypto.randomUUID();
+    await tab.locator("input").fill(ordinary);
+    await tab.goto("https://signin.test/second");
+    await f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "resume" },
+      signal,
+      "alice",
+    );
+    await tab.getByRole("button", { name: "Back" }).click();
+    await tab.waitForURL("https://signin.test/first");
+    expect((await tab.locator("input").inputValue()) === ordinary).toBe(true);
+    expect((await snapshot()).includes(ordinary)).toBe(false);
+    await f.browser.call(owner, { kind: "close", leaseId }, signal);
+  } finally {
+    await browser.close();
+  }
+});
+
+const typed = "member-typed-canary";
+const overtaken = [
+  [
+    "snapshot",
+    { kind: "snapshot" },
+    "Accessibility.getFullAXTree",
+    {
+      nodes: [
+        {
+          nodeId: "1",
+          backendDOMNodeId: 7,
+          role: { value: "textbox" },
+          name: { value: "Email" },
+          value: { value: typed },
+        },
+      ],
+    },
+  ],
+  [
+    "screenshot",
+    { kind: "screenshot" },
+    "Page.captureScreenshot",
+    { data: btoa(typed) },
+  ],
+  ["pdf", { kind: "pdf" }, "Page.printToPDF", { data: btoa(typed) }],
+  [
+    "navigate",
+    { kind: "navigate", url: "https://93.184.216.34/" },
+    "Page.getNavigationHistory",
+    {
+      currentIndex: 0,
+      entries: [{ url: `https://signin.test/?email=${typed}`, title: typed }],
+    },
+  ],
+] as const;
+
+describe.each(overtaken)(
+  "an Agent's %s that a handoff overtook",
+  (_name, op, method, late) => {
+    it.each(["still paused", "after Done"])(
+      "returns nothing the member typed (%s)",
+      async (moment) => {
+        let answer: (value: Json) => void = () => undefined;
+        const f = fixture({
+          held: {
+            method,
+            answer: new Promise<Json>((resolve) => {
+              answer = resolve;
+            }),
+          },
+        });
+        const leaseId = await open(f);
+        const read = f.browser.call(owner, { ...op, leaseId }, signal).then(
+          (result) => ({ result }),
+          (error: unknown) => ({ error }),
+        );
+        await vi.waitFor(() => {
+          expect(f.methods).toContain(method);
+        });
+        f.browser.handoff(owner, leaseId, "alice");
+        const member = (action: BrowserMemberAction) =>
+          f.browser.member(owner.teamId, leaseId, action, signal, "alice");
+        await member({ kind: "type", text: typed });
+        if (moment === "after Done") await member({ kind: "resume" });
+        answer(z.json().parse(late));
+        const outcome = await read;
+        // Never print the outcome: it could hold the typed text.
+        expect("result" in outcome).toBe(false);
+        expect(outcome).toMatchObject({
+          error: { _tag: "CloudBrowserLeasePaused" },
+        });
+      },
+    );
+  },
+);
+
+it("refuses a navigation that a handoff overtook during its URL check", async () => {
+  const f = fixture();
+  const leaseId = await open(f);
+  let asked = 0;
+  vi.stubGlobal("fetch", () => {
+    if (asked++ === 0) f.browser.handoff(owner, leaseId, "alice");
+    return Promise.resolve(
+      Response.json({
+        Status: 0,
+        Answer: [{ name: "signin.test", type: 1, data: "93.184.216.34" }],
+      }),
+    );
+  });
+  try {
+    await expect(
+      f.browser.call(
+        owner,
+        { kind: "navigate", leaseId, url: "https://signin.test/" },
+        signal,
+      ),
+    ).rejects.toBeInstanceOf(CloudBrowserLeasePaused);
+    expect(f.methods).not.toContain("Page.navigate");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reads a large real page with a long select before and after Done", async () => {
+  const port = await freePort();
+  const browser = await launchIsolatedChromium(chromium, [], {
+    exposePorts: [port],
+    args: [`--remote-debugging-port=${String(port)}`],
+  });
+  try {
+    const tab = await browser.newPage();
+    const response = await fetch(
+      `http://127.0.0.1:${String(port)}/json/version`,
+    );
+    const { webSocketDebuggerUrl } = z
+      .object({ webSocketDebuggerUrl: z.url() })
+      .parse(await response.json());
+    const socket = new WebSocket(webSocketDebuggerUrl);
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener("open", () => {
+        resolve();
+      });
+      socket.addEventListener("error", () => {
+        reject(new Error("Chromium connection failed"));
+      });
+    });
+    const f = fixture({
+      connect: () => Promise.resolve(createCdpClient(socket)),
+    });
+    const leaseId = await open(f);
+    const snapshot = async () =>
+      z
+        .object({ tree: z.string() })
+        .parse(
+          await f.browser.call(owner, { kind: "snapshot", leaseId }, signal),
+        ).tree;
+    const countries = Array.from(
+      { length: 200 },
+      (_, index) => `<option>Country number ${String(index)}</option>`,
+    ).join("");
+    const paragraph = `<p>An ordinary paragraph with <a href="#">a link</a> in it.</p>`;
+    await tab.setContent(
+      `<h1>Order page</h1><label>Country<select>${countries}</select></label>
+      <input type="search" class="${"w-full ".repeat(300)}" value="garden shoes">
+      <label>Password<input type="password"></label>` + paragraph.repeat(600),
+    );
+    expect(await snapshot()).toContain("Order page");
+    // The view's own checkbox follows what the real page says has focus.
+    const hidesInput = async () => {
+      const view = await f.browser.member(
+        owner.teamId,
+        leaseId,
+        { kind: "screenshot" },
+        signal,
+        "alice",
+      );
+      return view !== null && "hideInput" in view ? view.hideInput : null;
+    };
+    f.browser.handoff(owner, leaseId, "alice");
+    await tab.locator("[type=search]").focus();
+    expect(await hidesInput()).toBe(false);
+    const password = crypto.randomUUID();
+    await tab.locator("[type=password]").fill(password);
+    expect(await hidesInput()).toBe(true);
+    await f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "resume" },
+      signal,
+      "alice",
+    );
+    const after = await snapshot();
+    expect(after).toContain("Order page");
+    expect(after).toContain("An ordinary paragraph with");
+    expect(after.includes(password)).toBe(false);
+    expect(after.includes("garden shoes")).toBe(false);
+    expect(after.includes("Country number 0")).toBe(false);
+    await f.browser.call(owner, { kind: "close", leaseId }, signal);
+  } finally {
+    await browser.close();
+  }
 });

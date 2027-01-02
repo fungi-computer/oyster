@@ -46,7 +46,7 @@ describe("cloud browser lease registry", () => {
       expect(leases.expired()).toEqual(["lease-1"]);
       expect(() => {
         if (door === "agent") leases.touch("lease-1", owner);
-        else leases.touchAsMember("lease-1", owner.teamId);
+        else leases.touchAsMember("lease-1", owner.teamId, "alice");
       }).toThrow(CloudBrowserLeaseNotFound);
       expect(leases.expired()).toEqual(["lease-1"]);
       expect(leases.get("lease-1")).toBeDefined();
@@ -78,13 +78,13 @@ describe("cloud browser lease registry", () => {
       leases.touch("lease-1", owner);
     }).toThrow(reason);
     expect(() => {
-      leases.touchAsMember("lease-1", owner.teamId);
+      leases.touchAsMember("lease-1", owner.teamId, "alice");
     }).toThrow(reason);
     expect(() => {
       leases.touch("lease-1", otherSession);
     }).toThrow(CloudBrowserLeaseNotFound);
     expect(() => {
-      leases.touchAsMember("lease-1", "other-team");
+      leases.touchAsMember("lease-1", "other-team", "alice");
     }).toThrow(CloudBrowserLeaseNotFound);
     clock = 6 * 60_000;
     leases.expired();
@@ -94,7 +94,7 @@ describe("cloud browser lease registry", () => {
   it("pauses a lease for handoff and blocks the Agent until resume", () => {
     const leases = registry();
     leases.register("lease-1", owner);
-    leases.pause("lease-1");
+    leases.pause("lease-1", "alice");
     expect(() => {
       leases.touch("lease-1", owner);
     }).toThrow(CloudBrowserLeasePaused);
@@ -104,15 +104,18 @@ describe("cloud browser lease registry", () => {
     }).not.toThrow();
   });
 
-  it("lets a Team member touch a paused lease by Team only", () => {
+  it("only lets the named member touch a paused lease", () => {
     const leases = registry();
     leases.register("lease-1", owner);
-    leases.pause("lease-1");
+    leases.pause("lease-1", "alice");
     expect(() => {
-      leases.touchAsMember("lease-1", owner.teamId);
+      leases.touchAsMember("lease-1", owner.teamId, "alice");
     }).not.toThrow();
     expect(() => {
-      leases.touchAsMember("lease-1", "other-team");
+      leases.touchAsMember("lease-1", owner.teamId, "bob");
+    }).toThrow("another member");
+    expect(() => {
+      leases.touchAsMember("lease-1", "other-team", "alice");
     }).toThrow(CloudBrowserLeaseNotFound);
   });
 

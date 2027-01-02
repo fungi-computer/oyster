@@ -72,7 +72,7 @@ async function sessionBrowser(
     browser: {
       call: browser.call,
       handoff: (owner, leaseId) => {
-        browser.handoff(owner, leaseId);
+        browser.handoff(owner, leaseId, null);
         return Promise.resolve();
       },
     },
@@ -154,6 +154,7 @@ it("a real Session hands off without failing, then Done transfers cleanup to the
       leaseId,
       { kind: "resume" },
       new AbortController().signal,
+      null,
     );
     const second = await f.turn("drive-after-done", async (bindings) => {
       if (!bindings.cloudBrowser?.snapshot)
@@ -217,6 +218,7 @@ it.each(["closed", "refused"] as const)(
           leaseId,
           { kind: "screenshot" },
           new AbortController().signal,
+          null,
         ),
       ).rejects.toMatchObject({ _tag: "CloudBrowserLeaseNotFound" });
       await vi.advanceTimersByTimeAsync(60 * 60_000);

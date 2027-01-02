@@ -115,7 +115,7 @@ export function standaloneBrowserSource(
             call: (owner, op, signal, onCapacityWait) =>
               browser.call(owner, op, signal, onCapacityWait),
             handoff: (owner, leaseId) => {
-              browser.handoff(owner, leaseId);
+              browser.handoff(owner, leaseId, null);
               return Promise.resolve();
             },
           },
@@ -159,13 +159,10 @@ export function standaloneBrowserLiveView(
     const { teamId, agentId } = identity();
     const browser = standaloneBrowser(loaded, binding);
     return loaded.liveView(
-      (action, signal) => browser.member(teamId, leaseId, action, signal),
+      (action, signal) => browser.member(teamId, leaseId, action, signal, null),
       loaded.liveViewPaths(viewBase(agentId, leaseId)),
-      (event, cause) => {
-        console.warn("Oyster browser", {
-          kind: event,
-          cause: causeClass(cause),
-        });
+      (event) => {
+        console.warn("Oyster browser", { kind: event });
       },
     );
   };
@@ -178,7 +175,7 @@ export function standaloneBrowserLiveView(
     if (viewMethods.get(part) !== request.method) return none();
     const view = await handlers(leaseId);
     if (view === null) return none();
-    if (part === "view") return view.page();
+    if (part === "view") return view.page(request.signal);
     if (part === "frame") return view.frame(request.signal);
     return view.input(request, request.signal);
   };

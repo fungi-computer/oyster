@@ -77,14 +77,18 @@ List one bounded page for the current host-bound member.
 
 ###### Parameters
 
-| Parameter                 | Type                                                                                                                                                                                                                                                                            | Description                                                             |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `input`                   | \{ `readsFingerprint?`: `true`; `readsPrice?`: `true`; `state?`: \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `cursor?`: `string`; `limit?`: `number`; \} | -                                                                       |
-| `input.readsFingerprint?` | `true`                                                                                                                                                                                                                                                                          | -                                                                       |
-| `input.readsPrice?`       | `true`                                                                                                                                                                                                                                                                          | Opt in: older strict card readers must not receive a new display field. |
-| `input.state?`            | \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                                               | -                                                                       |
-| `input.cursor?`           | `string`                                                                                                                                                                                                                                                                        | -                                                                       |
-| `input.limit?`            | `number`                                                                                                                                                                                                                                                                        | -                                                                       |
+| Parameter                          | Type                                                                                                                                                                                                                                                                                                                                                                                                                                        | Description                                                             |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `input`                            | \{ `readsFingerprint?`: `true`; `readsPrice?`: `true`; `state?`: \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `requesterSession?`: \{ `agentId`: `string`; `sessionId`: `string`; \}; `refusalCode?`: `"too_large"` \| `"channel_approval_limit"` \| `"credit_required"`; `cursor?`: `string`; `limit?`: `number`; \} | -                                                                       |
+| `input.readsFingerprint?`          | `true`                                                                                                                                                                                                                                                                                                                                                                                                                                      | -                                                                       |
+| `input.readsPrice?`                | `true`                                                                                                                                                                                                                                                                                                                                                                                                                                      | Opt in: older strict card readers must not receive a new display field. |
+| `input.state?`                     | \| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`                                                                                                                                                                                                                                                                           | -                                                                       |
+| `input.requesterSession?`          | \{ `agentId`: `string`; `sessionId`: `string`; \}                                                                                                                                                                                                                                                                                                                                                                                           | Restrict requester records, never the authenticated answering member.   |
+| `input.requesterSession.agentId`   | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                    | -                                                                       |
+| `input.requesterSession.sessionId` | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                    | -                                                                       |
+| `input.refusalCode?`               | `"too_large"` \| `"channel_approval_limit"` \| `"credit_required"`                                                                                                                                                                                                                                                                                                                                                                          | A typed host refusal, not display-text matching.                        |
+| `input.cursor?`                    | `string`                                                                                                                                                                                                                                                                                                                                                                                                                                    | -                                                                       |
+| `input.limit?`                     | `number`                                                                                                                                                                                                                                                                                                                                                                                                                                    | -                                                                       |
 
 ###### Returns
 
@@ -177,7 +181,8 @@ get(input): Promise<
         | null;
      withdrawalCause?: "restarted" | "call-ended";
      refusalDetail?: string;
-     refusalCode?: "too_large" | "channel_approval_limit";
+     refusalCode?: "too_large" | "channel_approval_limit" | "credit_required";
+     creditRetry?: number;
      denialNote?: string;
      requestedAt: number;
      expiresAt: number;
@@ -232,12 +237,13 @@ readonly `string`[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly `string`[];
 `"read-only"` \| `"not-executed"` \| `"unfinished"` \| `"in-flight"` \|
 `"outcome-unknown"` \| `"identity-conflict"` \| `null`; `withdrawalCause?`:
 `"restarted"` \| `"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`:
-`"too_large"` \| `"channel_approval_limit"`; `denialNote?`: `string`;
-`requestedAt`: `number`; `expiresAt`: `number`; `updatedAt`: `number`;
-`revision`: `number`; \}; `priceMilliunits?`: `number`; `fingerprint?`: `string`
-\| `null`; `inputJson`: `string` \| `null`; `canAnswer`: `boolean`;
-`canSetAutoApprove`: `boolean`; `outside?`: \{ `place`: `string`; `author`:
-`string`; `words`: `string` \| `null`; `link`: `string`; \}; \} \| `null`\>
+`"too_large"` \| `"channel_approval_limit"` \| `"credit_required"`;
+`creditRetry?`: `number`; `denialNote?`: `string`; `requestedAt`: `number`;
+`expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
+`priceMilliunits?`: `number`; `fingerprint?`: `string` \| `null`; `inputJson`:
+`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`;
+`outside?`: \{ `place`: `string`; `author`: `string`; `words`: `string` \|
+`null`; `link`: `string`; \}; \} \| `null`\>
 
 ###### Implementation of
 
@@ -268,7 +274,7 @@ answer(input): Promise<
      | "identity-conflict";
   denialNote?: string;
   refusalDetail?: string;
-  refusalCode?: "too_large" | "channel_approval_limit";
+  refusalCode?: "too_large" | "channel_approval_limit" | "credit_required";
   stands?: "denied" | "approved" | "withdrawn";
 }>
   | Readonly<{
@@ -349,7 +355,8 @@ answer(input): Promise<
            | null;
         withdrawalCause?: "restarted" | "call-ended";
         refusalDetail?: string;
-        refusalCode?: "too_large" | "channel_approval_limit";
+        refusalCode?: "too_large" | "channel_approval_limit" | "credit_required";
+        creditRetry?: number;
         denialNote?: string;
         requestedAt: number;
         expiresAt: number;
@@ -392,34 +399,35 @@ Record one revision-pinned decision; native policy refusals remain data.
 `"read-only"` \| `"not-executed"` \| `"unfinished"` \| `"in-flight"` \|
 `"outcome-unknown"` \| `"identity-conflict"`; `denialNote?`: `string`;
 `refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
-`"channel_approval_limit"`; `stands?`: `"denied"` \| `"approved"` \|
-`"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`: `"answered"`; `view`: \{ `record`:
-\{ `recordId`: `string`; `requester`: \{ `principalId`: `string`; `agentId`:
-`string` \| `null`; `sessionId`: `string` \| `null`; `displayName`: `string`;
-\}; `module`: `string`; `operation`: `string`; `access`: `"write"` \|
-`"external"`; `description`: \{ `source?`: \| \{ `kind`: `"session"`; \} \| \{
-`kind`: `"channel"`; `provider`: `string`; `via?`: readonly ...[]; \} \| \{
-`kind`: `"unknown"`; `via?`: readonly ...[]; \}; `title`: `string`; `subject?`:
-\{ `origin`: `"app"` \| `"host"`; `displayName`: `string`; `operationLabel`:
-`string`; \}; `fields?`: readonly `object`[]; `omittedFields?`: `number`;
-`summary?`: `string`; `inputBytes`: `number`; `inputSha256`: `string`; \};
-`evidence?`: readonly `object`[]; `authorityFence`: `string`; `reversibility`:
-`"reversible"` \| `"irreversible-external"`; `state`: \| `"denied"` \|
-`"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \| `"claimed"` \|
-`"waiting"` \| `"applied"` \| `"withdrawn"` \| `"outcome_unknown"`; `by`: \| \{
-`kind`: `"human"`; `memberId`: `string`; \} \| \{ `kind`: `"policy"`; \} \|
-`null`; `reason`: \| `"expired"` \| `"pending"` \| `"not-found"` \|
-`"not-eligible"` \| `"already-answered"` \| `"stale-revision"` \| `"declined"`
-\| `"fenced"` \| `"not-granted"` \| `"read-only"` \| `"not-executed"` \|
-`"unfinished"` \| `"in-flight"` \| `"outcome-unknown"` \| `"identity-conflict"`
-\| `null`; `withdrawalCause?`: `"restarted"` \| `"call-ended"`;
-`refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
-`"channel_approval_limit"`; `denialNote?`: `string`; `requestedAt`: `number`;
-`expiresAt`: `number`; `updatedAt`: `number`; `revision`: `number`; \};
-`priceMilliunits?`: `number`; `fingerprint?`: `string` \| `null`; `inputJson`:
-`string` \| `null`; `canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`;
-`outside?`: \{ `place`: `string`; `author`: `string`; `words`: `string` \|
-`null`; `link`: `string`; \}; \}; \}\>\>
+`"channel_approval_limit"` \| `"credit_required"`; `stands?`: `"denied"` \|
+`"approved"` \| `"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`: `"answered"`;
+`view`: \{ `record`: \{ `recordId`: `string`; `requester`: \{ `principalId`:
+`string`; `agentId`: `string` \| `null`; `sessionId`: `string` \| `null`;
+`displayName`: `string`; \}; `module`: `string`; `operation`: `string`;
+`access`: `"write"` \| `"external"`; `description`: \{ `source?`: \| \{ `kind`:
+`"session"`; \} \| \{ `kind`: `"channel"`; `provider`: `string`; `via?`:
+readonly ...[]; \} \| \{ `kind`: `"unknown"`; `via?`: readonly ...[]; \};
+`title`: `string`; `subject?`: \{ `origin`: `"app"` \| `"host"`; `displayName`:
+`string`; `operationLabel`: `string`; \}; `fields?`: readonly `object`[];
+`omittedFields?`: `number`; `summary?`: `string`; `inputBytes`: `number`;
+`inputSha256`: `string`; \}; `evidence?`: readonly `object`[]; `authorityFence`:
+`string`; `reversibility`: `"reversible"` \| `"irreversible-external"`; `state`:
+\| `"denied"` \| `"expired"` \| `"pending"` \| `"requested"` \| `"approved"` \|
+`"claimed"` \| `"waiting"` \| `"applied"` \| `"withdrawn"` \|
+`"outcome_unknown"`; `by`: \| \{ `kind`: `"human"`; `memberId`: `string`; \} \|
+\{ `kind`: `"policy"`; \} \| `null`; `reason`: \| `"expired"` \| `"pending"` \|
+`"not-found"` \| `"not-eligible"` \| `"already-answered"` \| `"stale-revision"`
+\| `"declined"` \| `"fenced"` \| `"not-granted"` \| `"read-only"` \|
+`"not-executed"` \| `"unfinished"` \| `"in-flight"` \| `"outcome-unknown"` \|
+`"identity-conflict"` \| `null`; `withdrawalCause?`: `"restarted"` \|
+`"call-ended"`; `refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
+`"channel_approval_limit"` \| `"credit_required"`; `creditRetry?`: `number`;
+`denialNote?`: `string`; `requestedAt`: `number`; `expiresAt`: `number`;
+`updatedAt`: `number`; `revision`: `number`; \}; `priceMilliunits?`: `number`;
+`fingerprint?`: `string` \| `null`; `inputJson`: `string` \| `null`;
+`canAnswer`: `boolean`; `canSetAutoApprove`: `boolean`; `outside?`: \{ `place`:
+`string`; `author`: `string`; `words`: `string` \| `null`; `link`: `string`; \};
+\}; \}\>\>
 
 ###### Implementation of
 
@@ -450,7 +458,7 @@ setAutoApprove(input): Promise<
      | "identity-conflict";
   denialNote?: string;
   refusalDetail?: string;
-  refusalCode?: "too_large" | "channel_approval_limit";
+  refusalCode?: "too_large" | "channel_approval_limit" | "credit_required";
   stands?: "denied" | "approved" | "withdrawn";
 }>
   | Readonly<{
@@ -490,10 +498,11 @@ Change explicit family policy through the current host authority.
 `"read-only"` \| `"not-executed"` \| `"unfinished"` \| `"in-flight"` \|
 `"outcome-unknown"` \| `"identity-conflict"`; `denialNote?`: `string`;
 `refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
-`"channel_approval_limit"`; `stands?`: `"denied"` \| `"approved"` \|
-`"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`; `rule`: \{ `scope`:
-\{ `agentId`: `string` \| `null`; \}; `family`: \{ `module`: `string` \| `null`;
-`access`: `"write"` \| `"external"`; \}; `enabled`: `boolean`; \}; \}\>\>
+`"channel_approval_limit"` \| `"credit_required"`; `stands?`: `"denied"` \|
+`"approved"` \| `"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`;
+`rule`: \{ `scope`: \{ `agentId`: `string` \| `null`; \}; `family`: \{ `module`:
+`string` \| `null`; `access`: `"write"` \| `"external"`; \}; `enabled`:
+`boolean`; \}; \}\>\>
 
 ###### Implementation of
 
@@ -556,7 +565,7 @@ setFullAccess(input): Promise<
      | "identity-conflict";
   denialNote?: string;
   refusalDetail?: string;
-  refusalCode?: "too_large" | "channel_approval_limit";
+  refusalCode?: "too_large" | "channel_approval_limit" | "credit_required";
   stands?: "denied" | "approved" | "withdrawn";
 }>
   | Readonly<{
@@ -589,10 +598,10 @@ Turn one Agent's Full access on or off; only the host decides who may.
 `"read-only"` \| `"not-executed"` \| `"unfinished"` \| `"in-flight"` \|
 `"outcome-unknown"` \| `"identity-conflict"`; `denialNote?`: `string`;
 `refusalDetail?`: `string`; `refusalCode?`: `"too_large"` \|
-`"channel_approval_limit"`; `stands?`: `"denied"` \| `"approved"` \|
-`"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`; `state`: \{
-`agentId`: `string`; `enabled`: `boolean`; `exceptions`: readonly `object`[];
-`canSet`: `boolean`; \}; \}\>\>
+`"channel_approval_limit"` \| `"credit_required"`; `stands?`: `"denied"` \|
+`"approved"` \| `"withdrawn"`; \}\> \| `Readonly`\<\{ `kind`: `"updated"`;
+`state`: \{ `agentId`: `string`; `enabled`: `boolean`; `exceptions`: readonly
+`object`[]; `canSet`: `boolean`; \}; \}\>\>
 
 ###### Implementation of
 

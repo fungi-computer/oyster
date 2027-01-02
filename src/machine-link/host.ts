@@ -43,11 +43,18 @@ import { createMachineLinkSockets } from "./presence.js";
 import { machineLinkDisposition } from "./disposition.js";
 import {
   machineLinkCallerSchema,
+  machineLinkHubCallerSchema,
   type MachineLinkCaller,
 } from "./authority.js";
 import { hostSchema } from "./host-schema.js";
 
-const mailSourceSchema = z.union([machineLinkCallerSchema, z.literal("relay")]);
+// The Hub own authorship is kept and read back here, never in the schema a
+// request is parsed with.
+const mailSourceSchema = z.union([
+  machineLinkCallerSchema,
+  machineLinkHubCallerSchema,
+  z.literal("relay"),
+]);
 type MailSource = z.infer<typeof mailSourceSchema>;
 type SocketWrite = {
   frame: string;

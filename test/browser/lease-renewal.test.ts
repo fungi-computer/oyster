@@ -162,7 +162,7 @@ describe("a browser lives as long as its Team has credit", () => {
   it("keeps a browser that a person drives after a handoff", async () => {
     const f = fixture();
     const leaseId = await f.open();
-    f.browser.handoff(owner, leaseId);
+    f.browser.handoff(owner, leaseId, null);
     for (let passed = 0; passed < 45; passed += 1) {
       await vi.advanceTimersByTimeAsync(minute);
       await f.browser.member(
@@ -170,9 +170,16 @@ describe("a browser lives as long as its Team has credit", () => {
         leaseId,
         { kind: "type", text: "a" },
         signal,
+        null,
       );
     }
-    await f.browser.member(owner.teamId, leaseId, { kind: "resume" }, signal);
+    await f.browser.member(
+      owner.teamId,
+      leaseId,
+      { kind: "resume" },
+      signal,
+      null,
+    );
     await f.close(leaseId);
     expect(f.team.used()).toBe(45 * minute);
     expect(f.team.open()).toEqual([]);
@@ -199,7 +206,7 @@ describe("a browser lives as long as its Team has credit", () => {
     vi.clearAllTimers();
     vi.setSystemTime(40 * minute);
     await expect(
-      f.browser.member("team-b", leaseId, { kind: "resume" }, signal),
+      f.browser.member("team-b", leaseId, { kind: "resume" }, signal, null),
     ).rejects.toBeInstanceOf(CloudBrowserLeaseNotFound);
     // No renewal, settlement or close happened in the owner's name.
     expect(f.team.holds.size).toBe(1);
@@ -277,10 +284,10 @@ describe("a browser closes when its Team runs out of credit", () => {
   it("tells the person in the live view", async () => {
     const f = fixture(holdMs);
     const leaseId = await f.open();
-    f.browser.handoff(owner, leaseId);
+    f.browser.handoff(owner, leaseId, null);
     const view = liveView(
       (action, actionSignal) =>
-        f.browser.member(owner.teamId, leaseId, action, actionSignal),
+        f.browser.member(owner.teamId, leaseId, action, actionSignal, null),
       liveViewPaths("/base"),
       () => undefined,
     );
@@ -290,10 +297,11 @@ describe("a browser closes when its Team runs out of credit", () => {
       leaseId,
       { kind: "type", text: "a" },
       signal,
+      null,
     );
     await vi.advanceTimersByTimeAsync(14 * minute);
     expect((await view.frame(signal)).status).toBe(402);
-    expect(await view.page().text()).toContain(
+    expect(await (await view.page(signal)).text()).toContain(
       "closed because the Team ran out of credit",
     );
   });

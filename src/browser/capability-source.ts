@@ -4,6 +4,7 @@ import {
   type CapabilitySource,
   type ModuleDefinition,
 } from "@fungi.computer/mycelium";
+import { authorMemberId, messageAuthor } from "@fungi.computer/agar/agents";
 import { z } from "zod";
 import {
   clickInputSchema,
@@ -86,7 +87,7 @@ export const CLOUD_BROWSER_DESCRIPTIONS = Object.freeze({
     "Capture a PNG screenshot of an open session's page and save it to a Computer path; returns the saved byte count, never the bytes.",
   pdf: "Render an open session's page to PDF and save it to a Computer path; returns the saved byte count, never the bytes.",
   handoff:
-    "Pause an open session so the person can take over for a login or captcha. In a channel conversation the browser is closed and the owner is notified to take the conversation over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that.",
+    "Pause an open session so the person can take over for a login or captcha. In a channel conversation the browser is closed and the owner is notified to take the conversation over. Otherwise the result is {paused: true, view}: ask the person with the question tool, include the view link, and wait for their answer. They press Done in the view to resume; drive again only after that. Screenshots and PDFs are not masked.",
   close: "End a driven session and release its lease.",
 } as const);
 
@@ -205,7 +206,11 @@ export type AgentBrowserDoor = Readonly<{
     onCapacityWait?: () => void,
   ) => Promise<CloudBrowserOperationResult>;
   /** Pause the owner's lease for a Team member. */
-  handoff: (owner: LeaseOwner, leaseId: string) => Promise<void>;
+  handoff: (
+    owner: LeaseOwner,
+    leaseId: string,
+    memberId: string | null,
+  ) => Promise<void>;
 }>;
 
 type SessionBrowser = Readonly<{
@@ -560,6 +565,7 @@ export function browserCapabilitySource(
           snapshot: { version: "0", modules: [] },
           release: () => Promise.resolve(),
         });
+      const requester = authorMemberId(messageAuthor(session?.meta));
       const owner: LeaseOwner = {
         teamId: identity.teamId,
         agentId: identity.agentId,
@@ -645,7 +651,7 @@ export function browserCapabilitySource(
             channel.request(sessionId, `cloud browser: ${reason}`);
             return { status: "handed_off" };
           }
-          await deps.browser.handoff(owner, leaseId);
+          await deps.browser.handoff(owner, leaseId, requester);
           tracked.delete(leaseId);
           return { paused: true, view: deps.handoff.viewPath(owner, leaseId) };
         },

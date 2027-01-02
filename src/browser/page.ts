@@ -30,14 +30,43 @@ const navigationHistorySchema = z.object({
   currentIndex: z.number().int(),
   entries: z.array(z.object({ url: z.string(), title: z.string().optional() })),
 });
-const axValueSchema = z.object({ value: z.json().optional() }).optional();
+// Private work ceilings, not product limits. CDP has already decoded JSON;
+// reject oversized arrays before Zod walks their elements. Real pages give
+// several nodes per piece of text: a Wikipedia article measured 9,000 nodes and
+// the HTML spec's input page 34,000 nodes with 700,000 characters.
+const snapshotWork = {
+  nodes: 65_536,
+  edges: 131_072,
+  text: 4_194_304,
+  controls: 512,
+  /** Least charge of one comparison, so many tiny ones are bounded too. */
+  comparison: 16,
+  comparisons: 268_435_456,
+};
+function boundedArray<T extends z.ZodType>(element: T, max: number) {
+  return z
+    .custom<unknown[]>((value) => Array.isArray(value) && value.length <= max)
+    .pipe(z.array(element));
+}
+const axValueSchema = z.object({ value: z.unknown().optional() }).optional();
+// Chromium reports a number field's value as a number.
+const secretSchema = z.union([z.string(), z.number().transform(String)]);
 const axNodeSchema = z.object({
+  nodeId: z.string().max(256).optional(),
+  childIds: boundedArray(z.string().max(256), snapshotWork.edges).optional(),
+  backendDOMNodeId: z.number().optional(),
   role: axValueSchema,
   name: axValueSchema,
   value: axValueSchema,
   ignored: z.boolean().optional(),
+  properties: boundedArray(
+    z.object({ name: z.string().max(256) }),
+    64,
+  ).optional(),
 });
-const axTreeSchema = z.object({ nodes: z.array(axNodeSchema) });
+const axTreeSchema = z.object({
+  nodes: boundedArray(z.unknown(), snapshotWork.nodes),
+});
 const capturedDataSchema = z.object({ data: z.string() });
 
 export type Page = Readonly<{
@@ -149,31 +178,264 @@ export async function navigatePage(
   }
 }
 
-function axText(value: Json | undefined): string | null {
-  const parsed = z.string().min(1).safeParse(value);
+// Built once: a page has tens of thousands of nodes, and this blocks the host.
+const axTextSchema = z.string().min(1);
+function axText(value: unknown): string | null {
+  const parsed = axTextSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 
-export async function snapshotPage(
+const sensitiveAutocomplete = [
+  "current-password",
+  "new-password",
+  "one-time-code",
+  "cc-name",
+  "cc-given-name",
+  "cc-additional-name",
+  "cc-family-name",
+  "cc-number",
+  "cc-exp",
+  "cc-exp-month",
+  "cc-exp-year",
+  "cc-csc",
+  "cc-type",
+];
+const elementSchema = z.object({
+  node: z.object({
+    localName: z.string(),
+    attributes: boundedArray(z.string(), 1_024).optional(),
+  }),
+});
+
+// CDP's accessibility tree omits HTML attributes. Inspect only the element
+// behind an editable control. Ignore its entire text subtree when masked.
+async function sensitiveControl(
   { client, cdpSessionId }: Page,
-  leaseId: string,
+  backendNodeId: number | undefined,
   signal: AbortSignal,
-): Promise<SnapshotResult> {
-  const tree = axTreeSchema.parse(
+) {
+  if (backendNodeId === undefined) return true;
+  const parsed = elementSchema.safeParse(
+    await client.call(
+      "DOM.describeNode",
+      { backendNodeId, depth: 0 },
+      { sessionId: cdpSessionId, signal },
+    ),
+  );
+  if (!parsed.success) return null;
+  const { node } = parsed.data;
+  const attributes = node.attributes ?? [];
+  for (let i = 0; i < attributes.length; i += 2) {
+    const value = attributes[i + 1]?.toLowerCase() ?? "";
+    if (attributes[i] === "type" && value === "password") return true;
+    if (
+      attributes[i] === "autocomplete" &&
+      value.split(/\s+/u).some((token) => sensitiveAutocomplete.includes(token))
+    )
+      return true;
+  }
+  return false;
+}
+
+// Only a boolean leaves the page. Unknown focus (including an iframe) stays hidden.
+export async function hideInput(
+  { client, cdpSessionId }: Page,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const reply = await client.call(
+    "Runtime.evaluate",
+    {
+      expression: `(() => {
+        let field = document.activeElement;
+        while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+        return !(field instanceof HTMLInputElement) || field.type === "password" ||
+          field.autocomplete.toLowerCase().split(/\\s+/).some(token=>${JSON.stringify(sensitiveAutocomplete)}.includes(token));
+      })()`,
+      returnByValue: true,
+      throwOnSideEffect: true,
+    },
+    { sessionId: cdpSessionId, signal },
+  );
+  return !z
+    .object({
+      result: z.object({ type: z.literal("boolean"), value: z.literal(false) }),
+    })
+    .safeParse(reply).success;
+}
+
+type AxNode = z.output<typeof axNodeSchema>;
+
+/** The page's whole accessibility tree, or `null` past a work ceiling. */
+async function readTree(
+  { client, cdpSessionId }: Page,
+  signal: AbortSignal,
+): Promise<AxNode[] | null> {
+  signal.throwIfAborted();
+  const parsed = axTreeSchema.safeParse(
     await client.call(
       "Accessibility.getFullAXTree",
       {},
       { sessionId: cdpSessionId, signal },
     ),
   );
+  signal.throwIfAborted();
+  if (!parsed.success) return null;
+  const nodes: AxNode[] = [];
+  let edges = 0;
+  let textLength = 0;
+  for (const raw of parsed.data.nodes) {
+    const node = axNodeSchema.safeParse(raw);
+    if (!node.success) return null;
+    const { childIds, role, name, value } = node.data;
+    edges += childIds?.length ?? 0;
+    for (const text of [role, name, value])
+      textLength += axText(text?.value)?.length ?? 0;
+    if (edges > snapshotWork.edges || textLength > snapshotWork.text)
+      return null;
+    nodes.push(node.data);
+  }
+  return nodes;
+}
+
+const normalize = (text: string) => text.replace(/\s+/gu, " ").trim();
+
+const fieldRoles = ["textbox", "searchbox", "spinbutton", "combobox"];
+
+/** Whether a person can fill this node, or it shows a value they chose. */
+function isField(node: AxNode): boolean {
+  return (
+    axText(node.value?.value) !== null ||
+    node.properties?.some((property) => property.name === "editable") ===
+      true ||
+    fieldRoles.includes(axText(node.role?.value) ?? "")
+  );
+}
+
+/** What a snapshot must not show. */
+type ProtectedText = Readonly<{
+  /** Fields whose own value is withheld. */
+  fields: ReadonlySet<AxNode>;
+  /** Ids of the nodes inside those fields, which are left out. */
+  inside: ReadonlySet<string>;
+  /** Their text, which a label elsewhere can repeat. */
+  secrets: ReadonlySet<string>;
+}>;
+
+/**
+ * Collect protected values and descendants across the entire tree, because a
+ * label can precede the field it references. `null` when that is not certain.
+ */
+async function protectedText(
+  page: Page,
+  nodes: readonly AxNode[],
+  maskInputs: boolean,
+  signal: AbortSignal,
+): Promise<ProtectedText | null> {
+  const fields = new Set<AxNode>();
+  const inside = new Set<string>();
+  const secrets = new Set<string>();
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  function remember(text: z.output<typeof axValueSchema>) {
+    const parsed = secretSchema.safeParse(text?.value);
+    const secret = parsed.success ? normalize(parsed.data) : "";
+    // A blank value is inside every name.
+    if (secret !== "") secrets.add(secret);
+  }
+  function protect(field: AxNode) {
+    fields.add(field);
+    remember(field.value);
+    // A native select's popup lists the page's own choices; the chosen one is
+    // the control's value. Its choices stay unprinted but are not secrets.
+    const pending = (field.childIds ?? []).map((id) => ({
+      id,
+      choices: false,
+    }));
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      if (inside.has(next.id)) continue;
+      inside.add(next.id);
+      const child = byId.get(next.id);
+      const choices =
+        next.choices || axText(child?.role?.value) === "MenuListPopup";
+      if (!choices) remember(child?.name);
+      for (const id of child?.childIds ?? []) pending.push({ id, choices });
+    }
+  }
+  const candidates = nodes.filter(isField);
+  for (const [index, node] of candidates.entries()) {
+    if (!maskInputs) {
+      if (index >= snapshotWork.controls) return null;
+      const sensitive = await sensitiveControl(
+        page,
+        node.backendDOMNodeId,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (sensitive === null) return null;
+      if (!sensitive) continue;
+    }
+    protect(node);
+  }
+  return { fields, inside, secrets };
+}
+
+/** Hides any text that holds a secret; `exhausted` past the work ceiling. */
+function createRedactor(secrets: ReadonlySet<string>) {
+  // Shortest first, so a text stops at the first secret too long to be in it.
+  // One or two letters or digits match a whole word only, or a quantity of "1"
+  // would hide every name that holds a 1.
+  const ordered = [...secrets]
+    .sort((a, b) => a.length - b.length)
+    .map((secret) => ({ secret, word: /^[a-z0-9]{1,2}$/iu.test(secret) }));
+  let work = 0;
+  function holdsSecret(text: string): boolean {
+    let words: Set<string> | undefined;
+    for (const { secret, word } of ordered) {
+      if (secret.length > text.length) return false;
+      // Charge a conservative substring-comparison bound before doing it,
+      // including long values and comparisons that do not match.
+      work += snapshotWork.comparison + text.length * secret.length;
+      if (work > snapshotWork.comparisons) return true;
+      if (word) words ??= new Set(text.split(/[^\p{L}\p{N}]+/u));
+      if (word ? words?.has(secret) : text.includes(secret)) return true;
+    }
+    return false;
+  }
+  return {
+    redact: (text: string | null) =>
+      text !== null && holdsSecret(normalize(text)) ? "[hidden]" : text,
+    exhausted: () => work > snapshotWork.comparisons,
+  };
+}
+
+/**
+ * The page as bounded text. Inspects the complete tree before any output, and
+ * withholds the whole page, never showing part of it, when it cannot be sure
+ * what to hide.
+ */
+export async function snapshotPage(
+  page: Page,
+  leaseId: string,
+  signal: AbortSignal,
+  maskInputs: boolean,
+): Promise<SnapshotResult> {
+  const withheld = { leaseId, tree: "[hidden]", truncated: true };
+  const nodes = await readTree(page, signal);
+  if (nodes === null) return withheld;
+  const found = await protectedText(page, nodes, maskInputs, signal);
+  if (found === null) return withheld;
+  const { redact, exhausted } = createRedactor(found.secrets);
   const lines: string[] = [];
   let joinedLength = 0;
   let truncated = false;
-  for (const node of tree.nodes) {
+  for (const node of nodes) {
+    if (node.nodeId !== undefined && found.inside.has(node.nodeId)) continue;
     if (node.ignored === true) continue;
     const role = axText(node.role?.value);
-    const name = axText(node.name?.value);
-    const value = axText(node.value?.value);
+    const name = redact(axText(node.name?.value));
+    const value = found.fields.has(node)
+      ? "[hidden]"
+      : redact(axText(node.value?.value));
+    if (exhausted()) return withheld;
     if (role === null && name === null) continue;
     const line = [role, name, value]
       .filter((part) => part !== null)
@@ -215,14 +477,42 @@ export async function typePage(
   );
 }
 
+// Chromium uses the virtual key for default actions such as moving focus.
+const virtualKeys = new Map([
+  ["Tab", 9],
+  ["Enter", 13],
+  ["Escape", 27],
+  ["Backspace", 8],
+]);
+
+type KeyEvent = {
+  type: string;
+  key: string;
+  code?: string;
+  windowsVirtualKeyCode?: number;
+  modifiers?: number;
+  text?: string;
+};
+
 export async function pressPage(
   { client, cdpSessionId }: Page,
   key: string,
   signal: AbortSignal,
 ): Promise<void> {
   const options = { sessionId: cdpSessionId, signal };
-  for (const type of ["keyDown", "keyUp"])
-    await client.call("Input.dispatchKeyEvent", { type, key }, options);
+  const shifted = key === "Shift+Tab";
+  const name = shifted ? "Tab" : key;
+  const code = virtualKeys.get(name);
+  for (const type of ["keyDown", "keyUp"]) {
+    const event: KeyEvent = { type, key: name };
+    if (code !== undefined) {
+      event.code = name;
+      event.windowsVirtualKeyCode = code;
+      event.modifiers = shifted ? 8 : 0;
+    }
+    if (name === "Enter" && type === "keyDown") event.text = "\r";
+    await client.call("Input.dispatchKeyEvent", event, options);
+  }
 }
 
 export async function scrollPage(
