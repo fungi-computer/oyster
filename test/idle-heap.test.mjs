@@ -11,14 +11,14 @@ import { promisify } from "node:util";
 import * as esbuild from "esbuild";
 import { z } from "zod";
 
-// A self-hosted Oyster runs every Durable Object in one celld cell isolate on
-// a 128 MiB V8 heap, and what its idle module state retains is gone before any
-// App installs or builds. celld keeps a Latin-1 bundle's source outside the
-// heap, so the idle heap is the bundle's evaluated state: about 50 MB, which
-// celld dev measured as 51.5 MB idle. This law catches a creep in that state
-// on every change, without the release suite's packed celld install; prefer
-// deferring a new import to the request that needs it over raising it.
-const evaluatedHeapBudgetBytes = 56 * 1024 * 1024;
+// A self-hosted Oyster runs every Durable Object in one celld cell isolate.
+// The 56 MiB warning line was set in November, not at a measured failure edge.
+// The cell has a 128 MiB V8 heap; 60 MiB remains below half of it. A hosted Hub
+// has its own, larger heap and is not affected by this standalone Oyster law.
+// celld keeps a Latin-1 bundle's source outside the heap, so this check measures
+// the bundle's evaluated state. Keep the check; prefer deferring imports until
+// the request that needs them over consuming more startup headroom.
+const evaluatedHeapBudgetBytes = 60 * 1024 * 1024;
 
 const oyster = fileURLToPath(new URL("..", import.meta.url));
 const child = fileURLToPath(

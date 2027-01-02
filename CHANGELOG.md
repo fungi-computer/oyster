@@ -1,5 +1,18 @@
 # @fungi.computer/oyster
 
+## 0.112.3
+
+### Patch Changes
+
+- Changes since 0.112.2:
+
+  - fix(computer): revert start-memory admission after staging queue stall
+
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/computer@0.33.4
+  - @fungi.computer/shiitake-extensions@0.25.0
+
 ## 0.112.2
 
 ### Patch Changes

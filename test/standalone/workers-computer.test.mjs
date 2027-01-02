@@ -6374,7 +6374,6 @@ async function guestReportFixture(t, kind) {
   const cursor = { rev: 0, path: null };
   let applied = cursor;
   const guest = { unsavedFiles: undefined, runtimeId: "one", running: true };
-  const restored = [];
   t.mock.method(SystemTrustContainerBackend.prototype, "connect", () =>
     Promise.resolve({
       sync: "remote",
@@ -6416,10 +6415,6 @@ async function guestReportFixture(t, kind) {
       exit: null,
     }),
     status: () => host.state(),
-    markRestored: async (runtimeId) => {
-      assert.equal(runtimeId, guest.runtimeId);
-      restored.push(runtimeId);
-    },
     running: async () => guest.running,
     inventory: async () => [],
     destroy: async () => {
@@ -6487,18 +6482,19 @@ async function guestReportFixture(t, kind) {
     expiresAt: Date.now() + 60_000,
     provenance: { actor: "owner" },
   };
-  return { computer, guest, backing, grant, start, open, storage, restored };
+  return { computer, guest, backing, grant, start, open, storage };
 }
 
 for (const kind of ["platform-container", "on-box-vm"]) {
   test(`${kind}: what a guest reports with a pull reaches the owner's state`, async (t) => {
-    const { computer, guest, backing, grant, restored } =
-      await guestReportFixture(t, kind);
+    const { computer, guest, backing, grant } = await guestReportFixture(
+      t,
+      kind,
+    );
     guest.unsavedFiles = { paths: ["/workspace/disk.img"], total: 1 };
     await computer.saveTerminalWorkspace(backing, "one");
     const state = await computer.readHostedComputerState(grant);
     assert.deepEqual(state.unsavedFiles, guest.unsavedFiles);
-    assert.deepEqual(restored, kind === "on-box-vm" ? ["one"] : []);
     guest.unsavedFiles = undefined;
     await computer.saveTerminalWorkspace(backing, "one");
     assert.equal(
