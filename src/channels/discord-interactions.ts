@@ -1193,41 +1193,277 @@ export function discordChannelAction(
   return { kind: "question", text, echo } as const;
 }
 
+type DiscordForumPatch = {
+  archived: boolean;
+  locked: boolean;
+  applied_tags?: string[];
+};
+
 /**
- * Close an already-authorized forum post. The caller owns connected-parent,
- * owner-work and live-binding checks; this provider primitive adds no authority.
- * Closing both archives and locks, which requires Discord's Manage Threads.
+ * Archive a forum post; locking is explicit. The caller owns live authority
+ * before every request. The original host order time and native attempt count
+ * prevent queued/repeated closes from taking a reopened post away from people.
  */
 export async function closeForumPost(
   send: typeof fetch,
-  input: Readonly<{ threadId: string; botToken: string }>,
-): Promise<"closed" | "gone" | "forbidden" | "retry"> {
-  const response = await send(DISCORD_API + "/channels/" + input.threadId, {
-    method: "PATCH",
-    headers: {
-      authorization: "Bot " + input.botToken,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ archived: true, locked: true }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    if (response.status === 403) return "forbidden";
-    return "retry";
+  input: Readonly<{
+    threadId: string;
+    botToken: string;
+    guildId: string;
+    parentChannelId: string;
+    requestedAt: number;
+    attempt: number;
+    botUserId?: string | undefined;
+    lock?: boolean | undefined;
+    tag?: string | undefined;
+  }>,
+): Promise<
+  | { status: "closed" | "gone" | "forbidden" | "retry" }
+  | { status: "refused"; error: string }
+> {
+  const found = await readDiscordWriteThread(send, { ...input, forum: true });
+  if (found.status !== "found") return found;
+  const thread = found.thread;
+  const locked = input.lock === true;
+  let appliedTags: string[] | undefined;
+  if (input.tag !== undefined) {
+    const response = await send(
+      DISCORD_API + "/channels/" + input.parentChannelId,
+      {
+        headers: { authorization: "Bot " + input.botToken },
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok) {
+      await response.body?.cancel();
+      return {
+        status: [401, 403, 404].includes(response.status) ? "gone" : "retry",
+      };
+    }
+    const forum = z
+      .object({
+        id: discordSnowflakeSchema,
+        guild_id: discordSnowflakeSchema,
+        type: z.union([z.literal(15), z.literal(16)]),
+        available_tags: z
+          .array(
+            z.object({
+              id: discordSnowflakeSchema,
+              name: z.string().min(1).max(20),
+            }),
+          )
+          .max(20),
+      })
+      .safeParse(await response.json());
+    if (
+      !forum.success ||
+      forum.data.id !== input.parentChannelId ||
+      forum.data.guild_id !== input.guildId
+    )
+      return { status: "gone" };
+    const matches = forum.data.available_tags.filter(
+      (tag) => tag.name === input.tag,
+    );
+    const tag = matches[0];
+    if (tag === undefined || matches.length !== 1)
+      return {
+        status: "refused",
+        error:
+          matches.length === 0
+            ? "Unknown forum tag. Choose one of: " +
+              (forum.data.available_tags.map((tag) => tag.name).join(", ") ||
+                "(none)") +
+              "."
+            : "More than one forum tag has that name. Rename the duplicate tags in Discord first.",
+      };
+    if (!thread.applied_tags.includes(tag.id)) {
+      if (thread.applied_tags.length === 5)
+        return {
+          status: "refused",
+          error:
+            "That post already has five tags. Remove a tag in Discord before adding another.",
+        };
+      appliedTags = [...thread.applied_tags, tag.id];
+    }
   }
-  const closed = z
-    .object({
-      id: z.string(),
-      thread_metadata: z.object({
-        archived: z.literal(true),
-        locked: z.literal(true),
-      }),
-    })
-    .safeParse(await response.json());
-  return closed.success && closed.data.id === input.threadId
-    ? "closed"
-    : "retry";
+  if (
+    thread.thread_metadata.archived &&
+    thread.thread_metadata.locked === locked &&
+    (appliedTags === undefined ||
+      appliedTags.every((tag) => thread.applied_tags.includes(tag)))
+  )
+    return { status: "closed" };
+  if (!thread.thread_metadata.archived) {
+    const order = await checkDiscordCloseOrder(send, input);
+    if (order.status !== "ready") return order;
+    if (input.attempt > 1)
+      return {
+        status: "refused",
+        error:
+          "The earlier close could not be confirmed, so I left the post open.",
+      };
+  }
+  const patch = async (
+    archived: boolean,
+    tags?: string[],
+  ): Promise<"updated" | "gone" | "forbidden" | "retry"> => {
+    const body: DiscordForumPatch = {
+      archived,
+      locked,
+    };
+    if (tags !== undefined) body.applied_tags = tags;
+    const response = await send(DISCORD_API + "/channels/" + input.threadId, {
+      method: "PATCH",
+      headers: {
+        authorization: "Bot " + input.botToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 403) return "forbidden";
+      if (response.status === 404) return "gone";
+      return "retry";
+    }
+    const updated = z
+      .object({
+        id: discordSnowflakeSchema,
+        thread_metadata: z.object({
+          archived: z.boolean(),
+          locked: z.boolean(),
+        }),
+        applied_tags: z.array(discordSnowflakeSchema).max(5).optional(),
+      })
+      .safeParse(await response.json());
+    return updated.success &&
+      updated.data.id === input.threadId &&
+      updated.data.thread_metadata.archived === archived &&
+      updated.data.thread_metadata.locked === locked &&
+      (tags === undefined ||
+        (updated.data.applied_tags?.length === tags.length &&
+          tags.every((tag) => updated.data.applied_tags?.includes(tag))))
+      ? "updated"
+      : "retry";
+  };
+  // Discord requires an open thread (or archived:false in the request) when
+  // changing tags/lock. Never repeat the tag replacement in the final archive:
+  // another person may have added a tag after this first PATCH.
+  if (thread.thread_metadata.archived || appliedTags !== undefined) {
+    const reopened = await patch(false, appliedTags);
+    if (reopened !== "updated") return { status: reopened };
+    const current = await readDiscordWriteThread(send, {
+      ...input,
+      forum: true,
+    });
+    if (current.status !== "found") return current;
+    const order = await checkDiscordCloseOrder(send, input);
+    if (order.status !== "ready") return order;
+  }
+  const closed = await patch(true);
+  return { status: closed === "updated" ? "closed" : closed };
+}
+
+/** Check a bounded page after the original order, not just its newest message. */
+async function checkDiscordCloseOrder(
+  send: typeof fetch,
+  input: Pick<
+    Parameters<typeof closeForumPost>[1],
+    "threadId" | "botToken" | "botUserId" | "requestedAt"
+  >,
+): Promise<
+  | { status: "ready" }
+  | { status: "gone" | "retry" }
+  | { status: "refused"; error: string }
+> {
+  const headers = { authorization: "Bot " + input.botToken };
+  const readMessages = async (limit: 1 | 100, after?: string) => {
+    const url = new URL(
+      DISCORD_API + "/channels/" + input.threadId + "/messages",
+    );
+    url.searchParams.set("limit", String(limit));
+    if (after !== undefined) url.searchParams.set("after", after);
+    const response = await send(url, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 403)
+        return {
+          status: "refused",
+          error:
+            "The Discord bot needs Read Message History permission before it can safely close this post.",
+        } as const;
+      return {
+        status: [401, 404].includes(response.status) ? "gone" : "retry",
+      } as const;
+    }
+    const messages = z
+      .array(
+        z.object({
+          id: discordSnowflakeSchema,
+          channel_id: discordSnowflakeSchema,
+          author: z.object({ id: discordSnowflakeSchema }),
+        }),
+      )
+      .max(limit)
+      .safeParse(await response.json());
+    if (!messages.success) return { status: "retry" } as const;
+    if (messages.data.some((message) => message.channel_id !== input.threadId))
+      return { status: "gone" } as const;
+    return {
+      status: "read",
+      messages: messages.data,
+    } as const;
+  };
+  // An empty after-page is ordinary. First prove history is readable: without
+  // Read Message History, Discord also returns an empty unfiltered list.
+  const readable = await readMessages(1);
+  if (readable.status !== "read") return readable;
+  if (readable.messages.length === 0)
+    return {
+      status: "refused",
+      error:
+        "I couldn't read the post's latest message, so I left it open. Check the bot's Read Message History permission.",
+    };
+  const after = (
+    (BigInt(input.requestedAt) - 1420070400000n) <<
+    22n
+  ).toString();
+  const page = await readMessages(100, after);
+  if (page.status !== "read") return page;
+  const somebodyWrote = {
+    status: "refused",
+    error: "Somebody wrote in the post after you asked, so I left it open.",
+  } as const;
+  // Do not infer safety beyond Discord's one bounded page, even if all are ours.
+  if (page.messages.length === 100) return somebodyWrote;
+  const newer = page.messages.filter(
+    (message) =>
+      Number(BigInt(message.id) >> 22n) + 1420070400000 > input.requestedAt,
+  );
+  if (newer.length === 0) return { status: "ready" };
+  let botUserId = input.botUserId;
+  if (botUserId === undefined) {
+    const identity = await send(DISCORD_API + "/users/@me", {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!identity.ok) {
+      await identity.body?.cancel();
+      return { status: "retry" };
+    }
+    const bot = z
+      .object({ id: discordSnowflakeSchema, bot: z.literal(true) })
+      .safeParse(await identity.json());
+    if (!bot.success) return { status: "retry" };
+    botUserId = bot.data.id;
+  }
+  return newer.some((message) => message.author.id !== botUserId)
+    ? somebodyWrote
+    : { status: "ready" };
 }
 
 /** Metadata-only check for an owner write; it never reads messages or accepts private threads. */
@@ -1241,6 +1477,35 @@ export async function checkDiscordWriteThread(
     forum: boolean;
   }>,
 ): Promise<"open" | "closed" | "archived" | "gone" | "retry"> {
+  const found = await readDiscordWriteThread(send, input);
+  if (found.status !== "found") return found.status;
+  const thread = found.thread;
+  if (thread.thread_metadata.archived && thread.thread_metadata.locked)
+    return "closed";
+  return thread.thread_metadata.archived || thread.thread_metadata.locked
+    ? "archived"
+    : "open";
+}
+
+async function readDiscordWriteThread(
+  send: typeof fetch,
+  input: Readonly<{
+    botToken: string;
+    guildId: string;
+    parentChannelId: string;
+    threadId: string;
+    forum: boolean;
+  }>,
+): Promise<
+  | { status: "gone" | "retry" }
+  | {
+      status: "found";
+      thread: {
+        applied_tags: string[];
+        thread_metadata: { archived: boolean; locked: boolean };
+      };
+    }
+> {
   const response = await send(DISCORD_API + "/channels/" + input.threadId, {
     method: "GET",
     headers: { authorization: "Bot " + input.botToken },
@@ -1248,7 +1513,9 @@ export async function checkDiscordWriteThread(
   });
   if (!response.ok) {
     await response.body?.cancel();
-    return [401, 403, 404].includes(response.status) ? "gone" : "retry";
+    return {
+      status: [401, 403, 404].includes(response.status) ? "gone" : "retry",
+    };
   }
   try {
     const parsed = z
@@ -1257,13 +1524,14 @@ export async function checkDiscordWriteThread(
         guild_id: discordSnowflakeSchema,
         parent_id: discordSnowflakeSchema,
         type: z.union([z.literal(10), z.literal(11)]),
+        applied_tags: z.array(discordSnowflakeSchema).max(5).default([]),
         thread_metadata: z.object({
           archived: z.boolean(),
-          locked: z.boolean().optional(),
+          locked: z.boolean().default(false),
         }),
       })
       .safeParse(await response.json());
-    if (!parsed.success) return "gone";
+    if (!parsed.success) return { status: "gone" };
     const thread = parsed.data;
     if (
       thread.id !== input.threadId ||
@@ -1271,18 +1539,10 @@ export async function checkDiscordWriteThread(
       thread.parent_id !== input.parentChannelId ||
       (input.forum && thread.type !== 11)
     )
-      return "gone";
-    if (
-      thread.thread_metadata.archived &&
-      thread.thread_metadata.locked === true
-    )
-      return "closed";
-    return thread.thread_metadata.archived ||
-      thread.thread_metadata.locked === true
-      ? "archived"
-      : "open";
+      return { status: "gone" };
+    return { status: "found", thread };
   } catch {
     // A provider body is never an exception diagnostic; the caller owns bounded retry.
-    return "retry";
+    return { status: "retry" };
   }
 }

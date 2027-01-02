@@ -387,7 +387,7 @@ describe("the built-in skill bundle", () => {
   });
 
   it("lists on a self-hosted Oyster only the skills whose tools it has", () => {
-    const hubOnly = ["publish-pages", "build-team-apps"];
+    const hubOnly = ["publish-pages", "build-team-apps", "connect-services"];
     const listed = standalonePlatformSkills({ cloudBrowser: true });
     for (const name of hubOnly) expect(listed).not.toContain(name);
     expect(listed).toContain("use-cloud-browser");
@@ -398,6 +398,94 @@ describe("the built-in skill bundle", () => {
       platformSkillFiles.map(({ path }) => path.split("/")[0]),
     );
     for (const name of listed) expect(shipped).toContain(name);
+  });
+
+  it("checks each way into an outside service before asking for a key", () => {
+    const text = (
+      platformSkillFiles.find(
+        ({ path }) => path === "connect-services/SKILL.md",
+      )?.content ?? ""
+    ).replace(/\s+/gu, " ");
+    expect(
+      [...text.matchAll(/\d\. \*\*([^*]+)\*\*/gu)].map((match) => match[1]),
+    ).toEqual([
+      "What the Team already has.",
+      "The service's official connection.",
+      "The built-in browser.",
+      "A key in the sealed card.",
+    ]);
+    expect(text).toContain("Connections can be switched off for Agents");
+    expect(text).toContain("when enabled they are read-only");
+    expect(text).toContain("one plain sentence");
+    expect(text).toContain("cloudBrowser.handoff");
+    expect(text).toContain("press Done");
+    expect(text).toContain("I prepare everything and you post it");
+    expect(text).toContain(
+      "Never use it where the site's rules forbid automated use",
+    );
+    expect(text).toContain("Before you post, pay, send or delete");
+    expect(text).toContain("show exactly what");
+    expect(text).toContain("wait for a clear yes");
+    expect(text).toContain("a real read");
+    expect(text).not.toMatch(/\b(?:API|MCP|OAuth)\b/iu);
+    for (const label of [
+      "Settings → Model keys",
+      "**Secrets**",
+      "**Add secret**",
+      "**Name**",
+      "**Reference**",
+      "**Host**",
+      "**GET**",
+      "**POST**",
+      "**Sent as**",
+      "**Value**",
+      "**Who may use it**",
+      "**Agents**",
+    ])
+      expect(text).toContain(label);
+    expect(text).toContain("Only Team owners and admins");
+    expect(text).toContain("Never ask for a password or key in chat");
+  });
+
+  it("checks offered tools and Settings before promising a connection", () => {
+    const text = (
+      platformSkillFiles.find(
+        ({ path }) => path === "connect-services/SKILL.md",
+      )?.content ?? ""
+    ).replace(/\s+/gu, " ");
+    expect(text).toContain("describe each operation before calling it");
+    expect(text).toContain("If search is unavailable");
+    expect(text).toContain("a known public address");
+    expect(text).toContain(
+      "documentation alone does not make it available here",
+    );
+    expect(text).toContain("button you have verified in the current Settings");
+    expect(text).toContain("If a read needs **POST**");
+    expect(text).toContain("an attached hosted Computer");
+    expect(text).toContain("the command is live");
+    expect(text).toContain("Full access or an auto-approved App family");
+    expect(text).toContain("stand-in, not the key");
+    expect(text).toContain("If no view is returned");
+    expect(text).toContain("only the initiating Team member");
+    expect(text).not.toContain("I can check your orders once you sign in");
+  });
+
+  it("keeps browser handoff separate from permission to act", () => {
+    const browser = platformSkillFiles
+      .find(({ path }) => path === "use-cloud-browser/SKILL.md")
+      ?.content.replace(/\s+/gu, " ");
+    expect(browser).toContain("forbid automated use, do not open the site");
+    expect(browser).toContain("sign in and press Done");
+    expect(browser).toContain("ask for a clear yes");
+    expect(browser).toContain("Done only hands back control");
+    expect(browser).toContain("The approval card is the question");
+    expect(browser).toContain("never ask twice");
+    expect(browser).toContain("Screenshots and PDFs are not masked");
+    expect(browser).toContain("only the initiating Team member");
+    const setup = platformSkillFiles.find(
+      ({ path }) => path === "setup-fungi/SKILL.md",
+    )?.content;
+    expect(setup).not.toContain("list items, answer buyers or track sales?");
   });
 
   it("ships setup-fungi: a guided conversation, one result, then one hand-off", () => {
@@ -421,6 +509,8 @@ describe("the built-in skill bundle", () => {
     expect(text).toContain("call it once in your final `execute`");
     // GitHub connections are off, so setup offers no connection.
     expect(text).toContain("never offer it");
+    expect(text).toContain("I sell on a marketplace");
+    expect(text).toContain("load `connect-services`, if it is in your skills");
     expect(text).not.toContain("`gitTeam.clone`");
     expect(text.indexOf("2. Make it, or do it.")).toBeLessThan(
       text.indexOf("call it once in your final `execute`"),

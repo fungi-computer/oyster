@@ -1,5 +1,30 @@
 # @fungi.computer/oyster
 
+## 0.115.0
+
+### Minor Changes
+
+- Changes since 0.114.0:
+
+  - fix(agents): align outside-service instructions with current access
+  - fix(oyster): inspect Discord replies after the close order
+  - fix(oyster): retain Discord history decoding failures
+  - fix(oyster): refuse unreadable forum close evidence
+  - fix(hub): preserve reopened Discord posts and concurrent tags
+  - fix(discord): archive forum posts without locking by default
+  - fix(agents): check available ways to use outside services before declining
+  - fix(oyster): write the example host as plain text in connect-services
+  - feat(agents): lean in when someone names an outside service
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @fungi.computer/computer@0.34.3
+  - @fungi.computer/cordyceps@0.6.15
+  - @fungi.computer/darkroom@0.17.25
+
 ## 0.114.0
 
 ### Minor Changes

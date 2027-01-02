@@ -1410,37 +1410,332 @@ it("retains supplied text exactly through the existing nonce-backed message send
   });
 });
 
-it("closes a forum post by archiving and locking it, and confirms the returned state", async () => {
-  const requests: Request[] = [];
+const earlierForumMessage = {
+  id: "1234567890123456789",
+  channel_id: "9234567890123456789",
+  author: { id: "8234567890123456789" },
+};
+
+it.each([false, true])(
+  "archives a forum post with explicit lock=%s and confirms the returned state",
+  async (lock) => {
+    const requests: Request[] = [];
+    const threadId = "9234567890123456789";
+    const send: typeof fetch = (resource, init) => {
+      const request = new Request(resource, init);
+      requests.push(request);
+      if (new URL(request.url).pathname.endsWith("/messages"))
+        return Promise.resolve(
+          Response.json(
+            new URL(request.url).searchParams.has("after")
+              ? []
+              : [earlierForumMessage],
+          ),
+        );
+      return Promise.resolve(
+        Response.json(
+          request.method === "GET"
+            ? {
+                id: threadId,
+                guild_id: guildId,
+                parent_id: channelId,
+                type: 11,
+                thread_metadata: { archived: false, locked: false },
+              }
+            : {
+                id: threadId,
+                thread_metadata: { archived: true, locked: lock },
+              },
+        ),
+      );
+    };
+    expect(
+      await closeForumPost(send, {
+        threadId,
+        botToken,
+        guildId,
+        parentChannelId: channelId,
+        requestedAt: Date.now(),
+        attempt: 1,
+        lock,
+      }),
+    ).toEqual({ status: "closed" });
+    expect(requests).toHaveLength(4);
+    const request = requests[3];
+    if (request === undefined) throw new Error("Close was not sent");
+    expect(request.url).toBe(
+      "https://discord.com/api/v10/channels/9234567890123456789",
+    );
+    expect(request.method).toBe("PATCH");
+    expect(await request.json()).toEqual({ archived: true, locked: lock });
+  },
+);
+
+it("leaves a forum post open when Discord returns no readable latest message", async () => {
   const threadId = "9234567890123456789";
+  const requests: Request[] = [];
   const send: typeof fetch = (resource, init) => {
-    requests.push(new Request(resource, init));
+    const request = new Request(resource, init);
+    requests.push(request);
+    // Discord returns an empty list without Read Message History permission.
+    return Promise.resolve(
+      new URL(request.url).pathname.endsWith("/messages")
+        ? Response.json([])
+        : Response.json({
+            id: threadId,
+            guild_id: guildId,
+            parent_id: channelId,
+            type: 11,
+            thread_metadata: {
+              archived: request.method === "PATCH",
+              locked: false,
+            },
+          }),
+    );
+  };
+  expect(
+    await closeForumPost(send, {
+      threadId,
+      botToken,
+      guildId,
+      parentChannelId: channelId,
+      requestedAt: Date.now(),
+      attempt: 1,
+    }),
+  ).toEqual({
+    status: "refused",
+    error:
+      "I couldn't read the post's latest message, so I left it open. Check the bot's Read Message History permission.",
+  });
+  expect(requests.filter((request) => request.method === "PATCH")).toEqual([]);
+});
+
+it("refuses a late close when this bot's newest message masks a person's reply after the order", async () => {
+  const threadId = "9234567890123456789";
+  const botUserId = "8234567890123456789";
+  const requestedAt = 1700000000000;
+  const message = (offset: number, authorId: string) => ({
+    id: ((BigInt(requestedAt + offset) - 1420070400000n) << 22n).toString(),
+    channel_id: threadId,
+    author: { id: authorId },
+  });
+  // Retained from REVIEW-4040b: human after the order, then this bot.
+  const history = [
+    message(2_000, botUserId),
+    message(1_000, "7234567890123456789"),
+    message(-1_000, "7234567890123456789"),
+  ];
+  const requests: Request[] = [];
+  const send: typeof fetch = (resource, init) => {
+    const request = new Request(resource, init);
+    requests.push(request);
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/messages")) {
+      const after = url.searchParams.get("after");
+      return Promise.resolve(
+        Response.json(
+          history
+            .filter(
+              (entry) => after === null || BigInt(entry.id) > BigInt(after),
+            )
+            .slice(0, Number(url.searchParams.get("limit"))),
+        ),
+      );
+    }
     return Promise.resolve(
       Response.json({
         id: threadId,
-        thread_metadata: { archived: true, locked: true },
+        guild_id: guildId,
+        parent_id: channelId,
+        type: 11,
+        thread_metadata: {
+          archived: request.method === "PATCH",
+          locked: false,
+        },
       }),
     );
   };
-  expect(await closeForumPost(send, { threadId, botToken })).toBe("closed");
-  expect(requests).toHaveLength(1);
-  const request = requests[0];
-  if (request === undefined) throw new Error("Close was not sent");
-  expect(request.url).toBe(
-    "https://discord.com/api/v10/channels/9234567890123456789",
-  );
-  expect(request.method).toBe("PATCH");
-  expect(await request.json()).toEqual({ archived: true, locked: true });
+  expect(
+    await closeForumPost(send, {
+      threadId,
+      botToken,
+      guildId,
+      parentChannelId: channelId,
+      requestedAt,
+      attempt: 1,
+      botUserId,
+    }),
+  ).toEqual({
+    status: "refused",
+    error: "Somebody wrote in the post after you asked, so I left it open.",
+  });
+  expect(requests.filter((request) => request.method === "PATCH")).toEqual([]);
+  const afterPage = requests
+    .map((request) => new URL(request.url))
+    .find((url) => url.searchParams.has("after"));
+  expect(afterPage?.searchParams.get("after")).toBe("1174109840998400000");
+  expect(afterPage?.searchParams.get("limit")).toBe("100");
 });
 
+it.each([
+  { known: true, count: 1 },
+  { known: false, count: 1 },
+  { known: true, count: 99 },
+  { known: true, count: 100 },
+])(
+  "checks own-bot-only history with stored identity=$known and page size=$count",
+  async ({ known, count }) => {
+    const threadId = "9234567890123456789";
+    const botUserId = "8234567890123456789";
+    const requestedAt = Date.now();
+    const requests: Request[] = [];
+    const send: typeof fetch = (resource, init) => {
+      const request = new Request(resource, init);
+      requests.push(request);
+      const url = new URL(request.url);
+      const path = url.pathname;
+      if (path.endsWith("/messages")) {
+        const after = url.searchParams.get("after");
+        const history = Array.from({ length: count }, (_, index) => ({
+          id: (
+            (BigInt(requestedAt + 1_000 + count - index) - 1420070400000n) <<
+            22n
+          ).toString(),
+          channel_id: threadId,
+          author: { id: botUserId, bot: true },
+        }));
+        return Promise.resolve(
+          Response.json(
+            history
+              .filter(
+                (entry) => after === null || BigInt(entry.id) > BigInt(after),
+              )
+              .slice(0, Number(url.searchParams.get("limit"))),
+          ),
+        );
+      }
+      if (path === "/api/v10/users/@me")
+        return Promise.resolve(Response.json({ id: botUserId, bot: true }));
+      return Promise.resolve(
+        Response.json({
+          id: threadId,
+          guild_id: guildId,
+          parent_id: channelId,
+          type: 11,
+          thread_metadata: {
+            archived: request.method === "PATCH",
+            locked: false,
+          },
+        }),
+      );
+    };
+    expect(
+      await closeForumPost(send, {
+        threadId,
+        botToken,
+        guildId,
+        parentChannelId: channelId,
+        requestedAt,
+        attempt: 1,
+        botUserId: known ? botUserId : undefined,
+      }),
+    ).toEqual(
+      count === 100
+        ? {
+            status: "refused",
+            error:
+              "Somebody wrote in the post after you asked, so I left it open.",
+          }
+        : { status: "closed" },
+    );
+    expect(
+      requests.filter(
+        (request) => new URL(request.url).pathname === "/api/v10/users/@me",
+      ),
+    ).toHaveLength(known ? 0 : 1);
+    if (count === 100)
+      expect(requests.filter((request) => request.method === "PATCH")).toEqual(
+        [],
+      );
+    else
+      expect(await requests.at(-1)?.json()).toEqual({
+        archived: true,
+        locked: false,
+      });
+  },
+);
+
 it("distinguishes a forbidden forum close from a retryable provider outage", async () => {
-  const send = vi.fn<typeof fetch>(() =>
-    Promise.resolve(new Response("omitted-provider-body", { status: 403 })),
-  );
+  const send = vi.fn<typeof fetch>((resource, init) => {
+    const request = new Request(resource, init);
+    if (new URL(request.url).pathname.endsWith("/messages"))
+      return Promise.resolve(
+        Response.json(
+          new URL(request.url).searchParams.has("after")
+            ? []
+            : [earlierForumMessage],
+        ),
+      );
+    return Promise.resolve(
+      request.method === "GET"
+        ? Response.json({
+            id: "9234567890123456789",
+            guild_id: guildId,
+            parent_id: channelId,
+            type: 11,
+            thread_metadata: { archived: false, locked: false },
+          })
+        : new Response("omitted-provider-body", { status: 403 }),
+    );
+  });
   expect(
-    await closeForumPost(send, { threadId: "9234567890123456789", botToken }),
-  ).toBe("forbidden");
-  expect(send).toHaveBeenCalledTimes(1);
+    await closeForumPost(send, {
+      threadId: "9234567890123456789",
+      botToken,
+      guildId,
+      parentChannelId: channelId,
+      requestedAt: Date.now(),
+      attempt: 1,
+    }),
+  ).toEqual({ status: "forbidden" });
+  expect(send).toHaveBeenCalledTimes(4);
+});
+
+it("does not confirm an unlocked archive when Discord returns a locked post", async () => {
+  const threadId = "9234567890123456789";
+  const send: typeof fetch = (resource, init) => {
+    const request = new Request(resource, init);
+    if (new URL(request.url).pathname.endsWith("/messages"))
+      return Promise.resolve(
+        Response.json(
+          new URL(request.url).searchParams.has("after")
+            ? []
+            : [earlierForumMessage],
+        ),
+      );
+    return Promise.resolve(
+      Response.json({
+        id: threadId,
+        guild_id: guildId,
+        parent_id: channelId,
+        type: 11,
+        thread_metadata:
+          request.method === "GET"
+            ? { archived: false, locked: false }
+            : { archived: true, locked: true },
+      }),
+    );
+  };
+  expect(
+    await closeForumPost(send, {
+      threadId,
+      botToken,
+      guildId,
+      parentChannelId: channelId,
+      requestedAt: Date.now(),
+      attempt: 1,
+    }),
+  ).toEqual({ status: "retry" });
 });
 
 describe("Discord write target metadata", () => {

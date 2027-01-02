@@ -135,8 +135,11 @@ const { StandaloneTenants, standaloneTenancy } =
   await import("../../src/standalone/tenancy.ts");
 hooks.deregister();
 
-/** What a fake Workspace answers about its syncs: nothing moves or restores. */
+/** A fake Workspace answers its protocol check; nothing moves or restores. */
 const quietSync = {
+  check: async (_id, { signal } = {}) => {
+    signal?.throwIfAborted();
+  },
   restoring: () => null,
   syncProgressedAt: () => 0,
   settled: () => Promise.resolve(),
